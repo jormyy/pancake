@@ -10,7 +10,6 @@ vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'Americ
 const { push } = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
 vi.mock('@/components/player/PlayerRowContent', () => ({ PlayerRowContent: 'PlayerRowContent' }))
-vi.mock('react-native', () => ({ View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value } }))
 vi.mock('@/components/ui/VirtualList', () => ({ VirtualList: 'VirtualList' }))
 vi.mock('@/components/ui', () => ({ usePageMetrics: () => ({ padX: 16 }) }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))

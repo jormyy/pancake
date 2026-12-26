@@ -5,7 +5,6 @@ import { ScoreCard } from '@/components/ScoreCard'
 import type { Matchup } from '@/lib/scoring'
 import { labelOf, press, pressables, testIdOf, textHosts } from '@/tests/helpers/host-tree'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/components/ui/Badge', () => ({ Badge: 'Badge' }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

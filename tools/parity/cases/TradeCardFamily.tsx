@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
-import { View } from 'react-native'
+import { View } from '../layout'
 import { rosterPlayer, trade } from '@/tests/helpers/fixtures'
 import { storedDraftYear } from '@/lib/picks'
 import type { Trade, TradeBlockItem } from '@/lib/trades'

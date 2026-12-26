@@ -5,10 +5,6 @@ import { AuctionIdlePanel } from '@/components/league/draft-room/AuctionIdlePane
 import { textHosts } from './helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
-vi.mock('react-native', () => ({
-    Platform: { OS: 'web' }, View: 'View', Text: 'Text', TextInput: 'TextInput',
-    StyleSheet: { create: (value: unknown) => value },
-}))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/components/Motion', () => ({ MotionPressable: 'MotionPressable' }))
 vi.mock('@/lib/draft', () => ({ NOMINATION_ORDER_MODE_LABELS: { user_nominated: "Manager's choice" } }))

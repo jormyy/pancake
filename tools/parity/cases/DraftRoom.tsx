@@ -1,4 +1,4 @@
-import { View } from 'react-native'
+import { View } from '../layout'
 import { loadBefore, type ParitySuite } from '../gallery'
 
 type Module = typeof import('@/components/league/draft-room/AuctionLivePanel') & typeof import('@/components/league/draft-room/DraftAdminBar')

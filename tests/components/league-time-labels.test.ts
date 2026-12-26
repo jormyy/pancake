@@ -10,7 +10,6 @@ import { textHosts } from '../helpers/host-tree'
 
 const fixture = vi.hoisted(() => ({ timezone: 'America/Los_Angeles', instant: '2026-10-28T04:21:00Z' }))
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => fixture.timezone }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', Text: 'Text', TextInput: 'TextInput', Image: 'Image', Pressable: 'Pressable', ScrollView: 'ScrollView', RefreshControl: 'RefreshControl', ActivityIndicator: 'ActivityIndicator', StyleSheet: { create: (value: unknown) => value } }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/ui/ScreenFrame', () => ({ ScreenFrame: 'View' }))
 vi.mock('@/components/player/PlayerRowContent', () => ({ PlayerRowContent: 'View' }))

@@ -8,7 +8,6 @@ import type { DynastyTradeAnalysis } from '@pancake/core'
 import { isOneLine, textHosts } from '../../helpers/host-tree'
 
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, Pressable: 'Pressable', View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value } }))
 vi.mock('@/components/player/PlayerRowContent', () => ({ PlayerRowContent: ({ stats }: { stats: React.ReactNode }) => stats }))
 vi.mock('@/components/ui/DeferredContent', () => ({ DeferredContent: ({ children }: React.PropsWithChildren) => children }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

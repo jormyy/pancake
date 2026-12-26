@@ -2,7 +2,7 @@ import { layout, spacing } from '@/constants/tokens'
 
 /**
  * The League panels' scroll content box. ScreenStatusScrollView reads its padding to keep room for the status notice,
- * so it stays a React Native style until that scroll view takes classes.
+ * so it stays an inline style.
  */
 export const PANEL_SCROLL = {
     paddingTop: spacing.md,

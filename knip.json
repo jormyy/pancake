@@ -16,8 +16,7 @@
     "agent-browser",
     "cheerio",
     "npm",
-    "playwright-core",
-    "react-native-web"
+    "playwright-core"
   ],
   "ignoreBinaries": [
     "psql",
@@ -79,7 +78,7 @@
     "components/ui/index.ts",
     "tests/e2e/navigation-walkthrough.mjs",
     "tests/ui/release-design-capture.mjs",
-    "tests/lib/timeline/browser/{main.tsx,safe-area.ts,supabase.ts,vite.config.mjs}",
+    "tests/lib/timeline/browser/{main.tsx,supabase.ts,vite.config.mjs}",
     "scripts/season-sim/sql-session-fixture.mjs",
     "tests/db/league-actions{,-stack,-report,-metrics.test}.mjs",
     "server/live/vercel.ts",

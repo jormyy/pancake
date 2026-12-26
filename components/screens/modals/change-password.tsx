@@ -69,7 +69,7 @@ export default function ChangePasswordScreen() {
             actions={<Button title="Save" size="sm" onPress={handleSave} loading={saving} accessibilityLabel="Update password" />}
         >
         <div className={styles.container}>
-            <ScrollArea contentClassName={styles.content} contentStyle={{ paddingHorizontal: padX }}>
+            <ScrollArea contentClassName={styles.content} contentStyle={{ paddingInline: padX }}>
 
                 <Input
                     label="Current password"

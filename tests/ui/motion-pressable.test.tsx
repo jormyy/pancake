@@ -4,16 +4,15 @@ import React from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MotionPressable } from '@/components/Motion'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, StyleSheet: { create: (styles: unknown) => styles } }))
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 it('presses, keeps its place, and lets the caller style it except for opacity', () => {
     const onPress = vi.fn()
-    render(<MotionPressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Add" style={[{ paddingHorizontal: 8, opacity: 0.2 }]}>Add</MotionPressable>)
+    render(<MotionPressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Add" style={{ paddingInline: 8, opacity: 0.2 }}>Add</MotionPressable>)
     const control = screen.getByRole('button', { name: 'Add' })
     fireEvent.click(control)
     expect(onPress).toHaveBeenCalledOnce()
-    expect(control.style.paddingLeft).toBe('8px')
+    expect(control.style.paddingInline).toBe('8px')
     expect(control.style.opacity).toBe('1')
     expect(control.style.transform).toBe('')
 })

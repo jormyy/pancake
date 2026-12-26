@@ -10,7 +10,6 @@ vi.mock('@/lib/supabase', () => ({ supabase: { from: boundary.from } }))
 vi.mock('@/lib/shared/api', () => ({ apiPost: vi.fn() }))
 vi.mock('@/lib/realtime', () => ({ subscribeToTableChanges: vi.fn(), unsubscribeFromTableChanges: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: boundary.push }) }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) } }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: boundary.member, leagues: { id: 'league' } } }) }))
 

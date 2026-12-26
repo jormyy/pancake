@@ -1,14 +1,12 @@
-import { type ComponentProps, type ReactNode } from 'react'
+import { type ComponentProps, type ReactNode, type CSSProperties } from 'react'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { controlSize } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
-import { domStyle } from '@/lib/dom-style'
 import styles from './Button.module.css'
 
 type IconName = ComponentProps<typeof MaterialIcons>['name']
 type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost'
 type ButtonSize = 'inline' | 'sm' | 'md' | 'lg'
-type NativeStyle = Parameters<typeof domStyle>[0]
 
 type Props = {
     title?: string
@@ -21,9 +19,8 @@ type Props = {
     loading?: boolean
     disabled?: boolean
     fullWidth?: boolean
-    /** React Native styles from callers that have not converted yet. */
-    style?: NativeStyle
-    labelStyle?: NativeStyle
+    style?: CSSProperties
+    labelStyle?: CSSProperties
     accessibilityLabel?: string
     accessibilityHint?: string
     accessibilityState?: { disabled?: boolean; busy?: boolean }
@@ -59,13 +56,13 @@ export function Button({
     const isDisabled = disabled || loading
     const busy = loading || accessibilityState?.busy === true
     const inline = size === 'inline'
-    const extra = domStyle(style)
+    const extra = style
     const keepsSize = !fullWidth && extra?.flex == null && extra?.flexShrink == null && extra?.flexGrow == null
     const surface = cx(styles.surface, styles[variant], styles[size], inline && styles.inlineSurface)
     const content = <>
         {icon ? <MaterialIcons name={icon} size={iconSize} color={fg} /> : null}
         {title ? (
-            <span className={cx(styles.label, inline && styles.inlineLabel)} style={{ color: fg, ...domStyle(labelStyle) }}>
+            <span className={cx(styles.label, inline && styles.inlineLabel)} style={{ color: fg, ...labelStyle }}>
                 {title}
             </span>
         ) : children}

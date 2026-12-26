@@ -18,7 +18,6 @@ const mocks = vi.hoisted(() => ({
     preferences: { tradeEnabled: true, waiverEnabled: true, draftEnabled: true, activityEnabled: true },
 }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }), Stack: { Screen: 'Stack.Screen' } }))
-vi.mock('react-native', () => ({ Platform: { get OS() { return mocks.platform } } }))
 vi.mock('@/components/ui/TextField', () => ({
     TextField: (props: Record<string, unknown>) => {
         if (props.accessibilityLabel === 'Team name') mocks.teamRenders.push({ memberId: mocks.memberId, value: props.value })

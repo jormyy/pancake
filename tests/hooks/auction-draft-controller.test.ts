@@ -19,9 +19,6 @@ vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: () => mocks.getDraf
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league' } }) }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
-vi.mock('react-native', () => ({
-    AppState: { currentState: 'active', addEventListener: () => ({ remove: vi.fn() }) },
-}))
 vi.mock('@/lib/supabase', () => ({ supabase: {
     channel: () => {
         const channel = {

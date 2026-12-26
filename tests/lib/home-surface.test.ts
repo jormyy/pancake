@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
 import { getGameDisplayState, readHomeGameDisplay, resolveHomeSurface, saveHomeGameDisplay } from '@/lib/home-surface'
 
 describe('resolveHomeSurface', () => {

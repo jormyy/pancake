@@ -51,7 +51,7 @@ import {
 
 
 const STATIC_TRADE_LIMIT = 10
-/** The detail scroller's content box, a React Native style that ScreenStatusScrollView reads to keep room for the status notice. */
+/** The detail scroller's content box, an inline style that ScreenStatusScrollView reads to keep room for the status notice. */
 const TRADE_DETAILS = { padding: spacing.lg, paddingBottom: spacing['2xl'] }
 
 function blockColumns(usableWidth: number) {
@@ -321,7 +321,7 @@ function TradesScreen() {
             fullSpan={item => item._type === 'header' || item._type === 'empty'}
             ItemSeparatorComponent={gridColumns > 1 ? CardGap : undefined}
             renderItem={renderItem}
-            contentContainerStyle={statusScroll.contentStyle({ paddingHorizontal: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] })}
+            contentContainerStyle={statusScroll.contentStyle({ paddingInline: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] })}
             onEndReached={tab === 'history' && historyHasMore
                 ? loadMoreHistory
                 : tab === 'offers' && offersHaveMore && !offersLoadingMore ? loadMoreOffers : undefined}
@@ -361,7 +361,7 @@ function TradesScreen() {
         <DeferredContent ready={!activeTabLoading}>
         {activeTabLoading ? <div className={styles.loading} aria-busy />
                     : gridColumns === 1 && (staticTradeList || tab === 'block' || listData.every((item) => item._type === 'empty')) ? (
-                        <ScrollView contentContainerStyle={{ paddingHorizontal: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] }}>
+                        <ScrollView contentContainerStyle={{ paddingInline: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] }}>
                             {needsHeader}
                             {(offersEmpty ? [] : listData).map((item, index) => <div key={tradeListKey(item, index)} className={styles.staticRow}>
                                 {renderItem({ item, index })}

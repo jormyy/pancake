@@ -5,10 +5,9 @@ import { SectionBand } from '@/components/ui/SectionBand'
 import { tradePickSpokenLabel, type TradePickContext } from '@/lib/trade-pick-label'
 import type { TradePickItem } from '@/lib/trades'
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import { useMemo } from 'react'
+import { useMemo, type CSSProperties } from 'react'
 import { colors } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
-import { domStyle } from '@/lib/dom-style'
 import styles from './MultiTeamTradeOverview.module.css'
 
 type TradeFlowParticipant = {
@@ -38,8 +37,7 @@ type MultiTeamTradeOverviewProps = {
     onRemoveItem?: (key: string) => void
     pickContext?: TradePickContext
     showPickDirection?: boolean
-    /** A React Native style from a caller that has not converted yet. */
-    style?: Parameters<typeof domStyle>[0]
+    style?: CSSProperties
 }
 
 export function MultiTeamTradeOverview({ participants, items, compact = false, columns = false, onRemoveItem, pickContext, showPickDirection = true, style }: MultiTeamTradeOverviewProps) {
@@ -55,7 +53,7 @@ export function MultiTeamTradeOverview({ participants, items, compact = false, c
     }, [items, participants])
 
     return (
-        <div className={cx(styles.root, columns && styles.rootColumns)} style={domStyle(style)}>
+        <div className={cx(styles.root, columns && styles.rootColumns)} style={style}>
             {participants.map((participant) => {
                 const incoming = incomingByMember.get(participant.memberId) ?? []
                 const label = participant.label === 'You' ? 'You get' : `${participant.label} gets`

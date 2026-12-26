@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 
-vi.mock('react-native', () => ({ Text: 'span', Platform: { OS: 'web' } }))
 afterEach(cleanup)
 
 it('is a native button that names the failure and retries on click', () => {

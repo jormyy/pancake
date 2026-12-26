@@ -167,7 +167,7 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
             <ScrollArea
                 className={styles.scroll}
                 contentClassName={cx(styles.scrollContent, compactLandscape && styles.scrollContentCompact, isDesktop && styles.scrollContentDesktop)}
-                contentStyle={{ paddingHorizontal: padX }}
+                contentStyle={{ paddingInline: padX }}
             >
                 <div className={cx(styles.columns, compactLandscape && styles.columnsCompact, isDesktop && styles.columnsDesktop)}>
                     <div className={cx(styles.column, compactLandscape && styles.columnCompact, isDesktop && styles.columnMainDesktop)}>

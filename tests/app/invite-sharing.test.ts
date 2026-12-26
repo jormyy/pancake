@@ -7,11 +7,6 @@ import { useLeagueScreenState } from '@/hooks/use-league-screen-state'
 const mocks = vi.hoisted(() => ({ copy: vi.fn(), share: vi.fn(), alert: vi.fn(), success: vi.fn(), refresh: vi.fn(), back: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, Stack: { Screen: () => null }, useRouter: () => ({ push: vi.fn(), setParams: vi.fn() }), useLocalSearchParams: () => ({}) }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 1440, height: 900 }) }))
-vi.mock('react-native', () => ({
-    Platform: { OS: 'web' }, Share: { share: mocks.share }, StyleSheet: { create: (value: unknown) => value },
-    View: 'View', Text: 'Text', ScrollView: 'ScrollView', KeyboardAvoidingView: 'KeyboardAvoidingView',
-    useWindowDimensions: () => ({ width: 1440, height: 900 }),
-}))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'member' }, currentLeague: { id: 'league', invite_code: 'TEST-INVITE' }, refresh: mocks.refresh }) }))
 vi.mock('@/lib/league', () => ({ createLeague: async () => ({ invite_code: 'TEST-INVITE' }) }))

@@ -4,7 +4,6 @@ import React, { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { FilterSelect, MultiSelect } from '@/components/ui/FilterSelect'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, StyleSheet: { create: (styles: unknown) => styles } }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: () => null }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ visible, children }: React.PropsWithChildren<{ visible: boolean }>) => visible ? children : null }))
 afterEach(cleanup)

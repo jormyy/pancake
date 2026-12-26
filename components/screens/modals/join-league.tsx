@@ -77,7 +77,6 @@ export default function JoinLeagueScreen() {
     )
 }
 
-/** React Native styles for the converted Input, which still takes them. */
 const styles = {
     codeInput: {
         ...typeScale.heading,

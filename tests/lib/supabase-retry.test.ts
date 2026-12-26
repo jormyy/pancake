@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, NativeModules: { BlobModule: null }, AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) } }))
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules() })
 

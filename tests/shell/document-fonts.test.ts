@@ -5,7 +5,6 @@ import { expect, it, vi } from 'vitest'
 import { Document } from '@/web/document'
 
 vi.mock('@/components/auth/AuthDocumentForm', () => ({ AuthDocumentForm: () => null }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/constants/boot-shell', () => ({ BOOT_SHELL_CSS: '', BOOT_SHELL_HTML: '', BOOT_SHELL_SCRIPT: '' }))
 vi.mock('@/lib/theme-preference', () => ({ THEME_BOOT_SCRIPT: '' }))
 

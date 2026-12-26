@@ -12,7 +12,6 @@ const navigation = vi.hoisted(() => ({
 }))
 
 vi.mock('@/components/screens/player/[id]', () => ({ default: () => null }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', StyleSheet: { create: (value: unknown) => value } }))
 vi.mock('@/lib/navigation', () => ({ usePathname: () => navigation.pathname, useRouter: () => ({ replace: navigation.replace }) }))
 vi.mock('react-router', () => ({
     Outlet: () => {

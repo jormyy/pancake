@@ -25,11 +25,6 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
-vi.mock('react-native', () => ({
-    Platform: { OS: 'web', select: (options: Record<string, unknown>) => options.web ?? options.default },
-    View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView',
-    StyleSheet: { create: (styles: unknown) => styles },
-}))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: mocks.push, setParams: vi.fn() }), useLocalSearchParams: () => ({}) }))
 vi.mock('expo-haptics', () => ({ impactAsync: vi.fn(), ImpactFeedbackStyle: { Medium: 'Medium' } }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))

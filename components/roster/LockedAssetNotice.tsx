@@ -1,8 +1,7 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import { useRef, type ReactNode } from 'react'
+import { useRef, type ReactNode, type CSSProperties } from 'react'
 import type { MotionPressable } from '@/components/Motion'
 import { cx } from '@/lib/cx'
-import { domStyle } from '@/lib/dom-style'
 import { colors, controlSize } from '@/constants/tokens'
 import { assetLockReason, type AssetLock } from '@/lib/locked-assets'
 import noticeStyles from './LockedAssetNotice.module.css'
@@ -51,8 +50,7 @@ type AssetSelectionRowProps = {
     component?: typeof MotionPressable
     disabledOpacity?: number
     className?: string
-    /** A React Native style from a caller that has not converted yet. */
-    style?: Parameters<typeof domStyle>[0]
+    style?: CSSProperties
     accessibilityRole?: string
     accessibilityHint?: string
     accessibilityState?: AccessibilityState
@@ -79,10 +77,10 @@ export function AssetSelectionRow({ locks, label, children, onPress, disabled, c
             return <Row className={className} style={style} onPress={onPress} disabled={disabled} disabledOpacity={disabledOpacity}
                 accessibilityLabel={label} accessibilityHint={accessibilityHint} accessibilityState={accessibilityState} testID={testID} id={elementId}>{children}</Row>
         }
-        return <button type="button" {...a11y} className={cx(noticeStyles.row, className)} style={domStyle(style)} onClick={onPress} disabled={disabled}
+        return <button type="button" {...a11y} className={cx(noticeStyles.row, className)} style={style} onClick={onPress} disabled={disabled}
             data-testid={testID} id={elementId}>{children}</button>
     }
-    return <div className={cx(noticeStyles.lockedRow, className)} style={{ ...domStyle(style), ...component ? { opacity: disabledOpacity ?? 0.58 } : null }}>
+    return <div className={cx(noticeStyles.lockedRow, className)} style={{ ...style, ...component ? { opacity: disabledOpacity ?? 0.58 } : null }}>
         <button type="button" {...a11y} className={noticeStyles.target} disabled data-testid={testID} id={elementId} />
         {children}
     </div>

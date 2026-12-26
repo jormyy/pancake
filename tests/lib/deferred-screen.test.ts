@@ -3,12 +3,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDeferredScreen } from '@/lib/deferred-screen'
 
-vi.mock('react-native', () => ({
-    Pressable: 'Pressable',
-    Text: 'Text',
-    View: 'View',
-    StyleSheet: { create: (value: unknown) => value },
-}))
 
 type MarkerProps = { label: string }
 

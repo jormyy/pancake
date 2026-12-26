@@ -1,6 +1,5 @@
-import { Children, Component, cloneElement, isValidElement, useCallback, useEffect, useMemo, type ReactElement, type ReactNode } from 'react'
+import { Children, Component, cloneElement, isValidElement, useCallback, useEffect, useMemo, type ReactElement, type ReactNode, type CSSProperties } from 'react'
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
-import { domStyle } from '@/lib/dom-style'
 import linkStyles from './navigation.module.css'
 
 type ParamValue = string | number | boolean | null | undefined | readonly (string | number)[]
@@ -157,8 +156,7 @@ type LinkProps = {
     dismissTo?: boolean
     asChild?: boolean
     onPress?: (event: PressEvent) => void
-    /** A React Native style from a caller that has not converted yet. */
-    style?: Parameters<typeof domStyle>[0]
+    style?: CSSProperties
     children?: ReactNode
 }
 
@@ -180,7 +178,7 @@ export function Link({ href, replace, dismissTo, asChild, onPress, style, childr
         if (!isValidElement(child)) return null
         return cloneElement(child as ReactElement<{ href?: string; onPress?: (event: PressEvent) => void }>, { href: target, onPress: handlePress })
     }
-    return <a href={target} className={linkStyles.link} style={domStyle(style)} onClick={handlePress}>{children}</a>
+    return <a href={target} className={linkStyles.link} style={style} onClick={handlePress}>{children}</a>
 }
 
 export type ErrorBoundaryProps = { error: Error; retry: () => Promise<void> }

@@ -5,7 +5,6 @@ import { LeagueSchedule } from '@/components/league/LeagueSchedule'
 import type { LeagueScheduleRow } from '@/lib/cache/view-types'
 import { isOneLine, textHosts } from '@/tests/helpers/host-tree'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value, hairlineWidth: 1 } }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
 vi.mock('@/components/ui/ListHeader', () => ({ ListHeader: 'View' }))
 vi.mock('@/components/ui/Badge', () => ({ Badge: 'Badge' }))

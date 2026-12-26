@@ -8,7 +8,6 @@ import { spacing } from '@/constants/tokens'
 import { assetLockReason, readAssetLocks } from '@/lib/locked-assets'
 import { isIREligible, type RosterPlayer } from '@/lib/roster'
 
-/** React Native styles for the converted Button, which still takes them. */
 const CANCEL = { marginTop: spacing.md }
 
 export function IRSwapModal({

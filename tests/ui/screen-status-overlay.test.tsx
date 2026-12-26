@@ -4,7 +4,6 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { layout, spacing } from '@/constants/tokens'
 import { ScreenStatusOverlay, ScreenStatusProvider, ScreenStatusScrollView } from '@/components/ui/ScreenStatusOverlay'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, StyleSheet: { create: (styles: unknown) => styles } }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 afterEach(cleanup)
 

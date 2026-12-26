@@ -6,10 +6,6 @@ import type { Draft } from '@/lib/draft'
 import { labelOf, pressables, textHosts } from '@/tests/helpers/host-tree'
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 393, height: 852 }) }))
-vi.mock('react-native', () => ({
-    View: 'View', Text: 'Text', Pressable: 'Pressable', Platform: { OS: 'web' },
-    useWindowDimensions: () => ({ width: 393, height: 852 }), StyleSheet: { create: (value: unknown) => value },
-}))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const draft = (status: string): Draft => ({

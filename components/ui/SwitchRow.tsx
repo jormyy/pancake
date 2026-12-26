@@ -8,7 +8,7 @@ type Props = {
     onValueChange: (value: boolean) => void
     disabled?: boolean
     children: ReactNode
-    /** The space between the label and the switch, for callers still styled with React Native objects. */
+    /** The space between the label and the switch. */
     style?: { gap?: number }
 }
 

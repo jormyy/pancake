@@ -698,7 +698,7 @@ export default function ProposeTradeScreen() {
                 )}
             />
             <DeferredContent ready={editorReady} key={ownerIdentity} style={SCROLL_REGION}>
-            <ScrollArea key="editor" ref={builderAnchor.scrollRef} style={FILL} contentClassName={styles.scrollContent} contentStyle={{ paddingHorizontal: padX }}>
+            <ScrollArea key="editor" ref={builderAnchor.scrollRef} style={FILL} contentClassName={styles.scrollContent} contentStyle={{ paddingInline: padX }}>
                 <div ref={builderAnchor.leadRef} className={styles.lead}>
                     {tradingClosed ? (
                         <div className={styles.lockBanner}>

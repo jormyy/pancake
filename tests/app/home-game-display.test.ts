@@ -3,7 +3,6 @@ import { readHomeGameDisplay, saveHomeGameDisplay } from '@/lib/home-surface'
 import { clearPersistentCaches, readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
 
 const display = {
     todaysGames: [{ id: 'game', nba_game_id: '0022700001', game_date: '2026-10-24', home_team: 'DEN', away_team: 'LAL', home_score: 10, away_score: 9, status: 'InProgress', game_status_text: 'Q1' }],

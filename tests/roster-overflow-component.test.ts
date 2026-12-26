@@ -5,14 +5,6 @@ import { RosterTrimBanner } from '@/components/roster/RosterTrimBanner'
 import type { RosterPlayer } from '@/lib/roster'
 import { labelOf, press, pressables } from './helpers/host-tree'
 
-vi.mock('react-native', () => ({ Image: 'Image',
-    Platform: { OS: 'ios' },
-    Pressable: 'Pressable',
-    ScrollView: 'ScrollView',
-    StyleSheet: { create: (styles: unknown) => styles },
-    Text: 'Text',
-    View: 'View',
-}))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => null }))
 vi.mock('@/lib/roster', () => ({ isIREligible: () => false }))

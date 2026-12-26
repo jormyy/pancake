@@ -9,14 +9,6 @@ import { fieldOf, findByTestId, press } from './helpers/host-tree'
 
 const navigation = vi.hoisted(() => ({ focused: true }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useIsFocused: () => navigation.focused }))
-vi.mock('react-native', () => ({
-    Platform: { OS: 'ios' },
-    Pressable: 'Pressable',
-    StyleSheet: { create: <Value,>(value: Value) => value },
-    Text: 'Text',
-    TextInput: 'TextInput',
-    View: 'View',
-}))
 vi.mock('@/components/trades/TradeAssetColumn', () => ({ TradeAssetColumn: 'TradeAssetColumn' }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))

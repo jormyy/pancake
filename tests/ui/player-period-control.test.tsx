@@ -4,7 +4,6 @@ import React from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PlayerPeriodControl } from '@/components/players/PlayerPeriodControl'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, StyleSheet: { create: (styles: unknown) => styles } }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: () => null }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ visible, children }: React.PropsWithChildren<{ visible: boolean }>) => visible ? <div role="dialog">{children}</div> : null }))

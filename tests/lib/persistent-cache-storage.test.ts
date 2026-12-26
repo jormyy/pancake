@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { clearPersistentCaches, readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 
 let entries: Map<string, string>
 let storage: Storage

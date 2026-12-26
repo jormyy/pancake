@@ -5,7 +5,6 @@ const sdk = vi.hoisted(() => {
     process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'public-key'
     return { setSession: vi.fn(), signOut: vi.fn() }
 })
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@supabase/supabase-js', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@supabase/supabase-js')>()
     return {

@@ -1,8 +1,7 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 
-vi.mock('react-native', async () => await vi.importActual('react-native-web'))
 
 it('marks a button busy and disabled while its request is open', async () => {
     const { Button } = await import('@/components/ui/Button')

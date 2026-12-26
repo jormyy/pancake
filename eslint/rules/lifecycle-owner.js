@@ -2,7 +2,6 @@ const lifecycleEvents = new Set(['online', 'offline', 'visibilitychange', 'focus
 const browserTargets = new Set(['window', 'document', 'globalThis', 'self'])
 
 const listenerMessage = "Hand-wired '{{event}}' listeners get skipped by the next resource, so it shows pre-sleep data. Use onLifecycle from lib/lifecycle, or read through useFocusAsyncData or useScreenView, which revalidate on reconnect, foreground and socket rejoin."
-const appStateMessage = 'AppState listeners duplicate the browser lifecycle and miss reconnect and rejoin. Use onLifecycle from lib/lifecycle.'
 const channelMessage = 'A raw supabase.channel stays dead after CLOSED and never refetches missed changes. Subscribe through subscribeToTableChanges in lib/realtime, which rebuilds closed channels and announces rejoin.'
 
 function name(node) {
@@ -30,7 +29,7 @@ function target(node) {
 }
 
 module.exports = {
-    meta: { type: 'problem', schema: [], messages: { listener: listenerMessage, appState: appStateMessage, channel: channelMessage } },
+    meta: { type: 'problem', schema: [], messages: { listener: listenerMessage, channel: channelMessage } },
     create(context) {
         return {
             CallExpression(node) {
@@ -43,10 +42,6 @@ module.exports = {
                     return
                 }
                 if (method !== 'addEventListener') return
-                if (owner === 'AppState') {
-                    context.report({ node, messageId: 'appState' })
-                    return
-                }
                 const event = name(node.arguments[0])
                 if (capturesElementFocus(node, event, owner)) return
                 if (event && lifecycleEvents.has(event) && owner && browserTargets.has(owner)) context.report({ node, messageId: 'listener', data: { event } })

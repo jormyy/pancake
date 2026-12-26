@@ -31,12 +31,6 @@ vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: async (scope: { lea
     const stats = await mocks.getStats()
     return { roster, picks, avgMap: Object.fromEntries(stats.avgMap), avgStatsMap: Object.fromEntries(stats.avgStatsMap) }
 } }))
-vi.mock('react-native', () => ({
-    Platform: { OS: 'ios' },
-    NativeModules: { BlobModule: null },
-    View: 'View', Text: 'Text', ScrollView: 'ScrollView',
-    StyleSheet: { create: (styles: unknown) => styles },
-}))
 vi.mock('@/lib/shared/api', () => ({ API_URL: 'http://127.0.0.1:54321/functions/v1/api' }))
 vi.mock('@/lib/navigation', () => ({ useLocalSearchParams: () => mocks.params, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => mocks.context }))

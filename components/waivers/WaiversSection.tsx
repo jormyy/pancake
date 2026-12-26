@@ -14,10 +14,9 @@ import { ScrollArea } from '@/components/ui/ScrollArea'
 import { spacing } from '@/constants/tokens'
 import styles from './WaiversSection.module.css'
 
-// Styles for the shared Card and Button, which still take React Native styles.
 const SUMMARY = { gap: spacing.lg }
 const SECTION = { overflow: 'hidden' as const }
-const EDIT_ACTION = { marginHorizontal: spacing.lg, marginBottom: spacing.lg }
+const EDIT_ACTION = { marginInline: spacing.lg, marginBottom: spacing.lg }
 
 export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFindPlayer: () => void }) {
     const { current, currentLeague } = useLeagueContext()
@@ -67,7 +66,7 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
         {claim.status === 'pending' && scheduledClaimRunAt(claim.processDate, currentLeague?.timezone).getTime() > Date.now() ? <Button title="Edit claim and drop" variant="secondary" style={EDIT_ACTION} accessibilityLabel={`Edit claim and drop for ${claim.playerName}`}
             disabled={Boolean(busyId)} onPress={() => router.push({ pathname: '/(modals)/claim-player', params: { playerId: claim.playerId, claimId: claim.id } })} /> : null}
     </div>
-    return <ScrollArea contentClassName={styles.root} contentStyle={{ paddingHorizontal: padX }}>
+    return <ScrollArea contentClassName={styles.root} contentStyle={{ paddingInline: padX }}>
         <Card style={SUMMARY}>
             <div className={styles.summaryRow}>
                 <div className={styles.summaryStat}>

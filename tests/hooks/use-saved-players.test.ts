@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSavedPlayers, type SavedPlayersState } from '@/hooks/use-saved-players'
 import { writeSavedPlayersCache } from '@/lib/saved-players'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }))
 const api = vi.hoisted(() => ({
     fetchSavedPlayerIds: vi.fn<() => Promise<string[]>>(),

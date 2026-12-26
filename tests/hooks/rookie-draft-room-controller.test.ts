@@ -21,9 +21,6 @@ const mocks = vi.hoisted(() => ({
     unsubscribe: vi.fn(),
 }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
-vi.mock('react-native', () => ({
-    Alert: { alert: vi.fn() },
-}))
 vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: async (scope: { params: { draftId: string; query?: string } }, options: { checkVersion: boolean }) => options.checkVersion === false
     ? { prospects: await mocks.getPlayers(scope.params.draftId, scope.params.query) }
     : await mocks.getState(scope.params.draftId),

@@ -1,8 +1,7 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { ReactNode, useEffect, useId, useRef } from 'react'
 import { useWindowDimensions } from '@/lib/window-dimensions'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { breakpoints, colors, controlSize, spacing } from '@/constants/tokens'
+import { breakpoints, colors, controlSize } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import { trapDialogTabFocus } from './dialogFocus'
 import { ModalLayer } from './ModalLayer'
@@ -25,7 +24,6 @@ export function Sheet({
     children: ReactNode
 }) {
     const { width } = useWindowDimensions()
-    const insets = useSafeAreaInsets()
     const bottomSheet = width < breakpoints.compact
     const id = useId().replace(/[^a-zA-Z0-9_-]/g, '')
     const dialogId = `sheet-${id}`
@@ -73,7 +71,6 @@ export function Sheet({
                     id={dialogId}
                     tabIndex={-1}
                     className={cx(styles.panel, bottomSheet ? styles.panelBottom : styles.panelCenter)}
-                    style={bottomSheet ? { paddingBottom: Math.max(insets.bottom, spacing.lg) } : undefined}
                     onKeyDown={event => trapDialogTabFocus(dialogId, event)}
                 >
                     {bottomSheet ? <div className={styles.grabber} aria-hidden /> : null}

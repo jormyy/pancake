@@ -1,4 +1,4 @@
-import { Text, View } from 'react-native'
+import { Text, View } from '../layout'
 import { colors } from '@/constants/tokens'
 import { loadBefore, type ParitySuite } from '../gallery'
 
@@ -33,7 +33,7 @@ const suite: ParitySuite<Module> = {
                 <Button title="Flex one" style={{ flex: 1 }} variant="secondary" />
                 <Button title="Keeps size with a long label" variant="outline" />
             </View>
-            <Button title="Styled" style={{ alignSelf: 'flex-start', paddingHorizontal: 30 }} labelStyle={{ color: colors.primary }} variant="secondary" />
+            <Button title="Styled" style={{ alignSelf: 'flex-start', paddingInline: 30 }} labelStyle={{ color: colors.primary }} variant="secondary" />
             <Button variant="ghost" size="sm"><Text style={{ color: colors.primaryDark }}>Custom child</Text></Button>
             <View style={{ width: 120 }}><Button title="A very long label that has to truncate" size="sm" /></View>
         </View> },

@@ -9,7 +9,6 @@ const state = vi.hoisted(() => ({
     user: null as { id: string } | null,
     league: { memberships: [] as { id: string; leagues: { id: string } }[], current: null as { id: string } | null, setCurrent: vi.fn(), membershipValidated: true },
 }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => route, useGlobalSearchParams: () => state.params }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: state.user }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => state.league }))

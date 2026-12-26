@@ -1,11 +1,10 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { MatchupForecastSummary } from '@/components/MatchupForecastSummary'
 import type { MatchupForecast } from '@/types/matchup-forecast'
 import { findByTestId, testIdOf } from '@/tests/helpers/host-tree'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer
 const text = () => screen.root.findAllByType('span' as React.ElementType).map(node => node.props.children).flat().join(' ')

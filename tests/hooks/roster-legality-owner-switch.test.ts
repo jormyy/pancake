@@ -17,7 +17,6 @@ vi.mock('@/lib/roster', () => ({
 }))
 vi.mock('@/lib/roster-locks', () => ({ getRosterStatusChangeLockMessage: state.lock }))
 vi.mock('@/lib/alert', () => ({ showAlert: state.alert }))
-vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
 vi.mock('@/lib/shared/season', () => ({ currentSeasonYear: () => 2026 }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

@@ -2,7 +2,6 @@ import { documentWorkerScript } from './helpers/document-worker-script'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 const script = documentWorkerScript()
 
 async function fixture(failure?: 'getter' | 'read' | 'write', previous: string | null = null, reloadMarker = previous) {

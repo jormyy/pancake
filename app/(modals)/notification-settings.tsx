@@ -45,7 +45,7 @@ export default function NotificationSettingsScreen() {
     return (
         <>
             <ModalScreen title="Notifications" onBack={back}>
-                <ScrollArea contentClassName={styles.content} contentStyle={{ paddingHorizontal: padX }} busy={!profileLoaded && !profileError}>
+                <ScrollArea contentClassName={styles.content} contentStyle={{ paddingInline: padX }} busy={!profileLoaded && !profileError}>
                     {profileError ? <ErrorBanner message={profileError} onRetry={retryProfile} /> : null}
                     {profileLoaded ? <NotificationSettings preferences={preferences} disabled={false} onChange={change} /> : null}
                     <WebPushSettings key={owner} />

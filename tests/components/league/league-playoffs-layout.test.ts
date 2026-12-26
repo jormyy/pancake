@@ -7,7 +7,6 @@ import { findByLabel, textHosts } from '../../helpers/host-tree'
 
 const state = vi.hoisted(() => ({ getBracket: vi.fn() }))
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', Text: 'Text', ScrollView: 'ScrollView', StyleSheet: { create: (value: unknown) => value, hairlineWidth: 1 } }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/league/draft-room/useDraftActivity', () => {
     const gate = { canRead: () => true, capture: () => 0, isCurrent: () => true }

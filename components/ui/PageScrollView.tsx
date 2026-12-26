@@ -1,5 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, type ReactNode, type TouchEventHandler } from 'react'
-import { domStyle } from '@/lib/dom-style'
+import { forwardRef, useEffect, useImperativeHandle, useRef, type ReactNode, type TouchEventHandler, type CSSProperties } from 'react'
 import { ScrollArea } from './ScrollArea'
 import type { ListLayoutEvent, ListScrollEvent, VirtualListRef } from './VirtualList'
 
@@ -7,8 +6,7 @@ type Props = {
     children?: ReactNode
     className?: string
     contentClassName?: string
-    /** A React Native style from a caller that has not converted yet. */
-    contentStyle?: Parameters<typeof domStyle>[0]
+    contentStyle?: CSSProperties
     testID?: string
     onScroll?: (event: ListScrollEvent) => void
     onLayout?: (event: ListLayoutEvent) => void

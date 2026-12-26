@@ -12,7 +12,6 @@ import type {
 } from '@/lib/mockDraftRooms'
 import { colors, spacing } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
-import { domStyle } from '@/lib/dom-style'
 import { TextField } from '@/components/ui/TextField'
 import { countLabel } from '@/lib/format'
 import {
@@ -381,9 +380,9 @@ export function MockRoomsPanel({
     if (embedded) return <div className={styles.embedded}>{panelContent}</div>
 
     return (
-        <ScrollView contentContainerStyle={compactComposer ? undefined : [PANEL_SCROLL, { paddingHorizontal: padX }]}>
+        <ScrollView contentContainerStyle={compactComposer ? undefined : { ...PANEL_SCROLL, paddingInline: padX }}>
             {compactComposer ? (
-                <div className={styles.view} style={domStyle([PANEL_SCROLL, { paddingHorizontal: padX }, PANEL_SCROLL_COMPACT_LANDSCAPE, { paddingTop: spacing.xs }])}>
+                <div className={styles.view} style={{ ...PANEL_SCROLL, paddingInline: padX, ...PANEL_SCROLL_COMPACT_LANDSCAPE, paddingTop: spacing.xs }}>
                     {panelContent}
                 </div>
             ) : panelContent}

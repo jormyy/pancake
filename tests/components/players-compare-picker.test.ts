@@ -22,18 +22,6 @@ const state = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
-vi.mock('react-native', () => ({
-    View: 'View',
-    Text: 'Text',
-    TextInput: 'TextInput',
-    Pressable: 'Pressable',
-    ScrollView: 'ScrollView',
-    Platform: { OS: 'web' },
-    Dimensions: { get: () => ({ width: 390, height: 844 }) },
-    PixelRatio: { get: () => 2 },
-    StyleSheet: { create: (styles: unknown) => styles },
-    useWindowDimensions: () => ({ width: 390, height: 844 }),
-}))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/lib/navigation', () => ({ useLocalSearchParams: () => state.params,
     useRouter: () => ({ push: vi.fn(), setParams: state.setParams }), useIsFocused: () => true }))

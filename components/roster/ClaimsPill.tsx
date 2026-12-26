@@ -9,7 +9,6 @@ export function ClaimsPill({ count }: { count: number }) {
         onPress={() => push(count > 0 ? '/players?section=waivers' : '/players?section=players')} />
 }
 
-// Button still takes a React Native style.
 const styles = {
     pill: { minWidth: controlSize.minTouch, minHeight: controlSize.minTouch, borderRadius: radii.full },
 }

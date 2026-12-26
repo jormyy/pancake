@@ -14,7 +14,6 @@ vi.mock('@/lib/shared/season', () => ({ getCurrentSeasonId: async () => 'season'
 
 const state=vi.hoisted(()=>({owner:'a',waiverMode:'rolling',balance:vi.fn(),claim:vi.fn(),success:vi.fn(),report:vi.fn(),back:vi.fn(),player:vi.fn(),members:vi.fn()}))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 1280, height: 900 }) }))
-vi.mock('react-native',()=>({ Image: 'Image',View:'View',Text:'Text',Pressable:'Pressable',TextInput:'TextInput',ScrollView:'ScrollView',Platform:{OS:'web'},StyleSheet:{create:(styles:unknown)=>styles},useWindowDimensions:()=>({width:1280,height:900})}))
 vi.mock('@/components/ui/MaterialIcons', ()=>({default:'Icon'}))
 vi.mock('@/lib/navigation', ()=>({Stack:{Screen:()=>null},useLocalSearchParams:()=>({playerId:'target'}),useRouter:()=>({push:vi.fn()})}))
 vi.mock('@/hooks/use-auth',()=>({useAuth:()=>({user:{id:state.owner}})}))

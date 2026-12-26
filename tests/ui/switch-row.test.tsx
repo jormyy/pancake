@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SwitchRow } from '@/components/ui/SwitchRow'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 afterEach(cleanup)
 
 it('makes the whole row one labelled switch that toggles on press', () => {

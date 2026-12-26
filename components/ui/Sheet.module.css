@@ -33,6 +33,7 @@
 .panelBottom {
     max-height: 88%;
     border-radius: var(--pancake-radius-3xl);
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--pancake-space-lg));
 }
 
 .panelCenter {

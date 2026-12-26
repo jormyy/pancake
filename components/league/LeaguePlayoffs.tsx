@@ -18,7 +18,6 @@ import { colors, layout, spacing } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import styles from './LeaguePlayoffs.module.css'
 
-/** React Native styles for the converted Card and status scroll view, which still take them. */
 const CONTENT = { paddingTop: spacing.md, paddingBottom: spacing.md, width: '100%', alignSelf: 'center' } as const
 const BOARD_CARD = { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden' } as const
 
@@ -125,7 +124,7 @@ export function LeaguePlayoffs({ standings, playoffEntrants }: { standings: Stan
                         onAction={() => setAttempt((value) => value + 1)}
                     />
                 ) : rounds.length === 0 ? (
-                    <ScrollView contentContainerStyle={[CONTENT, { paddingHorizontal: padX }]}>
+                    <ScrollView contentContainerStyle={{ ...CONTENT, paddingInline: padX }}>
                         <Card padding="none" elevated="none" style={BOARD_CARD}>
                             <SectionBand label="Playoffs" />
                             <div className={styles.emptyBody}>
@@ -135,7 +134,7 @@ export function LeaguePlayoffs({ standings, playoffEntrants }: { standings: Stan
                         </Card>
                     </ScrollView>
                 ) : (
-                    <ScrollView contentContainerStyle={[CONTENT, { paddingHorizontal: padX }]}>
+                    <ScrollView contentContainerStyle={{ ...CONTENT, paddingInline: padX }}>
                         <Card padding="none" elevated="none" style={BOARD_CARD}>
                         <SectionBand label="Playoffs" />
                         {projection.kind === 'projected' ? (

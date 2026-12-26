@@ -15,7 +15,6 @@ const mocks = vi.hoisted(() => ({
     focused: true, visible: true, online: true,
 }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => mocks.focused }))
-vi.mock('react-native', () => ({ AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) } }))
 vi.mock('@/lib/league', () => ({
     fetchUserLeagues: mocks.fetchUserLeagues,
     getLineupSlots: mocks.getLineupSlots,

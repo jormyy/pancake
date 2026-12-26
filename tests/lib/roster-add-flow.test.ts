@@ -12,7 +12,6 @@ vi.mock('@/lib/roster', () => ({
     getTaxiExitPlayerIds: state.taxiExits,
 }))
 vi.mock('@/lib/roster-locks', () => ({ getRosterStatusChangeLockMessage: state.lock }))
-vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
 vi.mock('@/lib/shared/season', () => ({ currentSeasonYear: () => 2026 }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => 'account' }))
 vi.mock('@/lib/cache/screen-scope', () => ({ screenScope: () => ({ screen: 'roster', accountId: 'account', leagueId: 'league', memberId: 'member', seasonId: null, params: {} }) }))

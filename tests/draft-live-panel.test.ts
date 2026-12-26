@@ -7,10 +7,6 @@ import { TextField } from '@/components/ui/TextField'
 import { findByLabel, findByTestId, hostParent, textHosts } from './helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
-vi.mock('react-native', () => ({ Image: 'Image',
-    Platform: { OS: 'web' }, View: 'View', Text: 'Text', TextInput: 'TextInput',
-    StyleSheet: { create: (value: unknown) => value },
-}))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/components/TaxiAcquisitionChoice', () => ({ TaxiAcquisitionChoice: 'TaxiAcquisitionChoice' }))
 vi.mock('@/components/Motion', () => ({ MotionPressable: 'MotionPressable' }))

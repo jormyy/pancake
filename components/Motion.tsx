@@ -1,10 +1,8 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type CSSProperties } from 'react'
 import { spacing } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
-import { domStyle } from '@/lib/dom-style'
 import styles from './Motion.module.css'
 
-type NativeStyle = Parameters<typeof domStyle>[0]
 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 
@@ -28,8 +26,7 @@ type MotionViewProps = {
     children: ReactNode
     delay?: number
     preset?: MotionPreset
-    /** A React Native style from a caller that has not converted yet. */
-    style?: NativeStyle
+    style?: CSSProperties
     className?: string
 }
 
@@ -38,7 +35,7 @@ export function MotionView({
     style,
     className,
 }: MotionViewProps) {
-    return <div className={cx(styles.view, className)} style={domStyle(style)}>{children}</div>
+    return <div className={cx(styles.view, className)} style={style}>{children}</div>
 }
 
 type AccessibilityState = { disabled?: boolean; selected?: boolean; checked?: boolean | 'mixed'; expanded?: boolean; busy?: boolean }
@@ -51,8 +48,7 @@ type MotionPressableProps = {
     delayLongPress?: number
     disabled?: boolean
     disabledOpacity?: number
-    /** A React Native style from a caller that has not converted yet. */
-    style?: NativeStyle
+    style?: CSSProperties
     className?: string
     accessibilityRole?: string
     role?: string
@@ -110,7 +106,7 @@ export function MotionPressable({
             aria-busy={accessibilityState?.busy}
             className={cx(styles.pressable, className)}
             // The caller's opacity never wins, as in the Pressable this replaces; pressing dims through CSS.
-            style={{ ...domStyle(style), opacity: disabled ? disabledOpacity : 1 }}
+            style={{ ...style, opacity: disabled ? disabledOpacity : 1 }}
             onPointerDown={onLongPress ? () => {
                 longPressed.current = false
                 cancelLongPress()
@@ -139,7 +135,7 @@ export function LivePulse({
 }: {
     color: string
     size?: number
-    style?: NativeStyle
+    style?: CSSProperties
 }) {
-    return <div className={styles.view} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color, ...domStyle(style) }} />
+    return <div className={styles.view} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color, ...style }} />
 }

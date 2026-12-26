@@ -4,9 +4,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { NoLeagueState } from '@/components/NoLeagueState'
 
 const state = vi.hoisted(() => ({ membershipStatus: 'loading', online: true, loading: true, refresh: vi.fn(), push: vi.fn() }))
-vi.mock('react-native', () => ({
-    Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (styles: unknown) => styles },
-}))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: state.push }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => state }))
 vi.mock('@/components/ui', () => ({ Button: 'Button', LoadingState: 'LoadingState' }))

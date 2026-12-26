@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useLeagues } from '@/hooks/use-leagues'
 import { subscribeToTableChanges } from '@/lib/realtime'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, AppState: { currentState: 'active' } }))
 
 const mocks = vi.hoisted(() => ({
     fetchUserLeagues: vi.fn(),

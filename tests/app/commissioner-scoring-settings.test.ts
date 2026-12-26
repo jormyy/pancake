@@ -14,10 +14,6 @@ const mocks = vi.hoisted(() => ({ controller: vi.fn(), updateScoring: vi.fn() })
 vi.mock('@/components/commissioner/FuturePickYearsSetting', () => ({ FuturePickYearsSetting: () => null }))
 vi.mock('@/components/settings/NotificationAnnouncementComposer', () => ({ NotificationAnnouncementComposer: () => null }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
-vi.mock('react-native', () => ({
-    View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView',
-    useWindowDimensions: () => ({ width: 390, height: 844 }),
-}))
 vi.mock('@/lib/navigation', () => ({ Stack: { Screen: () => null } }))
 vi.mock('@/constants/tokens', () => ({ colors: {}, controlSize: { minTouch: 44 }, spacing: { '5xl': 40 } }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: () => null }))

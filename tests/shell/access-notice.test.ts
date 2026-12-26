@@ -6,7 +6,6 @@ import { LeagueAccessNotice } from '@/components/LeagueAccessNotice'
 const state = vi.hoisted(() => ({ memberships: [{}], membershipError: null as string | null, online: true, refresh: vi.fn() }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => state }))
 vi.mock('@/components/ui', () => ({ ErrorBanner: 'ErrorBanner' }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer
 const render = async () => { await act(async () => { screen = create(React.createElement(LeagueAccessNotice)) }) }

@@ -4,7 +4,6 @@ import { expect, it, vi } from 'vitest'
 import { DraftTimerControl } from '@/components/league/DraftChips'
 import { TextField } from '@/components/ui/TextField'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/lib/draft', () => ({ NOMINATION_ORDER_MODES: [], NOMINATION_ORDER_MODE_LABELS: {}, ROOKIE_TIMER_EXPIRY_BEHAVIORS: [], ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS: {} }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

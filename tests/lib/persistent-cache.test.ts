@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 
 import { dynastyDecisionCacheKey, dynastyDecisionLatestCacheKey } from '@/lib/dynasty-decisions'

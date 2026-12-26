@@ -5,7 +5,6 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { spacing } from '@/constants/tokens'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, StyleSheet: { create: (styles: unknown) => styles } }))
 vi.mock('@/components/ui/Badge', () => ({
     Badge: ({ label, size, style }: { label?: number; size: string; style: unknown }) => React.createElement('i', {
         'data-badge': String(label), 'data-size': size,

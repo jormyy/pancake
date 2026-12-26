@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Input } from '@/components/ui/Input'
 
-vi.mock('react-native', () => ({ Text: 'span', Platform: { OS: 'web' } }))
 afterEach(cleanup)
 
 it('maps React Native text props to the same input attributes react-native-web wrote', () => {

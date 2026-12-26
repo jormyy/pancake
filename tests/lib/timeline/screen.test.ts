@@ -5,10 +5,6 @@ import { TeamTimelineScreen } from '@/components/timeline/TeamTimelineScreen'
 import { timelineMatches, timelineRelativeTime, type TimelineEvent } from '@/lib/timeline'
 import { textHosts } from '../../helpers/host-tree'
 
-vi.mock('react-native', () => ({
-    Platform: { OS: 'web', select: (values: Record<string, unknown>) => values.web ?? values.default },
-    View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', RefreshControl: 'RefreshControl', ActivityIndicator: 'ActivityIndicator',
-}))
 vi.mock('@/components/ui/ScreenFrame', () => ({ ScreenFrame: 'ScreenFrame' }))
 vi.mock('@/components/ui/SegmentedControl', () => ({ SegmentedControl: 'SegmentedControl' }))
 vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))

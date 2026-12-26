@@ -43,9 +43,6 @@ const mocks = vi.hoisted(() => ({
     confirmAction: vi.fn(),
 }))
 
-vi.mock('react-native', () => ({
-    AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) },
-}))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('@/contexts/panel-activity', () => ({ usePanelActivity: () => true }))
 vi.mock('@/lib/supabase', () => ({

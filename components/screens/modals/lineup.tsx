@@ -17,7 +17,6 @@ import { DaySelector } from '@/components/DaySelector'
 
 import { breakpoints, layout, spacing } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
-import { domStyle } from '@/lib/dom-style'
 import styles from './lineup.module.css'
 import { useLeagueContext } from '@/contexts/league-context'
 import { onLifecycle, readsAllowed } from '@/lib/lifecycle'
@@ -47,7 +46,6 @@ import { useGoBack } from '@/components/ui/useGoBack'
 
 const TWO_COLUMN_MIN_WIDTH = 940
 
-/** React Native styles for the status scroll view and SectionBand, which still take them. */
 const SCROLL = { paddingTop: spacing.none, paddingBottom: spacing.lg, gap: spacing.md, width: '100%', maxWidth: layout.lineupMaxWidth, alignSelf: 'center' } as const
 const SCROLL_WIDE = { maxWidth: 2 * layout.lineupMaxWidth }
 const SCROLLER = { flex: 1, minHeight: 0 }
@@ -193,8 +191,8 @@ function LineupFrame({ inline, children }: { inline: boolean; children: ReactNod
 }
 
 function LineupBody({ inline, padX, twoColumn, children }: { inline: boolean; padX: number; twoColumn: boolean; children: ReactNode }) {
-    const contentStyle = [SCROLL, { paddingHorizontal: padX }, twoColumn && SCROLL_WIDE]
-    return inline ? <div className={styles.view} style={domStyle(contentStyle)}>{children}</div> : <ScrollView style={SCROLLER} contentContainerStyle={contentStyle}>{children}</ScrollView>
+    const contentStyle = { ...SCROLL, paddingInline: padX, ...twoColumn ? SCROLL_WIDE : null }
+    return inline ? <div className={styles.view} style={contentStyle}>{children}</div> : <ScrollView style={SCROLLER} contentContainerStyle={contentStyle}>{children}</ScrollView>
 }
 
 export function LineupEditor({ inline = false }: { inline?: boolean }) {

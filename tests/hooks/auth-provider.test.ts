@@ -15,11 +15,6 @@ const mocks = vi.hoisted(() => ({
     storageAvailable: true,
 }))
 
-vi.mock('react-native', () => ({
-    AppState: {
-        addEventListener: vi.fn(() => ({ remove: mocks.removeAppState })),
-    },
-}))
 vi.mock('@/lib/supabase', () => ({
     readStoredAuthState: () => mocks.storageAvailable
         ? inspectFixtureSession(mocks.readStoredSessionSync())

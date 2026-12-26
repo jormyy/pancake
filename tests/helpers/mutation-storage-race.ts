@@ -106,7 +106,7 @@ export function persistentCache(tab: Context) {
         compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 },
     }).outputText
     runInContext(`(function(require,module,exports){${source}\n})`, tab)(
-        (name: string) => name === 'react-native' ? { Platform: { OS: 'web' } } : tab.session,
+        () => tab.session,
         module, module.exports,
     )
     return module.exports

@@ -34,11 +34,6 @@ vi.mock('@/components/player/PlayerRowContent', () => ({ PlayerRowContent: () =>
 vi.mock('@/components/dynasty/NewsRow', () => ({ NewsRow: () => null }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: () => null }))
 vi.mock('@/components/ItemSeparator', () => ({ ItemSeparator: () => null }))
-vi.mock('react-native', () => ({
-    Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View',
-    Platform: { OS: 'web' },
-    StyleSheet: { create: <Value,>(value: Value) => value },
-}))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useIsFocused: () => true }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/New_York' }))

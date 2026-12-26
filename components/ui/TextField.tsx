@@ -1,6 +1,5 @@
 import { forwardRef, type CSSProperties } from 'react'
 import { cx } from '@/lib/cx'
-import { domStyle } from '@/lib/dom-style'
 import styles from './TextField.module.css'
 
 type KeyboardType = 'default' | 'email-address' | 'numeric' | 'number-pad' | 'decimal-pad' | 'phone-pad' | 'url'
@@ -30,8 +29,7 @@ type Props = {
     testID?: string
     'aria-invalid'?: boolean
     className?: string
-    /** A React Native style from a caller that has not converted yet. */
-    style?: Parameters<typeof domStyle>[0]
+    style?: CSSProperties
 }
 
 // react-native-web's keyboardType mapping to input type and inputmode.
@@ -60,7 +58,7 @@ export const TextField = forwardRef<HTMLInputElement, Props>(function TextField(
             dir="auto"
             {...multiline ? { rows: numberOfLines ?? 1 } : inputKind(keyboardType)}
             className={cx(styles.input, placeholderTextColor && styles.placeholder, className)}
-            style={{ ...placeholderStyle, ...domStyle(style) }}
+            style={{ ...placeholderStyle, ...style }}
             value={value}
             onChange={event => onChangeText?.(event.currentTarget.value)}
             onFocus={selectTextOnFocus ? event => event.currentTarget.select() : undefined}

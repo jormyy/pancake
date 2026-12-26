@@ -39,7 +39,6 @@ import { formatLeagueDate } from '@/lib/timezone'
 
 const TWO_COLUMN_MIN = breakpoints.desktop
 
-/** React Native styles for the converted Card and scroller, which still take them. */
 const CARD = { overflow: 'hidden' } as const
 const FILL = { flex: 1, minHeight: 0 }
 
@@ -361,7 +360,7 @@ export default function PlayerDetailScreen() {
                     compact={usableWidth < 600}
                     padX={padX}
                 />
-                <ScrollArea testID="player-detail-scroll" style={FILL} contentClassName={styles.scroll} contentStyle={{ paddingHorizontal: padX }}>
+                <ScrollArea testID="player-detail-scroll" style={FILL} contentClassName={styles.scroll} contentStyle={{ paddingInline: padX }}>
                     <div className={styles.body}>
                         {twoColumn ? (
                             <div className={styles.columns}>

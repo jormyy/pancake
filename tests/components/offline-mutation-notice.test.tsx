@@ -12,7 +12,6 @@ const contextState = vi.hoisted(() => ({
     ],
 }))
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'div', Text: 'span' }))
 
 vi.mock('@/hooks/use-auth', () => ({
     useAuth: () => ({ user: contextState.userId ? { id: contextState.userId } : null }),

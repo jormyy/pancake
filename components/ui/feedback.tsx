@@ -51,7 +51,6 @@ type ComponentIcon = 'info' | 'check-circle' | 'warning' | 'error'
 
 let toastSeq = 1
 
-/** The converted Button still takes a React Native style. */
 const DIALOG_BUTTON = { flex: 1 }
 // Animated.timing's lengths for a toast's fade.
 const TOAST_LEAVE_MS = 140

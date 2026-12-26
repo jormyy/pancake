@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FeedbackProvider, feedbackBridge } from '@/components/ui/feedback'
 
 const motion = vi.hoisted(() => ({ reduced: false }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/components/Motion', () => ({ useReducedMotion: () => motion.reduced }))
 
 beforeEach(() => { vi.useFakeTimers(); motion.reduced = false })

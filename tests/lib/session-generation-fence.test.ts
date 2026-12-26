@@ -10,10 +10,6 @@ const net = vi.hoisted(() => ({
     rows: {} as Record<string, unknown[]>,
 }))
 
-vi.mock('react-native', () => ({
-    Platform: { OS: 'ios' },
-    AppState: { currentState: 'active', addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
-}))
 vi.mock('@/lib/supabase', async () => {
     const { createClient } = await import('@supabase/supabase-js')
     const { fenceDataRequests } = await import('@/lib/session-fetch')

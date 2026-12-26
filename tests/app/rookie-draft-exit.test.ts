@@ -21,12 +21,6 @@ const mocks = vi.hoisted(() => ({
     picks: [] as unknown[], status: null as string | null, activeTab: 'prospects',
 }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 393, height: 852 }) }))
-vi.mock('react-native', () => ({ Image: 'Image',
-    Platform: { OS: 'web' }, View: 'View', Text: 'Text', TextInput: 'TextInput',
-    Modal: 'Modal', ScrollView: 'ScrollView', KeyboardAvoidingView: 'KeyboardAvoidingView',
-    useWindowDimensions: () => ({ width: 393, height: 852 }), StyleSheet: { create: (value: unknown) => value },
-}))
-vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }))
 vi.mock('@/components/ui/VirtualList', () => ({ VirtualList: 'VirtualList' }))
 vi.mock('@/lib/navigation', () => ({ Redirect: 'Redirect', useLocalSearchParams: () => ({ draftId: 'draft' }), useRouter: () => ({ replace: mocks.replace, dismissTo: mocks.dismissTo }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({

@@ -17,7 +17,6 @@ const MORE_ITEMS: readonly { key: LeagueSection; label: string; icon: IconName }
     { key: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
-/** The Card's React Native style; Card still takes one. */
 const CARD = { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden', marginTop: spacing.md } as const
 
 export function LeagueMoreCard({ onSelect, activeTab }: {

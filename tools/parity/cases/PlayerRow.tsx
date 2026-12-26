@@ -1,4 +1,4 @@
-import { View } from 'react-native'
+import { View } from '../layout'
 import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
 import { loadBefore, type ParitySuite } from '../gallery'
 

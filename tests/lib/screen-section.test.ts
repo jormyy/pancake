@@ -1,8 +1,7 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, expect, it } from 'vitest'
 import { readScreenSection, saveScreenSection } from '@/lib/screen-section'
 import { clearPersistentCaches } from '@/lib/persistent-cache'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
 beforeEach(() => clearPersistentCaches())
 it.each([['players', 'waivers'], ['trades', 'block'], ['trades', 'history']])('restores the last %s section within its own account and membership', (screen, section) => {
     saveScreenSection('account', 'member', screen, section)

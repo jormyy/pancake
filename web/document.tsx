@@ -210,6 +210,8 @@ const POINTER_FOCUS_SCRIPT = `
 const FOCUS_CSS = 'input:focus,textarea:focus{outline:none;}html[data-pointer] :focus{outline:none;}'
 const SHELL_GEOMETRY_CSS = `.pbs-side .pbs-league{height:68px;flex-shrink:0}.pbs-side .pbs-league-name{font-family:${fontFamily.displayMedium};line-height:${typeScale.body.lineHeight}px}.pbs-side .pbs-league-meta{line-height:${typeScale.small.lineHeight}px}.pbs-brand-title{font-family:${fontFamily.display}}`
 const SCROLL_VIEW_RESET_CSS = '#root,body,html{height:100%}body{overflow:hidden}#root{display:flex}'
+// The page reset react-native-web injected, which the app's layout was drawn against.
+const PAGE_RESET_CSS = 'body{margin:0}button::-moz-focus-inner,input::-moz-focus-inner{border:0;padding:0}html{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}input::-webkit-search-cancel-button,input::-webkit-search-decoration,input::-webkit-search-results-button,input::-webkit-search-results-decoration{display:none}'
 
 const SUPABASE_ORIGIN = process.env.EXPO_PUBLIC_SUPABASE_URL
     ? new URL(process.env.EXPO_PUBLIC_SUPABASE_URL).origin
@@ -269,6 +271,7 @@ export function Document({ pathname, assets }: { pathname: string; assets: Docum
                 <link rel="alternate" type="text/markdown" title="Pancake public league data" href={PUBLIC_PAGES} />
 
                 <style id="expo-reset" dangerouslySetInnerHTML={{ __html: SCROLL_VIEW_RESET_CSS }} />
+                <style id="page-reset" dangerouslySetInnerHTML={{ __html: PAGE_RESET_CSS }} />
                 {assets.stylesheets.map(href => <link key={href} rel="stylesheet" href={href} />)}
                 {assets.modulePreloads.map(href => <link key={href} rel="modulepreload" href={href} crossOrigin="" />)}
                 <script type="module" crossOrigin="" src={assets.script} />

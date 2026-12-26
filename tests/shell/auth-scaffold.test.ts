@@ -6,15 +6,6 @@ import { AuthScaffold } from '@/components/auth/AuthScaffold'
 const viewport = vi.hoisted(() => ({ width: 0 }))
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: viewport.width, height: 900 }) }))
-vi.mock('react-native', () => ({
-    Platform: { OS: 'web' },
-    KeyboardAvoidingView: 'keyboard-view',
-    ScrollView: 'scroll-view',
-    Text: 'text',
-    View: 'view',
-    StyleSheet: { create: (value: unknown) => value },
-    useWindowDimensions: () => ({ width: viewport.width, height: 900 }),
-}))
 vi.mock('@/components/auth/AuthHero', () => ({ AuthHero: 'auth-hero' }))
 vi.mock('@/components/auth/AuthBrandMark', () => ({ AuthBrandMark: 'auth-brand' }))
 

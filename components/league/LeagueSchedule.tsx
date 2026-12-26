@@ -14,10 +14,9 @@ import styles from './LeagueSchedule.module.css'
 import { formatPoints } from '@/lib/format-points'
 import type { LeagueScheduleRow } from '@/lib/cache/view-types'
 
-/** React Native styles for the converted Card, ListHeader and status scroll view, which still take them. */
 const CONTENT = { paddingTop: spacing.md, paddingBottom: spacing.md }
 const CARD = { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden' } as const
-const HEADER = { paddingHorizontal: spacing.lg }
+const HEADER = { paddingInline: spacing.lg }
 
 const OUTCOME: Partial<Record<LeagueScheduleRow['status'], string>> = { win: 'W', loss: 'L', tie: 'T', live: 'Live' }
 const STATUS: Partial<Record<LeagueScheduleRow['status'], string>> = { skipped: 'Skipped', playoffs: 'Playoffs', pending: 'Pending', upcoming: 'Upcoming' }
@@ -37,7 +36,7 @@ export function LeagueSchedule({ rows, onOpenMatchup }: { rows: LeagueScheduleRo
     }, [hasRows])
     if (!rows.length) {
         return (
-            <ScreenStatusScrollView contentContainerStyle={[CONTENT, { paddingHorizontal: padX }]}>
+            <ScreenStatusScrollView contentContainerStyle={{ ...CONTENT, paddingInline: padX }}>
                 <Card padding="none" elevated="none" style={CARD}>
                     <SectionBand label="Schedule" />
                     <EmptyState message="No schedule yet." description="Your matchups appear when the season schedule is ready." fullScreen={false} />
@@ -46,7 +45,7 @@ export function LeagueSchedule({ rows, onOpenMatchup }: { rows: LeagueScheduleRo
         )
     }
     return (
-        <ScreenStatusScrollView contentContainerStyle={[CONTENT, { paddingHorizontal: padX }]}>
+        <ScreenStatusScrollView contentContainerStyle={{ ...CONTENT, paddingInline: padX }}>
             <Card padding="none" elevated="none" style={CARD}>
             <SectionBand label="Schedule" />
             <ListHeader style={HEADER}>

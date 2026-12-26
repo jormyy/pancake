@@ -1,9 +1,7 @@
-import { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useRef, type ComponentType, type ReactElement, type ReactNode, type TouchEventHandler, type UIEvent } from 'react'
+import { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useRef, type ComponentType, type ReactElement, type ReactNode, type TouchEventHandler, type UIEvent, type CSSProperties } from 'react'
 import { cx } from '@/lib/cx'
-import { domStyle } from '@/lib/dom-style'
 import styles from './VirtualList.module.css'
 
-type NativeStyle = Parameters<typeof domStyle>[0]
 
 /** The event shapes FlashList passed, so scroll restoration and callers read them unchanged. */
 export type ListScrollEvent = { nativeEvent: { contentOffset: { x: number; y: number }; layoutMeasurement: { width: number; height: number }; contentSize: { width: number; height: number } } }
@@ -43,9 +41,8 @@ type Props<T> = {
     extraData?: unknown
     className?: string
     contentClassName?: string
-    /** React Native styles from callers that have not converted yet. */
-    style?: NativeStyle
-    contentContainerStyle?: NativeStyle
+    style?: CSSProperties
+    contentContainerStyle?: CSSProperties
     testID?: string
 }
 
@@ -149,9 +146,9 @@ function VirtualListInner<T>({
             </Fragment>
         ))
     return (
-        <div ref={scroller} className={cx(styles.scroller, className)} style={domStyle(style)} onScroll={handleScroll} data-testid={testID}
+        <div ref={scroller} className={cx(styles.scroller, className)} style={style} onScroll={handleScroll} data-testid={testID}
             onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel}>
-            <div ref={content} className={cx(styles.content, contentClassName)} style={domStyle(contentContainerStyle)}>
+            <div ref={content} className={cx(styles.content, contentClassName)} style={contentContainerStyle}>
                 {renderSlot(ListHeaderComponent)}
                 {data.length === 0 ? renderSlot(ListEmptyComponent) : rows}
                 {renderSlot(ListFooterComponent)}

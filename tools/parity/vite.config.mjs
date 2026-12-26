@@ -5,7 +5,6 @@ import { defineConfig } from 'vite'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const before = path.join(root, 'tools/parity/base')
-const extensions = ['.web.tsx', '.web.ts', '.tsx', '.ts', '.web.js', '.js', '.mjs', '.json']
 const sourceExtensions = ['.tsx', '.ts', '.module.css', '.css', '']
 
 /** Inside base/, imports prefer the base version of a file when one was materialized, else the checkout's. */
@@ -38,18 +37,14 @@ export default defineConfig({
     // Shared modules read process.env like the app build. The gallery makes no requests, so placeholders do.
     define: {
         __DEV__: 'true',
-        global: 'globalThis',
         'process.env.NODE_ENV': '"development"',
         'process.env.EXPO_PUBLIC_SUPABASE_URL': '"http://127.0.0.1:9"',
         'process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY': '"parity"',
         'process.env.EXPO_PUBLIC_API_URL': '"http://127.0.0.1:9/functions/v1/api"',
         'process.env': '{}',
     },
-    optimizeDeps: { rolldownOptions: { resolve: { extensions }, transform: { define: { global: 'globalThis' } } } },
     resolve: {
-        extensions,
         alias: [
-            { find: /^react-native$/, replacement: 'react-native-web' },
             { find: /^@\/hooks\/use-league-timezone$/, replacement: `${root}/tools/parity/stubs/use-league-timezone.ts` },
             { find: /^@\/contexts\/league-context$/, replacement: `${root}/tools/parity/stubs/league-context.ts` },
             { find: /^@\/hooks\/use-auth$/, replacement: `${root}/tools/parity/stubs/use-auth.ts` },

@@ -4,7 +4,6 @@ import React, { createRef } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { VirtualList, type VirtualListRef } from '@/components/ui/VirtualList'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, StyleSheet: { create: (styles: unknown) => styles } }))
 afterEach(cleanup)
 
 const rows = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `r${index}`, label: `Row ${index}` }))

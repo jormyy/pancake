@@ -4,7 +4,6 @@ import React from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { EmptyState, StatusEmptyState } from '@/components/EmptyState'
 
-vi.mock('react-native', () => ({ Text: 'span', Platform: { OS: 'web' } }))
 vi.mock('@/components/ui', () => ({
     Button: ({ title, onPress }: { title: string; onPress: () => void }) => React.createElement('button', { type: 'button', onClick: onPress }, title),
 }))

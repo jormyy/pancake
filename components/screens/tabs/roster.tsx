@@ -85,9 +85,17 @@ const TABLE_COLUMNS = {
     '--roster-table-player-min-width': `${TABLE_PLAYER_MIN_W}px`,
     '--roster-table-actions-width': `${TABLE_ACTIONS_W}px`,
 } as CSSProperties
-/** React Native styles for the converted ListHeader and StatCell, which still take them. StatCell's inline style keeps the table cell's type over its highlight. */
-const TABLE_HEADER = { paddingHorizontal: spacing.lg }
-const TABLE_STAT = { ...textStyles.tableCell, width: table.statColWidth, flexShrink: 0, textAlign: 'right' } as const
+/** StatCell's inline style keeps the table cell's type over its highlight. */
+const TABLE_HEADER = { paddingInline: spacing.lg }
+const TABLE_STAT = {
+    fontSize: textStyles.tableCell.fontSize,
+    lineHeight: `${textStyles.tableCell.lineHeight}px`,
+    fontVariant: 'tabular-nums',
+    color: textStyles.tableCell.color,
+    width: table.statColWidth,
+    flexShrink: 0,
+    textAlign: 'right',
+} as const
 
 const EMPTY_ROSTER: RosterPlayer[] = []
 const EMPTY_PICKS: TradePickItem[] = []
@@ -921,7 +929,7 @@ export default function RosterScreen() {
                             onLayout={scrollRestoration.onLayout}
                             onContentSizeChange={scrollRestoration.onContentSizeChange}
                             contentClassName={styles.listContent}
-                            contentStyle={{ paddingHorizontal: twoPane ? spacing.none : padX }}
+                            contentStyle={{ paddingInline: twoPane ? spacing.none : padX }}
                         >
                             {roster.length === 0 ? (
                                 <EmptyState
