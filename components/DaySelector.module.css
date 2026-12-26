@@ -1,0 +1,77 @@
+.content {
+    composes: view from './ui/base.module.css';
+    flex-direction: row;
+    justify-content: center;
+    padding: var(--pancake-day-selector-standard-padding-vertical) var(--pancake-day-selector-standard-padding-horizontal);
+    gap: var(--pancake-day-selector-standard-gap);
+}
+
+.contentCompact {
+    composes: content;
+    padding: var(--pancake-day-selector-compact-padding-vertical) var(--pancake-day-selector-compact-padding-horizontal);
+    gap: var(--pancake-day-selector-compact-gap);
+}
+
+/* MotionPressable keeps its own opacity, so a day without games is drawn by its faint text, as in production. */
+.cell {
+    width: var(--pancake-day-selector-target);
+    min-height: var(--pancake-day-selector-target);
+    align-items: center;
+    justify-content: center;
+    padding-top: var(--pancake-space-sm);
+    padding-bottom: var(--pancake-space-sm);
+    border-radius: var(--pancake-radius-lg);
+    gap: var(--pancake-space-xxs);
+}
+
+.cellCompact { flex: 1; min-width: 0; min-height: var(--pancake-touch); padding-top: var(--pancake-space-xxs); padding-bottom: var(--pancake-space-xxs); gap: 0; border-radius: var(--pancake-radius-lg); }
+.cellSelected { background-color: var(--pancake-primary); }
+.cellToday { background-color: var(--pancake-primary-light); }
+
+.label {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-muted);
+}
+
+.labelCompact { font-size: var(--pancake-type-micro-size); line-height: var(--pancake-type-micro-line); }
+.labelSelected { color: var(--pancake-text-white); }
+.labelFaint { color: var(--pancake-text-faint); }
+
+.num {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-type-title-size);
+    line-height: var(--pancake-type-title-line);
+    font-weight: var(--pancake-weight-extrabold);
+    color: var(--pancake-text-primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.numCompact { font-size: var(--pancake-type-body-size); line-height: var(--pancake-type-body-line); }
+.numSelected { color: var(--pancake-text-white); }
+.numFaint { color: var(--pancake-text-faint); }
+
+.dot {
+    composes: view from './ui/base.module.css';
+    width: var(--pancake-day-selector-dot-size);
+    height: var(--pancake-day-selector-dot-size);
+    border-radius: var(--pancake-day-selector-dot-radius);
+    background-color: var(--pancake-primary);
+    margin-top: var(--pancake-day-selector-indicator-offset);
+}
+
+.dotSelected { background-color: var(--pancake-tint-selected-indicator-strong); }
+
+.dash {
+    composes: view from './ui/base.module.css';
+    width: var(--pancake-space-lg);
+    height: var(--pancake-space-xxs);
+    border-radius: var(--pancake-day-selector-dash-radius);
+    background-color: var(--pancake-border);
+    margin-top: var(--pancake-space-xxs);
+}
+
+.dashSelected { background-color: var(--pancake-tint-selected-indicator-muted); }
+.indicatorSpacer { composes: view from './ui/base.module.css'; height: var(--pancake-day-selector-dot-size); margin-top: var(--pancake-day-selector-indicator-offset); }

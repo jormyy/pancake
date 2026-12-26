@@ -1,5 +1,4 @@
 import { useMemo, type ReactNode } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { MatchupColumnHeader, MatchupRow, type MatchupGame } from '@/components/MatchupRow'
@@ -9,15 +8,16 @@ import type { StatColumn } from '@/lib/score-breakdown'
 import { formatPoints } from '@/lib/format'
 import { matchupDailyTotal } from '@/lib/matchup-daily-total'
 import { compactPlayerTextWidth } from '@/lib/matchup-row-layout'
-import { borderWidth, colors, fontWeight, radii, spacing, srOnly, textStyles, typeScale } from '@/constants/tokens'
+import { colors } from '@/constants/tokens'
+import styles from './MatchupLineupView.module.css'
 
 type DetailsRow = { myPlayer: LineupPlayer | null; oppPlayer: LineupPlayer | null; slotType: string }
 
 function LineupHeading() {
     return (
-        <Text style={srOnly} role="heading" aria-level={2} accessibilityRole="header">
+        <span className={styles.srOnly} role="heading" aria-level={2}>
             Lineup
-        </Text>
+        </span>
     )
 }
 
@@ -139,21 +139,21 @@ export function MatchupLineupView({
     )
 
     return (
-        <View style={styles.lineupContainer}>
+        <div className={styles.lineupContainer}>
             <LineupHeading />
             {daySelector}
 
-            <View style={styles.lineupRowsContent}>
+            <div className={styles.lineupRowsContent}>
                 {sections.map((section) => (
-                    <View key={section.key} style={styles.lineupSection}>
+                    <div key={section.key} className={styles.lineupSection}>
 
                         <SectionBand label={section.label}
                             variant="matchup"
                             labelStyle={{ color: section.color }}
-                            detail={section.used !== null && !hideSlotCounts ? <Text style={styles.lineupSectionCount}>{section.used}</Text> : undefined}
+                            detail={section.used !== null && !hideSlotCounts ? <span className={styles.lineupSectionCount}>{section.used}</span> : undefined}
                         />
                         {section.key === 'starters' && noStarters ? (
-                            <Text style={styles.noStarters} accessibilityLabel="No lineups set this day">No lineups set this day</Text>
+                            <span className={styles.noStarters} aria-label="No lineups set this day">No lineups set this day</span>
                         ) : (
                             <>
                                 {statColumns ? <MatchupColumnHeader columns={statColumns} /> : null}
@@ -185,67 +185,20 @@ export function MatchupLineupView({
                             </>
                         )}
                         {section.key === 'starters' ? (
-                            <View testID="matchup-daily-total" style={styles.dailyTotal}>
-                                <Text testID="matchup-daily-total-left" style={styles.dailyTotalScore} numberOfLines={1}>
+                            <div data-testid="matchup-daily-total" className={styles.dailyTotal}>
+                                <span data-testid="matchup-daily-total-left" className={styles.dailyTotalScore}>
                                     {formatPoints(matchupDailyTotal(myLineup.starters, liveStats, scoringSettings) ?? 0)}
-                                </Text>
-                                <Text style={styles.dailyTotalLabel} numberOfLines={1}>Daily Total</Text>
-                                <Text testID="matchup-daily-total-right" style={styles.dailyTotalScore} numberOfLines={1}>
+                                </span>
+                                <span className={styles.dailyTotalLabel}>Daily Total</span>
+                                <span data-testid="matchup-daily-total-right" className={styles.dailyTotalScore}>
                                     {formatPoints(matchupDailyTotal(oppLineup.starters, liveStats, scoringSettings) ?? 0)}
-                                </Text>
-                            </View>
+                                </span>
+                            </div>
                         ) : null}
-                    </View>
+                    </div>
                 ))}
-                {footer ? <View style={styles.lineupFooter}>{footer}</View> : null}
-            </View>
-        </View>
+                {footer ? <div className={styles.lineupFooter}>{footer}</div> : null}
+            </div>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    lineupContainer: { width: '100%' },
-    lineupRowsContent: { paddingTop: spacing.xxs, paddingBottom: spacing.md },
-    lineupSection: {
-        borderRadius: radii.xl,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.bgCard,
-        overflow: 'hidden' as const,
-        marginBottom: spacing.md,
-    },
-    lineupSectionCount: {
-        ...typeScale.caption,
-        fontWeight: fontWeight.extrabold,
-        color: colors.textMuted,
-    },
-    dailyTotal: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.lg,
-        backgroundColor: colors.bgSubtle,
-        borderTopColor: colors.separator,
-        borderTopWidth: borderWidth.thin,
-        borderBottomColor: colors.separator,
-        borderBottomWidth: borderWidth.thin,
-    },
-    dailyTotalScore: {
-        ...textStyles.compactScore,
-        flex: 1,
-        minWidth: 0,
-        textAlign: 'center',
-        color: colors.textPrimary,
-    },
-    dailyTotalLabel: {
-        ...textStyles.rowTitle,
-        color: colors.textSecondary,
-        flexShrink: 0,
-        marginHorizontal: spacing.md,
-    },
-    lineupFooter: {
-        gap: spacing.md,
-        paddingTop: spacing.xs,
-        paddingBottom: spacing.lg,
-    },
-    noStarters: { ...textStyles.meta, padding: spacing.lg },
-})

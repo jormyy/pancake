@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { ScrollView, View } from 'react-native'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -15,13 +14,15 @@ import { MatchupPlayerSheet } from '@/components/player/MatchupPlayerSheet'
 import { statLineupWidth } from '@/components/MatchupRow'
 import { ErrorBanner, Page, PageHeader, usePageMetrics } from '@/components/ui'
 import { DeferredContent } from '@/components/ui/DeferredContent'
+import { ScrollArea } from '@/components/ui/ScrollArea'
 import { useGoBack } from '@/components/ui/useGoBack'
-import { breakpoints, layout, spacing } from '@/constants/tokens'
+import { breakpoints, layout } from '@/constants/tokens'
 import { getGameDisplayState } from '@/lib/home-surface'
 import { lineupStatColumns } from '@/lib/score-breakdown'
 import type { LineupPlayer } from '@/lib/lineup'
 import { adjacentMatchupId } from '@/lib/matchup-navigation'
 import { rosterLimits } from '@/lib/roster-capacity'
+import styles from './matchup.module.css'
 
 type Details = { myPlayer: LineupPlayer | null; oppPlayer: LineupPlayer | null; slotType: string }
 
@@ -51,8 +52,8 @@ export default function OtherMatchupScreen() {
     return (
         <Page title="Matchup" width="full">
             <PageHeader title="Matchup" showTitle onBack={back} />
-            <ScrollView testID="other-matchup-page" style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: padX, paddingBottom: spacing.xl }}>
-                <View style={{ width: '100%', alignSelf: 'center', maxWidth: showColumns ? layout.statLineupMaxWidth : layout.lineupMaxWidth }}>
+            <ScrollArea testID="other-matchup-page" className={styles.scroll} contentClassName={styles.content} contentStyle={{ paddingHorizontal: padX }}>
+                <div className={styles.column} style={{ maxWidth: showColumns ? layout.statLineupMaxWidth : layout.lineupMaxWidth }}>
                     {data.error ? <ErrorBanner message={data.error} onRetry={data.refresh} /> : null}
                     {!matchupId ? <ErrorBanner message="Choose a matchup from Home." onRetry={back} /> : null}
                     <DeferredContent ready={Boolean(data.error) || data.emptyConfirmed || Boolean(matchup && myLineup && oppLineup)}>
@@ -75,8 +76,8 @@ export default function OtherMatchupScreen() {
                         </> : null}
                     </DeferredContent>
                     <OtherMatchups currentMatchupId={matchup?.id ?? matchupId} matchups={data.leagueMatchups} onOpen={openMatchup} />
-                </View>
-            </ScrollView>
+                </div>
+            </ScrollArea>
             <ScoreBreakdownSheet visible={details !== null} onClose={() => setDetails(null)} slotType={details?.slotType ?? ''}
                 mine={{ player: details?.myPlayer ?? null, stats: details?.myPlayer ? liveSnapshot.liveStats.get(details.myPlayer.playerId) : undefined }}
                 theirs={{ player: details?.oppPlayer ?? null, stats: details?.oppPlayer ? liveSnapshot.liveStats.get(details.oppPlayer.playerId) : undefined }} settings={settings} />

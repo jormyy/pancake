@@ -4,8 +4,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { ScoreBreakdownSheet } from '@/components/ScoreBreakdownSheet'
 import type { LineupPlayer } from '@/lib/lineup'
 import type { LiveStatLine } from '@/lib/games'
+import { findAllByLabel, findByTestId, textHosts } from '@/tests/helpers/host-tree'
 
-vi.mock('react-native', () => ({ View: 'View', Text: 'Text', Platform: { OS: 'web' }, StyleSheet: { create: (styles: unknown) => styles } }))
+vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
@@ -23,20 +24,20 @@ const zeroStats: LiveStatLine = {
     doubleDouble: false, tripleDouble: false, minutesPlayed: 1, didNotPlay: false,
 }
 const props = { visible: true, onClose: vi.fn(), slotType: 'PG', settings: { points: 1, rebounds: 1.2 }, mine: { player }, theirs: { player } }
-const texts = () => screen.root.findAllByType('Text' as React.ElementType).map(node => node.props.children)
+const texts = () => textHosts(screen.root).map(node => node.props.children)
 
 it('shows compact scoring rules until either player has stats, including a zero score', async () => {
     await act(async () => { screen = create(React.createElement(ScoreBreakdownSheet, props)) })
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Scoring rules' })).toHaveLength(1)
+    expect(findAllByLabel(screen.root, 'Scoring rules')).toHaveLength(1)
     expect(texts()).toEqual(expect.arrayContaining(['Points', '+1 each', 'Rebounds', '+1.2 each']))
     expect(texts()).not.toContain('Stat')
     expect(texts()).not.toContain('FP')
     expect(texts()).not.toContain('–')
     await act(async () => screen.update(React.createElement(ScoreBreakdownSheet, { ...props, mine: { player, stats: zeroStats } })))
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Scoring rules' })).toHaveLength(0)
+    expect(findAllByLabel(screen.root, 'Scoring rules')).toHaveLength(0)
     expect(texts()).toContain('Stat')
     expect(texts()).toContain('FP')
-    expect(screen.root.findByProps({ testID: 'score-breakdown-total' }).props.children).toBe('0')
+    expect(findByTestId(screen.root, 'score-breakdown-total').props.children).toBe('0')
     expect(texts()).toContain(0)
     expect(texts()).toContain('0')
 })

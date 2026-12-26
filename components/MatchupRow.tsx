@@ -1,11 +1,12 @@
 import { useFittedText } from '@/components/ui/useFittedText'
 import { memo, type ReactNode } from 'react'
-import { View, Text, StyleSheet, Platform } from 'react-native'
 import { LineupPlayer } from '@/lib/lineup'
 import { LiveStatLine } from '@/lib/games'
 import { computeLiveFantasyPoints } from '@/lib/scoring'
 import { slotColor } from '@/constants/positions'
-import { alpha, borderWidth, colors, componentTokens, controlSize, fontFamily, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { alpha, colors, componentTokens, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './MatchupRow.module.css'
 import { PosTag } from '@/components/PosTag'
 import { TeamLogo } from '@/components/TeamLogo'
 import { InjuryTag, injuryTagKind } from '@/components/InjuryTag'
@@ -26,10 +27,6 @@ const FPTS_W = componentTokens.matchupRow.pointsWidth
 const STAT_COL_W = componentTokens.matchupRow.statWidth
 const STAT_COL_WIDE_W = componentTokens.matchupRow.wideStatWidth
 const NAME_MIN_W = componentTokens.matchupRow.nameMinWidth
-const COMPACT_SCORE_TARGET_W = componentTokens.matchupRow.compactScoreTargetWidth
-const COMPACT_SCORE_W = componentTokens.matchupRow.compactScoreWidth
-const COMPACT_SCORE_HIT_INSET = componentTokens.matchupRow.compactScoreHitInset
-const COMPACT_SCORE_TEXT_INSET = componentTokens.matchupRow.compactScoreTextInset
 const STABLE_PLACEHOLDER = '—'
 
 export function sameLiveStatLine(a: LiveStatLine | undefined, b: LiveStatLine | undefined): boolean {
@@ -56,8 +53,8 @@ function emptySlotLabel(slotType: string): string {
     return 'No starter'
 }
 
-function stopSlotLabelTap(event: { stopPropagation?: () => void }) {
-    event.stopPropagation?.()
+function stopSlotLabelTap(event: { stopPropagation: () => void }) {
+    event.stopPropagation()
 }
 
 function matchupParts(team: string | null | undefined, matchup: MatchupGame | undefined, timezone?: string) {
@@ -88,7 +85,6 @@ function matchupLine(parts: ReturnType<typeof matchupParts>): string {
 const GAME_LOGO_SIZE = 14
 const COMPACT_GAME_LOGO_SIZE = componentTokens.matchupRow.compactGameLogo
 
-const NAME_LINE_HEIGHT = textStyles.rowTitle.lineHeight
 const AVATAR_FRAME = MATCHUP_AVATAR_FRAME
 const INJURY_BADGE_WIDTH = 22
 const FALLBACK_COMPACT_VIEWPORT = 375
@@ -97,8 +93,8 @@ function LineupAvatar({ player }: { player: LineupPlayer }) {
     const frame = AVATAR_FRAME
     const size = frame - 2
     return (
-        <View style={styles.avatarSlot}>
-            <View testID="matchup-player-avatar" style={[styles.lineupAvatarFrame, { width: frame, height: frame, borderRadius: frame / 2 }]}>
+        <div className={styles.avatarSlot}>
+            <div data-testid="matchup-player-avatar" className={styles.lineupAvatarFrame} style={{ width: frame, height: frame, borderRadius: frame / 2 }}>
                 <Avatar
                     name={player.displayName}
                     uri={playerHeadshotUrl(player.nbaId && /^\d+$/.test(player.nbaId) ? player.nbaId : null) ?? undefined}
@@ -106,9 +102,9 @@ function LineupAvatar({ player }: { player: LineupPlayer }) {
                     textColor={colors.textSecondary}
                     size={size}
                 />
-            </View>
+            </div>
             <InjuryTag status={player.injuryStatus} avatarSize={frame} />
-        </View>
+        </div>
     )
 }
 
@@ -120,9 +116,9 @@ function specificPositions(positions: string[] | null | undefined): string[] {
 
 function LiveTag() {
     return (
-        <View style={styles.liveBadgeRow} accessibilityLabel="Live">
-            <Text style={styles.lockedBadge}>LIVE</Text>
-        </View>
+        <div className={styles.liveBadgeRow} aria-label="Live">
+            <span className={styles.lockedBadge}>LIVE</span>
+        </div>
     )
 }
 
@@ -147,8 +143,8 @@ function FantasyScore({
     const projected = value == null && projection != null
     const displayValue = value != null ? formatPoints(value) : projected ? formatAvgPoints(projection) : '-'
     return (
-        <Text
-            style={[
+        <span
+            className={cx(
                 styles.fptsNum,
                 compact && styles.fptsNumCompact,
                 dense && styles.fptsNumDense,
@@ -159,63 +155,50 @@ function FantasyScore({
                 projected && styles.fptsProjected,
                 value != null && isLive && styles.fptsLive,
                 value != null && isFinal && styles.fptsFinal,
-            ]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.72}
-            ellipsizeMode="clip"
+            )}
         >
             {displayValue}
-        </Text>
+        </span>
     )
 }
 
 function StatCells({ columns, stats, isLive }: { columns: StatColumn[]; stats?: LiveStatLine; isLive: boolean }) {
     const played = stats != null && !stats.didNotPlay
     return (
-        <View style={styles.statCells}>
+        <div className={styles.statCells}>
             {columns.map((column) => (
-                <Text
-                    key={column.key}
-                    style={[
-                        styles.statCell,
-                        { width: column.wide ? STAT_COL_WIDE_W : STAT_COL_W },
-                        !played && styles.statCellEmpty,
-                        played && isLive && styles.statCellLive,
-                    ]}
-                    numberOfLines={1}
-                >
+                <span key={column.key} className={cx(styles.statCell, column.wide && styles.statWide, !played && styles.statCellEmpty, played && isLive && styles.statCellLive)}>
                     {played ? column.value(stats) : '–'}
-                </Text>
+                </span>
             ))}
-        </View>
+        </div>
     )
 }
 
 export function MatchupColumnHeader({ columns }: { columns: StatColumn[] }) {
     const labels = (
-        <View style={styles.statCells}>
+        <div className={styles.statCells}>
             {columns.map((column) => (
-                <Text key={column.key} style={[styles.columnLabel, { width: column.wide ? STAT_COL_WIDE_W : STAT_COL_W }]}>
+                <span key={column.key} className={cx(styles.columnLabel, column.wide && styles.statWide)}>
                     {column.label}
-                </Text>
+                </span>
             ))}
-        </View>
+        </div>
     )
     return (
-        <View style={[styles.matchupRow, styles.columnHeader]} aria-hidden>
-            <View style={styles.rowSideLeft}>
-                <View style={styles.playerBlockSpacer} />
+        <div className={cx(styles.matchupRow, styles.columnHeader)} aria-hidden>
+            <div className={styles.rowSideLeft}>
+                <div className={styles.playerBlockSpacer} />
                 {labels}
-                <Text style={[styles.columnLabel, styles.columnLabelFpts, styles.columnLabelLeft]}>FP</Text>
-            </View>
-            <View style={{ width: SLOT_W }} />
-            <View style={styles.rowSideRight}>
-                <Text style={[styles.columnLabel, styles.columnLabelFpts]}>FP</Text>
+                <span className={cx(styles.columnLabel, styles.columnLabelFpts, styles.columnLabelLeft)}>FP</span>
+            </div>
+            <div className={styles.slotSpacer} />
+            <div className={styles.rowSideRight}>
+                <span className={cx(styles.columnLabel, styles.columnLabelFpts)}>FP</span>
                 {labels}
-                <View style={styles.playerBlockSpacer} />
-            </View>
-        </View>
+                <div className={styles.playerBlockSpacer} />
+            </div>
+        </div>
     )
 }
 
@@ -284,11 +267,11 @@ function PlayerSide({
 
         block = (
             <>
-                <View style={[styles.nameRow, compact && styles.nameRowCompact, { justifyContent: align }]}>
-                    <Text style={placeholderOnly ? styles.sideMeta : styles.emptySlotText} numberOfLines={1} ellipsizeMode="clip">
+                <div className={cx(styles.nameRow, compact && styles.nameRowCompact)} style={{ justifyContent: align }}>
+                    <span className={placeholderOnly ? styles.sideMetaClip : styles.emptySlotText}>
                         {placeholderOnly ? STABLE_PLACEHOLDER : compact ? 'Empty' : emptySlotLabel(slotType)}
-                    </Text>
-                </View>
+                    </span>
+                </div>
             </>
         )
     } else {
@@ -296,75 +279,70 @@ function PlayerSide({
         const injury = player.injuryStatus ?? null
 
         const sittingOut = !playedToday && injury?.toLowerCase() === 'out'
-        const gameJoinerStyle = [styles.sideMeta, matchup && styles.gameText, playedToday && !compact && styles.detailTextStats, isLive && styles.statLineLive]
+        const gameJoinerClass = cx(styles.sideMeta, matchup && styles.gameText, playedToday && !compact && styles.detailTextStats, isLive && styles.statLineLive, styles.gameFixed)
         const badge = <InjuryBadge key="injury" status={injury} />
         const name = (
-            <Text
+            <span
                 key="name"
                 ref={nameRef}
-                adjustsFontSizeToFit={!compact}
-                testID="matchup-player-name"
-                style={[styles.sideName, compact && styles.sideNameCompact, dense && styles.sideNameDense, !hasGame && styles.noGameName]}
-                numberOfLines={1}
-                ellipsizeMode="clip"
+                data-testid="matchup-player-name"
+                className={cx(styles.sideName, compact && styles.sideNameCompact, dense && styles.sideNameDense, !hasGame && styles.noGameName)}
             >
                 {displayName}
-            </Text>
+            </span>
         )
         const logoSize = compact ? COMPACT_GAME_LOGO_SIZE : GAME_LOGO_SIZE
-        const logo = player.nbaTeam ? <TeamLogo key={`logo-${player.nbaTeam}`} team={player.nbaTeam} size={logoSize} textStyle={styles.sideMeta} /> : null
+        const logo = player.nbaTeam ? <TeamLogo key={`logo-${player.nbaTeam}`} team={player.nbaTeam} size={logoSize} textClassName={styles.sideMeta} /> : null
         const showDetail = Boolean(detail) || hasGame || !compact
         const text = (
-            <View key="text" testID="matchup-player-text" style={[styles.playerText, { alignItems: align }]}>
-                <View style={[styles.nameRow, compact && styles.nameRowCompact, styles.nameRowBesideAvatar, { justifyContent: align }]}>
+            <div key="text" data-testid="matchup-player-text" className={styles.playerText} style={{ alignItems: align }}>
+                <div className={cx(styles.nameRow, compact && styles.nameRowCompact, styles.nameRowBesideAvatar)} style={{ justifyContent: align }}>
                     {left ? [badge, name, logo] : [name, logo, badge]}
-                </View>
+                </div>
                 {showDetail ? (
-                    <View style={[styles.detailRow, { justifyContent: align }]}>
+                    <div className={styles.detailRow} style={{ justifyContent: align }}>
                         {mirror([
                             isLive && !sittingOut && !compact ? <LiveTag key="live" /> : null,
                             ...(!compact ? specificPositions(player.eligiblePositions).map((pos) => <PosTag key={pos} position={pos} />) : []),
                             gameParts ? (
-                                <View key="detail" testID="matchup-game-line" accessible accessibilityLabel={detail} style={[styles.gameLine, compact && styles.gameLineCompact, { justifyContent: align }]}>
-                                    <Text testID="matchup-game-joiner" style={[gameJoinerStyle, styles.gameFixed]} numberOfLines={1}>{gameParts.joiner}</Text>
-                                    <TeamLogo key={`opponent-${gameParts.opponent}`} team={gameParts.opponent} size={logoSize} textStyle={[gameJoinerStyle, styles.gameFixed]} />
+                                <div key="detail" data-testid="matchup-game-line" aria-label={detail} className={cx(styles.gameLine, compact && styles.gameLineCompact)} style={{ justifyContent: align }}>
+                                    <span data-testid="matchup-game-joiner" className={gameJoinerClass}>{gameParts.joiner}</span>
+                                    <TeamLogo key={`opponent-${gameParts.opponent}`} team={gameParts.opponent} size={logoSize} textClassName={gameJoinerClass} />
                                     {clockText ? (
-                                        <Text
-                                            testID="matchup-game-clock"
-                                            style={[styles.sideMeta, compact && styles.sideMetaCompact, matchup && styles.gameText, playedToday && !compact && styles.detailTextStats, isLive && styles.statLineLive, styles.gameSuffix, compact && styles.gameSuffixCompact, gameParts.clockUnavailable && styles.gameSuffixUnavailable, compact && styles.compactGameText]}
-                                            numberOfLines={1}
-                                            ellipsizeMode={compact ? 'clip' : 'tail'}
+                                        <span
+                                            data-testid="matchup-game-clock"
+                                            className={cx(styles.sideMeta, compact && styles.sideMetaCompact, matchup && styles.gameText, playedToday && !compact && styles.detailTextStats, isLive && styles.statLineLive, styles.gameSuffix, compact && styles.gameSuffixCompact, gameParts.clockUnavailable && styles.gameSuffixUnavailable, compact && styles.compactGameText)}
                                         >
                                             {clockText}
-                                        </Text>
+                                        </span>
                                     ) : null}
-                                </View>
+                                </div>
                             ) : (
-                                <Text key="detail" testID="matchup-game-line" style={[styles.sideMeta, styles.detailText]} numberOfLines={1} ellipsizeMode="clip">{'\u00a0'}</Text>
+                                <span key="detail" data-testid="matchup-game-line" className={cx(styles.sideMetaClip, styles.detailText)}>{'\u00a0'}</span>
                             ),
                         ])}
-                    </View>
+                    </div>
                 ) : null}
-            </View>
+            </div>
         )
         block = (
-            <View style={[styles.playerContent, { justifyContent: align, gap: compact ? componentTokens.matchupRow.compactAvatarGap : spacing.xs }]}>
+            <div className={cx(styles.playerContent, compact && styles.playerContentCompact)} style={{ justifyContent: align }}>
                 {mirror([<LineupAvatar key="avatar" player={player} />, text])}
-            </View>
+            </div>
         )
     }
 
     const gameStarted = stats != null || isLive || matchup?.status === 'InProgress' || matchup?.status === 'Final'
     const score = (
-        <MotionPressable key="score" style={[styles.scoreTarget, compact && styles.scoreTargetCompact, compact && (left ? styles.scoreTargetCompactLeft : styles.scoreTargetCompactRight)]} onPress={onOpenDetails} disabled={!player || !onOpenDetails}
-            accessibilityRole="button" accessibilityLabel={player ? `Score breakdown for ${player.displayName}` : 'Empty score'}>
+        <MotionPressable key="score" className={cx(styles.scoreTarget, compact && styles.scoreTargetCompact, compact && (left ? styles.scoreTargetCompactLeft : styles.scoreTargetCompactRight))} onPress={onOpenDetails} disabled={!player || !onOpenDetails}
+            accessibilityLabel={player ? `Score breakdown for ${player.displayName}` : 'Empty score'}>
             <FantasyScore value={player && gameStarted ? fpts ?? 0 : null}
                 isLive={isLive} isFinal={isFinal} side={side} compact={compact} dense={dense} />
         </MotionPressable>
     )
     const body = (
-        <MotionPressable key="body" style={[styles.playerBlock, compact && styles.playerBlockCompact, dense && !compact && styles.playerBlockDense, { alignItems: align }]}
-            onPress={onOpenPlayer} disabled={!player || !onOpenPlayer} accessibilityRole="button"
+        <MotionPressable key="body" className={cx(styles.playerBlock, compact && styles.playerBlockCompact, dense && !compact && styles.playerBlockDense)} style={{ alignItems: align }}
+            onPress={onOpenPlayer} disabled={!player || !onOpenPlayer}
             accessibilityLabel={player ? `Open ${player.displayName} player profile` : emptySlotLabel(slotType)}>
             {block}
         </MotionPressable>
@@ -439,14 +417,8 @@ function MatchupRowImpl({
 
     return (
         <MotionView preset="fade" delay={motionDelay}>
-            <View
-                style={[
-                    styles.matchupRow,
-                    compact && styles.matchupRowCompact,
-                    dense && styles.matchupRowDense,
-                ]}
-            >
-            <View style={[styles.rowSideLeft, compact && styles.rowSideLeftCompact, myActive && styles.sideActive, myActive && styles.sideActiveLeft, myActive && starterSlot && styles.starterActiveLeft, compact && myActive && styles.sideActiveLeftCompact]}>
+            <div className={cx(styles.matchupRow, compact && styles.matchupRowCompact, dense && styles.matchupRowDense)}>
+            <div className={cx(styles.rowSideLeft, compact && styles.rowSideLeftCompact, myActive && styles.sideActive, myActive && styles.sideActiveLeft, myActive && starterSlot && styles.starterActiveLeft, compact && myActive && styles.sideActiveLeftCompact)}>
                 <PlayerSide
                     side="left"
                     player={myPlayer}
@@ -467,28 +439,21 @@ function MatchupRowImpl({
                     onOpenPlayer={myPlayer && onOpenPlayer ? () => onOpenPlayer(myPlayer) : undefined}
                     projection={!reserveSlot && myPlayer ? projections?.get(myPlayer.playerId) : undefined}
                 />
-            </View>
+            </div>
 
-            <View
-                style={[
-                    styles.slotChipCenter,
-                    compact && styles.slotChipCenterCompact,
-                    { backgroundColor: alpha(chipColor, 0.13) },
-                ]}
-                pointerEvents="box-none"
-                accessibilityLabel={isExtraOppRow ? undefined : myPlayer
+            <div
+                className={cx(styles.slotChipCenter, compact && styles.slotChipCenterCompact)}
+                style={{ backgroundColor: alpha(chipColor, 0.13) }}
+                aria-label={isExtraOppRow ? undefined : myPlayer
                     ? `${slotType} slot, ${myPlayer.displayName}`
                     : `Empty ${slotType} slot ${slotIndex + 1}`}
             >
-                <Text
-                    style={[styles.slotChipText, strongSlot && styles.slotChipTextStrong, { color: chipColor }]}
-                    {...(Platform.OS === 'web' ? ({ onClick: stopSlotLabelTap } as object) : {})}
-                >
+                <span className={cx(styles.slotChipText, strongSlot && styles.slotChipTextStrong)} style={{ color: chipColor }} onClick={stopSlotLabelTap}>
                     {isExtraOppRow ? '—' : slotType}
-                </Text>
-            </View>
+                </span>
+            </div>
 
-            <View style={[styles.rowSideRight, compact && styles.rowSideRightCompact, oppActive && styles.sideActive, oppActive && styles.sideActiveRight, oppActive && starterSlot && styles.starterActiveRight, compact && oppActive && styles.sideActiveRightCompact]}>
+            <div className={cx(styles.rowSideRight, compact && styles.rowSideRightCompact, oppActive && styles.sideActive, oppActive && styles.sideActiveRight, oppActive && starterSlot && styles.starterActiveRight, compact && oppActive && styles.sideActiveRightCompact)}>
                 <PlayerSide
                     side="right"
                     player={oppPlayer}
@@ -509,8 +474,8 @@ function MatchupRowImpl({
                     onOpenPlayer={oppPlayer && onOpenPlayer ? () => onOpenPlayer(oppPlayer) : undefined}
                     projection={!reserveSlot && oppPlayer ? projections?.get(oppPlayer.playerId) : undefined}
                 />
-            </View>
-            </View>
+            </div>
+            </div>
         </MotionView>
     )
 }
@@ -540,140 +505,3 @@ export function sameMatchupRow(previous: MatchupRowProps, next: MatchupRowProps)
 }
 
 export const MatchupRow = memo(MatchupRowImpl, sameMatchupRow)
-
-const styles = StyleSheet.create({
-    matchupRow: {
-        borderBottomWidth: borderWidth.thin,
-        borderBottomColor: colors.separator,
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: componentTokens.matchupRow.paddingVertical,
-        gap: componentTokens.matchupRow.gap,
-    },
-    matchupRowCompact: {
-        paddingVertical: spacing.none,
-        gap: componentTokens.matchupRow.compactGap,
-    },
-    matchupRowDense: {
-        paddingVertical: spacing.xxs,
-    },
-    avatarSlot: { flexShrink: 0 },
-    lineupAvatarFrame: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: colors.bgCard,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        flexShrink: 0,
-    },
-    rowSideLeft: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', paddingLeft: spacing.sm },
-    rowSideRight: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', paddingRight: spacing.sm },
-    sideActive: { alignSelf: 'stretch', backgroundColor: colors.primaryLight },
-    sideActiveLeft: { borderLeftWidth: borderWidth.accent, borderLeftColor: colors.primary, paddingLeft: spacing.md - borderWidth.accent, paddingRight: spacing.sm, marginRight: -spacing.sm },
-    starterActiveLeft: { paddingRight: spacing.md, marginRight: -spacing.md },
-    sideActiveRight: { borderRightWidth: borderWidth.accent, borderRightColor: colors.primary, paddingRight: spacing.md - borderWidth.accent, paddingLeft: spacing.sm, marginLeft: -spacing.sm },
-    starterActiveRight: { paddingLeft: spacing.md, marginLeft: -spacing.md },
-    rowSideLeftCompact: { paddingLeft: componentTokens.matchupRow.compactPaddingHorizontal, paddingRight: componentTokens.matchupRow.compactScoreGap },
-    rowSideRightCompact: { paddingLeft: componentTokens.matchupRow.compactScoreGap, paddingRight: componentTokens.matchupRow.compactPaddingHorizontal },
-    sideActiveLeftCompact: {
-        borderLeftWidth: borderWidth.accent,
-        borderLeftColor: colors.primary,
-        paddingLeft: componentTokens.matchupRow.compactPaddingHorizontal - borderWidth.accent,
-        paddingRight: componentTokens.matchupRow.compactScoreGap,
-        marginRight: spacing.none,
-    },
-    sideActiveRightCompact: {
-        borderRightWidth: borderWidth.accent,
-        borderRightColor: colors.primary,
-        paddingRight: componentTokens.matchupRow.compactPaddingHorizontal - borderWidth.accent,
-        paddingLeft: componentTokens.matchupRow.compactScoreGap,
-        marginLeft: spacing.none,
-    },
-
-    scoreTarget: { minHeight: controlSize.minTouch, justifyContent: 'center' },
-    scoreTargetCompact: { alignSelf: 'stretch', justifyContent: 'center', width: COMPACT_SCORE_TARGET_W, minHeight: controlSize.minTouch, zIndex: 1 },
-    scoreTargetCompactLeft: { alignItems: 'flex-end', marginRight: -COMPACT_SCORE_HIT_INSET, paddingRight: COMPACT_SCORE_HIT_INSET, marginLeft: COMPACT_SCORE_TEXT_INSET === 0 ? spacing.none : -COMPACT_SCORE_TEXT_INSET },
-    scoreTargetCompactRight: { alignItems: 'flex-start', marginLeft: -COMPACT_SCORE_HIT_INSET, paddingLeft: COMPACT_SCORE_HIT_INSET, marginRight: COMPACT_SCORE_TEXT_INSET === 0 ? spacing.none : -COMPACT_SCORE_TEXT_INSET },
-    playerBlock: { flex: 1, minWidth: 0, height: componentTokens.matchupRow.rowHeight, minHeight: componentTokens.matchupRow.rowHeight, justifyContent: 'center', gap: spacing.xxs },
-    playerBlockCompact: { minHeight: controlSize.minTouch + spacing.lg },
-    playerBlockDense: { minHeight: controlSize.minTouch },
-    fptsNum: {
-        ...typeScale.number,
-        fontWeight: fontWeight.medium,
-        color: colors.textMuted,
-        width: FPTS_W,
-        flexShrink: 0,
-        textAlign: 'left',
-        marginRight: spacing.sm,
-        fontVariant: ['tabular-nums'] as const,
-    },
-    fptsNumCompact: { ...typeScale.caption, width: COMPACT_SCORE_W },
-    fptsNumDense: { ...typeScale.body, width: 40 },
-    fptsLeft: { textAlign: 'right', marginRight: spacing.none, marginLeft: spacing.sm },
-    fptsLeftCompact: { marginLeft: spacing.none },
-    fptsRightCompact: { marginRight: spacing.none },
-    fptsPlaceholder: { color: colors.textPlaceholder },
-    fptsProjected: { fontWeight: fontWeight.medium },
-
-    fptsFinal: { color: colors.textPrimary, fontWeight: fontWeight.extrabold },
-    fptsLive: { color: colors.primaryDark },
-    sideName: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textPrimary, flexShrink: 1 },
-    emptySlotText: { ...typeScale.small, fontWeight: fontWeight.medium, color: colors.textPlaceholder },
-    sideNameCompact: { ...textStyles.rowTitle, ...typeScale.micro, fontWeight: fontWeight.bold, flexShrink: 1, minWidth: 0 },
-    sideNameDense: { ...typeScale.caption },
-    noGameName: { color: colors.textMuted },
-    playerContent: { flex: 1, width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 },
-    playerText: { flex: 1, minWidth: 0, justifyContent: 'center', gap: spacing.xxs },
-
-    nameRowBesideAvatar: { height: NAME_LINE_HEIGHT },
-    nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, height: componentTokens.matchupRow.nameLineHeight, maxWidth: '100%' },
-    nameRowCompact: { maxWidth: '100%', minWidth: 0, height: componentTokens.matchupRow.compactNameLineHeight, gap: spacing.xxs, flexShrink: 1 },
-    gameText: { color: colors.textPrimary, fontWeight: fontWeight.semibold },
-    compactGameText: { fontFamily: fontFamily.displayMedium, fontWeight: fontWeight.regular },
-    gameLine: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
-    gameLineCompact: { gap: componentTokens.matchupRow.compactGameLineGap },
-
-    gameFixed: { flexShrink: 0 },
-    gameSuffix: { flexShrink: 1, minWidth: 0, fontVariant: ['tabular-nums'] as const },
-    gameSuffixCompact: { flexShrink: 0 },
-    gameSuffixUnavailable: { color: colors.textSecondary, fontWeight: fontWeight.semibold },
-    detailRow: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, height: componentTokens.matchupRow.gameLineHeight, maxWidth: '100%' },
-    sideMeta: { ...textStyles.meta, ...typeScale.caption },
-    sideMetaCompact: { ...typeScale.micro },
-    detailText: { flex: 1, minWidth: 0, ...(Platform.OS === 'web' ? { textOverflow: 'clip' as const } : {}) },
-    detailTextStats: { color: colors.textMuted },
-    lockedBadge: { ...typeScale.micro, fontWeight: fontWeight.bold, color: colors.successLive },
-    liveBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
-    statLineLive: { color: colors.primaryDark, fontWeight: fontWeight.semibold },
-    slotChipCenter: {
-        width: SLOT_W,
-        height: controlSize.minTouch,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        alignItems: 'center',
-        justifyContent: 'center',
-        flexShrink: 0,
-    },
-    slotChipCenterCompact: {
-        width: componentTokens.matchupRow.compactSlotWidth,
-        height: controlSize.minTouch,
-        borderRadius: radii.md,
-    },
-    slotChipText: { ...typeScale.caption, fontWeight: fontWeight.extrabold },
-    slotChipTextStrong: { fontWeight: fontWeight.black },
-    statCells: { flexDirection: 'row', alignItems: 'center', flexShrink: 0 },
-    statCell: {
-        ...typeScale.small,
-        fontWeight: fontWeight.semibold,
-        color: colors.textSecondary,
-        textAlign: 'center',
-        fontVariant: ['tabular-nums'] as const,
-    },
-    statCellEmpty: { color: colors.textDisabled, fontWeight: fontWeight.regular },
-    statCellLive: { color: colors.primaryDark },
-    columnHeader: { paddingVertical: spacing.xs, borderBottomWidth: 1, borderBottomColor: colors.separator },
-    columnLabel: { ...textStyles.sectionLabel, ...typeScale.micro, textAlign: 'center' },
-    columnLabelFpts: { width: FPTS_W, marginRight: spacing.sm, textAlign: 'left' },
-    columnLabelLeft: { marginRight: spacing.none, marginLeft: spacing.sm, textAlign: 'right' },
-    playerBlockSpacer: { flex: 1, minWidth: NAME_MIN_W },
-})

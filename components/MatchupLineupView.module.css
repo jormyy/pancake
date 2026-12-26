@@ -1,0 +1,49 @@
+.srOnly { composes: text srOnly from './ui/base.module.css'; }
+.lineupContainer { composes: view from './ui/base.module.css'; width: 100%; }
+.lineupRowsContent { composes: view from './ui/base.module.css'; padding-top: var(--pancake-space-xxs); padding-bottom: var(--pancake-space-md); }
+
+.lineupSection {
+    composes: view from './ui/base.module.css';
+    border-radius: var(--pancake-radius-xl);
+    background-color: var(--pancake-bg-card);
+    overflow: hidden;
+    margin-bottom: var(--pancake-space-md);
+}
+
+.lineupSectionCount {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    font-weight: var(--pancake-weight-extrabold);
+    color: var(--pancake-text-muted);
+}
+
+.dailyTotal {
+    composes: view from './ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    padding: var(--pancake-space-lg);
+    background-color: var(--pancake-bg-subtle);
+    border-top: var(--pancake-border-thin) solid var(--pancake-separator);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
+}
+
+.dailyTotalScore {
+    composes: compactScore from './ui/text.module.css';
+    composes: oneLine from './ui/base.module.css';
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+    color: var(--pancake-text-primary);
+}
+
+.dailyTotalLabel {
+    composes: rowTitle from './ui/text.module.css';
+    composes: oneLine from './ui/base.module.css';
+    color: var(--pancake-text-secondary);
+    flex-shrink: 0;
+    margin: 0 var(--pancake-space-md);
+}
+
+.lineupFooter { composes: view from './ui/base.module.css'; gap: var(--pancake-space-md); padding-top: var(--pancake-space-xs); padding-bottom: var(--pancake-space-lg); }
+.noStarters { composes: meta from './ui/text.module.css'; padding: var(--pancake-space-lg); }

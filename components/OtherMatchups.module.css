@@ -1,0 +1,54 @@
+.strip { composes: view from './ui/base.module.css'; margin: var(--pancake-space-md) 0; gap: var(--pancake-space-sm); }
+
+.heading {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-muted);
+}
+
+/* react-native-web's horizontal ScrollView without a scroll indicator. */
+.scroller {
+    composes: view from './ui/base.module.css';
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    overflow-x: auto;
+    overflow-y: hidden;
+    transform: translateZ(0);
+    scrollbar-width: none;
+}
+
+.entries { composes: view from './ui/base.module.css'; flex-direction: row; gap: var(--pancake-space-sm); }
+
+.entry {
+    composes: button from './ui/base.module.css';
+    width: var(--pancake-layout-matchup-other-entry-width);
+    padding: var(--pancake-space-md);
+    gap: var(--pancake-space-sm);
+    background-color: var(--pancake-bg-card);
+    border-radius: var(--pancake-radius-lg);
+    border: var(--pancake-border-thin) solid var(--pancake-border);
+}
+
+.selected { border-width: var(--pancake-border-strong); border-color: var(--pancake-primary); }
+.team { composes: view from './ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-sm); }
+
+.name {
+    composes: text oneLine from './ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    flex: 1;
+    min-width: 0;
+    color: var(--pancake-text-primary);
+}
+
+.score {
+    composes: text oneLine from './ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    flex-shrink: 0;
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-primary);
+}

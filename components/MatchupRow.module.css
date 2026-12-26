@@ -1,0 +1,292 @@
+/*
+ * Rules that style the same element sit in the order the row's React Native style arrays listed them,
+ * so a later state (compact, dense, live, final) still wins.
+ */
+.matchupRow {
+    composes: view from './ui/base.module.css';
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
+    flex-direction: row;
+    align-items: center;
+    padding-top: var(--pancake-matchup-row-padding-vertical);
+    padding-bottom: var(--pancake-matchup-row-padding-vertical);
+    gap: var(--pancake-matchup-row-gap);
+}
+
+.matchupRowCompact { padding-top: 0; padding-bottom: 0; gap: var(--pancake-matchup-row-compact-gap); }
+.matchupRowDense { padding-top: var(--pancake-space-xxs); padding-bottom: var(--pancake-space-xxs); }
+.columnHeader { padding-top: var(--pancake-space-xs); padding-bottom: var(--pancake-space-xs); }
+
+.avatarSlot { composes: view from './ui/base.module.css'; flex-shrink: 0; }
+
+.lineupAvatarFrame {
+    composes: view from './ui/base.module.css';
+    align-items: center;
+    justify-content: center;
+    background-color: var(--pancake-bg-card);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    flex-shrink: 0;
+}
+
+.rowSideLeft {
+    composes: view from './ui/base.module.css';
+    flex: 1;
+    min-width: 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    padding-left: var(--pancake-space-sm);
+}
+
+.rowSideRight {
+    composes: view from './ui/base.module.css';
+    flex: 1;
+    min-width: 0;
+    flex-direction: row;
+    align-items: center;
+    padding-right: var(--pancake-space-sm);
+}
+
+.rowSideLeftCompact { padding-left: var(--pancake-matchup-row-compact-padding-horizontal); padding-right: var(--pancake-matchup-row-compact-score-gap); }
+.rowSideRightCompact { padding-left: var(--pancake-matchup-row-compact-score-gap); padding-right: var(--pancake-matchup-row-compact-padding-horizontal); }
+.sideActive { align-self: stretch; background-color: var(--pancake-primary-light); }
+
+.sideActiveLeft {
+    border-left: var(--pancake-border-accent) solid var(--pancake-primary);
+    padding-left: calc(var(--pancake-space-md) - var(--pancake-border-accent));
+    padding-right: var(--pancake-space-sm);
+    margin-right: calc(-1 * var(--pancake-space-sm));
+}
+
+.sideActiveRight {
+    border-right: var(--pancake-border-accent) solid var(--pancake-primary);
+    padding-right: calc(var(--pancake-space-md) - var(--pancake-border-accent));
+    padding-left: var(--pancake-space-sm);
+    margin-left: calc(-1 * var(--pancake-space-sm));
+}
+
+.starterActiveLeft { padding-right: var(--pancake-space-md); margin-right: calc(-1 * var(--pancake-space-md)); }
+.starterActiveRight { padding-left: var(--pancake-space-md); margin-left: calc(-1 * var(--pancake-space-md)); }
+
+.sideActiveLeftCompact {
+    border-left: var(--pancake-border-accent) solid var(--pancake-primary);
+    padding-left: calc(var(--pancake-matchup-row-compact-padding-horizontal) - var(--pancake-border-accent));
+    padding-right: var(--pancake-matchup-row-compact-score-gap);
+    margin-right: 0;
+}
+
+.sideActiveRightCompact {
+    border-right: var(--pancake-border-accent) solid var(--pancake-primary);
+    padding-right: calc(var(--pancake-matchup-row-compact-padding-horizontal) - var(--pancake-border-accent));
+    padding-left: var(--pancake-matchup-row-compact-score-gap);
+    margin-left: 0;
+}
+
+.scoreTarget { min-height: var(--pancake-touch); justify-content: center; }
+
+.scoreTargetCompact {
+    align-self: stretch;
+    justify-content: center;
+    width: var(--pancake-matchup-row-compact-score-target-width);
+    min-height: var(--pancake-touch);
+    z-index: 1;
+}
+
+.scoreTargetCompactLeft {
+    align-items: flex-end;
+    margin-right: calc(-1 * var(--pancake-matchup-row-compact-score-hit-inset));
+    padding-right: var(--pancake-matchup-row-compact-score-hit-inset);
+    margin-left: calc(-1 * var(--pancake-matchup-row-compact-score-text-inset));
+}
+
+.scoreTargetCompactRight {
+    align-items: flex-start;
+    margin-left: calc(-1 * var(--pancake-matchup-row-compact-score-hit-inset));
+    padding-left: var(--pancake-matchup-row-compact-score-hit-inset);
+    margin-right: calc(-1 * var(--pancake-matchup-row-compact-score-text-inset));
+}
+
+.playerBlock {
+    flex: 1;
+    min-width: 0;
+    height: var(--pancake-matchup-row-row-height);
+    min-height: var(--pancake-matchup-row-row-height);
+    justify-content: center;
+    gap: var(--pancake-space-xxs);
+}
+
+.playerBlockCompact { min-height: calc(var(--pancake-touch) + var(--pancake-space-lg)); }
+.playerBlockDense { min-height: var(--pancake-touch); }
+
+/* React Native's numberOfLines={1} ellipsizeMode="clip". */
+.fptsNum {
+    composes: text oneLine from './ui/base.module.css';
+    text-overflow: clip;
+    font-size: var(--pancake-type-number-size);
+    line-height: var(--pancake-type-number-line);
+    font-weight: var(--pancake-weight-medium);
+    color: var(--pancake-text-muted);
+    width: var(--pancake-matchup-row-points-width);
+    flex-shrink: 0;
+    text-align: left;
+    margin-right: var(--pancake-space-sm);
+    font-variant-numeric: tabular-nums;
+}
+
+.fptsNumCompact { font-size: var(--pancake-type-caption-size); line-height: var(--pancake-type-caption-line); width: var(--pancake-matchup-row-compact-score-width); }
+.fptsNumDense { font-size: var(--pancake-type-body-size); line-height: var(--pancake-type-body-line); width: var(--pancake-matchup-row-dense-score-width); }
+.fptsLeft { text-align: right; margin-right: 0; margin-left: var(--pancake-space-sm); }
+.fptsLeftCompact { margin-left: 0; }
+.fptsRightCompact { margin-right: 0; }
+.fptsPlaceholder { color: var(--pancake-text-placeholder); }
+.fptsProjected { font-weight: var(--pancake-weight-medium); }
+.fptsLive { color: var(--pancake-primary-dark); }
+.fptsFinal { color: var(--pancake-text-primary); font-weight: var(--pancake-weight-extrabold); }
+
+.sideName {
+    composes: text oneLine from './ui/base.module.css';
+    text-overflow: clip;
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-primary);
+    flex-shrink: 1;
+}
+
+.sideNameCompact {
+    font-size: var(--pancake-type-micro-size);
+    line-height: var(--pancake-type-micro-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-primary);
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.sideNameDense { font-size: var(--pancake-type-caption-size); line-height: var(--pancake-type-caption-line); }
+.noGameName { color: var(--pancake-text-muted); }
+
+.emptySlotText {
+    composes: text oneLine from './ui/base.module.css';
+    text-overflow: clip;
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-medium);
+    color: var(--pancake-text-placeholder);
+}
+
+.playerContent {
+    composes: view from './ui/base.module.css';
+    flex: 1;
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-xs);
+    min-width: 0;
+}
+
+.playerContentCompact { gap: var(--pancake-matchup-row-compact-avatar-gap); }
+.playerText { composes: view from './ui/base.module.css'; flex: 1; min-width: 0; justify-content: center; gap: var(--pancake-space-xxs); }
+
+.nameRow {
+    composes: view from './ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-xs);
+    height: var(--pancake-matchup-row-name-line-height);
+    max-width: 100%;
+}
+
+.nameRowCompact { max-width: 100%; min-width: 0; height: var(--pancake-matchup-row-compact-name-line-height); gap: var(--pancake-space-xxs); flex-shrink: 1; }
+.nameRowBesideAvatar { height: var(--pancake-type-row-line); }
+
+.detailRow {
+    composes: view from './ui/base.module.css';
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-xxs);
+    height: var(--pancake-matchup-row-game-line-height);
+    max-width: 100%;
+}
+
+.gameLine { composes: view from './ui/base.module.css'; flex: 1; min-width: 0; flex-direction: row; align-items: center; gap: var(--pancake-space-xxs); }
+.gameLineCompact { gap: var(--pancake-matchup-row-compact-game-line-gap); }
+
+.sideMeta {
+    composes: meta from './ui/text.module.css';
+    composes: oneLine from './ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+}
+
+.sideMetaClip { composes: sideMeta; text-overflow: clip; }
+.sideMetaCompact { font-size: var(--pancake-type-micro-size); line-height: var(--pancake-type-micro-line); }
+.gameText { color: var(--pancake-text-primary); font-weight: var(--pancake-weight-semibold); }
+.detailTextStats { color: var(--pancake-text-muted); }
+.statLineLive { color: var(--pancake-primary-dark); font-weight: var(--pancake-weight-semibold); }
+.gameFixed { flex-shrink: 0; }
+.gameSuffix { flex-shrink: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.gameSuffixCompact { flex-shrink: 0; }
+.gameSuffixUnavailable { color: var(--pancake-text-secondary); font-weight: var(--pancake-weight-semibold); }
+/* Only the compact clock uses this, and it clips like that clock's ellipsizeMode="clip". */
+.compactGameText { font-family: var(--pancake-font-display-medium); font-weight: var(--pancake-weight-regular); text-overflow: clip; }
+.detailText { flex: 1; min-width: 0; text-overflow: clip; }
+
+.liveBadgeRow { composes: view from './ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-xxs); }
+
+.lockedBadge {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-type-micro-size);
+    line-height: var(--pancake-type-micro-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-success-live);
+}
+
+.slotChipCenter {
+    composes: view from './ui/base.module.css';
+    width: var(--pancake-matchup-row-slot-width);
+    height: var(--pancake-touch);
+    border-radius: var(--pancake-radius-md);
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.slotChipCenterCompact { width: var(--pancake-matchup-row-compact-slot-width); height: var(--pancake-touch); border-radius: var(--pancake-radius-md); }
+
+.slotChipText {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    font-weight: var(--pancake-weight-extrabold);
+}
+
+.slotChipTextStrong { font-weight: var(--pancake-weight-black); }
+.slotSpacer { composes: view from './ui/base.module.css'; width: var(--pancake-matchup-row-slot-width); }
+
+.statCells { composes: view from './ui/base.module.css'; flex-direction: row; align-items: center; flex-shrink: 0; }
+
+.statCell {
+    composes: text oneLine from './ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-secondary);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    width: var(--pancake-matchup-row-stat-width);
+}
+
+.columnLabel {
+    composes: sectionLabel from './ui/text.module.css';
+    font-size: var(--pancake-type-micro-size);
+    line-height: var(--pancake-type-micro-line);
+    text-align: center;
+    width: var(--pancake-matchup-row-stat-width);
+}
+
+.statWide { width: var(--pancake-matchup-row-wide-stat-width); }
+.statCellEmpty { color: var(--pancake-text-disabled); font-weight: var(--pancake-weight-regular); }
+.statCellLive { color: var(--pancake-primary-dark); }
+.columnLabelFpts { width: var(--pancake-matchup-row-points-width); margin-right: var(--pancake-space-sm); text-align: left; }
+.columnLabelLeft { margin-right: 0; margin-left: var(--pancake-space-sm); text-align: right; }
+.playerBlockSpacer { composes: view from './ui/base.module.css'; flex: 1; min-width: var(--pancake-matchup-row-name-min-width); }

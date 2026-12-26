@@ -1,11 +1,9 @@
-import { View, Text, StyleSheet, Platform } from 'react-native'
 import { WeekDay } from '@/lib/lineup'
 import { useLeagueDay } from '@/hooks/use-league-day'
-import { colors, componentTokens, controlSize, fontWeight, radii, spacing, tints, typeScale } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './DaySelector.module.css'
 import { MotionPressable } from '@/components/Motion'
 import { dateFormatter } from '@/lib/date-format'
-
-const ARIA_CURRENT_DATE = Platform.OS === 'web' ? ({ 'aria-current': 'date' } as const) : undefined
 
 const fullWeekday = dateFormatter('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
 
@@ -31,7 +29,7 @@ export function DaySelector({
 }) {
     const today = useLeagueDay(timezone)
     return (
-        <View style={[styles.content, compact && styles.contentCompact]}>
+        <div className={compact ? styles.contentCompact : styles.content}>
             {days.map((day) => {
                 const isSelected = day.date === selectedDate
                 const isToday = day.date === today
@@ -40,59 +38,34 @@ export function DaySelector({
                 return (
                     <MotionPressable
                         key={day.date}
-                        style={[
+                        className={cx(
                             styles.cell,
                             compact && styles.cellCompact,
                             isSelected && styles.cellSelected,
                             isToday && !isSelected && styles.cellToday,
-                            !day.hasGames && styles.cellNoGames,
-                        ]}
+                        )}
                         onPress={() => onSelect(day.date)}
                         disabled={disabled}
-                        accessibilityRole="button"
                         accessibilityLabel={accessibleDayLabel(day)}
                         accessibilityState={{ selected: isSelected, disabled }}
-                        {...(isSelected ? ARIA_CURRENT_DATE : undefined)}
+                        aria-current={isSelected ? 'date' : undefined}
                     >
-                        <Text style={[styles.label, compact && styles.labelCompact, isSelected && styles.labelSelected, !day.hasGames && styles.labelFaint]}>
+                        <span className={cx(styles.label, compact && styles.labelCompact, isSelected && styles.labelSelected, !day.hasGames && styles.labelFaint)}>
                             {day.dayLabel}
-                        </Text>
-                        <Text style={[styles.num, compact && styles.numCompact, isSelected && styles.numSelected, !day.hasGames && styles.numFaint]}>
+                        </span>
+                        <span className={cx(styles.num, compact && styles.numCompact, isSelected && styles.numSelected, !day.hasGames && styles.numFaint)}>
                             {day.dateNum}
-                        </Text>
+                        </span>
                         {day.hasGames && isToday && (
-                            <View style={[styles.dot, isSelected && styles.dotSelected]} />
+                            <div className={cx(styles.dot, isSelected && styles.dotSelected)} />
                         )}
                         {day.hasGames && isPast && (
-                            <View style={[styles.dash, isSelected && styles.dashSelected]} />
+                            <div className={cx(styles.dash, isSelected && styles.dashSelected)} />
                         )}
-                        {isFuture && <View style={styles.indicatorSpacer} />}
+                        {isFuture && <div className={styles.indicatorSpacer} />}
                     </MotionPressable>
                 )
             })}
-        </View>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    content: { flexDirection: 'row', justifyContent: 'center', ...componentTokens.daySelector.standard },
-    contentCompact: { ...componentTokens.daySelector.compact },
-    cell: { width: componentTokens.daySelector.target, minHeight: componentTokens.daySelector.target, alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.sm, borderRadius: radii.lg, borderCurve: 'continuous' as const, gap: spacing.xxs },
-    cellCompact: { flex: 1, minWidth: 0, minHeight: controlSize.minTouch, paddingVertical: spacing.xxs, gap: spacing.none, borderRadius: radii.lg },
-    cellSelected: { backgroundColor: colors.primary },
-    cellToday: { backgroundColor: colors.primaryLight },
-    cellNoGames: { opacity: 0.4 },
-    label: { ...typeScale.caption, fontWeight: fontWeight.bold, color: colors.textMuted },
-    labelCompact: { ...typeScale.micro },
-    labelSelected: { color: colors.textWhite },
-    labelFaint: { color: colors.textFaint },
-    num: { ...typeScale.title, fontWeight: fontWeight.extrabold, color: colors.textPrimary, fontVariant: ['tabular-nums'] as const },
-    numCompact: { ...typeScale.body },
-    numSelected: { color: colors.textWhite },
-    numFaint: { color: colors.textFaint },
-    dot: { width: componentTokens.daySelector.dotSize, height: componentTokens.daySelector.dotSize, borderRadius: componentTokens.daySelector.dotRadius, borderCurve: 'continuous' as const, backgroundColor: colors.primary, marginTop: componentTokens.daySelector.indicatorOffset },
-    dotSelected: { backgroundColor: tints.selectedIndicatorStrong },
-    dash: { width: spacing.lg, height: spacing.xxs, borderRadius: componentTokens.daySelector.dashRadius, backgroundColor: colors.border, marginTop: spacing.xxs },
-    dashSelected: { backgroundColor: tints.selectedIndicatorMuted },
-    indicatorSpacer: { height: componentTokens.daySelector.dotSize, marginTop: componentTokens.daySelector.indicatorOffset },
-})

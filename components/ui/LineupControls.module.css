@@ -1,0 +1,1 @@
+.label { composes: body from './text.module.css'; flex: 1; }

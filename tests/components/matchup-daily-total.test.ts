@@ -3,13 +3,13 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupLineupView } from '@/components/MatchupLineupView'
 import { matchupDailyTotal } from '@/lib/matchup-daily-total'
-import { colors, layout, radii } from '@/constants/tokens'
+import { layout } from '@/constants/tokens'
 import type { LiveStatLine } from '@/lib/games'
 import type { LineupPlayer, LineupSlot } from '@/lib/lineup'
 import { findAllByTestId, findByTestId, textHosts } from '../helpers/host-tree'
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
-vi.mock('react-native', () => ({ Image: 'Image', Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 390, height: 844 }) }))
+vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/components/Motion', () => ({ LivePulse: 'LivePulse', MotionPressable: 'MotionPressable', MotionView: 'MotionView' }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/components/Badge', () => ({ InjuryBadge: 'InjuryBadge' }))
@@ -63,10 +63,8 @@ const props = (): React.ComponentProps<typeof MatchupLineupView> => ({
     capacity: { bench: 1, ir: 0, taxi: 0 }, compact: true, dense: true,
 })
 const totals = () => ['left', 'right'].map(side => findByTestId(screen.root, `matchup-daily-total-${side}`).props.children)
-const flatStyle = (style: unknown) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean))
-const sectionStyles = () => screen.root.findAllByType('View' as React.ElementType)
-    .map(node => flatStyle(node.props.style))
-    .filter(style => style.borderCurve === 'continuous' && style.backgroundColor === colors.bgCard)
+// lineupSection rounds each card with radii.xl on the card background and sets no horizontal margin.
+const sections = () => screen.root.findAll(node => node.type === 'div' && String(node.props.className).split(' ').includes('lineupSection'))
 
 it('puts one band after the starters and before the bench, with matching row totals', async () => {
     await act(async () => { screen = create(React.createElement(MatchupLineupView, props())) })
@@ -106,12 +104,12 @@ it('hides lineup slot counts when viewing another team', async () => {
 
 it('keeps phone lineup sections inset and rounded with the summary card', async () => {
     await act(async () => { screen = create(React.createElement(MatchupLineupView, props())) })
-    const compactSections = sectionStyles()
+    const compactSections = sections()
     expect(compactSections.length).toBeGreaterThan(0)
     expect(layout.pagePadX.compact).toBe(12)
-    expect(compactSections.every(style => style.marginHorizontal === undefined && style.borderRadius === radii.xl && style.borderCurve === 'continuous')).toBe(true)
+    expect(compactSections.every(section => section.props.style === undefined)).toBe(true)
     await act(async () => screen.update(React.createElement(MatchupLineupView, { ...props(), compact: false })))
-    const regularSections = sectionStyles()
-    expect(regularSections.length).toBeGreaterThan(0)
-    expect(regularSections.every(style => style.borderRadius === radii.xl && style.marginHorizontal === undefined && style.borderCurve === 'continuous')).toBe(true)
+    const regularSections = sections()
+    expect(regularSections.length).toBe(compactSections.length)
+    expect(regularSections.every(section => section.props.style === undefined)).toBe(true)
 })

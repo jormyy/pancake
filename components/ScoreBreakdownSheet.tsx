@@ -1,14 +1,18 @@
 import { useFittedText } from '@/components/ui/useFittedText'
 import { ListHeader } from '@/components/ui/ListHeader'
-import { StyleSheet, Text, View } from 'react-native'
 import { Sheet } from '@/components/ui/Sheet'
 import { Avatar } from '@/components/Avatar'
-import { borderWidth, colors, controlSize, fontWeight, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
+import { colors, controlSize, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './ScoreBreakdownSheet.module.css'
 import type { LiveStatLine } from '@/lib/games'
 import type { LineupPlayer } from '@/lib/lineup'
 import { formatPoints, playerHeadshotUrl, shortName } from '@/lib/format'
 import { scoreBreakdown, type BreakdownRow } from '@/lib/score-breakdown'
 import { computeLiveFantasyPoints } from '@/lib/scoring'
+
+/** The converted ListHeader still takes a React Native style. */
+const TABLE_HEADER = { paddingHorizontal: spacing.md }
 
 type Side = {
     player: LineupPlayer | null
@@ -38,7 +42,7 @@ function PlayerHead({ side, total, align }: { side: Side; total: number | null; 
     const nameRef = useFittedText(side.player ? shortName(side.player.displayName) : '')
     const right = align === 'right'
     return (
-        <View style={[styles.head, right && styles.headRight]}>
+        <div className={right ? styles.headRight : styles.head}>
             {side.player ? (
                 <Avatar
                     name={side.player.displayName}
@@ -48,12 +52,12 @@ function PlayerHead({ side, total, align }: { side: Side; total: number | null; 
                     size={controlSize.avatar.md}
                 />
             ) : null}
-            <Text ref={nameRef} style={[textStyles.rowTitle, { maxWidth: '100%' }, right && styles.textRight]} numberOfLines={1} adjustsFontSizeToFit ellipsizeMode="clip">
+            <span ref={nameRef} className={cx(styles.name, right && styles.textRight)}>
                 {side.player ? shortName(side.player.displayName) : '—'}
-            </Text>
-            <Text style={[textStyles.meta, right && styles.textRight]} numberOfLines={1}>{sideStatus(side)}</Text>
-            {total != null ? <Text testID="score-breakdown-total" style={[styles.total, right && styles.textRight]}>{formatPoints(total)}</Text> : null}
-        </View>
+            </span>
+            <span className={cx(styles.status, right && styles.textRight)}>{sideStatus(side)}</span>
+            {total != null ? <span data-testid="score-breakdown-total" className={cx(styles.total, right && styles.textRight)}>{formatPoints(total)}</span> : null}
+        </div>
     )
 }
 
@@ -82,83 +86,43 @@ export function ScoreBreakdownSheet({
 
     return (
         <Sheet visible={visible} onClose={onClose} title={`${slotType} slot · Score breakdown`}>
-            {rulesOnly ? null : <View style={styles.heads}>
+            {rulesOnly ? null : <div className={styles.heads}>
                 <PlayerHead side={mine} total={sideTotal(mine, settings)} align="left" />
                 <PlayerHead side={theirs} total={sideTotal(theirs, settings)} align="right" />
-            </View>}
-            {rulesOnly ? <View style={styles.table} accessibilityLabel="Scoring rules">
-                {myRows.map(row => <View key={row.key} style={styles.ruleRow}>
-                    <Text style={styles.label}>{row.label}</Text>
-                    <Text style={styles.weight}>{`${row.weight > 0 ? '+' : ''}${row.weight} each`}</Text>
-                </View>)}
-            </View> : <View style={styles.table} role="table" aria-label="Points by stat">
-                <ListHeader style={styles.tableHeader} role="row">
-                    <Text style={[styles.headCell, styles.numCell]} role="columnheader">Stat</Text>
-                    <Text style={[styles.headCell, styles.numCell]} role="columnheader">FP</Text>
-                    <Text style={[styles.headCell, styles.labelCell]} role="columnheader">Category</Text>
-                    <Text style={[styles.headCell, styles.numCell]} role="columnheader">FP</Text>
-                    <Text style={[styles.headCell, styles.numCell]} role="columnheader">Stat</Text>
+            </div>}
+            {rulesOnly ? <div className={styles.table} aria-label="Scoring rules">
+                {myRows.map(row => <div key={row.key} className={styles.ruleRow}>
+                    <span className={styles.label}>{row.label}</span>
+                    <span className={styles.weight}>{`${row.weight > 0 ? '+' : ''}${row.weight} each`}</span>
+                </div>)}
+            </div> : <div className={styles.table} role="table" aria-label="Points by stat">
+                <ListHeader style={TABLE_HEADER} role="row">
+                    <span className={styles.headCellNum} role="columnheader">Stat</span>
+                    <span className={styles.headCellNum} role="columnheader">FP</span>
+                    <span className={styles.headCellLabel} role="columnheader">Category</span>
+                    <span className={styles.headCellNum} role="columnheader">FP</span>
+                    <span className={styles.headCellNum} role="columnheader">Stat</span>
                 </ListHeader>
                 {myRows.map((row) => {
                     const theirRow = rowFor(theirRows, row.key)
                     return (
-                        <View key={row.key} style={styles.tableRow} role="row">
-                            <Text style={[styles.cell, styles.numCell]}>{row.count ?? '–'}</Text>
-                            <Text style={[styles.cell, styles.numCell, styles.pointsCell, (row.points ?? 0) < 0 && styles.negative]}>
+                        <div key={row.key} className={styles.tableRow} role="row">
+                            <span className={styles.cell}>{row.count ?? '–'}</span>
+                            <span className={cx(styles.pointsCell, (row.points ?? 0) < 0 && styles.negative)}>
                                 {signedPoints(row.points)}
-                            </Text>
-                            <View style={styles.labelCell}>
-                                <Text style={styles.label} numberOfLines={1}>{row.label}</Text>
-                                <Text style={styles.weight}>{`${row.weight > 0 ? '+' : ''}${row.weight} each`}</Text>
-                            </View>
-                            <Text style={[styles.cell, styles.numCell, styles.pointsCell, (theirRow?.points ?? 0) < 0 && styles.negative]}>
+                            </span>
+                            <div className={styles.labelCell}>
+                                <span className={cx(styles.label, styles.oneLine)}>{row.label}</span>
+                                <span className={styles.weight}>{`${row.weight > 0 ? '+' : ''}${row.weight} each`}</span>
+                            </div>
+                            <span className={cx(styles.pointsCell, (theirRow?.points ?? 0) < 0 && styles.negative)}>
                                 {signedPoints(theirRow?.points ?? null)}
-                            </Text>
-                            <Text style={[styles.cell, styles.numCell]}>{theirRow?.count ?? '–'}</Text>
-                        </View>
+                            </span>
+                            <span className={styles.cell}>{theirRow?.count ?? '–'}</span>
+                        </div>
                     )
                 })}
-            </View>}
+            </div>}
         </Sheet>
     )
 }
-
-const styles = StyleSheet.create({
-    heads: { flexDirection: 'row', gap: spacing.xl, marginBottom: spacing.lg },
-    head: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    headRight: { alignItems: 'flex-end' },
-    textRight: { textAlign: 'right' },
-    total: { ...textStyles.compactScore, color: colors.textPrimary, marginTop: spacing.xs },
-    table: {
-        borderWidth: borderWidth.thin,
-        borderColor: colors.borderLight,
-        borderRadius: radii.lg,
-        overflow: 'hidden',
-    },
-    tableRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        minHeight: table.scoreBreakdownRowHeight,
-        paddingHorizontal: spacing.md,
-        borderBottomWidth: borderWidth.thin,
-        borderBottomColor: colors.separator,
-    },
-    tableHeader: { paddingHorizontal: spacing.md },
-    ruleRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        minHeight: table.headerHeight,
-        paddingHorizontal: spacing.md,
-        borderBottomWidth: borderWidth.thin,
-        borderBottomColor: colors.separator,
-    },
-    headCell: { ...textStyles.sectionLabel, ...typeScale.micro, textAlign: 'center' },
-    cell: { ...typeScale.body, color: colors.textSecondary, textAlign: 'center', fontVariant: ['tabular-nums'] as const },
-    numCell: { width: table.statColWidth },
-    pointsCell: { fontWeight: fontWeight.bold, color: colors.textPrimary },
-    negative: { color: colors.dangerDark },
-    labelCell: { flex: 1, minWidth: 0, alignItems: 'center' },
-    label: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-    weight: { ...typeScale.micro, color: colors.textMuted },
-})
