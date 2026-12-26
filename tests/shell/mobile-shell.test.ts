@@ -47,7 +47,7 @@ let screen: ReactTestRenderer
 const render = async () => {
     await act(async () => { screen = create(React.createElement(WebAppShell, {}, React.createElement('Content')), { createNodeMock: () => ({ getBoundingClientRect: () => ({ left: 56, top: 0, width: 280, height: 44 }), focus: vi.fn() }) }) })
 }
-const controls = (label: string) => screen.root.findAll(node => node.type === ('Pressable' as React.ElementType) && node.props.accessibilityLabel === label)
+const controls = (label: string) => screen.root.findAll(node => (node.type === ('button' as React.ElementType) || node.type === ('a' as React.ElementType)) && node.props['aria-label'] === label)
 
 beforeEach(() => {
     state.pathname = '/'
@@ -67,11 +67,11 @@ afterEach(async () => { await act(async () => screen?.unmount()); vi.restoreAllM
 it('opens the switch with one league and keeps it when another league becomes available', async () => {
     await render()
     expect(controls('Switch league')).toHaveLength(1)
-    expect(screen.root.findAll(node => node.type === ('Text' as React.ElementType) && node.props.children === 'Sunday Dynasty')).toHaveLength(1)
+    expect(screen.root.findAll(node => node.type === ('span' as React.ElementType) && node.props.children === 'Sunday Dynasty')).toHaveLength(1)
     state.memberships = [state.current, { ...state.current, id: 'member-2', leagues: { id: 'league-2', name: 'Second League' } }]
     await act(async () => screen.update(React.createElement(WebAppShell)))
     expect(controls('Switch league')).toHaveLength(1)
-    expect(controls('Switch league')[0].props.onPress).toEqual(expect.any(Function))
+    expect(controls('Switch league')[0].props.onClick).toEqual(expect.any(Function))
 })
 
 it.each([
@@ -81,10 +81,10 @@ it.each([
     state.pathname = pathname
     await render()
     expect(controls('Open menu')).toHaveLength(1)
-    expect(screen.root.findAll(node => node.type === ('Pressable' as React.ElementType) && node.props.accessibilityRole === 'link')).toHaveLength(5)
-    const main = screen.root.find(node => node.type === ('View' as React.ElementType) && node.props.role === 'main')
-    const style = Object.assign({}, ...main.props.style.filter(Boolean))
-    expect(style.paddingTop).toBeDefined()
+    expect(screen.root.findAll(node => node.props.role === 'link')).toHaveLength(5)
+    const main = screen.root.find(node => node.type === ('div' as React.ElementType) && node.props.role === 'main')
+    // contentCompact pads the content below the top bar and above the bottom navigation.
+    expect(String(main.props.className).split(' ')).toContain('contentCompact')
 })
 
 it.each(['/', '/roster', '/players', '/trades', '/league', '/bracket'])('keeps the league header on %s', async pathname => {
@@ -96,9 +96,8 @@ it.each(['/', '/roster', '/players', '/trades', '/league', '/bracket'])('keeps t
 it.each(['/', '/roster', '/players', '/trades', '/league'])('ignores the active bottom tab at %s', async pathname => {
     state.pathname = pathname
     await render()
-    const active = screen.root.find(node => node.type === ('Pressable' as React.ElementType)
-        && node.props.accessibilityRole === 'link' && node.props.accessibilityState.selected)
-    await act(async () => active.props.onPress())
+    const active = screen.root.find(node => node.props.role === 'link' && node.props['aria-selected'])
+    await act(async () => active.props.onClick())
     expect(state.push).not.toHaveBeenCalled()
     expect(state.navigate).not.toHaveBeenCalled()
     expect(state.dismissTo).not.toHaveBeenCalled()
@@ -106,7 +105,7 @@ it.each(['/', '/roster', '/players', '/trades', '/league'])('ignores the active 
 
 it('navigates to another bottom tab without pushing a new history entry', async () => {
     await render()
-    await act(async () => controls('Roster')[0].props.onPress())
+    await act(async () => controls('Roster')[0].props.onClick())
     expect(state.dismissTo).toHaveBeenCalledExactlyOnceWith('/roster')
     expect(state.push).not.toHaveBeenCalled()
 })
@@ -120,8 +119,8 @@ it.each([
 ])('returns from %s to its selected bottom tab', async (pathname, label, href) => {
     state.pathname = pathname
     await render()
-    expect(controls(label)[0].props.accessibilityState.selected).toBe(true)
-    await act(async () => controls(label)[0].props.onPress())
+    expect(controls(label)[0].props['aria-selected']).toBe(true)
+    await act(async () => controls(label)[0].props.onClick())
     expect(state.dismissTo).toHaveBeenCalledExactlyOnceWith(href)
     expect(state.push).not.toHaveBeenCalled()
 })
@@ -152,12 +151,12 @@ it.each([
     state.draft = draft
     state.draftError = error
     await render()
-    await act(async () => controls('Open menu')[0].props.onPress())
+    await act(async () => controls('Open menu')[0].props.onClick())
     expect(controls('Draft Room')).toHaveLength(0)
     expect(controls('Playoffs')).toHaveLength(0)
     expect(state.openDraftRoom).not.toHaveBeenCalled()
     expect(controls('Profile & settings')).toHaveLength(0)
-    await act(async () => controls('League').at(-1)!.props.onPress())
+    await act(async () => controls('League').at(-1)!.props.onClick())
     expect(state.dismissTo).toHaveBeenCalledWith('/league')
     expect(state.push).not.toHaveBeenCalled()
     expect(controls('Profile & settings')).toHaveLength(0)
@@ -175,7 +174,7 @@ it('dismisses the trade detail when its already-selected tab is tapped', async (
         tabs = { ...tabs, routes: [tabs.routes[0], { ...tabs.routes[1], params: {} }] }
     })
     await render()
-    await act(async () => controls('Trades')[0].props.onPress())
+    await act(async () => controls('Trades')[0].props.onClick())
     expect(state.dismissTo).toHaveBeenCalledExactlyOnceWith('/trades')
     expect(tabs.routes[tabs.index].params).not.toHaveProperty('tradeId')
 })
@@ -194,7 +193,7 @@ it('reuses the original tabs tree after repeated root-level player visits', asyn
     await render()
     for (const id of ['1', '2']) {
         root = { ...root, index: root.routes.length, routes: [...root.routes, { key: `player-${id}`, name: 'player/[id]', params: { id } }] }
-        await act(async () => controls('Players')[0].props.onPress())
+        await act(async () => controls('Players')[0].props.onClick())
         expect(root.routes.map(route => route.name)).toEqual(['(tabs)'])
         expect(root.routes[0].key).toBe(originalTabs)
     }
@@ -215,11 +214,11 @@ it.each(['Join with Invite Code', 'Create a League'])('opens the existing %s flo
     vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
     try {
         await render()
-        await act(async () => controls('Switch league')[0].props.onPress())
-        expect(controls('Switch to Sunday Dynasty')[0].props.accessibilityState.selected).toBe(true)
+        await act(async () => controls('Switch league')[0].props.onClick())
+        expect(controls('Switch to Sunday Dynasty')[0].props['aria-selected']).toBe(true)
         expect(controls('Join or create a league')).toHaveLength(1)
-        await act(async () => controls('Join or create a league')[0].props.onPress())
-        await act(async () => controls(label)[0].props.onPress())
+        await act(async () => controls('Join or create a league')[0].props.onClick())
+        await act(async () => controls(label)[0].props.onClick())
         expect(state.push).toHaveBeenCalledExactlyOnceWith(label === 'Create a League' ? '/(modals)/create-league' : '/(modals)/join-league')
     } finally { vi.unstubAllGlobals() }
 })
@@ -227,13 +226,13 @@ it.each(['Join with Invite Code', 'Create a League'])('opens the existing %s flo
 it('keeps primary navigation ordered and reachable before and after the app mounts', async () => {
     await render()
     const routes = ['/', '/roster', '/players', '/trades', '/league']
-    const links = screen.root.findAll(node => node.type === ('Pressable' as React.ElementType) && node.props.accessibilityRole === 'link')
-    expect(links.map(link => link.props.accessibilityLabel)).toEqual(['Matchup', 'Roster', 'Players', 'Trades', 'League'])
+    const links = screen.root.findAll(node => node.props.role === 'link')
+    expect(links.map(link => link.props['aria-label'])).toEqual(['Matchup', 'Roster', 'Players', 'Trades', 'League'])
     state.pathname = '/profile'
     await act(async () => screen.update(React.createElement(WebAppShell)))
     for (const [index, route] of routes.entries()) {
-        const links = screen.root.findAll(node => node.type === ('Pressable' as React.ElementType) && node.props.accessibilityRole === 'link')
-        await act(async () => links[index].props.onPress())
+        const links = screen.root.findAll(node => node.props.role === 'link')
+        await act(async () => links[index].props.onClick())
         expect(state.dismissTo).toHaveBeenLastCalledWith(route)
     }
     state.pathname = '/'
@@ -246,18 +245,18 @@ it('keeps primary navigation ordered and reachable before and after the app moun
         expect(links.map((_index, link) => boot(link).attr('href')).get().filter(href => routes.includes(href))).toEqual(routes)
         expect(links.filter('[aria-hidden="true"]')).toHaveLength(0)
     })
-    await act(async () => controls('Open menu')[0].props.onPress())
+    await act(async () => controls('Open menu')[0].props.onClick())
     expect(controls('Profile & settings')).toHaveLength(0)
-    await act(async () => controls('League').at(-1)!.props.onPress())
+    await act(async () => controls('League').at(-1)!.props.onClick())
     expect(state.dismissTo).toHaveBeenCalledWith('/league')
 })
 
 it('opens account and league settings directly from the menu', async () => {
     await render()
-    await act(async () => controls('Open menu')[0].props.onPress())
+    await act(async () => controls('Open menu')[0].props.onClick())
     for (const label of ['League settings', 'Invite link', 'Notification settings', 'Profile']) expect(controls(label)).toHaveLength(1)
     expect(controls('Commissioner tools')).toHaveLength(0)
-    await act(async () => controls('Profile')[0].props.onPress())
+    await act(async () => controls('Profile')[0].props.onClick())
     expect(state.push).toHaveBeenCalledExactlyOnceWith('/profile')
     expect(controls('Invite link')).toHaveLength(0)
 })
@@ -265,7 +264,7 @@ it('opens account and league settings directly from the menu', async () => {
 it('returns from another matchup to the own matchup through Home', async () => {
     state.pathname = '/matchup'
     await render()
-    await act(async () => controls('Matchup')[0].props.onPress())
+    await act(async () => controls('Matchup')[0].props.onClick())
     expect(state.dismissTo).toHaveBeenCalledExactlyOnceWith('/')
     expect(state.push).not.toHaveBeenCalled()
 })

@@ -44,7 +44,7 @@ let screen: ReactTestRenderer
 const render = async () => {
     await act(async () => { screen = create(React.createElement(WebAppShell, {}, React.createElement('Content'))) })
 }
-const link = (label: string) => screen.root.findAll(node => node.type === ('Pressable' as React.ElementType) && node.props.accessibilityLabel === label)[0]
+const link = (label: string) => screen.root.findAll(node => (node.type === ('button' as React.ElementType) || node.type === ('a' as React.ElementType)) && node.props['aria-label'] === label)[0]
 
 beforeEach(() => {
     state.pathname = '/'
@@ -60,7 +60,7 @@ afterEach(async () => { await act(async () => screen?.unmount()); vi.restoreAllM
 it('navigates a primary sidebar link on a plain left click', async () => {
     await render()
     const event: { button: number; defaultPrevented?: boolean; preventDefault: () => void } = { button: 0, preventDefault: () => { event.defaultPrevented = true } }
-    await act(async () => link('Roster').props.onPress(event))
+    await act(async () => link('Roster').props.onClick(event))
     expect(event.defaultPrevented).toBe(true)
     expect(state.dismissTo).toHaveBeenCalledOnce()
     expect(state.dismissTo).toHaveBeenCalledWith('/roster')
@@ -75,7 +75,7 @@ it.each([
 ])('leaves a modified or non-primary click to the browser: %j', async (press) => {
     await render()
     const preventDefault = vi.fn()
-    await act(async () => link('Roster').props.onPress({ ...press, preventDefault }))
+    await act(async () => link('Roster').props.onClick({ ...press, preventDefault }))
     expect(preventDefault).not.toHaveBeenCalled()
     expect(state.dismissTo).not.toHaveBeenCalled()
 })

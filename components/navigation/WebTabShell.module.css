@@ -1,0 +1,326 @@
+.flex1 { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; }
+.clip { text-overflow: clip; }
+
+.root { composes: view from '../ui/base.module.css'; flex: 1; min-height: 100%; background-color: var(--pancake-bg-screen); }
+.rootDesktop { composes: root; flex-direction: row; }
+.rootCompact { composes: root; flex-direction: column; }
+
+.content { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; background-color: var(--pancake-bg-screen); }
+
+.contentCompact {
+    composes: content;
+    padding-bottom: calc(var(--pancake-layout-shell-bottom-bar-height) + env(safe-area-inset-bottom, 0px));
+    padding-top: var(--pancake-mobile-topbar-height, calc(var(--pancake-layout-shell-topbar-height) + env(safe-area-inset-top, 0px)));
+}
+
+.sidebar {
+    composes: view from '../ui/base.module.css';
+    width: var(--pancake-layout-sidebar-width);
+    flex-shrink: 0;
+    height: 100vh;
+    max-height: 100vh;
+    background-color: var(--pancake-brand-surface);
+    padding-bottom: var(--pancake-space-lg);
+    border-right: var(--pancake-border-thin) solid var(--pancake-brand-divider);
+}
+
+.sidebarScrollContent { padding: var(--pancake-space-2xl) var(--pancake-space-xl) 0; gap: var(--pancake-space-md); }
+
+.brandRow {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-lg);
+    padding: var(--pancake-space-sm) var(--pancake-space-md) var(--pancake-space-xl);
+}
+
+/* react-native-web's Image with resizeMode="contain". */
+.brandMark { display: block; flex-shrink: 0; width: var(--pancake-touch); height: var(--pancake-touch); object-fit: contain; }
+
+.brandTitle {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-heading-size);
+    line-height: var(--pancake-type-heading-line);
+    font-family: var(--pancake-font-display);
+    font-weight: var(--pancake-weight-extrabold);
+    color: var(--pancake-brand-on);
+}
+
+.leagueSwitchWrap { composes: view from '../ui/base.module.css'; position: relative; z-index: 20; margin-bottom: var(--pancake-space-md); }
+.leagueSwitchWrapLight { composes: leagueSwitchWrap; margin-bottom: 0; }
+
+.leagueSwitch {
+    composes: view from '../ui/base.module.css';
+    min-height: var(--pancake-layout-shell-league-height);
+    flex-shrink: 0;
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-lg);
+    padding: var(--pancake-space-md) var(--pancake-space-lg);
+    border-radius: var(--pancake-radius-lg);
+    background-color: var(--pancake-brand-overlay);
+    border: var(--pancake-border-thin) solid var(--pancake-brand-border-subtle);
+}
+
+.leagueSwitchLight {
+    composes: leagueSwitch;
+    min-height: var(--pancake-touch);
+    padding: var(--pancake-space-xs) var(--pancake-space-md);
+    gap: var(--pancake-space-md);
+    background-color: var(--pancake-bg-muted);
+    border-color: var(--pancake-border-light);
+}
+
+.leagueSwitchButton { composes: button from '../ui/base.module.css'; composes: leagueSwitch; }
+.leagueSwitchButtonLight { composes: button from '../ui/base.module.css'; composes: leagueSwitchLight; }
+
+@media (hover: hover) {
+    .leagueSwitchButton:hover { background-color: var(--pancake-brand-overlay-hover); }
+    .leagueSwitchButtonLight:hover { background-color: var(--pancake-bg-subtle); }
+}
+
+.leagueSwitchButton:active, .leagueSwitchButtonLight:active { opacity: var(--pancake-pressed-opacity); }
+
+.leagueName {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    color: var(--pancake-brand-on-strong);
+    font-weight: var(--pancake-weight-bold);
+    font-family: var(--pancake-font-display-medium);
+}
+
+.leagueNameLight {
+    composes: leagueName;
+    font-size: var(--pancake-type-title-size);
+    line-height: var(--pancake-type-title-line);
+    color: var(--pancake-text-primary);
+    font-weight: var(--pancake-weight-bold);
+}
+
+.leagueMeta {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    color: var(--pancake-brand-on-subtle);
+}
+
+.leagueMetaLight { composes: leagueMeta; color: var(--pancake-text-muted); }
+
+.leagueMenuLayer { composes: view from '../ui/base.module.css'; position: fixed; inset: 0; z-index: 1000; }
+.leagueMenuBackdrop { composes: button from '../ui/base.module.css'; position: absolute; inset: 0; cursor: default; }
+
+.leagueMenu {
+    composes: view from '../ui/base.module.css';
+    position: absolute;
+    z-index: 100;
+    overflow-x: hidden;
+    overflow-y: auto;
+    border-radius: var(--pancake-radius-xl);
+    border: var(--pancake-border-thin) solid var(--pancake-border);
+    background-color: var(--pancake-bg-card);
+    box-shadow: var(--pancake-shadow-lg);
+}
+
+.leagueMenuContent { composes: view from '../ui/base.module.css'; padding: var(--pancake-space-sm); }
+
+.leagueMenuItem {
+    composes: button from '../ui/base.module.css';
+    min-height: var(--pancake-touch);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-lg);
+    padding: var(--pancake-space-md);
+    border-radius: var(--pancake-radius-md);
+}
+
+.leagueMenuItemHoverable { composes: leagueMenuItem; }
+.leagueMenuItemActive { composes: leagueMenuItem; background-color: var(--pancake-bg-muted); }
+
+@media (hover: hover) {
+    .leagueMenuItemHoverable:hover, .leagueMenuItemActive:hover { background-color: var(--pancake-bg-subtle); }
+}
+
+.leagueMenuItemHoverable:active, .leagueMenuItemActive:active { opacity: var(--pancake-pressed-opacity); }
+
+.leagueMenuNameWrap {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    color: var(--pancake-text-primary);
+    font-weight: var(--pancake-weight-bold);
+}
+
+.leagueMenuName { composes: leagueMenuNameWrap; composes: oneLine from '../ui/base.module.css'; }
+.leagueMenuNameFill { composes: leagueMenuNameWrap; flex: 1; }
+
+.leagueMenuMeta {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    color: var(--pancake-text-muted);
+}
+
+.navGroup { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-xs); }
+
+.sideNavItem {
+    composes: view from '../ui/base.module.css';
+    display: flex;
+    width: 100%;
+    height: var(--pancake-touch);
+    min-height: var(--pancake-touch);
+    flex-shrink: 0;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-lg);
+    padding: 0 var(--pancake-space-lg);
+    border-radius: var(--pancake-radius-lg);
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.sideNavItemActive { composes: sideNavItem; background-color: var(--pancake-primary); }
+
+@media (hover: hover) {
+    .sideNavItem:not(.sideNavItemActive):hover { background-color: var(--pancake-brand-overlay); }
+}
+
+.sideNavItem:active { opacity: var(--pancake-pressed-opacity); }
+
+.navIconFrame { composes: view from '../ui/base.module.css'; width: var(--pancake-icon-md); height: var(--pancake-icon-md); align-items: center; justify-content: center; flex-shrink: 0; }
+
+.sideNavText {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    flex: 1;
+    color: var(--pancake-brand-on-strong);
+    font-weight: var(--pancake-weight-semibold);
+}
+
+.sideNavTextActive { composes: sideNavText; color: var(--pancake-brand-on); }
+
+.navBadge {
+    composes: view from '../ui/base.module.css';
+    min-width: var(--pancake-button-md-icon);
+    height: var(--pancake-button-md-icon);
+    padding: 0 var(--pancake-space-xs);
+    border-radius: var(--pancake-radius-full);
+    align-items: center;
+    justify-content: center;
+    background-color: var(--pancake-primary);
+}
+
+.navBadgeText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-micro-size);
+    line-height: var(--pancake-type-micro-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-white);
+}
+
+.mobileTopbar {
+    composes: view from '../ui/base.module.css';
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 50;
+    min-height: calc(var(--pancake-layout-shell-topbar-height) + env(safe-area-inset-top, 0px));
+    padding-top: calc(var(--pancake-space-xs) + env(safe-area-inset-top, 0px));
+    padding-bottom: var(--pancake-space-xs);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+    padding-left: calc(var(--pancake-space-lg) + env(safe-area-inset-left, 0px));
+    padding-right: calc(var(--pancake-space-lg) + env(safe-area-inset-right, 0px));
+    background-color: var(--pancake-bg-card);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-border-light);
+}
+
+.mobileLeagueWrap { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; }
+
+.mobileMenuButton {
+    composes: button from '../ui/base.module.css';
+    width: var(--pancake-touch);
+    height: var(--pancake-touch);
+    flex-shrink: 0;
+    border-radius: var(--pancake-radius-lg);
+    align-items: center;
+    justify-content: center;
+    background-color: var(--pancake-bg-muted);
+}
+
+.mobileBottomNav {
+    composes: view from '../ui/base.module.css';
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    height: calc(var(--pancake-layout-shell-bottom-bar-height) + env(safe-area-inset-bottom, 0px));
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-around;
+    padding-bottom: calc(var(--pancake-space-xs) + env(safe-area-inset-bottom, 0px));
+    background-color: var(--pancake-overlay-mobile-bottom-nav);
+    border-top: var(--pancake-border-thin) solid var(--pancake-border-light);
+    box-shadow: var(--pancake-shadow-top-nav);
+}
+
+.bottomNavItem {
+    composes: button from '../ui/base.module.css';
+    display: flex;
+    flex: 1;
+    min-height: var(--pancake-touch);
+    height: var(--pancake-layout-shell-tab-height);
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--pancake-space-xs);
+    text-decoration: none;
+}
+
+.bottomNavItem:active { opacity: var(--pancake-pressed-opacity); }
+.bottomNavIconWrap { composes: view from '../ui/base.module.css'; position: relative; }
+
+.bottomNavBadge {
+    composes: navBadge;
+    position: absolute;
+    top: calc(-1 * var(--pancake-space-xs));
+    right: calc(-1 * var(--pancake-space-lg));
+    border: var(--pancake-border-medium) solid var(--pancake-bg-card);
+}
+
+.bottomNavText {
+    composes: text oneLine from '../ui/base.module.css';
+    text-overflow: clip;
+    font-size: var(--pancake-type-micro-size);
+    line-height: var(--pancake-type-micro-line);
+    width: 100%;
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-muted);
+    text-align: center;
+}
+
+.bottomNavTextActive { composes: bottomNavText; color: var(--pancake-primary-dark); }
+
+.sheetItem {
+    composes: button from '../ui/base.module.css';
+    min-height: var(--pancake-touch);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-lg);
+    border-radius: var(--pancake-radius-md);
+    padding: 0 var(--pancake-space-sm);
+}
+
+.sheetItemText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    flex: 1;
+    color: var(--pancake-text-primary);
+    font-weight: var(--pancake-weight-bold);
+}
