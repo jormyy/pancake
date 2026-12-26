@@ -32,7 +32,9 @@ export const texts = (root: ParentNode) => textHosts(root).map(node => node.text
 export const isOneLine = (node: Element) => node.classList.contains('oneLine')
 /** How many lines a text element may show: an inline `-webkit-line-clamp`, or 1 for `oneLine`. */
 export function linesOf(node: HTMLElement): number | undefined {
-    const clamp = Number.parseInt(node.style.getPropertyValue('-webkit-line-clamp') || node.style.webkitLineClamp || '', 10)
+    // happy-dom drops -webkit-line-clamp, so read the style React was given.
+    const key = Object.keys(node).find(name => name.startsWith('__reactProps$'))
+    const clamp = Number((key ? (node as unknown as Record<string, { style?: { WebkitLineClamp?: number } }>)[key].style?.WebkitLineClamp : undefined) ?? NaN)
     return Number.isFinite(clamp) ? clamp : isOneLine(node) ? 1 : undefined
 }
 

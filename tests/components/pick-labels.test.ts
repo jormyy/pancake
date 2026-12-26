@@ -107,14 +107,14 @@ it('lets the trade builder select fifth-year picks at 390 pixels', async () => {
         ...pick, id: `${seasonYear}-${round}`, pickId: `${seasonYear}-${round}`, seasonYear: storedDraftYear(seasonYear), round,
     })))
     await act(async () => { screen = render(React.createElement(TradeAssetColumn, {
-        roster: [], picks,
+        roster: [], picks, memberId: 'b',
         avgMap: new Map(), avgStatsMap: new Map(), selectedPlayerIds: new Set<string>(), selectedPickIds: new Set<string>(),
         onTogglePlayer: vi.fn(), onTogglePick, emptyText: 'None',
     })) })
     for (const year of [2028, 2029, 2030, 2031, 2032]) expect(text()).toContain(`${year} Round 3`)
     const fifthYear = pressables(screen.baseElement).find(node => /Select 2032 Round 3 pick/.test(String(labelOf(node) ?? '')))
     expect(fifthYear).toBeDefined()
-    await act(async () => { if (fifthYear) press(fifthYear) })
+    await act(async () => { if (fifthYear) await press(fifthYear) })
     expect(onTogglePick).toHaveBeenCalledWith('2032-3')
 })
 
@@ -133,10 +133,10 @@ describe('slot beside every pick', () => {
             React.createElement(TradeAssetColumn, { roster: [], picks: [slotted], avgMap: new Map(), avgStatsMap: new Map(), selectedPlayerIds: new Set<string>(), selectedPickIds: new Set<string>(), onTogglePlayer: vi.fn(), onTogglePick: vi.fn(), emptyText: 'None' }),
         )
     }
-    const ownText = (node: HTMLElement) => React.Children.toArray(node.textContent).filter(child => typeof child === 'string').join('')
+    const ownText = (node: HTMLElement) => [...node.childNodes].filter(child => child.nodeType === Node.TEXT_NODE).map(child => child.textContent).join('')
     const slotNodes = () => elements(screen.baseElement).filter(node => node.tagName === 'SPAN' && /^\s*\((proj\.\u00a0)?\d+\.\d{2}\)$/.test(ownText(node)))
     const spokenLabels = () => elements(screen.baseElement).filter(node => typeof labelOf(node) === 'string').map(node => String(labelOf(node)))
-    const shownText = (node: HTMLElement): string => node.children.map(child => typeof child === 'string' ? child : shownText(child)).join('')
+    const shownText = (node: HTMLElement): string => node.textContent ?? ''
 
     it('shows the projected slot muted inside the pick label on roster, league picks, trade and trade block screens', async () => {
         await act(async () => { screen = render(everySurface({ projectedSlot: 4 })) })
@@ -175,13 +175,15 @@ describe('slot beside every pick', () => {
         expect(slots).toHaveLength(9)
         for (const node of slots) {
             const label = node.parentElement!
-            const ownLine = React.Children.toArray(label.textContent).length === 1
+            const ownLine = label.childNodes.length === 1
             expect(ownLine || linesOf(label) === undefined || linesOf(label)! >= 2).toBe(true)
         }
         const analysed = slots.filter(node => labelOf(node.parentElement!) === '2028 Round 1 (projected pick 4 of round 1) · A')
         expect(analysed.map(node => linesOf(node.parentElement!))).toEqual([2])
-        const [lock] = instancesOf('LockedAssetNotice').filter(node => node.props.locks.length)
-        expect(elements(lock.parentElement!).filter(node => slots.includes(node))).toHaveLength(0)
+        expect(instancesOf('LockedAssetNotice').filter(node => node.props.locks.length)).toHaveLength(1)
+        const lock = pressables(screen.baseElement).filter(node => node.classList.contains('icon'))
+        expect(lock).toHaveLength(1)
+        expect(elements(lock[0].parentElement!).filter(node => slots.includes(node))).toHaveLength(0)
     })
 
     // The ask puts the slot beside every pick. Trading a pick stays locked once its draft starts, and an offer that
