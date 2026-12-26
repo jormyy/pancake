@@ -49,9 +49,8 @@ const conflict = {
     canWithdraw: true,
     message: 'Your accepted trade with Team B needs this roster spot. Add a drop or undo your acceptance.',
 }
-const type = (value: string) => value as React.ElementType
 let screen: ReactTestRenderer | undefined
-const submit = () => screen!.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Submit waiver claim')!
+const submit = () => screen!.root.findAll(node => node.type === ('button' as React.ElementType) && node.props['aria-label'] === 'Submit waiver claim')[0]
 const flush = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) }) }
 
 beforeEach(() => {

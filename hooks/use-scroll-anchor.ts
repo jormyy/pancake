@@ -1,7 +1,4 @@
 import { useCallback, useRef } from 'react'
-import { Platform, type ScrollView, type View } from 'react-native'
-
-type WebScroll = ScrollView & { getScrollableNode?: () => HTMLElement }
 
 export function useScrollAnchor() {
     const scroller = useRef<HTMLElement | null>(null)
@@ -53,17 +50,13 @@ export function useScrollAnchor() {
             setSpacer(0)
         }
     }, [])
-    const scrollRef = useCallback((node: ScrollView | null) => {
-        scroller.current = Platform.OS === 'web' ? (node as WebScroll | null)?.getScrollableNode?.() ?? null : null
+    const scrollRef = useCallback((node: HTMLElement | null) => {
+        scroller.current = node
         connect()
     }, [connect])
-    const leadRef = useCallback((node: View | null) => {
-        lead.current = Platform.OS === 'web' ? node as unknown as HTMLElement | null : null
+    const leadRef = useCallback((node: HTMLElement | null) => {
+        lead.current = node
         connect()
     }, [connect])
-    return {
-        scrollRef,
-        leadRef,
-        scrollProps: Platform.OS === 'web' ? {} : { maintainVisibleContentPosition: { minIndexForVisible: 1 } },
-    }
+    return { scrollRef, leadRef }
 }

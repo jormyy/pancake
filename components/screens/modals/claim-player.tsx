@@ -14,16 +14,6 @@ import { useRosterLegality } from '@/hooks/use-roster-legality'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { getLeagueMembers } from '@/lib/league'
 import { useDraftActivity as useModalActivity } from '@/components/league/draft-room/useDraftActivity'
-import {
-    View,
-    Text,
-    Pressable,
-    StyleSheet,
-    TextInput,
-    ScrollView,
-    Platform,
-    type ViewStyle,
-} from 'react-native'
 import { ScreenFrame } from '@/components/ui/ScreenFrame'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useLocalSearchParams } from '@/lib/navigation'
@@ -42,7 +32,11 @@ import { blockedActionProps } from '@/lib/a11y'
 import { useAddLimitGate } from '@/hooks/use-add-limit-gate'
 import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
 import { RosterHoldWarning } from '@/components/roster/RosterHoldWarning'
-import { colors, controlSize, fontWeight, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
+import { colors, layout, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import { ScrollArea } from '@/components/ui/ScrollArea'
+import { TextField } from '@/components/ui/TextField'
+import styles from './claim-player.module.css'
 import { LoadingState, PageHeader, usePageMetrics } from '@/components/ui'
 import { SwitchRow } from '@/components/ui/SwitchRow'
 import { Card } from '@/components/ui/Card'
@@ -52,6 +46,11 @@ import { partitionRoster, rosterLimits, rosterLocation, sameRosterLimits, staleR
 
 import { EmptyState } from '@/components/EmptyState'
 import { useGoBack } from '@/components/ui/useGoBack'
+
+/** React Native styles for the converted Card and scroller, which still take them. */
+const CLAIM_CARD = { gap: spacing.lg }
+const DROP_GROUP = { overflow: 'hidden' } as const
+const FILL = { flex: 1 }
 
 type ClaimSnapshot = { taxiExitIds?: string[]; player: Awaited<ReturnType<typeof getPlayer>>; roster: RosterPlayer[]; priority: number | null; clearsAt: string | null; transactionState: MemberTransactionState | null }
 
@@ -97,8 +96,8 @@ export default function ClaimPlayerScreen() {
     const [savedProcessDate, setSavedProcessDate] = useState<string | null>(null)
     const [loading, setLoading] = useState(!initialCache)
     const [selectedDrop, setSelectedDrop] = useState<RosterPlayer | null>(null)
-    const bodyScrollRef = useRef<ScrollView>(null)
-    const dropSectionY = useRef(0)
+    const bodyScrollRef = useRef<HTMLDivElement>(null)
+    const dropSectionRef = useRef<HTMLDivElement>(null)
     const firstDropIdRef = useRef<string | null>(null)
     useEffect(() => {
         if (draftOwner?.key !== ownerKey || submittedForm.current === ownerKey) return
@@ -243,13 +242,13 @@ export default function ClaimPlayerScreen() {
 
     const focusDropChooser = useCallback(() => {
         const id = firstDropIdRef.current
-        if (Platform.OS === 'web' && typeof document !== 'undefined' && id) {
+        if (typeof document !== 'undefined' && id) {
             const node = document.getElementById(`claim-drop-${id}`)
             node?.scrollIntoView?.({ block: 'center' })
             node?.focus?.()
             return
         }
-        bodyScrollRef.current?.scrollTo({ y: Math.max(0, dropSectionY.current - spacing.lg), animated: true })
+        bodyScrollRef.current?.scrollTo({ top: Math.max(spacing.none, (dropSectionRef.current?.offsetTop ?? spacing.none) - spacing.lg), behavior: 'smooth' })
     }, [])
 
     async function handleSubmit() {
@@ -342,31 +341,27 @@ export default function ClaimPlayerScreen() {
     function renderAddLimitNotice() {
         if (!addBlockedReason) return null
         return (
-            <View
-                style={styles.limitCard}
-                accessibilityLiveRegion="polite"
-                role="status"
-                testID="add-limit-notice"
-            >
-                <Text style={styles.limitBody}>{addBlockedReason}</Text>
-                <Text style={styles.limitMeta}>{addLimitSummary(transactionState, Date.now(), currentLeague?.timezone)}</Text>
-            </View>
+            <div className={styles.limitCard} aria-live="polite" role="status" data-testid="add-limit-notice">
+                <span className={styles.limitBody}>{addBlockedReason}</span>
+                <span className={styles.limitMeta}>{addLimitSummary(transactionState, Date.now(), currentLeague?.timezone)}</span>
+            </div>
         )
     }
 
     function renderSubmitButton() {
+        const blocked = blockedActionProps(addBlockedReason ?? limitsPendingReason, submitDisabled)
         return (
-            <Pressable
-                style={[styles.submitButton, (submitDisabled || addBlockedReason != null) && styles.submitButtonDisabled]}
-                onPress={handleSubmit}
-                accessibilityRole="button"
-                accessibilityLabel={claimId ? "Save waiver claim" : "Submit waiver claim"}
-                {...blockedActionProps(addBlockedReason ?? limitsPendingReason, submitDisabled)}
+            <button
+                type="button"
+                className={submitDisabled || addBlockedReason != null ? styles.submitButtonDisabled : styles.submitButton}
+                onClick={handleSubmit}
+                aria-label={claimId ? "Save waiver claim" : "Submit waiver claim"}
+                aria-description={blocked.accessibilityHint}
+                aria-disabled={blocked.accessibilityState.disabled}
                 disabled={submitDisabled}
             >
-
-                <Text style={styles.submitButtonText} numberOfLines={1}>{claimId ? 'Save Claim' : usableWidth < NARROW_HEADER ? 'Submit' : 'Submit Claim'}</Text>
-            </Pressable>
+                <span className={styles.submitButtonText}>{claimId ? 'Save Claim' : usableWidth < NARROW_HEADER ? 'Submit' : 'Submit Claim'}</span>
+            </button>
         )
     }
 
@@ -387,18 +382,18 @@ export default function ClaimPlayerScreen() {
         {irEligible ? (
             <SwitchRow accessibilityLabel="Place on IR" value={toIr} disabled={submitting}
                 onValueChange={value => { setIRChoice({ owner: ownerKey, value }); if (value) { setTaxiChoice({ owner: ownerKey, value: false }); if (selectedDrop && rosterLocation(selectedDrop) === 'active') setSelectedDrop(null) } }}>
-                <View style={styles.claimPlayerCopy}>
-                    <Text style={styles.bidLabel}>Place on IR</Text>
-                    <Text style={styles.claimMeta}>{inactiveDrop ? 'The claim fails if IR becomes unavailable or the pickup loses eligibility.' : 'Needs active roster space if IR becomes unavailable.'}</Text>
-                </View>
+                <div className={styles.claimPlayerCopy}>
+                    <span className={styles.bidLabel}>Place on IR</span>
+                    <span className={styles.claimMeta}>{inactiveDrop ? 'The claim fails if IR becomes unavailable or the pickup loses eligibility.' : 'Needs active roster space if IR becomes unavailable.'}</span>
+                </div>
             </SwitchRow>
         ) : null}
         {taxiEligible ? <SwitchRow accessibilityLabel="Place on taxi" value={toTaxi} disabled={submitting}
             onValueChange={value => { setTaxiChoice({ owner: ownerKey, value }); if (value) { setIRChoice({ owner: ownerKey, value: false }); if (selectedDrop && rosterLocation(selectedDrop) === 'active') setSelectedDrop(null) } }}>
-            <View style={styles.claimPlayerCopy}>
-                <Text style={styles.bidLabel}>Place on taxi</Text>
-                <Text style={styles.claimMeta}>{inactiveDrop ? 'The claim fails if Taxi becomes unavailable or the pickup loses eligibility.' : 'Needs active roster space if taxi becomes unavailable.'}</Text>
-            </View>
+            <div className={styles.claimPlayerCopy}>
+                <span className={styles.bidLabel}>Place on taxi</span>
+                <span className={styles.claimMeta}>{inactiveDrop ? 'The claim fails if Taxi becomes unavailable or the pickup loses eligibility.' : 'Needs active roster space if taxi becomes unavailable.'}</span>
+            </div>
         </SwitchRow> : null}
         </>
     }
@@ -410,32 +405,32 @@ export default function ClaimPlayerScreen() {
 
     function renderClaimSummary() {
         return (
-            <Card style={styles.claimCard}>
-                <View style={styles.claimPlayerRow}>
+            <Card style={CLAIM_CARD}>
+                <div className={styles.claimPlayerRow}>
                     <PlayerRowContent locks={readAssetLocks(myRoster.find(row => row.players.id === player?.id))} name={player?.display_name ?? '—'} nbaId={player?.nba_id} team={player?.nba_team}
                         positions={player?.eligible_positions?.length ? player.eligible_positions : player?.position ? [player.position] : []}
                         birthdate={player?.birthdate} yearsExp={player?.years_exp} careerGames={player?.career_regular_season_games} injuryStatus={player?.injury_status} />
-                </View>
-                <Text style={styles.claimFacts}>{claimFacts}</Text>
+                </div>
+                <span className={styles.claimFacts}>{claimFacts}</span>
                 {renderIRChoice()}
                 {renderHoldWarning()}
-                {placementBlocked ? <Text style={styles.claimMeta}>This drop does not free an Active slot. Choose an eligible destination.</Text> : null}
+                {placementBlocked ? <span className={styles.claimMeta}>This drop does not free an Active slot. Choose an eligible destination.</span> : null}
                 {faab ? (
-                    <View style={styles.bidRow}>
-                        <Text style={styles.bidLabel}>FAAB bid</Text>
-                        <View style={styles.bidField}>
-                            <Text style={styles.bidCurrency}>$</Text>
-                            <TextInput
-                                style={styles.bidInput}
+                    <div className={styles.bidRow}>
+                        <span className={styles.bidLabel}>FAAB bid</span>
+                        <div className={styles.bidField}>
+                            <span className={styles.bidCurrency}>$</span>
+                            <TextField
+                                className={styles.bidInput}
                                 value={bidInput}
                                 onChangeText={setBid}
                                 keyboardType="numeric"
                                 selectTextOnFocus
                                 accessibilityLabel="FAAB bid amount"
                             />
-                        </View>
-                        <Text style={styles.bidBalance} numberOfLines={1}>{transactionState ? `of $${transactionState.faabBalance}` : 'Balance unavailable'}</Text>
-                    </View>
+                        </div>
+                        <span className={styles.bidBalance}>{transactionState ? `of $${transactionState.faabBalance}` : 'Balance unavailable'}</span>
+                    </div>
                 ) : null}
             </Card>
         )
@@ -445,25 +440,24 @@ export default function ClaimPlayerScreen() {
         firstDropIdRef.current = null
         if (myRoster.length === 0) {
             return (
-                <View style={styles.spaceNote}>
-                    <Text style={styles.spaceNoteText}>{toIr ? 'Place on IR. No drop required.' : toTaxi ? 'Place on taxi. No drop required.' : 'You have roster space. No drop required.'}</Text>
-                </View>
+                <div className={styles.spaceNote}>
+                    <span className={styles.spaceNoteText}>{toIr ? 'Place on IR. No drop required.' : toTaxi ? 'Place on taxi. No drop required.' : 'You have roster space. No drop required.'}</span>
+                </div>
             )
         }
         return (
-            <View style={styles.dropSection} onLayout={event => { dropSectionY.current = event.nativeEvent.layout.y }}>
-                <View style={styles.dropHeading}>
-
-                    <Text style={styles.sectionTitle}>
+            <div ref={dropSectionRef} className={styles.dropSection}>
+                <div className={styles.dropHeading}>
+                    <span className={styles.sectionTitle}>
                         {!needsDrop ? 'DROP A PLAYER (optional)' : compactDropMode ? 'DROP A PLAYER FOR CLAIM' : 'DROP A PLAYER (required)'}
-                    </Text>
-                    {activeFull && !selectedDrop ? <Text style={styles.claimMeta} testID="claim-full-roster-note">Your active roster is full. Without a drop, this claim goes through only if a spot opens before it processes.</Text> : null}
-                                    </View>
-                {groupRosterOptions(myRoster).map(group => <Card key={group.label} padding="none" elevated="none" style={styles.dropGroup}>
+                    </span>
+                    {activeFull && !selectedDrop ? <span className={styles.claimMeta} data-testid="claim-full-roster-note">Your active roster is full. Without a drop, this claim goes through only if a spot opens before it processes.</span> : null}
+                </div>
+                {groupRosterOptions(myRoster).map(group => <Card key={group.label} padding="none" elevated="none" style={DROP_GROUP}>
                     <SectionBand label={group.label} />
-                    <View style={styles.rosterList}>{renderRosterDropRows(group.players)}</View>
+                    <div className={styles.rosterList}>{renderRosterDropRows(group.players)}</div>
                 </Card>)}
-            </View>
+            </div>
         )
     }
 
@@ -479,9 +473,9 @@ export default function ClaimPlayerScreen() {
             const noRoomReason = noRoom ? `Dropping ${item.players.display_name} does not make room for ${player?.display_name ?? 'this player'}.` : undefined
             if (firstDropIdRef.current === null && !noRoom && locks.length === 0) firstDropIdRef.current = item.id
             return (
-                <View key={item.id}><AssetSelectionRow locks={locks}
-                    nativeID={`claim-drop-${item.id}`}
-                    style={[styles.rosterRow, index > 0 && styles.rosterRowDivider, isSelected && styles.rosterRowSelected, noRoom && styles.rosterRowNoRoom]}
+                <div key={item.id} className={styles.view}><AssetSelectionRow locks={locks}
+                    id={`claim-drop-${item.id}`}
+                    className={cx(styles.rosterRow, index > 0 && styles.rosterRowDivider, isSelected && styles.rosterRowSelected, noRoom && styles.rosterRowNoRoom)}
                     onPress={() => {
                         if (noRoomReason) {
                             showAlert('No room', noRoomReason)
@@ -496,7 +490,6 @@ export default function ClaimPlayerScreen() {
                             setTaxiChoice({ owner:ownerKey,value:false })
                         }
                     }}
-                    accessibilityRole="button"
                     label={`Select ${item.players.display_name} to drop`}
                     accessibilityState={{ selected: isSelected, disabled: locks.length > 0 }}
                     disabled={locks.length > 0}
@@ -504,48 +497,48 @@ export default function ClaimPlayerScreen() {
                 >
                     <PlayerRowContent locks={locks} name={item.players.display_name} nbaId={item.players.nba_id} team={item.players.nba_team}
                         positions={item.players.eligible_positions?.length ? item.players.eligible_positions : item.players.position ? [item.players.position] : []}
-                        metadata={<Text style={styles.rosterMeta}>{rosterSlotLabel(item)}</Text>} birthdate={item.players.birthdate} yearsExp={item.players.years_exp} careerGames={item.players.career_regular_season_games} injuryStatus={item.players.injury_status} />
-                    <View style={[styles.check, isSelected && styles.checkSelected]}>
-                        {isSelected && <MaterialIcons name="check" size={16} color={colors.onAccent} />}
-                    </View>
-                </AssetSelectionRow></View>
+                        metadata={<span className={styles.rosterMeta}>{rosterSlotLabel(item)}</span>} birthdate={item.players.birthdate} yearsExp={item.players.years_exp} careerGames={item.players.career_regular_season_games} injuryStatus={item.players.injury_status} />
+                    <div className={isSelected ? styles.checkSelected : styles.check}>
+                        {isSelected && <MaterialIcons name="check" size={layout.claim.checkIcon} color={colors.onAccent} />}
+                    </div>
+                </AssetSelectionRow></div>
             )
         })
     }
 
     const bidFooter = faab && compactDropMode ? (
-        <View style={[styles.footer, { paddingHorizontal: padX }]}>
-            <View style={[styles.footerInner, styles.footerBidControl]}>
-                <Text style={styles.footerBidLabel}>FAAB</Text>
-                <TextInput
-                    style={styles.footerBidInput}
+        <div className={styles.footer} style={{ paddingLeft: padX, paddingRight: padX }}>
+            <div className={styles.footerBidControl}>
+                <span className={styles.footerBidLabel}>FAAB</span>
+                <TextField
+                    className={styles.footerBidInput}
                     value={bidInput}
                     onChangeText={setBid}
                     keyboardType="numeric"
                     selectTextOnFocus
                     accessibilityLabel="FAAB bid amount"
                 />
-            </View>
-        </View>
+            </div>
+        </div>
     ) : null
 
     return (
         <>
-            <ScreenFrame style={styles.container}>
-                <View style={{ flex: 1 }} aria-busy={loading} accessibilityState={{ busy: loading }}>
+            <ScreenFrame className={styles.container}>
+                <div className={styles.flex1} aria-busy={loading}>
                 {renderScreenHeader()}
                 {loadError ? (
-                    <Pressable onPress={() => setLoadAttempt(value => value + 1)} accessibilityRole="button" accessibilityLabel="Retry waiver claim load" style={styles.loadRetry}>
-                        <Text accessibilityRole="alert" style={{ color: colors.danger }}>{loadError} Tap to retry.</Text>
-                    </Pressable>
+                    <button type="button" onClick={() => setLoadAttempt(value => value + 1)} aria-label="Retry waiver claim load" className={styles.loadRetry}>
+                        <span role="alert" className={styles.retryText}>{loadError} Tap to retry.</span>
+                    </button>
                 ) : null}
                 {balanceUnknown && !loading ? (
-                    <Pressable onPress={refreshTransactionState} accessibilityRole="button" accessibilityLabel="Retry FAAB balance" style={styles.loadRetry}>
-                        <Text accessibilityRole="alert" style={{ color: colors.danger }}>Could not load your FAAB balance. Tap to retry.</Text>
-                    </Pressable>
+                    <button type="button" onClick={refreshTransactionState} aria-label="Retry FAAB balance" className={styles.loadRetry}>
+                        <span role="alert" className={styles.retryText}>Could not load your FAAB balance. Tap to retry.</span>
+                    </button>
                 ) : null}
                 {limitsPendingReason ? (
-                    <Text role="status" accessibilityLiveRegion="polite" testID="claim-limits-loading" style={{ padding: spacing.lg, color: colors.textSecondary }}>{limitsPendingReason}</Text>
+                    <span role="status" aria-live="polite" data-testid="claim-limits-loading" className={styles.limitsPending}>{limitsPendingReason}</span>
                 ) : null}
 
                 {loading && !player ? <LoadingState /> : !player ? (
@@ -557,36 +550,26 @@ export default function ClaimPlayerScreen() {
                         onAction={() => setLoadAttempt(value => value + 1)}
                     />
                 ) : twoColumn ? (
-                    <ScrollView
-                        ref={bodyScrollRef}
-                        style={styles.bodyScroll}
-                        contentContainerStyle={[styles.bodyContent, styles.bodyContentWide, { paddingHorizontal: padX }]}
-                        keyboardShouldPersistTaps="handled"
-                    >
-                        <View style={styles.columns}>
-                            <View style={styles.sideColumn}>
+                    <ScrollArea ref={bodyScrollRef} style={FILL} contentClassName={styles.bodyContentWide} contentStyle={{ paddingHorizontal: padX }}>
+                        <div className={styles.columns}>
+                            <div className={styles.sideColumn}>
                                 {renderAddLimitNotice()}
                                 {renderClaimSummary()}
-                            </View>
-                            <View style={styles.mainColumn}>{renderDropSection()}</View>
-                        </View>
-                    </ScrollView>
+                            </div>
+                            <div className={styles.mainColumn}>{renderDropSection()}</div>
+                        </div>
+                    </ScrollArea>
                 ) : (
                     <>
-                        <ScrollView
-                            ref={bodyScrollRef}
-                            style={styles.bodyScroll}
-                            contentContainerStyle={[styles.bodyContent, { paddingHorizontal: padX }]}
-                            keyboardShouldPersistTaps="handled"
-                        >
+                        <ScrollArea ref={bodyScrollRef} style={FILL} contentClassName={styles.bodyContent} contentStyle={{ paddingHorizontal: padX }}>
                             {renderAddLimitNotice()}
                             {!compactDropMode ? renderClaimSummary() : <>{renderIRChoice()}{renderHoldWarning()}</>}
                             {renderDropSection()}
-                        </ScrollView>
+                        </ScrollArea>
                         {bidFooter}
                     </>
                 )}
-                </View>
+                </div>
             </ScreenFrame>
             {rosterLegality.modalProps.visible ? <IRResolutionModal {...rosterLegality.modalProps} /> : null}
         </>
@@ -596,135 +579,3 @@ export default function ClaimPlayerScreen() {
 
 const TWO_COLUMN_MIN = 900
 const NARROW_HEADER = 360
-
-const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.bgScreen },
-    loadRetry: { minHeight: controlSize.minTouch, justifyContent: 'center', padding: spacing.lg },
-    bodyScroll: { flex: 1 },
-    bodyContent: {
-        width: '100%',
-        maxWidth: layout.formMaxWidth,
-        alignSelf: 'center',
-        paddingTop: spacing.md,
-        paddingBottom: spacing.lg,
-        gap: spacing.md,
-    },
-    bodyContentWide: { maxWidth: layout.contentMaxWidth },
-    columns: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['2xl'] },
-
-    sideColumn: {
-        width: 380,
-        flexShrink: 0,
-        gap: spacing.lg,
-        ...(Platform.OS === 'web' ? ({ position: 'sticky', top: spacing.lg } as unknown as ViewStyle) : null),
-    },
-    mainColumn: { flex: 1, minWidth: 0 },
-
-    limitCard: {
-        padding: spacing.lg,
-        backgroundColor: colors.primaryLight,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous' as const,
-        borderWidth: 1,
-        borderColor: colors.primaryBorder,
-        gap: spacing.xs,
-    },
-    limitBody: { ...textStyles.body },
-    limitMeta: { ...typeScale.caption, fontWeight: fontWeight.bold, color: colors.primaryDark },
-
-    claimCard: { gap: spacing.lg },
-    claimPlayerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-    claimPlayerCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    claimMeta: { ...textStyles.meta },
-    claimFacts: { ...textStyles.meta, color: colors.textSecondary },
-    bidRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-    bidLabel: { ...textStyles.rowTitle, flex: 1, minWidth: 0 },
-    bidField: {
-        flexShrink: 0,
-        flexDirection: 'row',
-        alignItems: 'center',
-        minHeight: controlSize.field.md,
-        paddingHorizontal: spacing.md,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: colors.bgInput,
-    },
-    bidCurrency: { ...typeScale.title, fontWeight: fontWeight.bold, color: colors.textMuted },
-    bidInput: { width: 64, minHeight: controlSize.field.md, fontSize: controlSize.field.fontSize, fontWeight: fontWeight.bold, color: colors.textPrimary, textAlign: 'right' },
-    bidBalance: { ...textStyles.meta, flexShrink: 0 },
-
-    dropSection: { gap: spacing.md },
-    dropHeading: { gap: spacing.xs },
-    dropGroup: { overflow: 'hidden' },
-    sectionTitle: { ...textStyles.sectionLabel, textTransform: 'none' as const },
-    rosterList: { overflow: 'hidden' },
-    rosterRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
-        minHeight: table.rowHeight,
-        paddingHorizontal: spacing.lg,
-    },
-    rosterRowDivider: { borderTopWidth: 1, borderTopColor: colors.separator },
-    rosterRowSelected: { backgroundColor: colors.dangerSurface },
-    rosterRowNoRoom: { opacity: 0.58 },
-    rosterMeta: { ...textStyles.meta },
-    check: {
-        flexShrink: 0,
-        width: 24,
-        height: 24,
-        borderRadius: radii.full,
-        borderWidth: 1.5,
-        borderColor: colors.border,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    checkSelected: { backgroundColor: colors.danger, borderColor: colors.danger },
-
-    spaceNote: {
-        padding: spacing.lg,
-        backgroundColor: colors.successSurface,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous' as const,
-        borderWidth: 1,
-        borderColor: colors.successBorder,
-    },
-    spaceNoteText: { ...typeScale.row, color: colors.successText, fontWeight: fontWeight.semibold, textAlign: 'center' },
-
-    footer: {
-        paddingTop: spacing.md,
-        paddingBottom: spacing.md,
-        borderTopWidth: 1,
-        borderTopColor: colors.borderLight,
-        backgroundColor: colors.bgScreen,
-    },
-    footerInner: { width: '100%', maxWidth: layout.formMaxWidth, alignSelf: 'center' },
-    footerBidControl: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.sm,
-        minHeight: controlSize.field.md,
-        paddingHorizontal: spacing.md,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: colors.bgInput,
-    },
-    footerBidLabel: { ...textStyles.sectionLabel },
-    footerBidInput: { width: 56, minHeight: controlSize.field.md, fontSize: controlSize.field.fontSize, fontWeight: fontWeight.bold, color: colors.textPrimary, textAlign: 'center' },
-    submitButton: {
-        flexShrink: 0,
-        minHeight: controlSize.button.sm.height,
-        paddingHorizontal: controlSize.button.sm.padX,
-        backgroundColor: colors.primary,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    submitButtonDisabled: { opacity: 0.55 },
-    submitButtonText: { ...typeScale.row, color: colors.textWhite, fontWeight: fontWeight.bold },
-})

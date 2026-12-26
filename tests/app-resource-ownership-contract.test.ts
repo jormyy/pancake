@@ -104,7 +104,7 @@ describe('mounted route resource ownership', () => {
         expect(a11yState(control('Select Drop candidate to drop')).selected).toBe(true)
         expect(control('Submit waiver claim').props.disabled).toBe(false)
         expect(state.claim).not.toHaveBeenCalled()
-        await act(async () => { await control('Submit waiver claim').props.onPress() })
+        await act(async () => { await control('Submit waiver claim').props.onClick() })
         expect(state.claim).toHaveBeenCalledWith('member', 'league', 'target', 'drop', { bidAmount: 37 })
     })
 
