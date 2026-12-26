@@ -8,7 +8,7 @@ Pancake runs dynasty leagues with persistent rosters, future draft picks, startu
 
 ## Stack
 
-The client is a React PWA built with Vite and React Router, with TypeScript. Components still render through React Native Web while they move to DOM elements and CSS Modules; see [the migration guide](docs/frontend-migration.md). Supabase provides Auth, Realtime, PostgreSQL, and Deno Edge Functions. PostgreSQL enforces league rules; the client shows results and never decides legality. `core/` shares calculations across the client, Edge, and tests.
+The client is a React PWA built with Vite and React Router, with TypeScript. Components render DOM elements styled with CSS Modules; see [the component guide](docs/frontend-migration.md). Supabase provides Auth, Realtime, PostgreSQL, and Deno Edge Functions. PostgreSQL enforces league rules; the client shows results and never decides legality. `core/` shares calculations across the client, Edge, and tests.
 
 ## Local development
 

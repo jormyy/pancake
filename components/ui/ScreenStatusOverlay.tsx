@@ -75,8 +75,6 @@ type ScrollViewProps = {
     style?: CSSProperties
     contentContainerStyle?: CSSProperties
     onScroll?: (event: StatusScrollEvent) => void
-    /** react-native-web renders no pull-to-refresh control; the prop stays for callers that still pass one. */
-    refreshControl?: ReactNode
     testID?: string
 }
 
