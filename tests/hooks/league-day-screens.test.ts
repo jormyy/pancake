@@ -2,7 +2,7 @@
 import { boundary } from '../helpers/screen-view-boundary'
 import React from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
-import { findMock } from '@/tests/helpers/mock-host'
+import { findMock, mockHost } from '@/tests/helpers/mock-host'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { screenScope } from '@/lib/cache/screen-scope'
@@ -13,7 +13,7 @@ let screen: RenderResult | undefined
 function Surface({ name, section }: { name: ScreenName; section: string }) {
     const scope = screenScope(name, 'league', 'member', { section }, 'account')
     const view = useScreenView<{ day: string }>(scope)
-    return React.createElement('Result', { day: scope.params?.date, loadedDay: view.data?.day })
+    return React.createElement(mockHost('Result'), { day: scope.params?.date, loadedDay: view.data?.day })
 }
 afterEach(async () => { if (screen) await act(async () => screen!.unmount()); screen = undefined })
 

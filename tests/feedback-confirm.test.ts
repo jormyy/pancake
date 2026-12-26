@@ -8,12 +8,12 @@ import { FeedbackProvider, feedbackBridge } from '@/components/ui/feedback'
 
 const environment = vi.hoisted(() => ({ reduced: false }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390 }) }))
-vi.mock('@/components/ui/ModalLayer', () => ({ ModalLayer: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('dialog', props, children) }))
+vi.mock('@/components/ui/ModalLayer', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return { ModalLayer: mockHost('ModalLayer') } })
 vi.mock('@/components/ui/MaterialIcons', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ default: mockHost('Icon') }) })
 vi.mock('@/components/Motion', () => ({ useReducedMotion: () => environment.reduced }))
 vi.mock('@/components/ui/Button', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button') }) })
 let renderer: RenderResult | undefined
-const modal = () => [...renderer!.baseElement.querySelectorAll<HTMLElement>('dialog')][0]
+const modal = () => findAllMocks(renderer!.baseElement, 'ModalLayer')[0]
 const press = (title: string) => findAllMocks(renderer!.baseElement, 'Button')
     .find(button => button.props.title === title)!.props.onClick()
 const firstText = () => [...renderer!.baseElement.querySelectorAll<HTMLElement>('span')][0].textContent

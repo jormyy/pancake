@@ -2,7 +2,7 @@
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
 import { elements, fieldOf, findByTestId, press } from '@/tests/helpers/dom-tree'
-import { findMock } from '@/tests/helpers/mock-host'
+import { findMock, findAllMocks } from '@/tests/helpers/mock-host'
 import { describe, expect, it, vi } from 'vitest'
 import { ParticipantTradePanel } from '@/components/trades/ParticipantTradePanel'
 import { MAX_TRADE_FAAB_DIGITS } from '@/lib/multi-team-trade-state'
@@ -100,7 +100,7 @@ describe('trade FAAB input', () => {
         const input = fieldOf(renderer.baseElement, 'trade-faab-me-them')
 
         expect(input.getAttribute('aria-invalid')).toBe('false')
-        expect(input.props.maxLength).toBe(MAX_TRADE_FAAB_DIGITS)
+        expect((input as HTMLInputElement).maxLength).toBe(MAX_TRADE_FAAB_DIGITS)
         await act(async () => { fireEvent.change(input, { target: { value: String(MAX_TRADE_FAAB_AMOUNT + 1) } }) })
         expect(onFaabChange).not.toHaveBeenCalled()
         await act(async () => { fireEvent.change(input, { target: { value: '9'.repeat(100_000) } }) })
@@ -116,10 +116,10 @@ describe('trade FAAB input', () => {
         const error = findByTestId(renderer.baseElement, 'trade-faab-error-me-them')
 
         expect(input.getAttribute('aria-invalid')).toBe('true')
-        expect(input.props.maxLength).toBe(historicalPrefill.length)
+        expect((input as HTMLInputElement).maxLength).toBe(historicalPrefill.length)
         expect(input.getAttribute('aria-label')).toContain('FAAB amount cannot exceed 1,000,000.')
         expect(error.getAttribute('role')).toBe('alert')
-        expect(fabricReplacement(input.props.maxLength, historicalPrefill, 1, '')).toBe('')
+        expect(fabricReplacement((input as HTMLInputElement).maxLength, historicalPrefill, 1, '')).toBe('')
         await act(async () => { fireEvent.change(input, { target: { value: '214748364' } }) })
         expect(onFaabChange).toHaveBeenCalledWith('me', 'them', '214748364')
         onFaabChange.mockClear()
@@ -136,14 +136,14 @@ describe('trade FAAB input', () => {
         await openAddSheet(renderer)
         const input = fieldOf(renderer.baseElement, 'trade-faab-me-them')
 
-        expect(input.props.maxLength).toBe(MAX_TRADE_FAAB_DIGITS)
-        expect(fabricReplacement(input.props.maxLength, '', 0, '99999999')).toBe('9999999')
+        expect((input as HTMLInputElement).maxLength).toBe(MAX_TRADE_FAAB_DIGITS)
+        expect(fabricReplacement((input as HTMLInputElement).maxLength, '', 0, '99999999')).toBe('9999999')
         await act(async () => { renderer.unmount() })
     })
 })
 
 describe('trade asset picker', () => {
-    const sheet = (renderer: RenderResult) => elements(renderer.baseElement).filter((node) => (node.type as unknown) === 'Sheet')[0]
+    const sheet = (renderer: RenderResult) => findAllMocks(renderer.baseElement, 'Sheet')[0]
     const column = (renderer: RenderResult) => findMock(renderer.baseElement, 'TradeAssetColumn')
 
     it('keeps the picker open while adding multiple players, removing a player, or choosing a pick until closed', async () => {

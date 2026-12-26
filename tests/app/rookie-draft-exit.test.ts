@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
-import { elements, labelOf, textHosts } from '@/tests/helpers/dom-tree'
+import { elements, labelOf, textHosts, findAllByText } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import RookieDraftRoomScreen from '@/components/screens/modals/rookie-draft-room'
@@ -92,11 +92,11 @@ it.each(['member', 'other'])('only offers a pick when the manager owns the turn:
     let row!: RenderResult
     await act(async () => { row = render(prospect) })
     try {
-        const action = findMock(row.baseElement, 'PressButton')
+        const action = findMock(row.container, 'PressButton')
         expect(action.props.disabled).toBe(nextMember !== 'member')
         expect(action.props.role).toBe(nextMember === 'member' ? 'button' : 'text')
         expect(action.props['aria-label']).toBe(nextMember === 'member' ? 'Select A rookie' : 'A rookie')
-        expect(elements(row.baseElement).filter((node) => node.textContent === 'Select')).toHaveLength(nextMember === 'member' ? 1 : 0)
+        expect(elements(row.container).filter((node) => node.textContent === 'Select')).toHaveLength(nextMember === 'member' ? 1 : 0)
         if (nextMember === 'member') {
             await act(async () => action.props.onClick())
             expect(mocks.beginSelection).toHaveBeenCalledWith(expect.objectContaining({ id: 'prospect' }))
@@ -174,7 +174,7 @@ it('marks no team on the clock on a stopped draft board', async () => {
     let row!: RenderResult
     await act(async () => { row = render(findMock(screen.baseElement, 'VirtualList').props.renderItem({ item: mocks.picks[0] })) })
     try {
-        const cells = textHosts(row.baseElement).map((node) => [node.textContent].flat().join(''))
+        const cells = textHosts(row.container).map((node) => [node.textContent].flat().join(''))
         expect(cells).toEqual(['1', 'Beta', '—'])
     } finally { await act(async () => row.unmount()) }
 })
@@ -186,8 +186,8 @@ it('shows who picks next after the team on the clock', async () => {
         { overallPick: 2, round: 1, pickInRound: 2, memberId: 'other', teamName: 'Beta', originalMemberId: 'other', originalTeamName: 'Beta', player: null, skippedAt: null },
     ]
     await act(async () => { screen = render(React.createElement(RookieDraftRoomScreen)) })
-    const upNext = textHosts(screen.baseElement).find((node) => [node.textContent].flat()[0] === 'Up next:')!
-    expect(textHosts(upNext).find((node) => node !== upNext)!.textContent).toEqual(['Beta', ''])
+    const upNext = textHosts(screen.baseElement).find((node) => node.firstChild?.textContent === 'Up next:')!
+    expect(textHosts(upNext)[0].textContent).toBe('Beta')
 })
 
 it.each(['overflow', 'trim'] as const)('leaves the %s dialog without changing the required roster correction', async (kind) => {
@@ -273,8 +273,8 @@ it('keeps the trim dialog open with a loading notice and no drop choices while r
     await act(async () => { screen = render(React.createElement(RookieDraftRoomScreen)) })
     const dialog = findAllMocks(screen.baseElement, 'Sheet').find((node) => node.props.visible)
     expect(dialog).toBeDefined()
-    expect(elements(dialog!).filter((node) => node.textContent === 'Roster settings are loading. Drop choices return once the league limit is known.')).toHaveLength(1)
-    expect(elements(dialog!).filter((node) => node.textContent === 'Select a player to drop:')).toHaveLength(0)
+    expect(findAllByText(dialog!, 'Roster settings are loading. Drop choices return once the league limit is known.')).toHaveLength(1)
+    expect(findAllByText(dialog!, 'Select a player to drop:')).toHaveLength(0)
     expect(findAllMocks(dialog!, 'PressButton')).toHaveLength(0)
     expect(findAllMocks(dialog!, 'Button').map((node) => node.props['aria-label'])).toEqual(['Back to League'])
 })
@@ -296,8 +296,8 @@ it.each([
         }))
     })
     try {
-        expect(textHosts(row.baseElement).some((node) => [node.textContent].flat().join('') === 'via Alpha')).toBe(true)
-        const swap = textHosts(row.baseElement).filter((node) => [node.textContent].flat().join('') === label)
+        expect(textHosts(row.container).some((node) => [node.textContent].flat().join('') === 'via Alpha')).toBe(true)
+        const swap = textHosts(row.container).filter((node) => [node.textContent].flat().join('') === label)
         expect(swap).toHaveLength(1)
         expect(labelOf(swap[0])).toBe(description)
     } finally { await act(async () => row.unmount()) }

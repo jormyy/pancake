@@ -4,7 +4,7 @@ import Module from 'node:module'
 import { WebAppShell } from '@/components/navigation/WebTabShell'
 import { act, render as mount, type RenderResult } from '@testing-library/react'
 import { elements, findAllByText, findAllByLabel, findByLabel, hostParent } from '@/tests/helpers/dom-tree'
-import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
+import { findAllMocks, findMock, mockHost } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { controlSize, layout } from '@/constants/tokens'
 
@@ -122,7 +122,7 @@ it.each([1440, 390])('keeps the route subtree mounted when authentication change
     const Route = () => {
         const [value, setValue] = React.useState('')
         React.useEffect(() => { mounts += 1 }, [])
-        return React.createElement('Route', { value, onChange: setValue })
+        return React.createElement(mockHost('Route'), { value, onChange: setValue })
     }
     const render = (chrome: boolean) => React.createElement(WebAppShell, { chrome }, React.createElement(Route))
     await act(async () => { screen = mount(render(true)) })

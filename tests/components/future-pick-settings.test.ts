@@ -5,25 +5,24 @@ import { act, render as mount, fireEvent, type RenderResult } from '@testing-lib
 import { findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FuturePickYearsSetting } from '@/components/commissioner/FuturePickYearsSetting'
-import { TextField } from '@/components/ui/TextField'
 
 const state = vi.hoisted(() => ({ years: 5, failure: null as Error | null, update: vi.fn() }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'official' } }) }))
 vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button'), ErrorBanner: mockHost('ErrorBanner') }) })
 vi.mock('@/lib/league', () => ({
     getLeagueFuturePickYears: async () => state.years,
-    updateLeagueConfiguration: (...args: unknown[]) => { state.rerender(...args); return state.failure ? Promise.reject(state.failure) : Promise.resolve() },
+    updateLeagueConfiguration: (...args: unknown[]) => { state.update(...args); return state.failure ? Promise.reject(state.failure) : Promise.resolve() },
 }))
 let screen: RenderResult
 beforeEach(() => { state.years = 5; state.failure = null; state.update.mockClear() })
 afterEach(async () => { await act(async () => screen?.unmount()) })
-const input = () => screen.baseElement.findByType(TextField)
+const input = () => screen.baseElement.querySelector('input')!
 const button = () => findMock(screen.baseElement, 'Button')
 const render = async (disabled = false) => { await act(async () => { screen = mount(React.createElement(FuturePickYearsSetting, { disabled })) }) }
 
 it('loads the official league setting and saves a commissioner change', async () => {
     await render()
-    expect((input() as HTMLInputElement).value).toBe('5')
+    expect(input().value).toBe('5')
     expect(button().props.disabled).toBe(true)
     await act(async () => fireEvent.change(input(), { target: { value: '10' } }))
     await act(async () => button().props.onClick())
@@ -50,6 +49,6 @@ it('shows the server’s traded-pick protection message and preserves the saved 
 
 it('disables changes without commissioner authority', async () => {
     await render(true)
-    expect(input().props.readOnly).toBe(true)
+    expect(input().readOnly).toBe(true)
     expect(button().props.disabled).toBe(true)
 })

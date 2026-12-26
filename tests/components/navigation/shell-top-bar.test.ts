@@ -2,6 +2,7 @@
 import React from 'react'
 import Module from 'node:module'
 import { act, render as mount, type RenderResult } from '@testing-library/react'
+import { mockHost } from '@/tests/helpers/mock-host'
 import { elements } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WebAppShell } from '@/components/navigation/WebTabShell'
@@ -28,7 +29,7 @@ vi.mock('@/components/ui/Sheet', () => ({ Sheet: () => null }))
 
 let screen: RenderResult
 const render = async () => {
-    await act(async () => { screen = mount(React.createElement(WebAppShell, {}, React.createElement('Content'))) })
+    await act(async () => { screen = mount(React.createElement(WebAppShell, {}, React.createElement(mockHost('Content')))) })
 }
 const pressables = (label: string) => elements(screen.baseElement).filter(node => (node.tagName === 'BUTTON' || node.tagName === 'A') && node.getAttribute('aria-label') === label)
 const main = () => elements(screen.baseElement).find(node => node.tagName === 'DIV' && node.getAttribute('role') === 'main')
@@ -70,7 +71,7 @@ it('gives every route the same top padding for the top bar', async () => {
     const tabPadding = main()!.className
     for (const pathname of ['/players', '/player/123', '/league', '/profile']) {
         state.pathname = pathname
-        await act(async () => { screen.rerender(React.createElement(WebAppShell, {}, React.createElement('Content'))) })
+        await act(async () => { screen.rerender(React.createElement(WebAppShell, {}, React.createElement(mockHost('Content')))) })
         expect(main()!.className).toBe(tabPadding)
     }
 })

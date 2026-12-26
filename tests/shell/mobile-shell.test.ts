@@ -6,7 +6,7 @@ import { BOOT_SHELL_HTML } from '@/constants/boot-shell'
 import { act, fireEvent, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '@/tests/helpers/detached-render'
 import { elements } from '@/tests/helpers/dom-tree'
-import { findMock } from '@/tests/helpers/mock-host'
+import { findMock, mockHost } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WebAppShell } from '@/components/navigation/WebTabShell'
 
@@ -43,7 +43,7 @@ vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import
 
 let screen: RenderResult
 const render = async () => {
-    await act(async () => { screen = renderDetached(React.createElement(WebAppShell, {}, React.createElement('Content')), { createNodeMock: () => ({ getBoundingClientRect: () => ({ left: 56, top: 0, width: 280, height: 44 }), focus: vi.fn() }) }) })
+    await act(async () => { screen = renderDetached(React.createElement(WebAppShell, {}, React.createElement(mockHost('Content'))), { createNodeMock: () => ({ getBoundingClientRect: () => ({ left: 56, top: 0, width: 280, height: 44 }), focus: vi.fn() }) }) })
 }
 const controls = (label: string) => elements(screen.baseElement).filter(node => (node.tagName === 'BUTTON' || node.tagName === 'A') && node.getAttribute('aria-label') === label)
 
@@ -69,7 +69,7 @@ it('opens the switch with one league and keeps it when another league becomes av
     state.memberships = [state.current, { ...state.current, id: 'member-2', leagues: { id: 'league-2', name: 'Second League' } }]
     await act(async () => screen.rerender(React.createElement(WebAppShell)))
     expect(controls('Switch league')).toHaveLength(1)
-    expect(controls('Switch league')[0].props.onClick).toEqual(expect.any(Function))
+    expect(controls('Switch league')[0].tagName).toBe('BUTTON')
 })
 
 it.each([
@@ -94,7 +94,7 @@ it.each(['/', '/roster', '/players', '/trades', '/league', '/bracket'])('keeps t
 it.each(['/', '/roster', '/players', '/trades', '/league'])('ignores the active bottom tab at %s', async pathname => {
     state.pathname = pathname
     await render()
-    const active = elements(screen.baseElement).find(node => node.getAttribute('role') === 'link' && node.getAttribute('aria-selected'))
+    const active = elements(screen.baseElement).find(node => node.getAttribute('role') === 'link' && node.getAttribute('aria-selected') === 'true')
     await act(async () => fireEvent.click(active))
     expect(state.push).not.toHaveBeenCalled()
     expect(state.navigate).not.toHaveBeenCalled()
@@ -130,7 +130,7 @@ it('opens a trade with one header and restores the list header without remountin
     const content = findMock(screen.baseElement, 'Content')
     expect(controls('Open menu')).toHaveLength(1)
     state.params = {}
-    await act(async () => screen.rerender(React.createElement(WebAppShell, {}, React.createElement('Content'))))
+    await act(async () => screen.rerender(React.createElement(WebAppShell, {}, React.createElement(mockHost('Content')))))
     expect(controls('Open menu')).toHaveLength(1)
     expect(findMock(screen.baseElement, 'Content')).toBe(content)
     state.pathname = '/players'

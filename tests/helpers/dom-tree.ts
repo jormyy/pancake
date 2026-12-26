@@ -86,3 +86,13 @@ export const isSwitchOn = (node: Element) => node.getAttribute('aria-checked') =
 export function setSwitch(node: Element, on: boolean) {
     if (isSwitchOn(node) !== on) fireEvent.click(node)
 }
+
+/**
+ * The props React last rendered onto a DOM element. It reads React's own per-element key, so use it only to keep a
+ * handler from an earlier render, where no DOM event can stand in for a superseded callback.
+ */
+export function reactPropsOf(node: Element): Record<string, any> {
+    const key = Object.keys(node).find(name => name.startsWith('__reactProps$'))
+    if (!key) throw new Error('This element has no React props')
+    return (node as unknown as Record<string, Record<string, any>>)[key]
+}

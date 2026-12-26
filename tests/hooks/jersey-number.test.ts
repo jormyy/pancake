@@ -9,9 +9,10 @@ const queries = vi.hoisted(() => ({ read: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: () => ({ select: () => ({ in: queries.read }) }) } }))
 let screen: RenderResult
 function Jersey({ id, nbaId, jersey }: { id?: string; nbaId?: string; jersey?: string | null }) {
-    return React.createElement('jersey', { value: useJerseyNumber(id, nbaId, jersey) })
+    // Each probe writes its value as JSON, so null and missing values read back exactly.
+    return React.createElement('output', { 'data-value': JSON.stringify(useJerseyNumber(id, nbaId, jersey) ?? null) })
 }
-const values = () => [...screen.baseElement.querySelectorAll<HTMLElement>('jersey')].map(node => (node as HTMLInputElement).value)
+const values = () => [...screen.baseElement.querySelectorAll<HTMLElement>('output')].map(node => JSON.parse(node.getAttribute('data-value')!))
 beforeEach(() => {
     setSessionOwner('jersey-test')
     clearSessionCaches()
