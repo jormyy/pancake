@@ -100,7 +100,7 @@ it('opens the selected playoff matchup from its card', async () => {
     await act(async () => { view = create(React.createElement(BracketScreen)) })
     try {
         const button = view.root.findByProps({ accessibilityLabel: 'Open Owls versus Foxes' })
-        expect(button.props.accessibilityRole).toBe('button')
+        expect(button.type).toBe('MotionPressable')
         await act(async () => button.props.onPress())
         expect(state.push).toHaveBeenCalledExactlyOnceWith('/matchup?matchupId=semifinal-1')
     } finally {

@@ -1,6 +1,7 @@
 import { Children, Component, cloneElement, isValidElement, useCallback, useEffect, useMemo, type ReactElement, type ReactNode } from 'react'
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
-import { Text, type StyleProp, type TextProps, type TextStyle } from 'react-native'
+import { domStyle } from '@/lib/dom-style'
+import linkStyles from './navigation.module.css'
 
 type ParamValue = string | number | boolean | null | undefined | readonly (string | number)[]
 export type Href = string | { pathname: string; params?: Record<string, ParamValue> }
@@ -156,7 +157,8 @@ type LinkProps = {
     dismissTo?: boolean
     asChild?: boolean
     onPress?: (event: PressEvent) => void
-    style?: StyleProp<TextStyle>
+    /** A React Native style from a caller that has not converted yet. */
+    style?: Parameters<typeof domStyle>[0]
     children?: ReactNode
 }
 
@@ -178,8 +180,7 @@ export function Link({ href, replace, dismissTo, asChild, onPress, style, childr
         if (!isValidElement(child)) return null
         return cloneElement(child as ReactElement<{ href?: string; onPress?: (event: PressEvent) => void }>, { href: target, onPress: handlePress })
     }
-    const webLinkProps = { href: target } as object
-    return <Text {...webLinkProps} role="link" onPress={handlePress as unknown as TextProps['onPress']} style={style}>{children}</Text>
+    return <a href={target} className={linkStyles.link} style={domStyle(style)} onClick={handlePress}>{children}</a>
 }
 
 export type ErrorBoundaryProps = { error: Error; retry: () => Promise<void> }

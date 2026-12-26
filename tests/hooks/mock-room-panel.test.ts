@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MockRoomsPanel } from '@/components/league/MockRoomsPanel'
 import type { MockDraftRoom } from '@/lib/mockDraftRooms'
+import { findByLabel, labelOf, press, pressables, textHosts } from '@/tests/helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
@@ -27,8 +28,7 @@ const props = (rooms: MockDraftRoom[]) => ({
     onCreateRoom: async () => undefined, onOpenRoom: noop, onJoinRoom: noop, onLeaveRoom: noop, onStartRoom: noop, onDeleteRoom: noop,
 })
 let renderer: ReactTestRenderer | undefined
-const starts = () => renderer!.root.findAllByType('Pressable' as React.ElementType)
-    .filter(node => /^Start /.test(node.props.accessibilityLabel ?? ''))
+const starts = () => pressables(renderer!.root).map(labelOf).filter(label => /^Start /.test(String(label ?? '')))
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-24T12:00:00Z')) })
 afterEach(async () => { await act(async () => renderer?.unmount()); renderer = undefined; vi.useRealTimers() })
 
@@ -37,21 +37,21 @@ it('shows Start when each scheduled room reaches its time without another fetch'
     expect(starts()).toHaveLength(0)
     expect(vi.getTimerCount()).toBe(1)
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
-    expect(starts().map(node => node.props.accessibilityLabel)).toEqual(['Start First'])
+    expect(starts()).toEqual(['Start First'])
     expect(vi.getTimerCount()).toBe(1)
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
-    expect(starts().map(node => node.props.accessibilityLabel)).toEqual(['Start First', 'Start Second'])
+    expect(starts()).toEqual(['Start First', 'Start Second'])
     expect(vi.getTimerCount()).toBe(0)
 })
 
 it('shows the creator and joined count without listing every team', async () => {
     await act(async () => { renderer = create(React.createElement(MockRoomsPanel, props([room('Mock', -1000)]))) })
-    const text = renderer!.root.findAllByType('Text' as React.ElementType)
+    const text = textHosts(renderer!.root)
         .map(node => node.children.join('')).find(value => value.startsWith('Creator:'))
     expect(text).toBe('Creator: Creator Team · 10 joined')
     const card = renderer!.root.findAllByProps({ role: 'listitem' })[0]
-    expect(card.props.accessibilityLabel).toContain('10 joined')
-    expect(card.props.accessibilityLabel).not.toContain('Team 0')
+    expect(labelOf(card)).toContain('10 joined')
+    expect(labelOf(card)).not.toContain('Team 0')
 })
 
 it('clears the scheduled start timeout when the panel closes', async () => {
@@ -70,7 +70,7 @@ it('catches a start time that passes between rendering and scheduling the timeou
     }
     await act(async () => { renderer = create(React.createElement(Probe)) })
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
-    expect(starts().map(node => node.props.accessibilityLabel)).toEqual(['Start Due'])
+    expect(starts()).toEqual(['Start Due'])
     expect(vi.getTimerCount()).toBe(0)
 })
 
@@ -86,10 +86,10 @@ it('retains failed creation input and releases the completed composer', async ()
         expect(isPwaUpdateHeld()).toBe(false)
         await act(async () => renderer!.update(React.createElement(MockRoomsPanel, { ...initial, roomName: '  exact room  ' })))
         expect(isPwaUpdateHeld()).toBe(true)
-        await act(async () => renderer!.root.findByProps({ accessibilityLabel: 'Create mock draft room' }).props.onPress())
+        await act(async () => press(findByLabel(renderer!.root, 'Create mock draft room')))
         expect(renderer!.root.findByProps({ accessibilityLabel: 'Mock room name' }).props.value).toBe('  exact room  ')
         expect(isPwaUpdateHeld()).toBe(true)
-        await act(async () => renderer!.root.findByProps({ accessibilityLabel: 'Create mock draft room' }).props.onPress())
+        await act(async () => press(findByLabel(renderer!.root, 'Create mock draft room')))
         expect(renderer!.root.findAllByProps({ accessibilityLabel: 'Mock room name' })).toHaveLength(0)
         expect(isPwaUpdateHeld()).toBe(false)
     } finally {

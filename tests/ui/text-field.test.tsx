@@ -23,3 +23,24 @@ it('keeps a single-line field an input with its keyboard type', () => {
     expect(field.tagName).toBe('INPUT')
     expect(field.getAttribute('inputmode')).toBe('numeric')
 })
+
+it('submits a single-line field on Enter and ends editing when it blurs, as react-native-web did', () => {
+    const onSubmitEditing = vi.fn()
+    const onEndEditing = vi.fn()
+    render(<TextField accessibilityLabel="Custom timer seconds" onSubmitEditing={onSubmitEditing} onEndEditing={onEndEditing} />)
+    const field = screen.getByLabelText('Custom timer seconds')
+    field.focus()
+    fireEvent.keyDown(field, { key: 'a' })
+    expect(onSubmitEditing).not.toHaveBeenCalled()
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(onSubmitEditing).toHaveBeenCalledOnce()
+    expect(document.activeElement).not.toBe(field)
+    expect(onEndEditing).toHaveBeenCalledOnce()
+})
+
+it('keeps Enter for line breaks in a multiline field', () => {
+    const onSubmitEditing = vi.fn()
+    render(<TextField multiline accessibilityLabel="Note" onSubmitEditing={onSubmitEditing} />)
+    fireEvent.keyDown(screen.getByLabelText('Note'), { key: 'Enter' })
+    expect(onSubmitEditing).not.toHaveBeenCalled()
+})

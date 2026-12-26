@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import { Platform } from 'react-native'
 import { onNavigationStart, usePathname, useGlobalSearchParams } from '@/lib/navigation'
 import { version as appVersion } from '@/package.json'
 import { useAuth } from '@/hooks/use-auth'
@@ -34,12 +33,11 @@ function usePerfBeacon() {
     credentials.current = { token, userId, memberId }
 
     useEffect(() => {
-        if (Platform.OS !== 'web') return
         return onNavigationStart(() => { began.current = performance.now() })
     }, [])
 
     useEffect(() => {
-        if (Platform.OS !== 'web' || typeof window === 'undefined' || !userId || !memberId) return
+        if (typeof window === 'undefined' || !userId || !memberId) return
         const client = createPerfBeacon({
             now: () => performance.now(), online: () => navigator.onLine,
             schedule: (callback, delay) => setTimeout(callback, delay),
@@ -75,7 +73,7 @@ function usePerfBeacon() {
     }, [routeKey])
 
     useEffect(() => {
-        if (Platform.OS !== 'web' || !collector.current || typeof document === 'undefined') return
+        if (!collector.current || typeof document === 'undefined') return
         const param = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] : value
         const screen = beaconScreen(path, { section: param(params.section) ?? readScreenSection(userId, memberId, 'players'), tab: param(params.tab) })
         const identity = `${memberId}:${routeKey}`

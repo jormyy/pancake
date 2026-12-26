@@ -29,7 +29,6 @@ afterEach(async () => {
     screen = null
 })
 
-const flat = (style: unknown) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean))
 const textNode = (root: ReactTestInstance, text: string) =>
     root.findAll(node => (node.type === ('Text' as React.ElementType) || node.type === ('span' as React.ElementType)) && React.Children.toArray(node.props.children).join('') === text)[0]
 
@@ -61,13 +60,14 @@ it('keeps a standings team name on one line and its scores whole', async () => {
         standings: [{ memberId: 'a', teamName: TEAM, wins: 10, losses: 12, ties: 1, pointsFor: 1638.4, pointsAgainst: 1592.6, maxPointsFor: 1702.2 }],
         onSelectTeam: vi.fn(),
     }))
+    // The teamName class shrinks the name beside its badge; the cell class keeps each score whole (tools/parity/cases/LeagueTables.tsx shows the row).
     const name = textNode(root, TEAM)
-    expect(name.props.numberOfLines).toBe(1)
-    expect(flat(name.props.style)).toMatchObject({ flexShrink: 1, minWidth: 0 })
+    expect(isOneLine(name)).toBe(true)
+    expect(String(name.props.className).split(' ')).toContain('teamName')
     for (const value of ['1638', '10-12-1']) {
         const cell = textNode(root, value)
-        expect(cell.props.numberOfLines).toBe(1)
-        expect(flat(cell.props.style).flexShrink).toBe(0)
+        expect(isOneLine(cell)).toBe(true)
+        expect(String(cell.props.className).split(' ')).toContain('cell')
     }
 })
 

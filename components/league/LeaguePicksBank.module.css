@@ -1,0 +1,75 @@
+.view { composes: view from '../ui/base.module.css'; }
+.loading { composes: view; min-height: var(--pancake-layout-league-panel-min-height); }
+.srOnly { composes: text from '../ui/base.module.css'; composes: srOnly from '../ui/base.module.css'; }
+.intro { composes: view from '../ui/base.module.css'; padding-top: var(--pancake-space-md); padding-bottom: var(--pancake-space-md); }
+.summary { composes: body from '../ui/text.module.css'; margin-top: var(--pancake-space-md); }
+
+.headerRound { composes: tableHeader from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; width: var(--pancake-layout-league-pick-round-width); }
+.headerRoundCompact { composes: headerRound; width: var(--pancake-layout-league-pick-round-compact-width); }
+.headerFrom { composes: tableHeader from '../ui/text.module.css'; flex: 1; margin-left: var(--pancake-space-lg); }
+.headerOwner { composes: tableHeader from '../ui/text.module.css'; flex-shrink: 0; margin-left: var(--pancake-space-md); text-align: right; }
+
+.row {
+    composes: view from '../ui/base.module.css';
+    min-height: var(--pancake-table-row-height-compact);
+    flex-direction: row;
+    align-items: center;
+    padding-top: var(--pancake-space-sm);
+    padding-bottom: var(--pancake-space-sm);
+}
+
+.rowDense { composes: row; min-height: var(--pancake-layout-league-pick-row-dense-min-height); padding-top: var(--pancake-space-xs); padding-bottom: var(--pancake-space-xs); }
+
+.roundDivider { composes: view from '../ui/base.module.css'; height: var(--pancake-border-strong); background-color: var(--pancake-border); }
+
+.yearDivider {
+    composes: view from '../ui/base.module.css';
+    height: var(--pancake-space-lg);
+    background-color: var(--pancake-bg-subtle);
+    border-top: var(--pancake-border-thin) solid var(--pancake-border);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-border);
+}
+
+.pickLabel { composes: view from '../ui/base.module.css'; flex-shrink: 0; flex-direction: row; align-items: center; gap: var(--pancake-space-xxs); }
+.pickLabelWide { composes: pickLabel; width: var(--pancake-layout-league-pick-round-width); }
+.roundCompact { composes: view from '../ui/base.module.css'; flex-shrink: 0; width: var(--pancake-layout-league-pick-round-compact-width); }
+
+.round {
+    composes: text from '../ui/base.module.css';
+    composes: oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    flex-shrink: 1;
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-secondary);
+}
+
+.fromWrap { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; margin-left: var(--pancake-space-lg); flex-direction: row; align-items: center; gap: var(--pancake-space-sm); }
+
+.from {
+    composes: text from '../ui/base.module.css';
+    composes: oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    flex: 1;
+    min-width: 0;
+    color: var(--pancake-text-secondary);
+}
+
+.owner {
+    composes: text from '../ui/base.module.css';
+    composes: oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    flex-shrink: 1;
+    max-width: 45%;
+    margin-left: var(--pancake-space-md);
+    text-align: right;
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-primary);
+}
+
+/* The signed-in manager's text, beside its base classes so it wins whatever order stylesheets load in. */
+.roundMe { composes: round; color: var(--pancake-primary-dark); font-weight: var(--pancake-weight-bold); }
+.fromMe { composes: from; color: var(--pancake-primary-dark); font-weight: var(--pancake-weight-bold); }
+.ownerMe { composes: owner; color: var(--pancake-primary-dark); font-weight: var(--pancake-weight-bold); }

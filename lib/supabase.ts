@@ -1,6 +1,5 @@
 import { queuedRpcFetch } from '@/lib/cache/rpc-queue'
 import { createClient, isAuthApiError, isAuthSessionMissingError } from '@supabase/supabase-js'
-import { Platform } from 'react-native'
 import { Database } from '@/types/database'
 import { fenceDataRequests } from '@/lib/session-fetch'
 import { authStorageKey, inspectSession, readStoredAuth, type StoredAuthState } from '@/lib/auth-session'
@@ -26,7 +25,7 @@ const overrideParamName = (key: string): string | null => {
 
 function runtimeSupabaseOverride(key: string): string | null {
     if (process.env.NODE_ENV === 'production') return null
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return null
+    if (typeof window === 'undefined') return null
 
     try {
         const paramName = overrideParamName(key)
@@ -91,7 +90,7 @@ export function inspectAuthSession(value: unknown): StoredAuthState {
 }
 
 export function readStoredAuthState(): StoredAuthState {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return { session: null, status: 'missing' }
+    if (typeof window === 'undefined') return { session: null, status: 'missing' }
     const stored = authStorage.read(supabaseAuthStorageKey)
     return stored.available
         ? readStoredAuth({ getItem: () => stored.value }, resolvedSupabaseUrl)
@@ -119,7 +118,7 @@ export const supabase = createClient<Database>(
 type SessionTokens = { access_token: string; refresh_token: string }
 
 export function readStoredSessionTokens(): SessionTokens | null {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return null
+    if (typeof window === 'undefined') return null
     const stored = authStorage.read(supabaseAuthStorageKey)
     if (!stored.available || !stored.value) return null
     try {

@@ -1,4 +1,3 @@
-import { Platform } from 'react-native'
 import { clearSessionCaches, sessionOwner } from '@/lib/session-cache-registry'
 
 type CacheEnvelope<T> = {
@@ -46,7 +45,7 @@ function storageParsedMap(storage: Storage): Map<string, { raw: string; envelope
 }
 
 function localStorageForCache(): Storage | null {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return null
+    if (typeof window === 'undefined') return null
     try {
         return window.localStorage
     } catch {

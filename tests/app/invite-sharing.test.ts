@@ -74,7 +74,7 @@ it.each(['create', 'settings'])('%s provides manual copy guidance when neither b
     expect(mocks.share).not.toHaveBeenCalled()
 })
 it.each(['create', 'settings'])('%s treats a cancelled share as cancellation and allows retry', async (flow) => {
-    vi.stubGlobal('navigator', { share: vi.fn(), clipboard: { writeText: mocks.copy } })
+    vi.stubGlobal('navigator', { share: mocks.share, clipboard: { writeText: mocks.copy } })
     mocks.share.mockRejectedValueOnce(Object.assign(new Error('Cancelled'), { name: 'AbortError' })).mockResolvedValueOnce(undefined)
     await mount(flow)
     await act(async () => { await expect(share()).resolves.toBeUndefined() })

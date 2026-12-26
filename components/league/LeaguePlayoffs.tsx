@@ -1,11 +1,6 @@
 import { Badge } from '@/components/ui/Badge'
 import { MotionPressable } from '@/components/Motion'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
-import {
-    View,
-    Text,
-    StyleSheet,
-} from 'react-native'
 import { useRouter } from '@/lib/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -19,7 +14,13 @@ import { Card } from '@/components/ui/Card'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { formatPoints } from '@/lib/format'
-import { borderWidth, colors, fontWeight, layout, spacing, table, textStyles, typeScale } from '@/constants/tokens'
+import { colors, layout, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './LeaguePlayoffs.module.css'
+
+/** React Native styles for the converted Card and status scroll view, which still take them. */
+const CONTENT = { paddingTop: spacing.md, paddingBottom: spacing.md, width: '100%', alignSelf: 'center' } as const
+const BOARD_CARD = { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden' } as const
 
 type Round = { key: string; label: string; matchups: (BracketMatchup | ProjectedMatchup)[] }
 type LoadStatus = 'loading' | 'ready' | 'error'
@@ -112,9 +113,9 @@ export function LeaguePlayoffs({ standings, playoffEntrants }: { standings: Stan
     const rounds: Round[] = projection.kind === 'unavailable' ? [] : projection.rounds.map(round => ({ key: String(round.number), label: round.label, matchups: round.matchups }))
 
     return (
-        <View style={{ flex: 1 }}>
+        <div className={styles.screen}>
                 {refreshError && status !== 'error' ? <ErrorBanner message="Could not refresh the bracket." onRetry={() => setAttempt(value => value + 1)} /> : null}
-                <View style={{ flex: 1, minHeight: 320 }} aria-busy={refreshing} accessibilityState={{ busy: refreshing }}>
+                <div className={styles.body} aria-busy={refreshing}>
                 {status === 'loading' ? <LoadingState /> : status === 'error' ? (
                     <EmptyState
                         icon="cloud-off"
@@ -124,44 +125,44 @@ export function LeaguePlayoffs({ standings, playoffEntrants }: { standings: Stan
                         onAction={() => setAttempt((value) => value + 1)}
                     />
                 ) : rounds.length === 0 ? (
-                    <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: padX }]}>
-                        <Card padding="none" elevated="none" style={styles.boardCard}>
+                    <ScrollView contentContainerStyle={[CONTENT, { paddingHorizontal: padX }]}>
+                        <Card padding="none" elevated="none" style={BOARD_CARD}>
                             <SectionBand label="Playoffs" />
-                            <View style={styles.emptyBody}>
-                                <Text style={textStyles.rowTitle}>Playoff projection unavailable</Text>
-                                <Text style={textStyles.meta}>{projection.kind === 'unavailable' ? projection.reason : ''}</Text>
-                            </View>
+                            <div className={styles.emptyBody}>
+                                <span className={styles.rowTitle}>Playoff projection unavailable</span>
+                                <span className={styles.meta}>{projection.kind === 'unavailable' ? projection.reason : ''}</span>
+                            </div>
                         </Card>
                     </ScrollView>
                 ) : (
-                    <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: padX }]}>
-                        <Card padding="none" elevated="none" style={styles.boardCard}>
+                    <ScrollView contentContainerStyle={[CONTENT, { paddingHorizontal: padX }]}>
+                        <Card padding="none" elevated="none" style={BOARD_CARD}>
                         <SectionBand label="Playoffs" />
                         {projection.kind === 'projected' ? (
-                            <View style={styles.notice}>
-                                <Text style={textStyles.rowTitle}>Projected bracket — based on current standings</Text>
-                                <Text style={textStyles.meta}>{`${projection.seeds.length} playoff teams · ${projection.byes.length} first-round byes${projection.byes.length ? ` (${projection.byes.map(team => `seed ${team.seed}`).join(', ')})` : ''}`}</Text>
+                            <div className={styles.notice}>
+                                <span className={styles.rowTitle}>Projected bracket — based on current standings</span>
+                                <span className={styles.meta}>{`${projection.seeds.length} playoff teams · ${projection.byes.length} first-round byes${projection.byes.length ? ` (${projection.byes.map(team => `seed ${team.seed}`).join(', ')})` : ''}`}</span>
                                 {projection.unresolvedTies.map(group => (
-                                    <Text key={group.seeds[0]} style={textStyles.meta}>{`Seeds ${group.seeds.join(', ')} tied, decided by tiebreaker.`}</Text>
+                                    <span key={group.seeds[0]} className={styles.meta}>{`Seeds ${group.seeds.join(', ')} tied, decided by tiebreaker.`}</span>
                                 ))}
-                            </View>
+                            </div>
                         ) : null}
                         {bracket?.champion ? (
-                            <View style={styles.championRow}>
-                                <Text style={textStyles.sectionLabel}>Champion</Text>
-                                <Text style={styles.championName} numberOfLines={1}>{bracket.champion}</Text>
-                            </View>
+                            <div className={styles.championRow}>
+                                <span className={styles.sectionLabel}>Champion</span>
+                                <span className={styles.championName}>{bracket.champion}</span>
+                            </div>
                         ) : null}
-                        <View style={styles.rounds}>
+                        <div className={styles.rounds}>
                             {rounds.map((round) => (
                                 <RoundSection key={round.key} round={round} myMemberId={myMemberId} />
                             ))}
-                        </View>
+                        </div>
                         </Card>
                     </ScrollView>
                 )}
-                </View>
-        </View>
+                </div>
+        </div>
     )
 }
 
@@ -169,19 +170,19 @@ function RoundSection({ round, myMemberId }: { round: Round; myMemberId?: string
     const weeks = roundWeeks(round)
     const state = roundStatus(round)
     return (
-        <View>
+        <div className={styles.round}>
             <SectionBand
                 label={weeks ? `${round.label} · ${weeks}` : round.label}
                 detail={<Badge size="status" variant="solid" label={state.label} color={state.color} textColor={state.textColor} />}
             />
-            <View role="list" aria-label={`${round.label} matchups`}>
+            <div className={styles.round} role="list" aria-label={`${round.label} matchups`}>
                 {round.matchups.map((matchup) => (
                     isActualMatchup(matchup)
                         ? <ActualMatchupRow key={matchup.id} matchup={matchup} myMemberId={myMemberId} />
                         : <ProjectedMatchupRow key={matchup.id} matchup={matchup} />
                 ))}
-            </View>
-        </View>
+            </div>
+        </div>
     )
 }
 
@@ -193,63 +194,24 @@ function ActualMatchupRow({ matchup, myMemberId }: { matchup: BracketMatchup; my
     const label = `Open ${matchup.homeName} versus ${matchup.awayName}`
     return (
         <MotionPressable
-            style={styles.matchupRow}
+            className={styles.matchupRow}
             onPress={() => router.push(`/matchup?matchupId=${matchup.id}`)}
-            role="button"
-            accessibilityRole="button"
-            aria-label={label}
             accessibilityLabel={label}
         >
-            <Text numberOfLines={1} style={[styles.teamName, styles.homeName, homeWon && styles.won, awayWon && styles.lost, matchup.homeId === myMemberId && !homeWon && !awayWon && styles.me]}>{matchup.homeName}</Text>
-            <Text style={styles.versus} numberOfLines={1}>vs</Text>
-            <Text numberOfLines={1} style={[styles.teamName, styles.awayName, awayWon && styles.won, homeWon && styles.lost, matchup.awayId === myMemberId && !homeWon && !awayWon && styles.me]}>{matchup.awayName}</Text>
-            {played ? <Text style={[styles.score, homeWon && styles.scoreWon]} numberOfLines={1}>{`${formatPoints(matchup.homePoints ?? 0)} – ${formatPoints(matchup.awayPoints ?? 0)}`}</Text> : null}
+            <span className={cx(styles.homeName, homeWon && styles.won, awayWon && styles.lost, matchup.homeId === myMemberId && !homeWon && !awayWon && styles.me)}>{matchup.homeName}</span>
+            <span className={styles.versus}>vs</span>
+            <span className={cx(styles.awayName, awayWon && styles.won, homeWon && styles.lost, matchup.awayId === myMemberId && !homeWon && !awayWon && styles.me)}>{matchup.awayName}</span>
+            {played ? <span className={cx(styles.score, homeWon && styles.scoreWon)}>{`${formatPoints(matchup.homePoints ?? 0)} – ${formatPoints(matchup.awayPoints ?? 0)}`}</span> : null}
         </MotionPressable>
     )
 }
 
 function ProjectedMatchupRow({ matchup }: { matchup: ProjectedMatchup }) {
     return (
-        <View style={styles.matchupRow} role="listitem" accessibilityLabel={`${slotName(matchup.home)} versus ${slotName(matchup.away)}`}>
-            <Text numberOfLines={1} style={[styles.teamName, styles.homeName]}>{slotName(matchup.home)}</Text>
-            <Text style={styles.versus} numberOfLines={1}>vs</Text>
-            <Text numberOfLines={1} style={[styles.teamName, styles.awayName]}>{slotName(matchup.away)}</Text>
-        </View>
+        <div className={styles.matchupRow} role="listitem" aria-label={`${slotName(matchup.home)} versus ${slotName(matchup.away)}`}>
+            <span className={styles.homeName}>{slotName(matchup.home)}</span>
+            <span className={styles.versus}>vs</span>
+            <span className={styles.awayName}>{slotName(matchup.away)}</span>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    boardCard: { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden' },
-    content: { paddingTop: spacing.md, paddingBottom: spacing.md, width: '100%', alignSelf: 'center' },
-    emptyBody: { paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, gap: spacing.xs },
-    notice: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.xs, borderBottomWidth: borderWidth.thin, borderBottomColor: colors.separator },
-    rounds: { width: '100%' },
-    matchupRow: {
-        minHeight: table.rowHeight,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.sm,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.sm,
-        borderBottomWidth: StyleSheet.hairlineWidth,
-        borderBottomColor: colors.borderLight,
-    },
-    teamName: { ...typeScale.row, fontWeight: fontWeight.semibold, color: colors.textPrimary, flex: 1, minWidth: 0 },
-    homeName: { textAlign: 'right' },
-    awayName: { textAlign: 'left' },
-    versus: { ...typeScale.small, color: colors.textMuted, flexShrink: 0 },
-    me: { color: colors.primaryDark },
-    won: { color: colors.successTextStrong, fontWeight: fontWeight.bold },
-    lost: { color: colors.textMuted },
-    score: { ...typeScale.small, fontVariant: ['tabular-nums'] as const, color: colors.textSecondary, flexShrink: 0, minWidth: 88, textAlign: 'right' },
-    scoreWon: { color: colors.successTextStrong, fontWeight: fontWeight.bold },
-    championRow: {
-        backgroundColor: colors.warningLight,
-        borderBottomWidth: borderWidth.thin,
-        borderBottomColor: colors.warningBorder,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.md,
-        gap: spacing.xxs,
-    },
-    championName: { ...typeScale.headline, fontWeight: fontWeight.bold, color: colors.textPrimary },
-})

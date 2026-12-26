@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
-import { View, Text, TextInput, Pressable, StyleSheet, Platform } from 'react-native'
+import type { KeyboardEvent } from 'react'
 import {
     NOMINATION_ORDER_MODES,
     NOMINATION_ORDER_MODE_LABELS,
@@ -10,7 +10,10 @@ import {
     type RookieTimerExpiryBehavior,
 } from '@/lib/draft'
 import type { MockDraftRoomKind } from '@/lib/mockDraftRooms'
-import { controlSize, colors, fontWeight, radii, spacing, typeScale } from '@/constants/tokens'
+import { colors } from '@/constants/tokens'
+import { TextField } from '@/components/ui/TextField'
+import { cx } from '@/lib/cx'
+import styles from './DraftChips.module.css'
 import { nextRovingIndex } from '@/components/ui/rovingFocus'
 import {
     DRAFT_TIMER_MAX_SECONDS,
@@ -26,13 +29,6 @@ type ChipValue = string | number
 type ChipOption<T extends ChipValue> = {
     value: T
     label: string
-}
-type WebKeyboardEvent = {
-    key: string
-    preventDefault?: () => void
-}
-type WebKeyDownProps = {
-    onKeyDown?: (event: WebKeyboardEvent) => void
 }
 
 const DRAFT_TIMER_OPTIONS = [15, 30] as const
@@ -93,7 +89,7 @@ function shouldRecoverDraftChipFocus(target: HTMLElement) {
 }
 
 function focusDraftChip(idBase: string, value: ChipValue, shouldFocus: () => boolean) {
-    if (Platform.OS !== 'web' || typeof document === 'undefined') return
+    if (typeof document === 'undefined') return
     const focus = () => {
         if (!shouldFocus()) return
         const target = document.getElementById(draftChipId(idBase, value))
@@ -143,51 +139,36 @@ export function DraftChips<T extends ChipValue>({
         scheduleChipFocus(value)
     }
 
-    function handleKeyDown(event: WebKeyboardEvent, index: number) {
+    function handleKeyDown(event: KeyboardEvent, index: number) {
         const nextIndex = nextRovingIndex(index, event.key, options.length)
         if (nextIndex == null) return
 
-        event.preventDefault?.()
+        event.preventDefault()
         selectValue(options[nextIndex].value)
     }
 
     return (
-        <View
-            style={[styles.nominationModeRow, compact && styles.nominationModeRowCompact]}
-            role="radiogroup"
-            aria-label={groupLabel}
-            aria-orientation="horizontal"
-            accessibilityRole="radiogroup"
-            accessibilityLabel={groupLabel}
-        >
+        <div className={cx(styles.row, compact && styles.rowCompact)} role="radiogroup" aria-label={groupLabel} aria-orientation="horizontal">
             {options.map((option, index) => {
                 const selected = selectedValue === option.value
-                const accessibilityLabel = accessibilityLabelForOption?.(option) ?? option.label
-                const webKeyProps: WebKeyDownProps = Platform.OS === 'web'
-                    ? { onKeyDown: (event) => handleKeyDown(event, index) }
-                    : {}
                 return (
-                    <Pressable
+                    <button
                         key={String(option.value)}
-                        nativeID={draftChipId(idBase, option.value)}
-                        style={[styles.nominationModeChip, dense && styles.denseChip, selected && styles.nominationModeChipOn]}
-                        onPress={() => selectValue(option.value)}
+                        type="button"
+                        id={draftChipId(idBase, option.value)}
+                        className={cx(dense ? styles.chipDense : styles.chip, selected && styles.chipOn)}
+                        onClick={() => selectValue(option.value)}
+                        onKeyDown={event => handleKeyDown(event, index)}
                         role="radio"
-                        aria-label={accessibilityLabel}
+                        aria-label={accessibilityLabelForOption?.(option) ?? option.label}
                         aria-checked={selected}
                         tabIndex={selected ? 0 : -1}
-                        accessibilityRole="radio"
-                        accessibilityLabel={accessibilityLabel}
-                        accessibilityState={{ checked: selected }}
-                        {...webKeyProps}
                     >
-                        <Text style={[styles.nominationModeChipText, selected && styles.nominationModeChipTextOn]}>
-                            {option.label}
-                        </Text>
-                    </Pressable>
+                        <span className={cx(styles.chipText, selected && styles.chipTextOn)}>{option.label}</span>
+                    </button>
                 )
             })}
-        </View>
+        </div>
     )
 }
 
@@ -246,9 +227,9 @@ export function DraftTimerControl({
     }
 
     return (
-        <View>
-            <View style={[styles.timerControl, compact && styles.timerControlCompact]}>
-                <View style={[styles.timerPresetWrap, rookie && styles.rookieTimerPresets]}>
+        <div className={styles.timer}>
+            <div className={cx(styles.timerControl, compact && styles.timerControlCompact)}>
+                <div className={rookie ? styles.rookieTimerPresets : styles.timerPresetWrap}>
                     <DraftChips
                         options={rookie ? presets.map(value => ({ value, label: formatDraftDuration(value) })) : DRAFT_TIMER_CHIPS}
                         selectedValue={customSelected ? -1 : selectedValue}
@@ -258,11 +239,11 @@ export function DraftTimerControl({
                         compact={compact}
                         dense={rookie}
                     />
-                </View>
-                <View style={[styles.customTimerField, customSelected && styles.customTimerFieldActive]}>
-                    <Text style={[styles.customTimerLabel, customSelected && styles.customTimerLabelActive]}>Custom</Text>
-                    <TextInput
-                        style={styles.customTimerInput}
+                </div>
+                <div className={cx(styles.customTimerField, customSelected && styles.customTimerFieldActive)}>
+                    <span className={cx(styles.customTimerLabel, customSelected && styles.customTimerLabelActive)}>Custom</span>
+                    <TextField
+                        className={styles.customTimerInput}
                         value={customText}
                         onChangeText={text => {
                             setCustomText(text)
@@ -283,8 +264,8 @@ export function DraftTimerControl({
                         placeholderTextColor={colors.inputPlaceholder}
                         accessibilityLabel={rookie ? 'Custom pick duration' : 'Custom timer seconds'}
                     />
-                </View>
-                {rookie ? <View style={styles.timerUnits}><DraftChips
+                </div>
+                {rookie ? <div className={styles.timerUnits}><DraftChips
                 options={[{ value: 60, label: 'Minutes' }, { value: 3600, label: 'Hours' }, { value: 86400, label: 'Days' }]}
                 selectedValue={unit}
                 onSelect={value => {
@@ -294,83 +275,9 @@ export function DraftTimerControl({
                 groupLabel="Pick duration unit"
                 compact
                 dense
-            /></View> : null}
-            </View>
-            {error ? <Text accessibilityRole="alert" style={{ ...typeScale.small, color: colors.danger }}>{error}</Text> : null}
-        </View>
+            /></div> : null}
+            </div>
+            {error ? <span role="alert" className={styles.error}>{error}</span> : null}
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    nominationModeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginBottom: spacing.sm },
-    nominationModeRowCompact: { marginBottom: spacing.none },
-    nominationModeChip: {
-        flexGrow: 1,
-        flexBasis: 78,
-        minHeight: controlSize.minTouch,
-        paddingVertical: spacing.sm,
-        paddingHorizontal: spacing.md,
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: colors.bgCard,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    denseChip: { flexBasis: 44, flexShrink: 1, paddingHorizontal: spacing.xs },
-    rookieTimerPresets: { flexBasis: '100%' },
-    timerUnits: { flexGrow: 1, flexBasis: 180, minWidth: 0 },
-    nominationModeChipOn: { borderColor: colors.primary, backgroundColor: colors.primary },
-    nominationModeChipText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textSecondary, textAlign: 'center' },
-    nominationModeChipTextOn: { color: colors.textWhite },
-
-    timerControl: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        alignItems: 'flex-start',
-        gap: spacing.sm,
-        marginBottom: spacing.sm,
-    },
-    timerControlCompact: {
-        marginBottom: spacing.none,
-    },
-    timerPresetWrap: {
-        flexGrow: 1,
-        flexBasis: 200,
-        minWidth: 0,
-    },
-    customTimerField: {
-        flexGrow: 1,
-        flexBasis: 118,
-        minWidth: 118,
-        minHeight: controlSize.minTouch,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.bgCard,
-        paddingHorizontal: spacing.sm,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.xs,
-    },
-    customTimerFieldActive: {
-        borderColor: colors.primary,
-        backgroundColor: colors.primaryLight,
-    },
-    customTimerLabel: {
-        ...typeScale.micro,
-        fontWeight: fontWeight.bold,
-        color: colors.textMuted,
-    },
-    customTimerLabelActive: { color: colors.primaryDark },
-    customTimerInput: {
-        flex: 1,
-        minWidth: 0,
-        minHeight: controlSize.minTouch,
-        padding: spacing.none,
-        fontSize: controlSize.field.fontSize,
-        fontWeight: fontWeight.semibold,
-        color: colors.textPrimary,
-    },
-})
