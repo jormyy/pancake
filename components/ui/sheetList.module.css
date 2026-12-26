@@ -1,0 +1,14 @@
+/* A sheet's list of player rows: a top rule, then each row ruled below. */
+.list { composes: view from './base.module.css'; border-top: var(--pancake-border-thin) solid var(--pancake-separator); }
+
+.row {
+    composes: view from './base.module.css';
+    flex-direction: row;
+    align-items: center;
+    min-height: var(--pancake-table-row-height);
+    padding: var(--pancake-space-sm) 0;
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
+    gap: var(--pancake-space-md);
+}
+
+.rowTight { composes: row; gap: var(--pancake-space-sm); }

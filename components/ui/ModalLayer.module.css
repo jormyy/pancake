@@ -18,3 +18,14 @@
 .bracket {
     outline: none;
 }
+
+/* react-native-web's Modal slide, at its 250ms with its easing in and out. */
+.slideIn { animation: modal-slide-in 250ms cubic-bezier(0.215, 0.61, 0.355, 1); }
+.slideOut { transform: translateY(100%); pointer-events: none; animation: modal-slide-out 250ms cubic-bezier(0.47, 0, 0.745, 0.715); }
+
+@keyframes modal-slide-in { from { transform: translateY(100%); } to { transform: translateY(0%); } }
+@keyframes modal-slide-out { from { transform: translateY(0%); } to { transform: translateY(100%); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .slideIn, .slideOut { animation: none; }
+}

@@ -35,6 +35,10 @@ vi.mock('@/components/Avatar', () => ({
     },
 }))
 vi.mock('@/components/Badge', () => ({ Badge: 'Badge', InjuryBadge: 'InjuryBadge' }))
+// ModalLayer portals into document.body, which the test renderer lacks; render its content in place, as the old Modal mock did.
+vi.mock('@/components/ui/ModalLayer', () => ({
+    ModalLayer: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('Modal', props, children),
+}))
 vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

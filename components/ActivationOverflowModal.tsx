@@ -1,8 +1,8 @@
-import { sheetListStyles } from '@/components/ui/sheetListStyles'
+import sheetList from '@/components/ui/sheetList.module.css'
+import styles from '@/components/rosterSheets.module.css'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { SectionBand } from '@/components/ui/SectionBand'
-import { View, Text, StyleSheet } from 'react-native'
-import { spacing, textStyles } from '@/constants/tokens'
+import { spacing } from '@/constants/tokens'
 import { assetLockReason, readAssetLocks } from '@/lib/locked-assets'
 import { LineupPlayer } from '@/lib/lineup'
 import { isIREligible } from '@/lib/roster'
@@ -12,6 +12,10 @@ import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
 
 type ActivationOverflowPending = { rosterPlayerId: string; source: 'ir' | 'taxi'; slotType?: string | null } | null
+
+/** React Native styles for the converted SectionBand and Button, which still take them. */
+const SECTION_GAP = { marginTop: spacing.md }
+const CANCEL = { marginTop: spacing.md }
 
 export function ActivationOverflowModal({
     pending,
@@ -62,19 +66,19 @@ export function ActivationOverflowModal({
 
     return (
         <Sheet visible onClose={onCancel} title="Active roster full">
-            <Text style={styles.sub}>{subtitle}</Text>
+            <span className={styles.sub}>{subtitle}</span>
             {swapCandidates.length > 0 ? (
                 <>
                     <SectionBand
                         label={isIRActivation ? 'Swap with an injured player' : 'Move an injured player to IR'}
                         tone="starters"
                     />
-                    <View style={sheetListStyles.list}>
+                    <div className={sheetList.list}>
                         {swapCandidates.map((p) => {
                             const locks = readAssetLocks(p)
                             const rowDisabled = saving || locks.length > 0
                             return (
-                                <View key={`swap-${p.rosterPlayerId}`} style={sheetListStyles.row}>
+                                <div key={`swap-${p.rosterPlayerId}`} className={sheetList.row}>
                                     <PlayerRowContent
                                         locks={locks}
                                         name={p.displayName}
@@ -86,7 +90,7 @@ export function ActivationOverflowModal({
                                         careerGames={p.careerGames}
                                         injuryStatus={p.injuryStatus}
                                     />
-                                    <View style={styles.actions}>
+                                    <div className={styles.actions}>
                                         <Button
                                             title={isIRActivation ? 'Swap to IR' : 'Move to IR'}
                                             size="sm"
@@ -96,20 +100,20 @@ export function ActivationOverflowModal({
                                             accessibilityLabel={`Move ${p.displayName} to IR`}
                                             accessibilityHint={assetLockReason(locks)}
                                         />
-                                    </View>
-                                </View>
+                                    </div>
+                                </div>
                             )
                         })}
-                    </View>
-                    <SectionBand label="Or drop a player" style={styles.sectionGap} />
+                    </div>
+                    <SectionBand label="Or drop a player" style={SECTION_GAP} />
                 </>
             ) : null}
-            <View style={sheetListStyles.list}>
+            <div className={sheetList.list}>
                 {activePlayers.map((p) => {
                     const locks = readAssetLocks(p)
                     const rowDisabled = saving || locks.length > 0
                     return (
-                        <View key={p.rosterPlayerId} style={sheetListStyles.row}>
+                        <div key={p.rosterPlayerId} className={sheetList.row}>
                             <PlayerRowContent
                                 locks={locks}
                                 name={p.displayName}
@@ -121,7 +125,7 @@ export function ActivationOverflowModal({
                                 careerGames={p.careerGames}
                                 injuryStatus={p.injuryStatus}
                             />
-                            <View style={styles.actions}>
+                            <div className={styles.actions}>
                                 <Button
                                     title="Drop"
                                     size="sm"
@@ -131,19 +135,12 @@ export function ActivationOverflowModal({
                                     accessibilityLabel={`Drop ${p.displayName}`}
                                     accessibilityHint={assetLockReason(locks)}
                                 />
-                            </View>
-                        </View>
+                            </div>
+                        </div>
                     )
                 })}
-            </View>
-            <Button title="Cancel" variant="ghost" onPress={onCancel} disabled={saving} fullWidth style={styles.cancel} />
+            </div>
+            <Button title="Cancel" variant="ghost" onPress={onCancel} disabled={saving} fullWidth style={CANCEL} />
         </Sheet>
     )
 }
-
-const styles = StyleSheet.create({
-    sub: { ...textStyles.body, marginBottom: spacing.md },
-    sectionGap: { marginTop: spacing.md },
-    actions: { flexDirection: 'row', gap: spacing.xs },
-    cancel: { marginTop: spacing.md },
-})

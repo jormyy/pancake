@@ -1,12 +1,11 @@
-import { sheetListStyles } from '@/components/ui/sheetListStyles'
+import sheetList from '@/components/ui/sheetList.module.css'
+import styles from '@/components/rosterSheets.module.css'
 import type { PickupDestination } from '@/lib/pickup'
 import { readAssetLocks } from '@/lib/locked-assets'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
-import { View, Text, StyleSheet } from 'react-native'
 import { useMemo } from 'react'
 import type { RosterPlayer } from '@/lib/roster'
 import { groupRosterOptions, orderRosterOptions, rosterSlotLabel } from '@/lib/player-roster-options'
-import { spacing, textStyles } from '@/constants/tokens'
 
 
 import { Button } from '@/components/ui/Button'
@@ -41,37 +40,37 @@ export function DropPlayerPickerModal({ visible, title, roster, dropping, onDrop
     }
     return (
         <Sheet visible={visible} onClose={close} title={title}>
-            <Text style={styles.subtitle}>{onAdd ? 'Choose where to add this player.' : 'Roster full'}</Text>
+            <span className={styles.sub}>{onAdd ? 'Choose where to add this player.' : 'Roster full'}</span>
             <RosterHoldWarning conflicts={holdConflicts} onUndoAcceptance={onUndoHold} undoingTradeId={undoingHoldTradeId} notice={holdNotice} />
-            {onAdd || onAddToTaxi ? <View style={sheetListStyles.row}>
+            {onAdd || onAddToTaxi ? <div className={sheetList.row}>
                 {onAdd ? <Button title="Add" onPress={onAdd} disabled={dropping !== null || holdConflicts.length > 0} /> : null}
                 {onAddToTaxi ? <Button title="Add to taxi" onPress={onAddToTaxi} disabled={dropping !== null || holdConflicts.length > 0} /> : null}
-            </View> : null}
+            </div> : null}
             {irMoveCandidates.length > 0 && onMoveToIR ? (
-                <View style={sheetListStyles.list}>
+                <div className={sheetList.list}>
                     {irOptions.map(rp => (
-                        <View key={rp.id} style={sheetListStyles.row}>
+                        <div key={rp.id} className={sheetList.row}>
                             <PlayerRowContent locks={readAssetLocks(rp)} name={rp.players.display_name} nbaId={rp.players.nba_id} team={rp.players.nba_team} positions={rp.players.eligible_positions ?? []}
                                 birthdate={rp.players.birthdate} yearsExp={rp.players.years_exp} careerGames={rp.players.career_regular_season_games} injuryStatus={rp.players.injury_status} />
                             <Button title="Move to IR" size="sm" onPress={() => onMoveToIR(rp)}
                                 disabled={dropping !== null} loading={dropping === rp.id}
                                 accessibilityLabel={`Move ${rp.players.display_name} to IR and add player`} />
-                        </View>
+                        </div>
                     ))}
-                </View>
+                </div>
             ) : null}
-            {dropGroups.map(group => <View key={group.label} style={styles.group}>
-                <Text accessibilityRole="header" style={styles.groupLabel}>{group.label}</Text>
-                <View style={sheetListStyles.list}>
+            {dropGroups.map(group => <div key={group.label} className={styles.group}>
+                <span role="heading" aria-level={1} className={styles.groupLabel}>{group.label}</span>
+                <div className={sheetList.list}>
                 {group.players.map((rp) => {
                     const p = rp.players
                     const available = destinations?.(rp)
 
                     return (
-                        <View key={rp.id} style={sheetListStyles.row}>
+                        <div key={rp.id} className={sheetList.row}>
                             <PlayerRowContent locks={readAssetLocks(rp)} name={p.display_name} nbaId={p.nba_id} team={p.nba_team}
                                 positions={p.eligible_positions?.length ? p.eligible_positions : p.position ? [p.position] : []}
-                                birthdate={p.birthdate} yearsExp={p.years_exp} careerGames={p.career_regular_season_games} injuryStatus={p.injury_status} metadata={<Text style={styles.meta}>{rosterSlotLabel(rp)}</Text>} />
+                                birthdate={p.birthdate} yearsExp={p.years_exp} careerGames={p.career_regular_season_games} injuryStatus={p.injury_status} metadata={<span className={styles.meta}>{rosterSlotLabel(rp)}</span>} />
                             <Button
                                 title="Drop"
                                 size="sm"
@@ -85,19 +84,12 @@ export function DropPlayerPickerModal({ visible, title, roster, dropping, onDrop
                                 disabled={dropping !== null} accessibilityLabel={`Drop ${p.display_name} and add to Taxi`} /> : null}
                             {rosterLocation(rp) === 'ir' && available?.ir ? <Button title="Replace in IR" size="sm" onPress={() => onDrop(rp,'ir')}
                                 disabled={dropping !== null} accessibilityLabel={`Drop ${p.display_name} and add to IR`} /> : null}
-                        </View>
+                        </div>
                     )
                 })}
-                </View>
-            </View>)}
+                </div>
+            </div>)}
 
         </Sheet>
     )
 }
-
-const styles = StyleSheet.create({
-    meta: { ...textStyles.meta },
-    subtitle: { ...textStyles.body, marginBottom: spacing.md },
-    group: { marginTop: spacing.md, gap: spacing.xs },
-    groupLabel: { ...textStyles.sectionLabel },
-})

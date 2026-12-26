@@ -1,12 +1,15 @@
 import { useMemo } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
-import { sheetListStyles } from '@/components/ui/sheetListStyles'
-import { spacing, textStyles } from '@/constants/tokens'
+import sheetList from '@/components/ui/sheetList.module.css'
+import styles from '@/components/rosterSheets.module.css'
+import { spacing } from '@/constants/tokens'
 import { assetLockReason, readAssetLocks } from '@/lib/locked-assets'
 import { isIREligible, type RosterPlayer } from '@/lib/roster'
+
+/** React Native styles for the converted Button, which still takes them. */
+const CANCEL = { marginTop: spacing.md }
 
 export function IRSwapModal({
     injuredPlayer,
@@ -36,10 +39,10 @@ export function IRSwapModal({
 
     return (
         <Sheet visible onClose={onCancel} title="Swap with an IR player">
-            <Text style={styles.sub}>
+            <span className={styles.sub}>
                 {`IR is full (${irPlayers.length}/${irSlots}). Choose who to activate while moving ${injuredName} to IR.`}
-            </Text>
-            <View style={sheetListStyles.list}>
+            </span>
+            <div className={sheetList.list}>
                 {sortedIR.map((player) => {
                     const p = player.players
                     const locks = readAssetLocks(player)
@@ -50,7 +53,7 @@ export function IRSwapModal({
                             ? [p.position]
                             : []
                     return (
-                        <View key={player.id} style={sheetListStyles.row}>
+                        <div key={player.id} className={sheetList.row}>
                             <PlayerRowContent
                                 locks={locks}
                                 name={p.display_name}
@@ -71,16 +74,11 @@ export function IRSwapModal({
                                 accessibilityLabel={`Swap ${p.display_name} with ${injuredName}`}
                                 accessibilityHint={assetLockReason(locks)}
                             />
-                        </View>
+                        </div>
                     )
                 })}
-            </View>
-            <Button title="Cancel" variant="ghost" onPress={onCancel} disabled={saving} fullWidth style={styles.cancel} />
+            </div>
+            <Button title="Cancel" variant="ghost" onPress={onCancel} disabled={saving} fullWidth style={CANCEL} />
         </Sheet>
     )
 }
-
-const styles = StyleSheet.create({
-    sub: { ...textStyles.body, marginBottom: spacing.md },
-    cancel: { marginTop: spacing.md },
-})

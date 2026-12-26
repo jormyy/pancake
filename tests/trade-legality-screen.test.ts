@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest'
 import { TradeLegalityScreen } from '@/components/trades/TradeLegalityScreen'
 import { trade } from './helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
+import { findByTestId, textHosts } from './helpers/host-tree'
 
 vi.mock('@/components/ui', () => ({ ErrorBanner: 'ErrorBanner', PageHeader: 'PageHeader' }))
 vi.mock('@/components/trades/TradeCard', () => ({ TradeCard: 'TradeCard' }))
@@ -20,7 +21,7 @@ it.each(['propose', 'accept'] as const)('shows only the viewer status in %s', as
             value: { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] }, onChange: vi.fn() } }
     let view!: ReturnType<typeof create>
     await act(async () => { view = create(React.createElement(TradeLegalityScreen, props)) })
-    const status = () => view.root.findByProps({ testID: 'trade-roster-status' }).findAllByType('Text' as React.ElementType)
+    const status = () => textHosts(findByTestId(view.root, 'trade-roster-status'))
         .map(node => React.Children.toArray(node.props.children).join(''))
     expect(status()).toEqual(['Invalid roster', '• 1 over roster limit (2/1)'])
     await act(async () => view.update(React.createElement(TradeLegalityScreen, { ...props, teams: [{ ...own, legal: true, error: null }, other] })))

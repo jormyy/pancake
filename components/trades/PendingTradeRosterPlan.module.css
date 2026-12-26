@@ -1,0 +1,7 @@
+/* SafeAreaView on the web: the screen inset by the device's safe areas. */
+.root {
+    composes: view from '../ui/base.module.css';
+    flex: 1;
+    background-color: var(--pancake-bg-screen);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
