@@ -1,0 +1,3 @@
+.root { composes: view from './base.module.css'; flex: 1; min-height: var(--pancake-layout-deferred-min-height); }
+/* Held content stays on screen but takes no input until the new content is ready. */
+.waiting { composes: root; pointer-events: none; }

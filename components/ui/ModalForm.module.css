@@ -1,0 +1,14 @@
+.flex1 { composes: view from './base.module.css'; flex: 1; }
+
+.inner {
+    padding-top: var(--pancake-space-xl);
+    padding-bottom: var(--pancake-space-3xl);
+    gap: var(--pancake-space-lg);
+    width: 100%;
+    max-width: calc(var(--pancake-layout-form-max-width) + 2 * var(--pancake-layout-page-pad-x-regular));
+    align-self: center;
+}
+
+.compactInner { composes: inner; padding-top: var(--pancake-space-md); padding-bottom: var(--pancake-space-md); gap: var(--pancake-space-sm); }
+.compactFormRow { composes: view from './base.module.css'; flex-direction: row; gap: var(--pancake-space-md); }
+.error { composes: body from './text.module.css'; color: var(--pancake-danger-dark); }

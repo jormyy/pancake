@@ -1,12 +1,17 @@
 import { Fragment, type ReactNode } from 'react'
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { usePageMetrics } from '@/components/ui'
-import { colors, layout, spacing, textStyles } from '@/constants/tokens'
 import { useWebViewport } from '@/hooks/use-web-viewport'
+import { ScrollArea } from './ScrollArea'
+import styles from './ModalForm.module.css'
 
 export function useCompactFormLayout() {
     const { viewportWidth, viewportHeight } = useWebViewport()
     return viewportWidth > viewportHeight && viewportHeight < 520
+}
+
+/** React Native styles for the converted Input's container, which still takes them. */
+export const modalFormStyles = {
+    compactField: { flex: 1, minWidth: 0 },
 }
 
 export function ModalForm({ compact, rowFields, children, error }: {
@@ -18,34 +23,12 @@ export function ModalForm({ compact, rowFields, children, error }: {
     const { padX } = usePageMetrics()
     const fields = rowFields.map((field, index) => <Fragment key={index}>{field}</Fragment>)
     return (
-        <KeyboardAvoidingView style={styles.flex1} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            <ScrollView
-                contentContainerStyle={[styles.inner, { paddingHorizontal: padX }, compact && styles.compactInner]}
-                keyboardShouldPersistTaps="handled"
-            >
-                {compact ? <View style={styles.compactFormRow}>{fields}</View> : fields}
+        <div className={styles.flex1}>
+            <ScrollArea contentClassName={compact ? styles.compactInner : styles.inner} contentStyle={{ paddingHorizontal: padX }}>
+                {compact ? <div className={styles.compactFormRow}>{fields}</div> : fields}
                 {children}
-                {error ? <Text style={styles.error}>{error}</Text> : null}
-            </ScrollView>
-        </KeyboardAvoidingView>
+                {error ? <span className={styles.error}>{error}</span> : null}
+            </ScrollArea>
+        </div>
     )
 }
-
-export const modalFormStyles = StyleSheet.create({
-    compactField: { flex: 1, minWidth: 0 },
-})
-
-const styles = StyleSheet.create({
-    flex1: { flex: 1 },
-    inner: {
-        paddingTop: spacing.xl,
-        paddingBottom: spacing['3xl'],
-        gap: spacing.lg,
-        width: '100%',
-        maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular,
-        alignSelf: 'center',
-    },
-    compactInner: { paddingTop: spacing.md, paddingBottom: spacing.md, gap: spacing.sm },
-    compactFormRow: { flexDirection: 'row', gap: spacing.md },
-    error: { ...textStyles.body, color: colors.dangerDark },
-})

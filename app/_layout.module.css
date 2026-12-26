@@ -1,0 +1,1 @@
+.stack { composes: view from '../components/ui/base.module.css'; flex: 1; }

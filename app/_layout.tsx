@@ -2,7 +2,7 @@ import { OfflineMutationNotice } from '@/components/OfflineMutationNotice'
 import { Outlet } from 'react-router'
 import { usePathname, useRouter } from '@/lib/navigation'
 import { useEffect, useState } from 'react'
-import { View } from 'react-native'
+import styles from './_layout.module.css'
 
 import { AuthProvider, useAuth } from '@/hooks/use-auth'
 import { LeagueProvider } from '@/contexts/league-context'
@@ -16,8 +16,6 @@ import { useBootShellHandoff } from '@/hooks/use-boot-shell-handoff'
 import { preloadAuthenticatedScreens } from '@/lib/deferred-screens'
 
 export { RouteErrorBoundary as ErrorBoundary } from '@/components/navigation/RouteErrorBoundary'
-
-const STACK_STYLE = { flex: 1 } as const
 
 export default function RootLayout() {
     return (
@@ -55,7 +53,7 @@ function RootContent() {
             {authenticated ? <AuthenticatedRuntime /> : null}
             <WebAppShell chrome={authenticated}>
                 <AuthHydrationFrame route={route}>
-                    <View style={STACK_STYLE}>
+                    <div className={styles.stack}>
                         {authenticated ? (
                             <>
                                 <LeagueAccessNotice />
@@ -63,7 +61,7 @@ function RootContent() {
                             </>
                         ) : null}
                         <Outlet />
-                    </View>
+                    </div>
                 </AuthHydrationFrame>
             </WebAppShell>
         </LeagueProvider>

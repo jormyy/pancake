@@ -1,0 +1,2 @@
+.failed { composes: view from '../../ui/base.module.css'; padding: var(--pancake-space-lg); gap: var(--pancake-space-md); }
+.message { composes: body from '../../ui/text.module.css'; }

@@ -186,7 +186,7 @@ it('replaces old rows with one error and leaves the day selector active', async 
     expect(screen.root.findAllByType('ErrorBanner' as React.ElementType)).toHaveLength(1)
     const selector = screen.root.findByType('DaySelector' as React.ElementType)
     expect(selector.props.selectedDate).toBe('2026-10-12')
-    const boundary = screen.root.findAllByType('View' as React.ElementType).find(node => 'inert' in node.props)
+    const boundary = screen.root.findAll(node => node.type === 'div' && 'inert' in node.props)[0]
     expect(boundary?.props.inert).toBe(false)
     await act(async () => { await selector.props.onSelect('2026-10-11') })
     expect(mocks.setSelectedDate).toHaveBeenCalledWith('2026-10-11')

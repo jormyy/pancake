@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
 import { Button } from '@/components/ui'
-import { spacing, textStyles, controlSize } from '@/constants/tokens'
+import styles from './WebPushSettings.module.css'
 import { showAlert } from '@/lib/alert'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { sessionGeneration } from '@/lib/session-cache-registry'
@@ -104,10 +103,10 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
 
     if (!status) {
         return (
-            <View style={styles.row} aria-busy accessibilityState={{ busy: true }}>
-                <Text style={styles.label}>This device</Text>
-                <View style={{ minHeight: controlSize.minTouch, minWidth: 80 }} />
-            </View>
+            <div className={styles.row} aria-busy>
+                <span className={styles.label}>This device</span>
+                <div className={styles.placeholder} />
+            </div>
         )
     }
 
@@ -116,38 +115,22 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
         : status === 'denied' ? webPushDeniedHint() : STATUS_COPY[status]
     const canEnable = status === 'off' || status === 'dismissed'
     return (
-        <View style={styles.row}>
-            <View style={styles.text}>
-                <Text style={styles.label}>This device</Text>
-                <Text style={styles.detail}>
+        <div className={styles.row}>
+            <div className={styles.text}>
+                <span className={styles.label}>This device</span>
+                <span className={styles.detail}>
                     {copy ?? (status === 'on' ? 'Push notifications are on.' : 'Get alerts for trades, waivers, and drafts.')}
-                </Text>
-            </View>
+                </span>
+            </div>
             {canEnable ? (
                 <Button title={error ? 'Retry' : 'Turn on'} size="sm" icon="notifications-active" loading={busy} onPress={handleEnable} />
             ) : null}
             {status === 'on' ? (
-                <View style={styles.actions}>
+                <div className={styles.actions}>
                     <Button title="Test" size="sm" variant="outline" disabled={busy} onPress={handleTest} />
                     <Button title="Turn off" size="sm" variant="ghost" disabled={busy} onPress={handleDisable} />
-                </View>
+                </div>
             ) : null}
-        </View>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    row: {
-        minHeight: 60,
-        flexDirection: 'row',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.sm,
-        gap: spacing.md,
-    },
-    text: { flex: 1, minWidth: 180, gap: spacing.xxs },
-    label: { ...textStyles.rowTitle },
-    detail: { ...textStyles.meta },
-    actions: { flexDirection: 'row', gap: spacing.sm },
-})

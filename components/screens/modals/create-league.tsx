@@ -1,11 +1,10 @@
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
-import { View, Text, StyleSheet } from 'react-native'
 
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
 import { createLeague } from '@/lib/league'
-import { colors, fontFamily, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import styles from './create-league.module.css'
 import { Button, Input } from '@/components/ui'
 import { ModalForm, modalFormStyles, useCompactFormLayout } from '@/components/ui/ModalForm'
 import { ModalScreen } from '@/components/ui/ModalScreen'
@@ -91,18 +90,18 @@ export default function CreateLeagueScreen() {
         return (
             <>
                 <ModalScreen title="League created" onBack={dismiss}>
-                    <View style={[styles.successContainer, isCompactLandscape && styles.compactSuccessContainer]}>
-                        <View style={[styles.successCopy, isCompactLandscape && styles.compactSuccessCopy]}>
-                            <Text style={styles.successSub}>Share this code with your managers.</Text>
-                            <View style={styles.codeBox}>
-                                <Text style={styles.codeText} selectable>{inviteCode}</Text>
-                            </View>
-                        </View>
-                        <View style={[styles.successActions, isCompactLandscape && styles.compactSuccessActions]}>
+                    <div className={isCompactLandscape ? styles.compactSuccessContainer : styles.successContainer}>
+                        <div className={isCompactLandscape ? styles.compactSuccessCopy : styles.successCopy}>
+                            <span className={styles.successSub}>Share this code with your managers.</span>
+                            <div className={styles.codeBox}>
+                                <span className={styles.codeText}>{inviteCode}</span>
+                            </div>
+                        </div>
+                        <div className={isCompactLandscape ? styles.compactSuccessActions : styles.successActions}>
                             <Button title="Share Invite Code" icon="ios-share" onPress={handleShare} fullWidth accessibilityLabel="Share invite code" />
                             <Button title="Done" variant="secondary" onPress={dismiss} fullWidth accessibilityLabel="Done" />
-                        </View>
-                    </View>
+                        </div>
+                    </div>
                 </ModalScreen>
             </>
         )
@@ -152,31 +151,3 @@ export default function CreateLeagueScreen() {
         </>
     )
 }
-
-const styles = StyleSheet.create({
-    successContainer: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: spacing['2xl'],
-        gap: spacing.xl,
-    },
-    compactSuccessContainer: { flexDirection: 'row', paddingVertical: spacing.md, gap: spacing['2xl'] },
-    successCopy: { width: '100%', maxWidth: 420, gap: spacing.md, alignItems: 'center' },
-    compactSuccessCopy: { flex: 1 },
-    successActions: { width: '100%', maxWidth: 420, gap: spacing.md },
-    compactSuccessActions: { width: 220 },
-    successSub: { ...textStyles.body, textAlign: 'center' },
-    codeBox: {
-        alignSelf: 'stretch',
-        alignItems: 'center',
-        backgroundColor: colors.primaryLight,
-        borderWidth: 1,
-        borderColor: colors.primary,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous' as const,
-        paddingVertical: spacing.xl,
-        paddingHorizontal: spacing.xl,
-    },
-    codeText: { ...typeScale.heading, fontFamily: fontFamily.display, fontWeight: fontWeight.bold, color: colors.primaryDark, textAlign: 'center' },
-})

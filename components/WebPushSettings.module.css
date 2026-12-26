@@ -1,0 +1,15 @@
+.row {
+    composes: view from './ui/base.module.css';
+    min-height: var(--pancake-layout-web-push-row-min-height);
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: var(--pancake-space-sm) var(--pancake-space-lg);
+    gap: var(--pancake-space-md);
+}
+
+.placeholder { composes: view from './ui/base.module.css'; min-height: var(--pancake-touch); min-width: var(--pancake-layout-web-push-placeholder-width); }
+.text { composes: view from './ui/base.module.css'; flex: 1; min-width: var(--pancake-layout-web-push-copy-min-width); gap: var(--pancake-space-xxs); }
+.label { composes: rowTitle from './ui/text.module.css'; }
+.detail { composes: meta from './ui/text.module.css'; }
+.actions { composes: view from './ui/base.module.css'; flex-direction: row; gap: var(--pancake-space-sm); }

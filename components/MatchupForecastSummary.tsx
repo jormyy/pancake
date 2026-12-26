@@ -1,6 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native'
 import type { MatchupForecastDisplay } from '@/types/matchup-forecast'
-import { colors, radii, spacing, textStyles } from '@/constants/tokens'
+import styles from './MatchupForecastSummary.module.css'
 
 export function MatchupForecastSummary({ forecast, myMemberId, opponentMemberId, error }: {
     forecast: MatchupForecastDisplay | null
@@ -22,23 +21,17 @@ export function MatchupForecastSummary({ forecast, myMemberId, opponentMemberId,
         return value != null && Number.isFinite(value) ? `${forecast?.missingInputs?.some(input => input.startsWith('Projection substituted:') && forecast.games?.some(game => game.memberId === teams[index]?.memberId && input === `Projection substituted: ${game.playerId}:${game.gameId}`)) ? '~' : ''}${Math.round(value)} proj` : missing === 'pending' ? missing : `${missing} proj`
     }
     const odds = (index: number) => forecast ? `${Math.round(probabilities[index] * 100)}% win` : missing === 'pending' ? missing : `${missing} win`
-    return <View style={styles.summary} testID="matchup-forecast">
-        <Text style={styles.value} numberOfLines={1} testID="matchup-projection-left">{projection(0)}</Text>
-        <Text style={styles.value} numberOfLines={1} testID="matchup-odds-left">{odds(0)}</Text>
-        <View style={styles.bar} testID="matchup-probability-bar" accessibilityRole="image"
-            accessibilityLabel={forecast ? `Win probability: ${odds(0)} to ${odds(1)}` : `Win probability ${missing}`}>
+    return <div className={styles.summary} data-testid="matchup-forecast">
+        <span className={styles.value} data-testid="matchup-projection-left">{projection(0)}</span>
+        <span className={styles.value} data-testid="matchup-odds-left">{odds(0)}</span>
+        <div className={styles.bar} data-testid="matchup-probability-bar" role="img"
+            aria-label={forecast ? `Win probability: ${odds(0)} to ${odds(1)}` : `Win probability ${missing}`}>
             {forecast ? <>
-                <View style={{ flex: split, backgroundColor: split >= 0.5 ? colors.success : colors.danger }} />
-                <View style={{ flex: 1 - split, backgroundColor: split < 0.5 ? colors.success : colors.danger }} />
+                <div className={split >= 0.5 ? styles.leading : styles.trailing} style={{ flex: split }} />
+                <div className={split < 0.5 ? styles.leading : styles.trailing} style={{ flex: 1 - split }} />
             </> : null}
-        </View>
-        <Text style={styles.value} numberOfLines={1} testID="matchup-odds-right">{odds(1)}</Text>
-        <Text style={styles.value} numberOfLines={1} testID="matchup-projection-right">{projection(1)}</Text>
-    </View>
+        </div>
+        <span className={styles.value} data-testid="matchup-odds-right">{odds(1)}</span>
+        <span className={styles.value} data-testid="matchup-projection-right">{projection(1)}</span>
+    </div>
 }
-
-const styles = StyleSheet.create({
-    summary: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, paddingBottom: spacing.md, gap: spacing.xs },
-    value: { ...textStyles.meta, color: colors.primaryDark, flexShrink: 0, fontVariant: ['tabular-nums'] },
-    bar: { flex: 1, minWidth: spacing.md, height: spacing.xs, flexDirection: 'row', borderRadius: radii.full, overflow: 'hidden', backgroundColor: colors.border },
-})

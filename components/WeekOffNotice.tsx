@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { DeferredContent } from '@/components/ui/DeferredContent'
-import { StyleSheet, Text, View } from 'react-native'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
-import { spacing, textStyles } from '@/constants/tokens'
+import { spacing } from '@/constants/tokens'
+import styles from './WeekOffNotice.module.css'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { useLeagueDay } from '@/hooks/use-league-day'
 import { leagueTimezone } from '@/lib/league-timezones'
@@ -11,6 +11,8 @@ import { getCurrentWeekNumber } from '@/lib/shared/week'
 import { supabase } from '@/lib/supabase'
 
 const emptyCopy = { message: 'No matchup this week' }
+/** The converted Card still takes a React Native style. */
+const CARD = { gap: spacing.md }
 
 type Reason = 'Skipped' | 'Bye' | null
 type ReasonCache = { day: string; reason: Reason; savedAt: number }
@@ -49,20 +51,14 @@ export function WeekOffNotice({ leagueId, onBrowse }: { leagueId: string | undef
         return () => { cancelled = true }
     }, [leagueId, cacheKey, day, saved])
     return <DeferredContent key={cacheKey} ready={!leagueId || Boolean(saved) || resource.leagueId === leagueId && resource.day === day && resource.loaded}>
-        <View style={styles.notice}>
-            <Card style={styles.card}>
-                <Text style={textStyles.pageTitle} role="heading" aria-level={2} accessibilityRole="header">
+        <div className={styles.notice}>
+            <Card style={CARD}>
+                <span className={styles.title} role="heading" aria-level={2}>
                     {reason === 'Skipped' ? 'Skipped week' : reason === 'Bye' ? 'Bye week' : emptyCopy.message}
-                </Text>
-                {reason ? <Text style={textStyles.body}>This week does not change your record.</Text> : null}
+                </span>
+                {reason ? <span className={styles.body}>This week does not change your record.</span> : null}
                 <Button title="Browse Players" onPress={onBrowse} />
             </Card>
-        </View>
+        </div>
     </DeferredContent>
 }
-
-
-const styles = StyleSheet.create({
-    notice: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg },
-    card: { gap: spacing.md },
-})

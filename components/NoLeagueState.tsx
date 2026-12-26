@@ -1,7 +1,7 @@
-import { View, Text, StyleSheet } from 'react-native'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useRouter } from '@/lib/navigation'
-import { colors, elevation, fontFamily, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { colors, layout } from '@/constants/tokens'
+import styles from './NoLeagueState.module.css'
 import { Button, LoadingState } from '@/components/ui'
 import { PromptFrame } from '@/components/ui/PromptFrame'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -20,88 +20,37 @@ export function NoLeagueState() {
     if (membershipStatus !== 'empty') {
         return (
             <PromptFrame cardMaxWidth={520}>
-                <Text style={styles.noticeTitle} accessibilityLiveRegion="polite">League access is unavailable</Text>
-                <Text style={styles.sub}>
+                <span className={styles.noticeTitle} aria-live="polite">League access is unavailable</span>
+                <span className={styles.sub}>
                     {online ? "We couldn't check your leagues. Try again." : "You're offline. Reconnect to check your leagues."}
-                </Text>
+                </span>
                 <Button title="Retry league access" variant="outline" disabled={!online || loading} onPress={() => { void refresh() }} />
             </PromptFrame>
         )
     }
     return (
-        <PromptFrame
-            cardMaxWidth={520}
-            cardStyle={styles.card}
-        >
-            <View style={styles.brandMark}>
-                <Text style={styles.brandMarkText}>P</Text>
-            </View>
-            <Text style={styles.title}>Welcome to Pancake</Text>
-            <Text style={styles.sub}>Create a league, or join one with an invite code.</Text>
+        <PromptFrame cardMaxWidth={520} roomy>
+            <div className={styles.brandMark}>
+                <span className={styles.brandMarkText}>P</span>
+            </div>
+            <span className={styles.title}>Welcome to Pancake</span>
+            <span className={styles.sub}>Create a league, or join one with an invite code.</span>
 
-            <View style={styles.features}>
+            <div className={styles.features}>
                 {FEATURES.map((f) => (
-                    <View key={f.text} style={styles.featureRow}>
-                        <View style={styles.featureIcon}>
-                            <MaterialIcons name={f.icon} size={18} color={colors.primary} />
-                        </View>
-                        <Text style={styles.featureText}>{f.text}</Text>
-                    </View>
+                    <div key={f.text} className={styles.featureRow}>
+                        <div className={styles.featureIcon}>
+                            <MaterialIcons name={f.icon} size={layout.welcome.featureIconGlyph} color={colors.primary} />
+                        </div>
+                        <span className={styles.featureText}>{f.text}</span>
+                    </div>
                 ))}
-            </View>
+            </div>
 
-            <View style={styles.actions}>
+            <div className={styles.actions}>
                 <Button title="Create a League" size="lg" fullWidth icon="add" onPress={() => push('/(modals)/create-league')} />
                 <Button title="Join with Invite Code" size="lg" variant="outline" fullWidth icon="vpn-key" onPress={() => push('/(modals)/join-league')} />
-            </View>
+            </div>
         </PromptFrame>
     )
 }
-
-const styles = StyleSheet.create({
-    noticeTitle: { ...typeScale.title, fontWeight: fontWeight.semibold, color: colors.textPrimary, textAlign: 'center' },
-    card: {
-        paddingHorizontal: spacing['3xl'],
-    },
-    brandMark: {
-        width: 56,
-        height: 56,
-        borderRadius: radii['2xl'],
-        backgroundColor: colors.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: spacing.sm,
-        ...(elevation('brandGlow') as object),
-    },
-    brandMarkText: { ...typeScale.score, color: colors.textWhite, fontFamily: fontFamily.display, fontWeight: fontWeight.extrabold },
-    title: { ...typeScale.display, fontFamily: fontFamily.display, fontWeight: fontWeight.black, color: colors.textPrimary, textAlign: 'center' },
-    sub: {
-        ...textStyles.body,
-        textAlign: 'center',
-        marginBottom: spacing.md,
-    },
-    features: {
-        width: '100%',
-        gap: spacing.md,
-        marginBottom: spacing.xl,
-    },
-    featureRow: {
-        minHeight: 48,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.lg,
-        paddingHorizontal: spacing.lg,
-        borderRadius: radii.lg,
-        backgroundColor: colors.bgSubtle,
-    },
-    featureIcon: {
-        width: 34,
-        height: 34,
-        borderRadius: radii.md,
-        backgroundColor: colors.primaryLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    featureText: { ...typeScale.row, flex: 1, color: colors.textSecondary, fontWeight: fontWeight.semibold },
-    actions: { width: '100%', gap: spacing.md },
-})
