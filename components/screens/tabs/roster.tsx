@@ -15,13 +15,6 @@ import { IRResolutionModal } from '@/components/IRResolutionModal'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { DeferredContent } from '@/components/ui/DeferredContent'
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import {
-    View,
-    Text,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-} from 'react-native'
 import { showAlert, confirmAction } from '@/lib/alert'
 import { confirmRosterActivation } from '@/lib/roster-activation-confirm'
 import { getErrorMessage } from '@/lib/shared/errors'
@@ -35,7 +28,14 @@ import { TradePickItem } from '@/lib/trades'
 
 import { cancelWaiverClaim, claimEditChangesRosterCapacity, editWaiverClaim, reorderWaiverClaim, WaiverClaim, type WaiverClaimEdit } from '@/lib/waivers'
 import { EMPTY_AVG_MAP, EMPTY_STATS_MAP, RosterAverage } from '@/lib/roster-stats'
-import { colors, controlSize, fontWeight, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
+import { colors, controlSize, layout, spacing, table, textStyles } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import { MotionPressable } from '@/components/Motion'
+import { PageScrollView } from '@/components/ui/PageScrollView'
+import { ScrollArea } from '@/components/ui/ScrollArea'
+import type { VirtualListRef } from '@/components/ui/VirtualList'
+import type { CSSProperties } from 'react'
+import styles from './roster.module.css'
 import { EmptyState } from '@/components/EmptyState'
 import { NoLeagueState } from '@/components/NoLeagueState'
 import { Button, ErrorBanner, LoadingState, Page, PageHeader, usePageMetrics } from '@/components/ui'
@@ -79,6 +79,16 @@ const TABLE_ACTIONS_W = 128
 
 const TABLE_MIN_WIDTH = TABLE_SLOT_W + TABLE_PLAYER_MIN_W + TABLE_STATS.length * table.statColWidth + TABLE_ACTIONS_W + 2 * spacing.lg
 
+/** The table's column widths, which the layout above also computes from. */
+const TABLE_COLUMNS = {
+    '--roster-table-slot-width': `${TABLE_SLOT_W}px`,
+    '--roster-table-player-min-width': `${TABLE_PLAYER_MIN_W}px`,
+    '--roster-table-actions-width': `${TABLE_ACTIONS_W}px`,
+} as CSSProperties
+/** React Native styles for the converted ListHeader and StatCell, which still take them. StatCell's inline style keeps the table cell's type over its highlight. */
+const TABLE_HEADER = { paddingHorizontal: spacing.lg }
+const TABLE_STAT = { ...textStyles.tableCell, width: table.statColWidth, flexShrink: 0, textAlign: 'right' } as const
+
 const EMPTY_ROSTER: RosterPlayer[] = []
 const EMPTY_PICKS: TradePickItem[] = []
 const EMPTY_CLAIMS: WaiverClaim[] = []
@@ -90,13 +100,13 @@ function fmtStat(value?: number | null, integer = false): string {
 
 function RosterTableHeader() {
     return (
-        <ListHeader style={styles.rosterTableHeader} aria-hidden>
-            <Text style={[styles.headerCell, styles.rosterTableSlot]}>Slot</Text>
-            <Text style={[styles.headerCell, styles.rosterTablePlayer]}>Player</Text>
+        <ListHeader style={TABLE_HEADER} aria-hidden>
+            <span className={styles.headerSlot}>Slot</span>
+            <span className={styles.headerPlayer}>Player</span>
             {TABLE_STATS.map((label) => (
-                <Text key={label} style={[styles.headerCell, styles.rosterTableStat]}>{label}</Text>
+                <span key={label} className={styles.headerStat}>{label}</span>
             ))}
-            <View style={styles.rosterTableActions} />
+            <div className={styles.rosterTableActions} />
         </ListHeader>
     )
 }
@@ -136,60 +146,51 @@ function RosterTablePlayerItem({
     const canIR = rosterLocation(item) === 'ir' || allowIR && isIREligible(item.players.injury_status)
 
     return (
-        <View><View style={styles.rosterTableRow}>
-            <Pressable
-                style={styles.rosterTableOpen}
+        <div className={styles.view}><div className={styles.rosterTableRow}>
+            <MotionPressable
+                className={styles.rosterTableOpen}
                 onPress={() => onPress(item)}
                 onLongPress={onLongPress && !locks.length ? () => onLongPress(item) : undefined}
                 disabled={isBusy}
-                accessibilityRole="button"
+                disabledOpacity={1}
                 accessibilityLabel={`Open ${item.players.display_name}`}
                 accessibilityState={{ disabled: isBusy }}
             >
-                <View style={styles.rosterTableSlot}><RosterSlotTag slotType={slotType} /></View>
-                <View style={styles.rosterTablePlayerCell}>
+                <div className={styles.rosterTableSlot}><RosterSlotTag slotType={slotType} /></div>
+                <div className={styles.rosterTablePlayerCell}>
                     <PlayerRowContent showTags lineupPin={item.lineupPin} locks={locks} name={item.players.display_name} nbaId={item.players.nba_id} team={item.players.nba_team} positions={positions}
                         birthdate={item.players.birthdate} yearsExp={item.players.years_exp} careerGames={item.players.career_regular_season_games} injuryStatus={item.players.injury_status}
                         stats={`${formatAvgPoints(avgFpts)} FP · ${fmtStat(stats?.avg_minutes_played)} MIN`} />
-                </View>
-                <StatCell style={styles.rosterTableStat} value={avgFpts} highlight />
-                <StatCell style={styles.rosterTableStat} value={stats?.avg_minutes_played} />
-                <StatCell style={styles.rosterTableStat} value={stats?.avg_points} />
-                <StatCell style={styles.rosterTableStat} value={stats?.avg_rebounds} />
-                <StatCell style={styles.rosterTableStat} value={stats?.avg_assists} />
-                <StatCell style={styles.rosterTableStat} value={stats?.avg_steals} />
-                <StatCell style={styles.rosterTableStat} value={stats?.avg_blocks} />
-                <StatCell style={styles.rosterTableStat} value={stats?.avg_three_pointers_made} />
-                <StatCell style={styles.rosterTableStat} value={stats?.avg_turnovers} />
-                <StatCell style={styles.rosterTableStat} value={stats?.games_played} integer />
-            </Pressable>
-            <View style={styles.rosterTableActions}>
+                </div>
+                <StatCell style={TABLE_STAT} value={avgFpts} highlight />
+                <StatCell style={TABLE_STAT} value={stats?.avg_minutes_played} />
+                <StatCell style={TABLE_STAT} value={stats?.avg_points} />
+                <StatCell style={TABLE_STAT} value={stats?.avg_rebounds} />
+                <StatCell style={TABLE_STAT} value={stats?.avg_assists} />
+                <StatCell style={TABLE_STAT} value={stats?.avg_steals} />
+                <StatCell style={TABLE_STAT} value={stats?.avg_blocks} />
+                <StatCell style={TABLE_STAT} value={stats?.avg_three_pointers_made} />
+                <StatCell style={TABLE_STAT} value={stats?.avg_turnovers} />
+                <StatCell style={TABLE_STAT} value={stats?.games_played} integer />
+            </MotionPressable>
+            <div className={styles.rosterTableActions}>
                 {section === 'taxi' ? (
-                    <Pressable style={styles.tableActionButton} onPress={() => onToggleTaxi(item)} disabled={actionDisabled}
-                        accessibilityRole="button" accessibilityLabel={`Activate ${item.players.display_name}`}
-                        accessibilityState={{ disabled: actionDisabled }} accessibilityHint={assetLockReason(locks)}>
-                        <Text style={[styles.tableActionText, actionDisabled && styles.tableActionTextDisabled]} numberOfLines={1}>Activate</Text>
-                    </Pressable>
+                    <button type="button" className={styles.tableActionButton} onClick={() => onToggleTaxi(item)} disabled={actionDisabled}
+                        aria-label={`Activate ${item.players.display_name}`} aria-description={assetLockReason(locks)}>
+                        <span className={actionDisabled ? styles.tableActionTextDisabled : styles.tableActionText}>Activate</span>
+                    </button>
                 ) : canIR ? (
-                    <Pressable style={styles.tableActionButton} onPress={() => onToggleIR(item)} disabled={actionDisabled}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${rosterLocation(item) === 'ir' ? 'Activate' : 'Move to IR'} ${item.players.display_name}`}
-                        accessibilityState={{ disabled: actionDisabled }} accessibilityHint={assetLockReason(locks)}>
-                        <Text style={[styles.tableActionText, actionDisabled && styles.tableActionTextDisabled]} numberOfLines={1}>{rosterLocation(item) === 'ir' ? 'Activate' : 'IR'}</Text>
-                    </Pressable>
+                    <button type="button" className={styles.tableActionButton} onClick={() => onToggleIR(item)} disabled={actionDisabled}
+                        aria-label={`${rosterLocation(item) === 'ir' ? 'Activate' : 'Move to IR'} ${item.players.display_name}`} aria-description={assetLockReason(locks)}>
+                        <span className={actionDisabled ? styles.tableActionTextDisabled : styles.tableActionText}>{rosterLocation(item) === 'ir' ? 'Activate' : 'IR'}</span>
+                    </button>
                 ) : null}
-                <Pressable
-                    style={styles.moreButton}
-                    onPress={() => onPress(item)}
-                    disabled={isBusy}
-                    accessibilityRole="button"
-                    accessibilityLabel={`More actions for ${item.players.display_name}`}
-                    accessibilityState={{ disabled: isBusy }}
-                >
+                <button type="button" className={styles.moreButton} onClick={() => onPress(item)} disabled={isBusy}
+                    aria-label={`More actions for ${item.players.display_name}`}>
                     <MaterialIcons name="more-horiz" size={controlSize.icon.md} color={colors.textSecondary} />
-                </Pressable>
-            </View>
-        </View></View>
+                </button>
+            </div>
+        </div></div>
     )
 }
 
@@ -204,7 +205,7 @@ export default function RosterScreen() {
     const { current, currentLeague, loading: leagueLoading } = useLeagueContext()
     const leagueId = currentLeague?.id
 
-    const listRef = useRef<ScrollView>(null)
+    const listRef = useRef<VirtualListRef>(null)
     const scrollRestoration = useScrollRestoration(JSON.stringify(['roster', user?.id, current?.id, leagueId]), listRef)
     const [togglingId, setTogglingId] = useState<string | null>(null)
     const [taxiingId, setTaxiingId] = useState<string | null>(null)
@@ -709,34 +710,34 @@ export default function RosterScreen() {
                         <RosterSectionBand
                             label={starters ? 'Starters' : 'Bench'}
                             tone={starters ? 'starters' : 'default'}
-                            detail={<Text style={styles.bandHint} numberOfLines={1}>
+                            detail={<span className={styles.bandHint}>
                                 {starters ? `${startersFilled}/${lineup.starters.length} · today` : `${benchFilled}/${benchCapacity}`}
-                            </Text>}
+                            </span>}
                         />
                         {showRosterTable && (starters || lineup.starters.length === 0) ? <RosterTableHeader /> : null}
                     </>
                 )
             }
             if (item._section === 'taxi') {
-                return <RosterSectionBand label="Taxi squad" tone="taxi" detail={<Text style={styles.bandHint} numberOfLines={1}>{taxi.length}/{taxiSlots}</Text>} />
+                return <RosterSectionBand label="Taxi squad" tone="taxi" detail={<span className={styles.bandHint}>{taxi.length}/{taxiSlots}</span>} />
             }
             if (item._section === 'ir') {
-                return <RosterSectionBand label="Injured reserve" detail={<Text style={styles.bandHint} numberOfLines={1}>{ir.length}/{irSlots}</Text>} />
+                return <RosterSectionBand label="Injured reserve" detail={<span className={styles.bandHint}>{ir.length}/{irSlots}</span>} />
             }
             const label = item._section === 'picks' ? 'Draft picks' : 'Waiver claims'
-            return <RosterSectionBand label={label} detail={item._section === 'claims' ? <Text style={styles.bandHint} numberOfLines={1}>{claimsDetail}</Text> : undefined} />
+            return <RosterSectionBand label={label} detail={item._section === 'claims' ? <span className={styles.bandHint}>{claimsDetail}</span> : undefined} />
         }
         if (item._isEmpty) {
             return (
-                <View style={[styles.emptySlot, !showRosterTable && styles.emptySlotPhone]}>
+                <div className={showRosterTable ? styles.emptySlot : styles.emptySlotPhone}>
                     <RosterSlotTag slotType={item._slotType} />
-                    <Text style={styles.emptySlotText}>
+                    <span className={styles.emptySlotText}>
                         {item._section === 'ir' ? 'Empty IR slot'
                             : item._section === 'taxi' ? 'Empty taxi slot'
                                 : item._section === 'bench' ? 'Empty bench slot'
                                     : `Empty ${item._slotType} slot`}
-                    </Text>
-                </View>
+                    </span>
+                </div>
             )
         }
         if (item._section === 'claims') {
@@ -833,18 +834,18 @@ export default function RosterScreen() {
     ])
 
     const renderRosterItem = useCallback((item: RosterListItem) => (
-        <View
+        <div
             key={item._isHeader ? `header-${item._section}`
                 : item._isEmpty ? `empty-${item._section}-${item._emptyIndex}`
                 : ('pickId' in item ? item.pickId : item.id)}
-            style={[
+            className={cx(
                 styles.cardSlice,
                 item._isHeader && styles.cardTop,
                 item._sectionEnd ? styles.cardBottom : !item._isHeader && styles.rowDivider,
-            ]}
+            )}
         >
             {renderRosterContent(item)}
-        </View>
+        </div>
     ), [renderRosterContent])
 
     if (!current) {
@@ -856,16 +857,16 @@ export default function RosterScreen() {
 
     const sideCards = (
         <>
-            <View style={[styles.cardSlice, styles.cardTop, picks.length === 0 && styles.cardBottom]}>
+            <div className={cx(styles.cardSlice, styles.cardTop, picks.length === 0 && styles.cardBottom)}>
                 <RosterSectionBand label="Draft picks" />
-            </View>
+            </div>
             {picks.map((pick, index) => (
-                <View
+                <div
                     key={pick.pickId}
-                    style={[styles.cardSlice, index === picks.length - 1 ? styles.cardBottom : styles.rowDivider]}
+                    className={cx(styles.cardSlice, index === picks.length - 1 ? styles.cardBottom : styles.rowDivider)}
                 >
                     <RosterPickItem pick={pick} myTeamName={current.team_name ?? ''} />
-                </View>
+                </div>
             ))}
         </>
     )
@@ -874,11 +875,11 @@ export default function RosterScreen() {
         <Page title="Roster">
             <PageHeader
                 tabs={(
-                    <View style={styles.summary}>
-                        <Text numberOfLines={1} style={[styles.summaryText, { minHeight: textStyles.meta.lineHeight, opacity: !data ? 0 : 1 }]} aria-busy={!data} accessibilityState={{ busy: !data }}>
+                    <div className={styles.summary}>
+                        <span className={cx(styles.summaryText, !data && styles.summaryPending)} aria-busy={!data}>
                             {data ? `${active.length}/${limits?.rosterSize ?? '—'} active · ${ir.length}/${limits?.irSlots ?? '—'} IR · ${taxi.length}/${limits?.taxiSlots ?? '—'} taxi` : ''}
-                        </Text>
-                        <View style={styles.headerActions}>
+                        </span>
+                        <div className={styles.headerActions}>
                             {roster.length > 0 ? (
                                 <Button
                                     size="inline"
@@ -889,8 +890,8 @@ export default function RosterScreen() {
                                 />
                             ) : null}
                             <ClaimsPill count={pendingClaimCount} />
-                        </View>
-                    </View>
+                        </div>
+                    </div>
                 )}
             />
 
@@ -912,12 +913,15 @@ export default function RosterScreen() {
 
             <DeferredContent ready={data != null} busy={loading || refreshing} fallback={<LoadingState />}>
             {roster.length === 0 && loading ? <LoadingState /> : (
-                <View style={[styles.body, twoPane && styles.bodyTwoPane, { paddingHorizontal: twoPane ? padX : spacing.none }]}>
-                    <View style={styles.main}>
-                        <ScrollView
+                <div className={twoPane ? styles.bodyTwoPane : styles.body} style={{ ...TABLE_COLUMNS, paddingLeft: twoPane ? padX : spacing.none, paddingRight: twoPane ? padX : spacing.none }}>
+                    <div className={styles.main}>
+                        <PageScrollView
                             ref={listRef}
-                            {...scrollRestoration}
-                            contentContainerStyle={[styles.listContent, { paddingHorizontal: twoPane ? spacing.none : padX }]}
+                            onScroll={scrollRestoration.onScroll}
+                            onLayout={scrollRestoration.onLayout}
+                            onContentSizeChange={scrollRestoration.onContentSizeChange}
+                            contentClassName={styles.listContent}
+                            contentStyle={{ paddingHorizontal: twoPane ? spacing.none : padX }}
                         >
                             {roster.length === 0 ? (
                                 <EmptyState
@@ -936,14 +940,14 @@ export default function RosterScreen() {
                                 />
                             ) : null}
                             {listData.map(renderRosterItem)}
-                        </ScrollView>
-                    </View>
+                        </PageScrollView>
+                    </div>
                     {twoPane ? (
-                        <ScrollView style={[styles.rail, { width: railWidth }]} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
+                        <ScrollArea className={styles.rail} style={{ width: railWidth, flexGrow: 0, flexShrink: 0 }} contentClassName={styles.listContent}>
                             {sideCards}
-                        </ScrollView>
+                        </ScrollArea>
                     ) : null}
-                </View>
+                </div>
             )}
 
             </DeferredContent>
@@ -980,120 +984,3 @@ export default function RosterScreen() {
         </Page>
     )
 }
-
-const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.bgScreen },
-
-    summary: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        columnGap: spacing.md,
-        rowGap: spacing.xs,
-        minWidth: 0,
-    },
-    summaryText: { ...textStyles.meta, flexShrink: 1, minWidth: 0, fontWeight: fontWeight.semibold, fontVariant: ['tabular-nums'] as const },
-    headerActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm, flexShrink: 0, marginLeft: 'auto' },
-
-    body: { flex: 1, minHeight: 0 },
-    bodyTwoPane: { flexDirection: 'row', gap: spacing['2xl'] },
-    main: { flex: 1, minWidth: 0, minHeight: 0 },
-    rail: { width: layout.railWidth, flexGrow: 0, flexShrink: 0 },
-    listContent: { paddingBottom: spacing['2xl'] },
-
-    cardSlice: {
-        backgroundColor: colors.bgCard,
-        borderLeftWidth: 1,
-        borderRightWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    cardTop: {
-        borderTopWidth: 1,
-        borderTopLeftRadius: radii.xl,
-        borderTopRightRadius: radii.xl,
-        overflow: 'hidden',
-    },
-    cardBottom: {
-        borderBottomWidth: 1,
-        borderBottomLeftRadius: radii.xl,
-        borderBottomRightRadius: radii.xl,
-        marginBottom: spacing.md,
-        overflow: 'hidden',
-    },
-    rowDivider: { borderBottomWidth: 1, borderBottomColor: colors.separator },
-    bandHint: { ...textStyles.meta, color: colors.info },
-
-    rosterTableHeader: { paddingHorizontal: spacing.lg },
-    headerCell: { ...textStyles.tableHeader },
-    rosterTableRow: {
-        minHeight: table.rowHeight,
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: spacing.lg,
-    },
-    rosterTableOpen: {
-        flex: 1,
-        minWidth: 0,
-        minHeight: table.rowHeight,
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    rosterTableSlot: { width: TABLE_SLOT_W, flexShrink: 0 },
-    rosterTablePlayer: { flex: 1, minWidth: TABLE_PLAYER_MIN_W },
-    rosterTablePlayerCell: {
-        flex: 1,
-        minWidth: TABLE_PLAYER_MIN_W,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
-    },
-    rosterTableStat: {
-        ...textStyles.tableCell,
-        width: table.statColWidth,
-        flexShrink: 0,
-        textAlign: 'right',
-    },
-    rosterTableActions: {
-        width: TABLE_ACTIONS_W,
-        flexShrink: 0,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'flex-end',
-        gap: spacing.xs,
-    },
-    tableActionButton: {
-        flexShrink: 0,
-        minWidth: 52,
-        minHeight: controlSize.minTouch,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: colors.primaryBorder,
-        borderRadius: radii.md,
-        paddingHorizontal: spacing.md,
-        backgroundColor: colors.primaryLight,
-    },
-    tableActionTextDisabled: { color: colors.textDisabled },
-    tableActionText: { ...typeScale.caption, fontWeight: fontWeight.bold, color: colors.primaryDark },
-    moreButton: {
-        flexShrink: 0,
-        width: controlSize.minTouch,
-        height: controlSize.minTouch,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: radii.md,
-    },
-
-    emptySlot: {
-        minHeight: controlSize.minTouch,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
-        paddingHorizontal: spacing.lg,
-    },
-
-    emptySlotPhone: { paddingHorizontal: spacing.sm, gap: spacing.md + spacing.lg - spacing.sm },
-    emptySlotText: { ...textStyles.meta, flexShrink: 1, minWidth: 0, color: colors.textPlaceholder, fontStyle: 'italic' },
-})
-
