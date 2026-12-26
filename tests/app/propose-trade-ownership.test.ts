@@ -763,7 +763,7 @@ it('does not read or send from a confirmation retained while the route is inacti
     let view!: ReactTestRenderer
     await act(async () => { view = create(React.createElement(ProposeTradeScreen)) })
     await act(async () => press(findByTestId(view.root, 'trade-submit')))
-    const confirm = findByTestId(view.root, 'trade-confirm-submit').props.onPress
+    const confirm = findByTestId(view.root, 'trade-confirm-submit').props.onClick
     mocks.getLeagueMembers.mockClear()
     activity.active = false; activity.epoch += 1
     await act(async () => confirm())

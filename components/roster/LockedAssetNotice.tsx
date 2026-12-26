@@ -1,6 +1,5 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useRef, type ReactNode } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
 import type { MotionPressable } from '@/components/Motion'
 import { cx } from '@/lib/cx'
 import { domStyle } from '@/lib/dom-style'
@@ -93,11 +92,11 @@ export function LockedActionExplanation({ locks, label, children, busy = false }
     locks: readonly AssetLock[]; label: string; children: ReactNode; busy?: boolean
 }) {
     const reason = assetLockReason(locks)
-    return <View>
+    // Pressing or holding the cover explains the lock; a hold ends in the same click.
+    return <div className={noticeStyles.lockedRow}>
         {children}
-        {reason && !busy ? <Pressable style={StyleSheet.absoluteFillObject}
-            accessibilityRole="button" accessibilityLabel={`Explain unavailable ${label}`} accessibilityHint={reason}
-            onPress={() => explainLock(reason)}
-            onLongPress={() => explainLock(reason)} /> : null}
-    </View>
+        {reason && !busy ? <button type="button" className={noticeStyles.target}
+            aria-label={`Explain unavailable ${label}`} aria-description={reason}
+            onClick={() => explainLock(reason)} /> : null}
+    </div>
 }

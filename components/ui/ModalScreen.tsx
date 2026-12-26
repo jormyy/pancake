@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react'
-import { Platform, StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { colors } from '@/constants/tokens'
 import { PageHeader } from './Page'
+import styles from './ModalScreen.module.css'
 
 export function ModalScreen({
     title,
@@ -21,19 +19,10 @@ export function ModalScreen({
     actions?: ReactNode
     children: ReactNode
 }) {
-    const header = <PageHeader title={title} onBack={onBack} backLabel={backLabel} actions={actions} showTitle={showTitle} divider={divider} titleIsPageHeading />
-
-    if (Platform.OS === 'web') {
-        return <View style={styles.container}>{header}{children}</View>
-    }
     return (
-        <SafeAreaView style={styles.container} edges={['bottom']}>
-            {header}
+        <div className={styles.container}>
+            <PageHeader title={title} onBack={onBack} backLabel={backLabel} actions={actions} showTitle={showTitle} divider={divider} titleIsPageHeading />
             {children}
-        </SafeAreaView>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.bgScreen },
-})

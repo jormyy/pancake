@@ -1,8 +1,7 @@
 import { useIsFocused } from '@/lib/navigation'
 import { tradeRosterPlanKey } from '@/lib/trade-roster-preview'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Modal, StyleSheet } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { ModalLayer } from '@/components/ui/ModalLayer'
 import { getRosterStatsMaps, type RosterStatsMaps } from '@/lib/roster-stats'
 import { getRoster, type RosterPlayer } from '@/lib/roster'
 import { acceptTrade, setTradeRosterPlan, type Trade, type TradeRosterPlan, type TradeRosterPreview } from '@/lib/trades'
@@ -12,8 +11,8 @@ import { isTradeRosterLegal } from '@/lib/trade-legality-step'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { TradeLegalityScreen } from './TradeLegalityScreen'
 import { useLeagueContext } from '@/contexts/league-context'
-import { colors } from '@/constants/tokens'
 import { rosterLimits } from '@/lib/roster-capacity'
+import styles from './PendingTradeRosterPlan.module.css'
 
 export function PendingTradeRosterPlan({ trade, memberId, onCancel, onConfirmed }: {
     trade: Trade
@@ -82,17 +81,13 @@ export function PendingTradeRosterPlan({ trade, memberId, onCancel, onConfirmed 
             if (teams) setResult({ owner, key: requestKey, teams })
         } finally { setSaving(false) }
     }
-    return <Modal visible={focused} animationType="slide" onRequestClose={onCancel}>
-        <SafeAreaView style={styles.root}>
+    return <ModalLayer visible={focused} animationType="slide" onRequestClose={onCancel}>
+        <div className={styles.root}>
             <TradeLegalityScreen scrollPosition={scrollPosition} trade={trade} memberId={memberId} teams={preview} loading={loading} saving={saving}
                 error={error} onRetry={() => { setSubmitError(null); setAttempt(value => value + 1) }} onClose={onCancel} onSubmit={confirm} mode="accept"
                 editor={{ incoming, avgMap: stats?.avgMap, avgStatsMap: stats?.avgStatsMap, roster: roster.filter(row => !offered.has(row.players.id)), value: plan, onChange: next => { setSubmitError(null); setPlan(next) },
                     allowIR: limits ? limits.irSlots > 0 : false, allowTaxi: limits ? limits.taxiSlots > 0 : false,
                     unavailableMoves: own?.unavailableMoves, unavailableDestinations: own?.unavailableDestinations }} />
-        </SafeAreaView>
-    </Modal>
+        </div>
+    </ModalLayer>
 }
-
-const styles = StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.bgScreen },
-})

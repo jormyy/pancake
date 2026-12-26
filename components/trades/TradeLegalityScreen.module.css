@@ -1,0 +1,40 @@
+.root { composes: view from '../ui/base.module.css'; flex: 1; min-height: 0; background-color: var(--pancake-bg-screen); }
+
+.submit {
+    composes: button from '../ui/base.module.css';
+    flex-shrink: 0;
+    min-height: var(--pancake-touch);
+    min-width: calc(var(--pancake-touch) + var(--pancake-space-5xl) + var(--pancake-space-lg));
+    padding: 0 var(--pancake-space-lg);
+    border-radius: var(--pancake-radius-md);
+    background-color: var(--pancake-primary);
+    align-items: center;
+    justify-content: center;
+}
+
+.submitDisabled { composes: submit; background-color: var(--pancake-bg-muted); }
+.submitText { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; color: var(--pancake-text-white); }
+.submitTextDisabled { composes: submitText; color: var(--pancake-text-disabled); }
+
+.content {
+    width: 100%;
+    max-width: var(--pancake-layout-trade-review-max-width);
+    align-self: center;
+    padding: var(--pancake-space-lg);
+    gap: var(--pancake-space-lg);
+}
+
+.status {
+    composes: view from '../ui/base.module.css';
+    padding: var(--pancake-space-lg);
+    gap: var(--pancake-space-xs);
+    background-color: var(--pancake-bg-card);
+    border-radius: var(--pancake-radius-lg);
+}
+
+.statusTitle { composes: rowTitle from '../ui/text.module.css'; }
+.danger { color: var(--pancake-danger-dark); }
+.checking { color: var(--pancake-text-secondary); }
+.valid { color: var(--pancake-success-dark); }
+.meta { composes: meta from '../ui/text.module.css'; }
+.reason { composes: meta; composes: oneLine from '../ui/base.module.css'; }

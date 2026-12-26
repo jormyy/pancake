@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { DropPlayerPickerModal } from '@/components/DropPlayerPickerModal'
 import { rosterPlayer } from '@/tests/helpers/fixtures'
+import { headingHosts } from '@/tests/helpers/host-tree'
 
 vi.mock('react-native', () => ({ Image: 'Image', View: 'View', Text: 'Text', Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value } }))
 vi.mock('@/components/player/PlayerAvatar', () => ({ PlayerAvatar: 'PlayerAvatar' }))
@@ -35,8 +36,7 @@ it('separates drop choices into Roster, IR and Taxi and hides empty sections', a
     const make = (id: string, name: string, slot: { is_on_ir?: boolean; is_on_taxi?: boolean }) => rosterPlayer({ id, ...slot, players: { ...rosterPlayer().players, display_name: name } })
     const roster = [make('t', 'Taxi Tim', { is_on_taxi: true }), make('i', 'Injured Ian', { is_on_ir: true }), make('a', 'Active Amy', {})]
     const props = { visible: true, title: 'Add a player', roster, dropping: null, onDrop: vi.fn(), onCancel: vi.fn() }
-    const sections = () => screen.root.findAll(node => node.props.accessibilityRole === 'header' && node.type === ('Text' as React.ElementType))
-        .map(node => node.props.children)
+    const sections = () => headingHosts(screen.root).map(node => node.props.children)
     const drops = () => screen.root.findAllByType('Button' as React.ElementType).map(node => node.props.accessibilityLabel)
     await act(async () => { screen = create(React.createElement(DropPlayerPickerModal, props)) })
     expect(sections()).toEqual(['Roster', 'IR', 'Taxi'])

@@ -1,0 +1,8 @@
+/* Shared copy and layout for the roster repair sheets. */
+.sub { composes: body from './ui/text.module.css'; margin-bottom: var(--pancake-space-md); }
+.playerName { color: var(--pancake-primary-dark); font-weight: var(--pancake-weight-semibold); }
+.actions { composes: view from './ui/base.module.css'; flex-direction: row; gap: var(--pancake-space-xs); }
+.actionsWrap { composes: actions; flex-wrap: wrap; justify-content: flex-end; max-width: 60%; }
+.meta { composes: meta from './ui/text.module.css'; }
+.group { composes: view from './ui/base.module.css'; margin-top: var(--pancake-space-md); gap: var(--pancake-space-xs); }
+.groupLabel { composes: sectionLabel from './ui/text.module.css'; }
