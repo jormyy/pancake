@@ -281,6 +281,9 @@ describe('read-only POST callers use apiReadPost', () => {
         await act(async () => {
             tradesRenderer = create(React.createElement(TradesProbe))
         })
+        // The mounted Trades screen revalidates its cached view once in the background, after two frames and 100ms.
+        // Let that check finish before measuring, so a slow run cannot count it against the previews.
+        await vi.waitFor(() => expect(requests.some(url => url.includes('/version'))).toBe(true))
         await act(async () => {
             await flushAsync()
         })
