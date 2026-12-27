@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import React from 'react'
 import { jsx } from 'react/jsx-runtime'
 import { act, render, type RenderResult } from '@testing-library/react'
 import { findAllMocks } from '@/tests/helpers/mock-host'

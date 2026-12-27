@@ -72,7 +72,7 @@ describe('trade FAAB input', () => {
     it('shows only the add action on an empty side and keeps zero FAAB out of the proposal', async () => {
         for (const value of ['', '0']) {
             const { renderer } = await renderPanel(value)
-            expect(elements(renderer.baseElement).filter((node) => (node.type as unknown) === 'input')).toHaveLength(0)
+            expect(elements(renderer.baseElement).filter((node) => node.tagName === 'INPUT')).toHaveLength(0)
             expect(proposalText(renderer)).toEqual(['You send', 'Add players, picks or FAAB'])
             await openAddSheet(renderer)
             expect(proposalText(renderer).slice(-2)).toEqual(['FAAB', 'To them'])

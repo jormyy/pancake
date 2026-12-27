@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render as mount, type RenderResult, fireEvent } from '@testing-library/react'
-import { mockHost } from '@/tests/helpers/mock-host'
 import { elements, labelOf, textHosts, pressables, press } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { PlayerCompareSection } from '@/components/players/PlayerCompareSection'
@@ -206,7 +205,7 @@ it('pages from the rows in the Change flow, where the comparison table sits belo
     await act(async () => {
         press(change)
     })
-    expect(pickerInput(root).getAttribute('aria-label')).toBe('Search players to compare as player 2')
+    expect(pickerInput(root)!.getAttribute('aria-label')).toBe('Search players to compare as player 2')
     expect(elements(root).filter((node) => labelOf(node) === 'Change E2E Player002')).toHaveLength(0)
     expect(
         elements(root).filter((node) => labelOf(node) === 'Cancel replacing E2E Player002').length,
@@ -266,7 +265,7 @@ it('moves the picker to the second slot after the first match is chosen', async 
     })
 
     expect(state.setParams).toHaveBeenCalledWith({ section: 'compare', a: 'player-26' })
-    expect(pickerInput(root).getAttribute('aria-label')).toBe('Search players to compare as player 2')
+    expect(pickerInput(root)!.getAttribute('aria-label')).toBe('Search players to compare as player 2')
 })
 
 it('shows short names at phone width, keeps full labels and cancels back to the right slot', async () => {
@@ -282,7 +281,7 @@ it('shows short names at phone width, keeps full labels and cancels back to the 
     await act(async () => {
         press(byLabel('Change E2E Player001')[0])
     })
-    expect(pickerInput(root).getAttribute('aria-label')).toBe('Search players to compare as player 1')
+    expect(pickerInput(root)!.getAttribute('aria-label')).toBe('Search players to compare as player 1')
     expect(byLabel('Open E2E Player002').length).toBeGreaterThan(0)
     await act(async () => {
         press(byLabel('Cancel replacing E2E Player001')[0])
@@ -295,10 +294,10 @@ it('shows short names at phone width, keeps full labels and cancels back to the 
     await act(async () => {
         press(byLabel('Change E2E Player001')[0])
     })
-    expect(pickerInput(root).getAttribute('aria-label')).toBe('Search players to compare as player 1')
+    expect(pickerInput(root)!.getAttribute('aria-label')).toBe('Search players to compare as player 1')
     await act(async () => {
         press(byLabel('Cancel replacing E2E Player001')[0])
     })
-    expect(pickerInput(root).getAttribute('aria-label')).toBe('Search players to compare as player 2')
+    expect(pickerInput(root)!.getAttribute('aria-label')).toBe('Search players to compare as player 2')
     expect(byLabel('Change E2E Player001').length).toBeGreaterThan(0)
 })

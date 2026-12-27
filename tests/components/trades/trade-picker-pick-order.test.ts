@@ -4,9 +4,8 @@ import React from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { TradeAssetColumn } from '@/components/trades/TradeAssetColumn'
-import { AssetSelectionRow } from '@/components/roster/LockedAssetNotice'
 import { storedDraftYear } from '@/lib/picks'
-import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
+import { instancesOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/roster/LockedAssetNotice', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/roster/LockedAssetNotice')>()
     const { spyComponent } = await import('@/tests/helpers/component-spy')

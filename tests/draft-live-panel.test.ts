@@ -5,7 +5,6 @@ import { findByTestId, findByLabel, textHosts, hostParent, findAllByLabel } from
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AuctionLivePanel } from '@/components/league/draft-room/AuctionLivePanel'
 import { formatCountdown } from '@/lib/format'
-import { TextField } from '@/components/ui/TextField'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })

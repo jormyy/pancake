@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
-import { mockHost, findMock } from '@/tests/helpers/mock-host'
+import { findMock } from '@/tests/helpers/mock-host'
 import { elements, labelOf, findAllByLabel, findByLabel, textHosts, pressables } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import RosterScreen from '@/components/screens/tabs/roster'
@@ -10,8 +10,6 @@ import type { RosterView } from '@/lib/cache/view-types'
 import { WaiversSection } from '@/components/waivers/WaiversSection'
 import { memberTransactionState } from '@/tests/helpers/fixtures'
 import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'
-import { Card } from '@/components/ui/Card'
-import { Button } from '@/components/ui/Button'
 import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/ui/Button', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/ui/Button')>()

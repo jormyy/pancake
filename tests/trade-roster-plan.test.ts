@@ -7,11 +7,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { tradeDraft } from '@/lib/trade-draft'
 import { createMultiTeamTradeState, multiTeamTradeReducer, buildMultiTeamTradeItems } from '@/lib/multi-team-trade-state'
 import type { TradeParticipantView } from '@/lib/trade-ui-model'
-import { RosterPlayerRow } from '@/components/roster/RosterItems'
 import { TradeRosterPlanEditor } from '@/components/trades/TradeRosterPlanEditor'
 import { rosterPlayer } from './helpers/fixtures'
 import type { TradeItem, TradeRosterPlan } from '@/lib/trades'
-import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
+import { instancesOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/roster/RosterItems', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/roster/RosterItems')>()
     const { spyComponent } = await import('@/tests/helpers/component-spy')

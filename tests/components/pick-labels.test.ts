@@ -13,11 +13,10 @@ import { TradeBlockListingRow, TradeBlockPickRow } from '@/components/trades/Tra
 import { TradePickLabel } from '@/components/trades/TradePickLabel'
 import { ParticipantTradePanel } from '@/components/trades/ParticipantTradePanel'
 import { LeagueTradeHistory } from '@/components/league/LeagueTradeHistory'
-import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { TradeAnalysisSummary } from '@/components/trades/TradeAnalysisSummary'
 import { tradeAnalysisPickLabel } from '@/lib/trade-pick-label'
 import { storedDraftYear } from '@/lib/picks'
-import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
+import { instancesOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/roster/LockedAssetNotice', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/roster/LockedAssetNotice')>()
     const { spyComponent } = await import('@/tests/helpers/component-spy')

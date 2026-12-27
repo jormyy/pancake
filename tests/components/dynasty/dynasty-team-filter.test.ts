@@ -64,7 +64,7 @@ vi.mock('@/lib/dynasty', () => ({
     getMyDynastyNewsPlayerIds: async (memberId: string) =>
         memberId === 'm-rival' ? ['p-edwards', 'p-wembanyama', 'p-unranked'] : ['p-doncic'],
 }))
-vi.mock('@/lib/league', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
+vi.mock('@/lib/league', async () => { return ({
     getLeagueMembers: async () => [
         { id: 'm-rival', team_name: 'Alpine Dunkers' },
         { id: 'm-mine', team_name: 'Brooklyn Bricks' },

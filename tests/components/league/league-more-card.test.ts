@@ -19,7 +19,7 @@ it('lists every League view outside the primary sections and opens the chosen on
         expect(findMock(screen.baseElement, 'SectionBand').props.label).toBe('More')
         const rows = pressables(screen.baseElement)
         expect(rows.map(labelOf)).toEqual(['Activity', 'Picks', 'History', 'Draft', 'Settings'])
-        expect(rows.every(row => row.type === 'button')).toBe(true)
+        expect(rows.every(row => (row as HTMLButtonElement).type === 'button')).toBe(true)
         await act(async () => await press(rows[3]))
         expect(onSelect).toHaveBeenCalledExactlyOnceWith('draft')
     } finally {

@@ -28,7 +28,7 @@ vi.mock('@/lib/navigation', async () => { const { mockHost } = await import('@/t
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
     current: { id: 'member' }, currentLeague: { id: 'league', roster_size: 1, ir_slots: 1, taxi_slots: 1 }, isCommissioner: mocks.isCommissioner,
 }) }))
-vi.mock('@/hooks/useRookieDraftRoomController', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ useRookieDraftRoomController: () => ({
+vi.mock('@/hooks/useRookieDraftRoomController', async () => { return ({ useRookieDraftRoomController: () => ({
     state: mocks.hasState ? { draft: { id: 'draft', leagueId: 'league', status: mocks.status ?? (mocks.overflow || mocks.nextMember ? 'in_progress' : 'completed'), isMock: mocks.isMock, seasonYear: mocks.seasonYear }, picks: mocks.picks, orders: [],
         nextPick: mocks.nextMember ? { memberId: mocks.nextMember, teamName: 'Team on the clock', round: 1, overallPick: 1 } : null } : null,
     actionsReady: true,

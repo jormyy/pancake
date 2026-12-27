@@ -28,7 +28,7 @@ vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))
 vi.mock('@/lib/roster-locks', () => ({ getRosterStatusChangeLockMessage: async () => null }))
 vi.mock('expo-haptics', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ impactAsync: vi.fn(), ImpactFeedbackStyle: { Medium: mockHost('Medium') } }) })
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
-vi.mock('@/contexts/league-context', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ useLeagueContext: () => ({
+vi.mock('@/contexts/league-context', async () => { return ({ useLeagueContext: () => ({
     current: { id: 'member', team_name: 'Team' }, currentLeague: { id: 'league', status: 'active', waiver_mode: 'faab' }, loading: false,
 }) }) })
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => true }))

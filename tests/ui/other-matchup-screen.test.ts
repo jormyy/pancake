@@ -4,12 +4,6 @@ import { act, render, type RenderResult, fireEvent } from '@testing-library/reac
 import { elements, findByTestId } from '@/tests/helpers/dom-tree'
 import { afterEach, expect, it, vi } from 'vitest'
 import OtherMatchupScreen from '@/components/screens/modals/matchup'
-import { Button } from '@/components/ui/Button'
-import { ScoreCard } from '@/components/ScoreCard'
-import { MatchupLineupView } from '@/components/MatchupLineupView'
-import { MatchupForecastSummary } from '@/components/MatchupForecastSummary'
-import { DaySelector } from '@/components/DaySelector'
-import { OtherMatchups } from '@/components/OtherMatchups'
 import type { Matchup } from '@/lib/scoring'
 import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/ui/Button', async importOriginal => {

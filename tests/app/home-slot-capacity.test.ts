@@ -10,7 +10,7 @@ import { saveHomeGameDisplay } from '@/lib/home-surface'
 import { clearSessionCaches } from '@/lib/session-cache-registry'
 import HomeScreen from '@/app/(tabs)/index'
 import type { LeagueWeekMatchup } from '@/lib/scoring'
-import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
+import { instanceOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/OtherMatchups', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/OtherMatchups')>()
     const { spyComponent } = await import('@/tests/helpers/component-spy')

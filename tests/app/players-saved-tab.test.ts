@@ -27,7 +27,7 @@ vi.mock('@/lib/saved-players', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/lib/saved-players')>()
     return { ...actual, fetchSavedPlayerIds: savedApi.fetchSavedPlayerIds, setPlayerSaved: savedApi.setPlayerSaved }
 })
-vi.mock('@/hooks/use-player-search', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
+vi.mock('@/hooks/use-player-search', async () => { return ({
     usePlayerSearch: (_leagueId: string | null, _owned: unknown, _waivers: unknown, _memberId?: string, options?: { includePlayerIds?: string[]; defaultAvailability?: string; enabled?: boolean }) => {
         searchCalls.push({ includePlayerIds: options?.includePlayerIds, defaultAvailability: options?.defaultAvailability, enabled: options?.enabled })
         const players = options?.includePlayerIds

@@ -15,7 +15,7 @@ vi.mock('@/components/EmptyState', async () => { const { mockHost } = await impo
 vi.mock('@/components/Motion', () => ({ PressButton: 'button' }))
 
 
-const classes = (node: { props: { className?: string } }) => String(node.className ?? '').split(' ')
+const classes = (node: Element) => node.className.split(' ')
 const cells = (node: Parameters<typeof textHosts>[0]) => textHosts(node).map(text => (text.textContent ?? ''))
 
 const rows = [

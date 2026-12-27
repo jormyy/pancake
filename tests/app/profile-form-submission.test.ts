@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
     profile: { display_name: 'Manager', username: 'manager', avatar_url: null },
     preferences: { tradeEnabled: true, waiverEnabled: true, draftEnabled: true, activityEnabled: true },
 }))
-vi.mock('@/lib/navigation', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }), Stack: { Screen: 'Stack.Screen' } }) })
+vi.mock('@/lib/navigation', async () => { return ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }), Stack: { Screen: 'Stack.Screen' } }) })
 vi.mock('@/components/ui/TextField', async () => {
     const { mockHost } = await import('@/tests/helpers/mock-host')
     return {
@@ -98,7 +98,7 @@ it('admits one save when the keyboard and button submit during the same pending 
     expect(mocks.updateProfile).toHaveBeenCalledOnce()
     await act(async () => { void keyboard() })
     const requests = [mocks.updateProfile.mock.calls.length, mocks.updateTeamName.mock.calls.length]
-    await act(async () => { finish(); await settle() })
+    await act(async () => { finish(); await pending })
     expect(requests).toEqual([1, 0])
     expect(mocks.success).toHaveBeenCalledOnce()
 })
@@ -109,7 +109,7 @@ it('disables edit mode while a save is in flight', async () => {
     let pending!: Promise<void>
     await act(async () => { pending = button('Save').props.onClick() })
     expect(button('Edit').props.disabled).toBe(true)
-    await act(async () => { finish(); await settle() })
+    await act(async () => { finish(); await pending })
     expect(button('Edit').props.disabled).toBe(false)
 })
 
@@ -136,7 +136,7 @@ it('does not leave the next account saving while an old account request is pendi
     await act(async () => { screen.rerender(React.createElement(ProfileScreen)) })
     await act(async () => button('Edit').props.onClick())
     const busy = button('Save').props.loading
-    await act(async () => { finish(); await settle() })
+    await act(async () => { finish(); await pending })
     expect(busy).toBe(false)
     expect(button('Save').props.loading).toBe(false)
     expect(mocks.success).not.toHaveBeenCalled()
@@ -305,7 +305,7 @@ it('reconciles a successful profile write after the team write fails first', asy
     const prematureError = mocks.alert.mock.calls.length
     const prematureSuccess = mocks.success.mock.calls.length
     expect(textValues()).toContain('Committed name')
-    await act(async () => { finish(); await settle() })
+    await act(async () => { finish(); await pending })
     expect(prematureError).toBe(0)
     expect(prematureSuccess).toBe(0)
     expect(mocks.success).not.toHaveBeenCalled()
@@ -334,7 +334,7 @@ it('does not reconcile or report an old account failure into the new account', a
     await act(async () => { pending = input('Team name').props.onSubmit() })
     mocks.userId = 'next-user'
     await act(async () => screen.rerender(React.createElement(ProfileScreen)))
-    await act(async () => { fail(new Error('Old save failed')); await settle() })
+    await act(async () => { fail(new Error('Old save failed')); await pending })
     expect(mocks.retryProfile).not.toHaveBeenCalled()
     expect(mocks.refresh).not.toHaveBeenCalled()
     expect(mocks.alert).not.toHaveBeenCalled()
@@ -356,7 +356,7 @@ it('keeps editing busy when the profile resource updates before the team save se
         expect(mocks.success).not.toHaveBeenCalled()
         expect(mocks.alert).not.toHaveBeenCalled()
     } finally {
-        await act(async () => { finish(); await settle() })
+        await act(async () => { finish(); await pending })
     }
     expect(mocks.success).toHaveBeenCalledOnce()
     expect(button('Edit')).toBeDefined()
@@ -412,7 +412,7 @@ it('starts the profile and team writes together before either settles', async ()
     await act(async () => { pending = button('Save').props.onClick() })
     expect(mocks.updateProfile).toHaveBeenCalledExactlyOnceWith('user', { display_name: 'New Manager' })
     expect(mocks.updateTeamName).toHaveBeenCalledExactlyOnceWith('member', 'New Team')
-    await act(async () => { finishProfile(); finishTeam(); await settle() })
+    await act(async () => { finishProfile(); finishTeam(); await pending })
     expect(mocks.updateTeamName).toHaveBeenCalledExactlyOnceWith('member', 'New Team')
     expect(mocks.success).toHaveBeenCalledOnce()
 })
@@ -426,7 +426,7 @@ it('shows the trimmed display name immediately and leaves edit mode without wait
     expect(textValues()).toContain('New Manager')
     expect(button('Edit')).toBeDefined()
     expect(mocks.success).not.toHaveBeenCalled()
-    await act(async () => { finish(); await settle() })
+    await act(async () => { finish(); await pending })
     expect(mocks.success).toHaveBeenCalledOnce()
 })
 

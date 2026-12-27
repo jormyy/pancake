@@ -31,7 +31,7 @@ vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => 
 vi.mock('expo-haptics', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ impactAsync: vi.fn(), ImpactFeedbackStyle: { Medium: mockHost('Medium') } }) })
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user-a' } }) }))
-vi.mock('@/contexts/league-context', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
+vi.mock('@/contexts/league-context', async () => { return ({
     useLeagueContext: () => ({
         current: { id: mocks.memberId, team_name: 'Team A' },
         currentLeague: mocks.league,

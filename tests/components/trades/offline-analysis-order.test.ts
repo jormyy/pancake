@@ -23,7 +23,7 @@ vi.mock('@/components/ui/DeferredContent', () => ({ DeferredContent: ({ children
 vi.mock('@/components/ui/Page', () => ({ usePageMetrics: () => ({ padX: 12, usableWidth: 402 }) }))
 vi.mock('@/components/ui/MaterialIcons', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ default: mockHost('MaterialIcons') }) })
 vi.mock('@/components/player/PlayerRowContent', () => ({ PlayerRowContent: ({ name }: { name: string }) => React.createElement('span', {}, name) }))
-vi.mock('@/contexts/league-context', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ useLeagueContext: () => ({ current: { id: 'me', team_name: 'My team' }, currentLeague: { id: 'league' } }) }) })
+vi.mock('@/contexts/league-context', async () => { return ({ useLeagueContext: () => ({ current: { id: 'me', team_name: 'My team' }, currentLeague: { id: 'league' } }) }) })
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => state.online }))
 vi.mock('@/hooks/use-multi-team-trade-composer', () => ({ useMultiTeamTradeComposer: () => composer }))
@@ -31,7 +31,7 @@ vi.mock('@/lib/shared/api', () => ({ apiReadPost: request }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/contexts/panel-activity', () => ({ usePanelActivity: () => true }))
 vi.mock('@/lib/league-changes', () => ({ deferLeagueRefresh: () => ({ trigger: vi.fn(), cancel: vi.fn() }), listenForLeagueChanges: () => () => {} }))
-vi.mock('@/lib/league', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ getLeagueMembers: vi.fn(async () => [{ id: 'them', team_name: 'Their team' }]), isTradingClosed: () => false }) })
+vi.mock('@/lib/league', async () => { return ({ getLeagueMembers: vi.fn(async () => [{ id: 'them', team_name: 'Their team' }]), isTradingClosed: () => false }) })
 vi.mock('@/lib/dynasty-decisions', () => ({
     dynastyAnalyzerLatestScopeCacheKey: () => 'scope',
     dynastyAnalyzerSnapshotCacheKey: () => 'snapshot', dynastyAnalyzerRouteSignature: (items: unknown[]) => items.length ? 'selected-route' : '', dynastyScoringSignature: () => '',

@@ -43,7 +43,7 @@ vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import
 
 let screen: RenderResult
 const render = async () => {
-    await act(async () => { screen = renderDetached(React.createElement(WebAppShell, {}, React.createElement(mockHost('Content'))), { createNodeMock: () => ({ getBoundingClientRect: () => ({ left: 56, top: 0, width: 280, height: 44 }), focus: vi.fn() }) }) })
+    await act(async () => { screen = renderDetached(React.createElement(WebAppShell, {}, React.createElement(mockHost('Content')))) })
 }
 const controls = (label: string) => elements(screen.baseElement).filter(node => (node.tagName === 'BUTTON' || node.tagName === 'A') && node.getAttribute('aria-label') === label)
 
@@ -80,7 +80,7 @@ it.each([
     await render()
     expect(controls('Open menu')).toHaveLength(1)
     expect(elements(screen.baseElement).filter(node => node.getAttribute('role') === 'link')).toHaveLength(5)
-    const main = elements(screen.baseElement).find(node => node.tagName === 'DIV' && node.getAttribute('role') === 'main')
+    const main = elements(screen.baseElement).find(node => node.tagName === 'DIV' && node.getAttribute('role') === 'main')!
     // contentCompact pads the content below the top bar and above the bottom navigation.
     expect(String(main.className).split(' ')).toContain('contentCompact')
 })
@@ -94,7 +94,7 @@ it.each(['/', '/roster', '/players', '/trades', '/league', '/bracket'])('keeps t
 it.each(['/', '/roster', '/players', '/trades', '/league'])('ignores the active bottom tab at %s', async pathname => {
     state.pathname = pathname
     await render()
-    const active = elements(screen.baseElement).find(node => node.getAttribute('role') === 'link' && node.getAttribute('aria-selected') === 'true')
+    const active = elements(screen.baseElement).find(node => node.getAttribute('role') === 'link' && node.getAttribute('aria-selected') === 'true')!
     await act(async () => fireEvent.click(active))
     expect(state.push).not.toHaveBeenCalled()
     expect(state.navigate).not.toHaveBeenCalled()

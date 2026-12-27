@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { Badge } from '@/components/Badge'
 import React from 'react'
 import { act, render as mount, fireEvent, type RenderResult } from '@testing-library/react'
 import { elements, labelOf, hintOf, findAllByTestId, findByTestId, findAllByLabel, findByLabel, textHosts, isOneLine, pressables, press, inlineStyle } from '@/tests/helpers/dom-tree'
@@ -11,7 +10,7 @@ import { StatsOverview } from '@/components/player/StatsOverview'
 import { GameLogTable } from '@/components/player/GameLogTable'
 import { headerPlayer } from '@/tests/helpers/fixtures'
 import type { GameLogEntry, PlayerSeasonAverages } from '@/lib/players'
-import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
+import { instancesOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/Badge', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/Badge')>()
     const { spyComponent } = await import('@/tests/helpers/component-spy')
@@ -29,7 +28,6 @@ vi.mock('@/lib/players', () => ({ getEligiblePositions: (player: { eligible_posi
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 
 let screen: RenderResult
-const type = (name: string) => name as React.ElementType
 const text = () => textHosts(screen.baseElement).map(node => node.textContent).flat().join(' ')
 afterEach(async () => { await act(async () => screen?.unmount()); vi.useRealTimers() })
 const render = async (element: React.ReactElement) => { await act(async () => { screen = mount(element) }) }

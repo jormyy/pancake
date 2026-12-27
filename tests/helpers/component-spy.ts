@@ -14,10 +14,11 @@ export function spyComponent<P extends object>(name: string, Component: React.Co
         const instance = useRef<Instance>({ props })
         instance.current.props = props
         useLayoutEffect(() => {
+            const mounted = instance.current
             const instances = live.get(name) ?? new Set<Instance>()
             live.set(name, instances)
-            instances.add(instance.current)
-            return () => { instances.delete(instance.current) }
+            instances.add(mounted)
+            return () => { instances.delete(mounted) }
         }, [])
         return React.createElement(Component, props)
     }

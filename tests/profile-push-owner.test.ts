@@ -1,17 +1,14 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
-import { findAllMocks, mockHost } from '@/tests/helpers/mock-host'
+import { findAllMocks } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ProfileScreen from '@/components/screens/tabs/profile'
 import NotificationSettingsScreen from '@/app/(modals)/notification-settings'
-import { NotificationSettings } from '@/components/settings/NotificationSettings'
-import { SettingsRow } from '@/components/settings/SettingsGroup'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import { signOut } from '@/lib/auth'
 import { enableWebPush, getWebPushStatus } from '@/lib/web-push'
 import { showAlert, confirmAction } from '@/lib/alert'
-import { ScrollArea } from '@/components/ui/ScrollArea'
 import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/settings/NotificationSettings', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/settings/NotificationSettings')>()

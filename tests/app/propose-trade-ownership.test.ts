@@ -66,7 +66,7 @@ vi.mock('@/lib/navigation', () => ({
 vi.mock('@/contexts/league-context', () => ({
     useLeagueContext: () => mocks.context,
 }))
-vi.mock('@/hooks/use-multi-team-trade-composer', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
+vi.mock('@/hooks/use-multi-team-trade-composer', async () => { return ({
     useMultiTeamTradeComposer: () => ({
         assetsReady: mocks.assetsReady,
         assetsLoaded: mocks.assetsLoaded,
@@ -109,7 +109,7 @@ vi.mock('@/lib/trade-legality', () => ({ previewTradeLegality: mocks.preview }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/roster', () => ({ getRoster: async () => mocks.roster }))
 vi.mock('@/lib/trade-analyzer-session', () => ({ takeTradeAnalyzerDraft: () => null }))
-vi.mock('@/lib/trade-composer', async importOriginal => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
+vi.mock('@/lib/trade-composer', async importOriginal => { return ({
     ...await importOriginal<typeof import('@/lib/trade-composer')>(),
     buildTwoTeamTradeComposerPayload: (items: MockTradeItem[]) => ({
         hasOffer: true,

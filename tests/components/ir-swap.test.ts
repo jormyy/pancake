@@ -26,8 +26,7 @@ const props = (overrides: Record<string, unknown> = {}) => ({
     ...overrides,
 })
 
-const swapLabels = () => elements(screen.baseElement).filter((node) => typeof node.getAttribute('aria-label') === 'string' &&
-    node.getAttribute('aria-label').startsWith('Swap '))
+const swapLabels = () => elements(screen.baseElement).filter((node) => (node.getAttribute('aria-label') ?? '').startsWith('Swap '))
 
 it('offers a swap with an injured active player when the bench is full', async () => {
     const swap = vi.fn()

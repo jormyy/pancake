@@ -82,7 +82,7 @@ describe('mounted route resource ownership', () => {
         vi.unstubAllGlobals()
     })
 
-    const control = (label: string) => elements(screen!.baseElement).find(node => node.getAttribute('aria-label') === label || labelOf(node) === label)
+    const control = (label: string) => elements(screen!.baseElement).find(node => node.getAttribute('aria-label') === label || labelOf(node) === label)!
     const rendered = () => screen!.baseElement.textContent
 
     it('preserves an unsent waiver bid and drop choice across same-owner membership refreshes', async () => {

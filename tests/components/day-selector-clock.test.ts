@@ -9,7 +9,7 @@ import { getWeekDays } from '@/lib/lineup/read'
 const fixture = vi.hoisted(() => ({ dates: [] as string[] }))
 vi.mock('@/components/Motion', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PressButton: mockHost('Cell') }) })
 vi.mock('@/lib/shared/week', () => ({ getSeasonWeekDates: async () => fixture.dates }))
-vi.mock('@/lib/supabase', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ supabase: { from: () => {
+vi.mock('@/lib/supabase', async () => { return ({ supabase: { from: () => {
     const result = () => ({ data: fixture.dates.map(date => ({ game_date: date, home_team: 'BOS', away_team: 'NYK' })), error: null })
     const query: object = new Proxy({}, {
         get: (_, key) => key === 'then'

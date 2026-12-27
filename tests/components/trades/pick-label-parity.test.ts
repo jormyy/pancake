@@ -8,13 +8,12 @@ import { tradeAcceptanceSummary } from '@/components/trades/acceptance-summary'
 import { TradeDetailsPanel } from '@/components/trades/TradeDetailsPanel'
 import { MultiTeamTradeBuilder } from '@/components/trades/MultiTeamTradeBuilder'
 import { MultiTeamTradeOverview } from '@/components/trades/MultiTeamTradeOverview'
-import { TradePickLabel } from '@/components/trades/TradePickLabel'
 import { ActivityFeed } from '@/components/league/LeagueActivityFeed'
 import { tradePickLabel, tradePickContext } from '@/lib/trade-pick-label'
 import type { TransactionRow } from '@/lib/transactions'
 import { trade } from '../../helpers/fixtures'
 import { storedDraftYear } from '@/lib/picks'
-import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
+import { instancesOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/trades/TradePickLabel', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/trades/TradePickLabel')>()
     const { spyComponent } = await import('@/tests/helpers/component-spy')

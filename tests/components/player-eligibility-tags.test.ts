@@ -17,7 +17,7 @@ import type { TradeItem } from '@/lib/trades'
 import { AssetList, tradeFlowItem } from '@/components/trades/TradeCard'
 import { isTaxiEligible } from '@pancake/core'
 import { playerRow, rosterPlayer } from '../helpers/fixtures'
-import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
+import { instancesOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/Badge', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/Badge')>()
     const { spyComponent } = await import('@/tests/helpers/component-spy')

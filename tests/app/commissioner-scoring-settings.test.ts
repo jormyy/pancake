@@ -5,7 +5,6 @@ import { textHosts, findByLabel } from '@/tests/helpers/dom-tree'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CommissionerSettingsScreen from '@/components/screens/modals/commissioner-settings'
 import { EMPTY_COMMISSIONER_SETTINGS_DRAFT } from '@/lib/commissioner-settings-draft'
-import { TextField } from '@/components/ui/TextField'
 
 const field = (root: HTMLElement, label: string) => findByLabel(root, label) as HTMLInputElement
 

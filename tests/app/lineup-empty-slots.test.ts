@@ -3,7 +3,7 @@ import React from 'react'
 import { act, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '@/tests/helpers/detached-render'
 import { elements, a11yState, findAllByLabel, findByLabel, press, textHosts } from '@/tests/helpers/dom-tree'
-import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
+import { findAllMocks, findMock, type MockElement } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLeagueChangesConnected } from '@/lib/league-changes'
 import LineupScreen, { LineupEditor } from '@/components/screens/modals/lineup'
@@ -104,7 +104,7 @@ const pinPlayer = (id: string, pin: LineupPlayer['lineupPin'] = null): LineupPla
     playerId: id, rosterPlayerId: id, displayName: id, position: 'PG', eligiblePositions: ['PG'],
     nbaTeam: 'LAL', nbaId: null, injuryStatus: null, lineupPin: pin,
 })
-const pinButton = (label: string) => findByLabel(screen.baseElement, label)
+const pinButton = (label: string) => findByLabel(screen.baseElement, label) as HTMLButtonElement & MockElement
 const tapPin = (label: string) => act(async () => pinButton(label).props.onClick({ stopPropagation: vi.fn() }))
 
 it('shows Start, Auto and Bench for occupied active rows only', async () => {
@@ -181,7 +181,7 @@ it.each(['starter', 'bench'] as const)('replaces the pin control with the lock o
     mocks.startedTeams = new Set(['LAL'])
     await mount()
     expect(findAllByLabel(screen.baseElement, 'Pin Locked to start')).toHaveLength(0)
-    expect(elements(screen.baseElement).filter(node => typeof node.getAttribute('aria-label') === 'string' && node.getAttribute('aria-label').startsWith('Lineup pin for Locked'))).toHaveLength(0)
+    expect(elements(screen.baseElement).filter(node => (node.getAttribute('aria-label') ?? '').startsWith('Lineup pin for Locked'))).toHaveLength(0)
     expect(textHosts(screen.baseElement).some(node => node.textContent === 'LOCK')).toBe(true)
     expect(mocks.setPin).not.toHaveBeenCalled()
 })

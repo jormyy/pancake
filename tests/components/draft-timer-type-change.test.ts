@@ -3,8 +3,7 @@ import React from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { DraftTimerControl } from '@/components/league/DraftChips'
-import { TextField } from '@/components/ui/TextField'
-import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
+import { instanceOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/ui/TextField', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/ui/TextField')>()
     const { spyComponent } = await import('@/tests/helpers/component-spy')

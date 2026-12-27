@@ -95,7 +95,6 @@ const trades: CompletedTradeHistory[] = [
 ]
 
 let screen: RenderResult | undefined
-const host = (type: string) => type as React.ElementType
 const text = () => textHosts(screen!.baseElement).map(node => (node.textContent ?? '')).join('\n')
 const managerRows = () => elements(screen!.baseElement).filter(node => node.getAttribute('role') === 'listitem' && String(labelOf(node) ?? '').includes('all seasons'))
 const managerCells = () => managerRows().map(row => textHosts(row).map(node => (node.textContent ?? '')))
@@ -177,7 +176,7 @@ describe('League History', () => {
         const headerText = (value: string) => textHosts(screen!.baseElement).find(node => node.textContent === value)
         expect(linesOf(headerText('2025–26')!)).toBeUndefined()
         expect(linesOf(headerText('All seasons')!)).toBeUndefined()
-        const season = screen!.baseElement.querySelector<HTMLElement>('[aria-label="Trade season"]')!
+        const season = findMockByProps(screen!.baseElement, { 'aria-label': 'Trade season' })
         expect(season.props.value).toBe('2026')
         expect(season.props.options).toEqual([
             { value: '2026', label: '2025–26', 'aria-label': '2025–26, in progress' },
@@ -276,7 +275,7 @@ describe('League History', () => {
                 trades: [], tradeCounts: [{ memberId: 'zero', teamName: 'Zero trades', count: 0 }], tradeSeasons: manyTradeSeasons,
             }))
         })
-        const season = screen!.baseElement.querySelector<HTMLElement>('[aria-label="Trade season"]')!
+        const season = findMockByProps(screen!.baseElement, { 'aria-label': 'Trade season' })
         expect(season.props.scrollable).toBe(true)
         expect(season.props.options).toHaveLength(8)
         expect(season.props.value).toBe('season-0')

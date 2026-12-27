@@ -7,8 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
 import { type WaiverClaim } from '@/lib/waivers'
 import { tradePlayerDetailRoute } from '@/components/player/navigation'
-import { TextField } from '@/components/ui/TextField'
-import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
+import { instancesOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/ui/TextField', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/ui/TextField')>()
     const { spyComponent } = await import('@/tests/helpers/component-spy')

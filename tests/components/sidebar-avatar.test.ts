@@ -70,7 +70,7 @@ it.each([1440, 390])('reserves the league switch geometry before identity resolv
     expect(findAllByText(screen.baseElement, 'League unavailable')).toHaveLength(0)
     expect(findAllByText(screen.baseElement, 'Waiting for league access')).toHaveLength(0)
     // The placeholder and the loaded switch share the switch class, so the box keeps its size when identity resolves.
-    const classes = (node: { props: { className?: string } }) => String(node.className).split(' ')
+    const classes = (node: Element) => node.className.split(' ')
     const placeholder = [...screen.baseElement.querySelectorAll<HTMLElement>('span')].find(node => node.textContent === '\u00a0')!
     const beforeSwitch = placeholder.parentElement!.parentElement!
     const beforeWrapper = beforeSwitch.parentElement!

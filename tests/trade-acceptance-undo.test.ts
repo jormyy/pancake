@@ -19,7 +19,7 @@ vi.mock('@/lib/trades', () => ({
     withdrawTrade: mocks.withdrawTrade,
 }))
 vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirmAction, showAlert: mocks.showAlert }))
-vi.mock('@/lib/trade-perspective', async (importOriginal) => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
+vi.mock('@/lib/trade-perspective', async (importOriginal) => { return ({
     ...await importOriginal<typeof import('@/lib/trade-perspective')>(),
     tradeDisplayPerspective: () => ({ receives: [], gives: [], receiveLabel: 'You receive', giveLabel: 'You give' }),
 }) })
@@ -53,7 +53,6 @@ const multi = (accepted: (string | null)[]) => trade({
         acceptedAt,
     })),
 })
-const type = (value: string) => value as React.ElementType
 const labels = (renderer: RenderResult) => [...renderer.baseElement.querySelectorAll<HTMLElement>('button')].map(node => node.getAttribute('aria-label'))
 
 describe('canUndoAcceptance', () => {

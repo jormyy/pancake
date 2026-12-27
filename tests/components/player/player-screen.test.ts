@@ -5,8 +5,6 @@ import { elements, findByText, testIdOf, labelOf, hintOf, findAllByTestId, findB
 import { findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PlayerDetailScreen from '@/components/screens/player/[id]'
-import { PlayerHeader } from '@/components/player/PlayerHeader'
-import { StatsOverview } from '@/components/player/StatsOverview'
 import { headerPlayer, memberTransactionState } from '@/tests/helpers/fixtures'
 import { usePlayerScreenData } from '@/hooks/use-player-screen-data'
 import { notifyMemberClaimsChanged } from '@/lib/claim-updates'
