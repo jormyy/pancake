@@ -31,6 +31,32 @@ Never reverse database history.
 Recover the database with a forward migration that restores the previous definition.
 Do not unschedule a retired per-job cron. Cron calls `public.dispatch_work()` for all queued work.
 
+### Single migration after merge
+
+Use [db-first.mjs](../scripts/release/db-first.mjs) for a backward-compatible, single-migration commit already on `origin/main`, optionally followed by updates to existing Edge functions.
+The full [Mac runner](../scripts/release/README.md) is Edge-first, not a substitute for this order.
+Use Node 26, Git, tar, installed project dependencies and a signed-in Supabase CLI 3.8 or compatible version.
+Fetch `origin/main` first. Confirm the exact release commit, exclusive migration access, completed local checks, rollback plan and authorizations above.
+Even planning contacts production and downloads private backups. Keep inputs and output outside the checkout, without credentials.
+
+Prepare a reviewed JSON plan with these fields:
+
+- `commit`: full SHA of the merged commit introducing the migration. The runner archives that revision, not local edits or later releases.
+- `migration`: exact SQL filename, including its 14-digit version. Only this file may be pending.
+- `functions`: list each changed database signature and its expected EXECUTE roles among `anon`, `authenticated` and `service_role`, for example `{"signature":"private.notif_is_stale(text, jsonb)","execute":[]}`. Use PostgreSQL's `oidvectortypes` spelling and spacing. Use an empty list only when no functions change.
+- `checks`: one or more reviewed SELECT strings without semicolons. Check the expected definitions and data for this migration. Each must return exactly one boolean named `ok`, for example `select exists (select from public.notif_event_catalog where event_type = 'trade_needs_attention') as ok`. Use only objects readable by the CLI read-only role. Never retry a denied check with elevated access.
+- `edge`: ordered list of explicitly approved, affected slugs with JWT verification disabled, or `[]` for database only. Omit no required worker. New functions and special activation steps need separate handling.
+
+```sh
+node scripts/release/db-first.mjs --plan plan.json --output preview
+node scripts/release/db-first.mjs --plan plan.json --output rollout --apply
+```
+
+The first command checks the entire ledger prefix and the CLI dry run and backs up each named function. It makes no hosted writes.
+Only run the second command with approval for the migration and every named deploy. It repeats preflight, pushes with `--skip-vault`, checks the ledger and empty dry run, then checks `pg_proc`, effective grants and the supplied assertions read-only.
+Before proceeding to the next worker, it checks the active version and JWT setting, compares downloaded files byte-for-byte with the archive and checks the last 15 minutes of `edge_invocations` for errors.
+Use a new output directory each time. On failure, stop and inspect the ledger and deployed versions before any recovery. Previous Edge sources and metadata are under `backup/<slug>` in that attempt's output. The runner never rolls back, activates features or merges the frontend.
+
 ## Release order for this release
 
 The supplied production head is `20261214011300` (`trade_roster_holds`), with 791 migrations.
