@@ -5,6 +5,7 @@ import { act, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuctionDraftRoomController } from '@/hooks/useAuctionDraftRoomController'
+import { AuctionLivePanel } from '@/components/league/draft-room/AuctionLivePanel'
 import type { DraftState } from '@/lib/draft'
 const screenCache = vi.hoisted(() => new Map<string, unknown>())
 vi.mock('@/lib/persistent-cache', () => ({ readPersistentCache: (key: string) => screenCache.get(key), writePersistentCache: (key: string, value: unknown) => screenCache.set(key, value) }))
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: (scope: { params: { draftId: string } }) => mocks.getDraftState(scope.params.draftId) }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
+vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league' } }) }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 
@@ -291,11 +293,59 @@ describe('auction settlement requests', () => {
         await act(async () => { renderer.unmount() })
     })
 
-    it('retries an early zero-close result and stops after the server closes the nomination', async () => {
+    it.each(['closed', 'late', 'exhausted', 'extended'])('ticks and settles the next deadline in the same room (previous: %s)', async scenario => {
+        vi.useFakeTimers()
+        const first = liveState('draft-a')
+        first.openNomination!.countdownExpiresAt = new Date(Date.now() - 1000).toISOString()
+        const between = { ...first, openNomination: null, nominations: [] }
+        mocks.getDraftState.mockResolvedValueOnce(first).mockResolvedValue(between)
+        const late = Promise.withResolvers<{ closed: number }>()
+        mocks.closeExpiredNominations.mockResolvedValue({ closed: 1 })
+        if (scenario === 'late') mocks.closeExpiredNominations.mockReturnValueOnce(late.promise)
+        if (scenario === 'exhausted' || scenario === 'extended') mocks.closeExpiredNominations.mockResolvedValue({ closed: 0 })
+        let room!: ReturnType<typeof useAuctionDraftRoomController>
+        const Probe = () => {
+            room = useAuctionDraftRoomController({ draftId: 'draft-a', memberId: 'member' })
+            return React.createElement(AuctionLivePanel, { controller: room, memberId: 'member', compact: true })
+        }
+        const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+        let renderer!: RenderResult
+        try {
+            await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
+            await act(async () => { mocks.statusCallback?.('SUBSCRIBED') })
+            if (scenario === 'closed') expect(room.state?.openNomination).toBeNull()
+            if (scenario === 'exhausted' || scenario === 'extended') await advance(60_000)
+            const attempts = scenario === 'exhausted' || scenario === 'extended' ? 5 : 1
+            expect(mocks.closeExpiredNominations).toHaveBeenCalledTimes(attempts)
+
+            const next = liveState('draft-a')
+            if (scenario !== 'extended') next.openNomination!.id = 'second'
+            next.openNomination!.countdownExpiresAt = new Date(Date.now() + 4_000).toISOString()
+            next.budgets = [{ memberId: 'member', teamName: 'Team', remaining: 200, initialBudget: 200 }]
+            mocks.getDraftState.mockResolvedValueOnce(next)
+            await act(async () => { await room.refresh() })
+            const bid = () => renderer.getByRole('button', { name: 'Bid $2' }) as HTMLButtonElement
+            expect(bid().disabled).toBe(false)
+            expect(renderer.getByText('0:04')).toBeTruthy()
+            const reads = mocks.getDraftState.mock.calls.length
+            if (scenario === 'late') await act(async () => { late.resolve({ closed: 1 }) })
+            expect(mocks.getDraftState).toHaveBeenCalledTimes(reads)
+            await advance(1_000)
+            expect(room.timeLeft).toBe(3)
+            await advance(3_000)
+            expect(renderer.getByText('0:00')).toBeTruthy()
+            expect(bid().disabled).toBe(true)
+            expect(mocks.closeExpiredNominations).toHaveBeenCalledTimes(attempts)
+            await advance(1_000)
+            expect(mocks.closeExpiredNominations).toHaveBeenCalledTimes(attempts + 1)
+        } finally { await act(async () => renderer?.unmount()) }
+    })
+
+    it('retries an early zero and a batch close that leaves this nomination open, then stops when the room confirms closure', async () => {
         vi.useFakeTimers()
         const live = liveState('draft-a')
         live.openNomination!.countdownExpiresAt = new Date(Date.now() - 1000).toISOString()
-        mocks.getDraftState.mockResolvedValue(live)
+        mocks.getDraftState.mockResolvedValueOnce(live).mockResolvedValueOnce(structuredClone(live)).mockResolvedValue({ ...live, openNomination: null })
         mocks.closeExpiredNominations.mockResolvedValueOnce({ closed: 0 }).mockResolvedValue({ closed: 1 })
         const Probe = () => { useAuctionDraftRoomController({ draftId: 'draft-a', memberId: 'member' }); return null }
         let renderer!: RenderResult
@@ -304,8 +354,10 @@ describe('auction settlement requests', () => {
         expect(mocks.closeExpiredNominations).toHaveBeenCalledTimes(1)
         await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
         expect(mocks.closeExpiredNominations).toHaveBeenCalledTimes(2)
+        await act(async () => { await vi.advanceTimersByTimeAsync(4_000) })
+        expect(mocks.closeExpiredNominations).toHaveBeenCalledTimes(3)
         await act(async () => { await vi.advanceTimersByTimeAsync(180_000) })
-        expect(mocks.closeExpiredNominations).toHaveBeenCalledTimes(2)
+        expect(mocks.closeExpiredNominations).toHaveBeenCalledTimes(3)
         await act(async () => { renderer.unmount() })
     })
 })
