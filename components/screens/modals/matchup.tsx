@@ -7,13 +7,12 @@ import { useMatchupData } from '@/hooks/use-matchup-data'
 import { OtherMatchups } from '@/components/OtherMatchups'
 import { ScoreCard } from '@/components/ScoreCard'
 import { MatchupForecastSummary } from '@/components/MatchupForecastSummary'
-import { MatchupLineupView } from '@/components/MatchupLineupView'
+import { LineupForDay, MatchupLineupView } from '@/components/MatchupLineupView'
 import { DaySelector } from '@/components/DaySelector'
 import { ScoreBreakdownSheet } from '@/components/ScoreBreakdownSheet'
 import { MatchupPlayerSheet } from '@/components/player/MatchupPlayerSheet'
 import { statLineupWidth } from '@/components/MatchupRow'
 import { ErrorBanner, Page, PageHeader, usePageMetrics } from '@/components/ui'
-import { DeferredContent } from '@/components/ui/DeferredContent'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import { useGoBack } from '@/components/ui/useGoBack'
 import { breakpoints, layout } from '@/constants/tokens'
@@ -56,13 +55,14 @@ export default function OtherMatchupScreen() {
                 <div className={styles.column} style={{ maxWidth: showColumns ? layout.statLineupMaxWidth : layout.lineupMaxWidth }}>
                     {data.error ? <ErrorBanner message={data.error} onRetry={data.refresh} /> : null}
                     {!matchupId ? <ErrorBanner message="Choose a matchup from Home." onRetry={back} /> : null}
-                    <DeferredContent ready={Boolean(data.error) || data.emptyConfirmed || Boolean(matchup && myLineup && oppLineup)}>
-                        {matchup ? <>
-                            <ScoreCard matchup={matchup} compact={compact}
-                                onPreviousMatchup={() => openMatchup(adjacentMatchupId(data.leagueMatchups, matchup.id, -1))}
-                                onNextMatchup={() => openMatchup(adjacentMatchupId(data.leagueMatchups, matchup.id, 1))}>
-                                <MatchupForecastSummary {...forecastState} myMemberId={matchup.myMemberId} opponentMemberId={matchup.opponentMemberId} />
-                            </ScoreCard>
+                    {matchup ? <>
+                        <ScoreCard matchup={matchup} compact={compact}
+                            onPreviousMatchup={() => openMatchup(adjacentMatchupId(data.leagueMatchups, matchup.id, -1))}
+                            onNextMatchup={() => openMatchup(adjacentMatchupId(data.leagueMatchups, matchup.id, 1))}>
+                            <MatchupForecastSummary {...forecastState} myMemberId={matchup.myMemberId} opponentMemberId={matchup.opponentMemberId} />
+                        </ScoreCard>
+                        <DaySelector days={weekDays} selectedDate={selectedDate} onSelect={data.setSelectedDate} compact={compact} />
+                        <LineupForDay key={JSON.stringify([user?.id, league?.id, current?.id, matchup.id])} failed={Boolean(data.error)}>
                             {myLineup && oppLineup ? <MatchupLineupView
                                 hideSlotCounts
                                 myLineup={myLineup} oppLineup={oppLineup} playingTeams={playingTeams}
@@ -71,10 +71,9 @@ export default function OtherMatchupScreen() {
                                 onOpenDetails={setDetails} onOpenPlayer={setPreviewPlayer}
                                 capacity={{ bench: myLineup.benchSlots, ir: limits?.irSlots ?? 0, taxi: limits?.taxiSlots ?? 0 }}
                                 compact={narrow} dense={height < 620}
-                                daySelector={<DaySelector days={weekDays} selectedDate={selectedDate} onSelect={data.setSelectedDate} compact={compact} />}
                             /> : null}
-                        </> : null}
-                    </DeferredContent>
+                        </LineupForDay>
+                    </> : null}
                     <OtherMatchups currentMatchupId={matchup?.id ?? matchupId} matchups={data.leagueMatchups} onOpen={openMatchup} />
                 </div>
             </ScrollArea>
