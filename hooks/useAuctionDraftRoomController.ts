@@ -73,7 +73,6 @@ export function useAuctionDraftRoomController({
         key: string; attempts: number; nextAt: number; inFlight: boolean
     } | null>(null)
 
-
     const loadSeqRef = useRef(0)
     const searchSeqRef = useRef(0)
     const pendingRefreshRef = useRef(false)
@@ -122,20 +121,26 @@ export function useAuctionDraftRoomController({
         if (!draftId) return false
         if (!canRead()) { pendingRefreshRef.current = true; return false }
         const readEpoch = capture()
-        if (inFlightRef.current?.identity === identity && inFlightRef.current.epoch === readEpoch) return inFlightRef.current.promise
-        const force = pendingRefreshRef.current || options?.force || !serverClockKnown()
+        const previous = inFlightRef.current?.identity === identity ? inFlightRef.current : null
+        if (previous?.epoch === readEpoch) return previous.promise
+        // A saved room cannot establish server time for bidding deadlines.
+        const force = previous !== null || pendingRefreshRef.current || options?.force || !serverClockKnown()
         pendingRefreshRef.current = false
         const requestedDraftId = draftId
         if (activeDraftIdRef.current !== requestedDraftId) return false
         const seq = ++loadSeqRef.current
+        const current = () => isCurrent(readEpoch) && seq === loadSeqRef.current && activeDraftIdRef.current === requestedDraftId
         setLoading(true)
         const task = (async () => {
             try {
-                // A saved room carries no server time, so until a response has set the server clock the room is read
-                // from the server rather than its saved copy.
+                // Even a forced read shares an unfinished screen request from before suspension.
+                if (previous) {
+                    await previous.promise
+                    if (!current()) return false
+                }
                 const payload = viewLeagueId && memberId ? await readScreenView<DraftState>(screenScope('draft-room', viewLeagueId, memberId, { draftId: requestedDraftId }), force ? { force: true } : undefined) : null
                 const s = payload?.draft ? payload : null
-                if (!isCurrent(readEpoch) || seq !== loadSeqRef.current || activeDraftIdRef.current !== requestedDraftId) return false
+                if (!current()) return false
                 writePersistentCache(cacheKey, { state: s })
                 // Invalidate the old close before React runs the next countdown effect.
                 if (expiryAttemptRef.current?.key !== deadlineKey(s)) expiryAttemptRef.current = null
@@ -171,13 +176,13 @@ export function useAuctionDraftRoomController({
                 if (!pendingRefreshRef.current) markReady(readEpoch)
                 return true
             } catch (e) {
-                if (isCurrent(readEpoch) && seq === loadSeqRef.current && activeDraftIdRef.current === requestedDraftId) {
+                if (current()) {
                     pendingRefreshRef.current = true
                     setLoadError(getErrorMessage(e))
                 }
                 return false
             } finally {
-                if (isCurrent(readEpoch) && seq === loadSeqRef.current && activeDraftIdRef.current === requestedDraftId) setLoading(false)
+                if (current()) setLoading(false)
             }
         })()
         const request = { epoch: readEpoch, identity, promise: task }
