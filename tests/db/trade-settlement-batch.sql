@@ -70,6 +70,13 @@ BEGIN
     WHERE c.scenario <> 'reserved' AND roster.is_on_ir = (c.scenario = 'incoming IR') AND NOT roster.is_on_taxi
       AND roster.acquired_at = tx.occurred_at AND tx.occurred_at = t.completed_at),
     'Both other leagues settle in the approved slots with a fresh ownership timestamp');
+  PERFORM pg_temp.check_rules((SELECT count(*) = 1 FROM batch_cases c
+    JOIN roster_transactions ir ON ir.related_trade_id = c.offer AND ir.transaction_type = 'ir_designate'
+    JOIN roster_transactions tx ON tx.related_trade_id = c.offer AND tx.transaction_type = 'trade_in'
+      AND tx.player_id = ir.player_id AND tx.member_id = ir.member_id
+    WHERE c.scenario = 'incoming IR' AND ir.player_id = c.incoming AND ir.member_id = c.recipient
+      AND ir.occurred_at >= tx.occurred_at + interval '1 millisecond'),
+    'Incoming IR is recorded after trade-in at scorer precision');
   PERFORM pg_temp.check_rules(EXISTS(SELECT FROM batch_results result JOIN trades t ON t.id = result.trade_id
     WHERE t.id = blocked AND t.status = 'accepted' AND result.status = 'deferred' AND result.error_code = 'PA004'
       AND jsonb_array_length(t.legality_issues) > 0), 'Only the conflicting trade waits for repair');

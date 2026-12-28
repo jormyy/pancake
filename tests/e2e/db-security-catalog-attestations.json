@@ -3039,7 +3039,7 @@
     },
     {
       "filename": "20270115080000_trade_settlement_ownership.sql",
-      "sha256": "91bfc283caa4015ef06303363eda2cec97184de0c83b8bb7352b96297f35e5d1"
+      "sha256": "06db1ee79f6b1eecded58536c8150fed64f2aa38c6482bd3efaf40c70ca71e7c"
     }
   ],
   "preMigration": {
