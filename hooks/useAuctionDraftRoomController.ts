@@ -225,7 +225,7 @@ export function useAuctionDraftRoomController({
             } else if (immediate) refresh()
             else refreshTimer ??= setTimeout(() => { refreshTimer = null; refresh() }, 250)
         }
-        const channel = subscribeToDraft(draftId, null, trigger, (status) => {
+        const channel = subscribeToDraft(draftId, null, () => trigger(), (status) => {
             if (!active) return
             if (status !== 'SUBSCRIBED') blockActions()
             setRealtimeStatus(status)
