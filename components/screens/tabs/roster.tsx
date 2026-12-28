@@ -26,7 +26,6 @@ import { useOnlineStatus } from '@/hooks/use-online-status'
 import { toggleIR, toggleTaxi, dropPlayer, isIREligible, activateRosterPlayerWithOverflow, RosterPlayer } from '@/lib/roster'
 import { TradePickItem } from '@/lib/trades'
 
-import { cancelWaiverClaim, claimEditChangesRosterCapacity, editWaiverClaim, reorderWaiverClaim, WaiverClaim, type WaiverClaimEdit } from '@/lib/waivers'
 import { EMPTY_AVG_MAP, EMPTY_STATS_MAP, RosterAverage } from '@/lib/roster-stats'
 import { colors, controlSize, layout, spacing, table, textStyles } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
@@ -41,7 +40,7 @@ import { NoLeagueState } from '@/components/NoLeagueState'
 import { Button, ErrorBanner, LoadingState, Page, PageHeader, usePageMetrics } from '@/components/ui'
 
 import { countLabel, formatAvgPoints, formatStat } from '@/lib/format'
-import { ROSTER_SLOT_TAG_WIDTH, RosterClaimItem, RosterPickItem, RosterPlayerItem, RosterSectionBand, RosterSlotTag, TaxiPlayerItem } from '@/components/roster/RosterItems'
+import { ROSTER_SLOT_TAG_WIDTH, RosterPickItem, RosterPlayerItem, RosterSectionBand, RosterSlotTag, TaxiPlayerItem } from '@/components/roster/RosterItems'
 import { RosterPlayerSheet, type RosterSheetAction } from '@/components/roster/RosterPlayerSheet'
 import { getRosterStatusChangeLockMessage } from '@/lib/roster-locks'
 
@@ -58,11 +57,10 @@ import { partitionRoster, rosterLimits, rosterLocation, sameRosterLimits, staleR
 
 type RosterSlotSection = 'starters' | 'bench' | 'ir' | 'taxi'
 type RosterListItem = (
-    | { _isHeader: true; _section: string }
+    | { _isHeader: true; _section: RosterSlotSection | 'picks' }
     | { _isHeader: false; _isEmpty: true; _section: RosterSlotSection; _slotType: string; _emptyIndex: number }
     | (RosterPlayer & { _isHeader: false; _isEmpty: false; _section: RosterSlotSection; _slotType: string })
     | (TradePickItem & { _isHeader: false; _isEmpty: false; _section: 'picks' })
-    | (WaiverClaim & { _isHeader: false; _isEmpty: false; _section: 'claims' })
 ) & { _sectionEnd?: boolean }
 
 function closeSection(items: RosterListItem[]): RosterListItem[] {
@@ -99,7 +97,6 @@ const TABLE_STAT = {
 
 const EMPTY_ROSTER: RosterPlayer[] = []
 const EMPTY_PICKS: TradePickItem[] = []
-const EMPTY_CLAIMS: WaiverClaim[] = []
 
 function fmtStat(value?: number | null, integer = false): string {
     if (value != null && integer) return String(Math.round(Number(value)))
@@ -217,7 +214,6 @@ export default function RosterScreen() {
     const scrollRestoration = useScrollRestoration(JSON.stringify(['roster', user?.id, current?.id, leagueId]), listRef)
     const [togglingId, setTogglingId] = useState<string | null>(null)
     const [taxiingId, setTaxiingId] = useState<string | null>(null)
-    const [cancellingId, setCancellingId] = useState<string | null>(null)
     const [droppingId, setDroppingId] = useState<string | null>(null)
     const [sheetPlayerRaw, setSheetPlayer] = useState<RosterPlayer | null>(null)
     const [activationPendingRaw, setActivationPending] = useState<{ rosterPlayerId: string; source: 'ir' | 'taxi'; limits: RosterLimits } | null>(null)
@@ -249,7 +245,6 @@ export default function RosterScreen() {
         rosterRecoveryRunnerRef.current = createRosterRecoveryRunner()
         setTogglingId(null)
         setTaxiingId(null)
-        setCancellingId(null)
         setDroppingId(null)
         setSheetPlayer(null)
         setActivationPending(null)
@@ -282,10 +277,6 @@ export default function RosterScreen() {
 
     const roster = useMemo(() => data?.roster ?? EMPTY_ROSTER, [data?.roster])
     const picks = useMemo(() => data?.picks ?? EMPTY_PICKS, [data?.picks])
-    const claims = useMemo(() => data?.claims ?? EMPTY_CLAIMS, [data?.claims])
-    useEffect(() => {
-        if (cancellingId && !claims.some(claim => claim.id === cancellingId)) setCancellingId(null)
-    }, [claims, cancellingId])
     const limits = useMemo(() => rosterLimits(currentLeague), [currentLeague])
     const limitsRef = useRef(limits)
     limitsRef.current = limits
@@ -312,13 +303,9 @@ export default function RosterScreen() {
         allowIR: currentLeague?.status !== 'offseason',
         onChanged: refresh,
     })
-    const pendingClaimCount = claims.filter((claim) => claim.status === 'pending').length
+    const pendingClaimCount = data?.claims?.filter(claim => claim.status === 'pending').length ?? 0
     const avgMap = useMemo(() => data?.avgMap ?? EMPTY_AVG_MAP, [data?.avgMap])
     const avgStatsMap = useMemo(() => data?.avgStatsMap ?? EMPTY_STATS_MAP, [data?.avgStatsMap])
-    const waiverPriority = data?.waiverPriority ?? null
-    const claimsDetail = currentLeague?.waiver_mode === 'faab'
-        ? `$${data?.faabBalance ?? '—'} left · Tiebreak #${waiverPriority ?? '—'}`
-        : `Priority #${waiverPriority ?? '—'}`
     const load = refresh
 
     const columnWidth = Math.min(usableWidth + 2 * padX, layout.contentMaxWidth) - 2 * padX
@@ -601,56 +588,6 @@ export default function RosterScreen() {
         )
     }, [ownerIdentity, load, isCurrentAction])
 
-    const handleCancelClaim = useCallback(async (claimId: string) => {
-        if (!current || cancellingId !== null) return
-        const generation = actionGenerationRef.current
-        const identity = ownerIdentity
-        if (!identity) return
-        setCancellingId(claimId)
-        try {
-            await cancelWaiverClaim(claimId, current.id, current.leagues.id)
-        } catch (e) {
-            if (isCurrentAction(generation, identity)) {
-                setCancellingId(null)
-                showAlert('Error', getErrorMessage(e))
-            }
-        }
-    }, [current, ownerIdentity, isCurrentAction, cancellingId])
-
-    const saveClaimEdit = useCallback(async (claim: WaiverClaim, updates: WaiverClaimEdit) => {
-        if (!current) return
-        const generation = actionGenerationRef.current
-        const identity = ownerIdentity
-        if (!identity) return
-        try {
-            if (!await rosterLegality.check(roster, undefined, claimEditChangesRosterCapacity(claim, updates))) return
-            await editWaiverClaim(claim.id, current.id, updates, current.leagues.id)
-            return isCurrentAction(generation, identity)
-        } catch (e) {
-            if (isCurrentAction(generation, identity) && !await rosterLegality.report(e)) showAlert('Error', getErrorMessage(e))
-        }
-    }, [current, ownerIdentity, isCurrentAction, rosterLegality, roster])
-
-    const handleEditClaimBid = useCallback((claim: WaiverClaim, bidAmount: number) =>
-        saveClaimEdit(claim, { dropPlayerId: claim.dropPlayerId, bidAmount }), [saveClaimEdit])
-
-    const handleEditClaimTaxi = useCallback(async (claim: WaiverClaim, toTaxi: boolean) => {
-        if (Boolean(claim.toTaxi) === toTaxi) return
-        await saveClaimEdit(claim, { dropPlayerId: claim.dropPlayerId, bidAmount: claim.bidAmount, toTaxi, ...(toTaxi ? { toIr: false } : {}) })
-    }, [saveClaimEdit])
-
-    const handleReorderClaim = useCallback(async (claimId: string, direction: 'up' | 'down') => {
-        if (!current) return
-        const generation = actionGenerationRef.current
-        const identity = ownerIdentity
-        if (!identity) return
-        try {
-            await reorderWaiverClaim(claimId, current.id, direction, current.leagues.id)
-        } catch (e) {
-            if (isCurrentAction(generation, identity)) showAlert('Error', getErrorMessage(e))
-        }
-    }, [current, ownerIdentity, isCurrentAction])
-
     const trimBusyId = droppingId ?? togglingId ?? taxiingId
 
     const handleOpenRosterPlayer = useCallback((item: RosterPlayer) => {
@@ -732,8 +669,7 @@ export default function RosterScreen() {
             if (item._section === 'ir') {
                 return <RosterSectionBand label="Injured reserve" detail={<span className={styles.bandHint}>{ir.length}/{irSlots}</span>} />
             }
-            const label = item._section === 'picks' ? 'Draft picks' : 'Waiver claims'
-            return <RosterSectionBand label={label} detail={item._section === 'claims' ? <span className={styles.bandHint}>{claimsDetail}</span> : undefined} />
+            return <RosterSectionBand label="Draft picks" />
         }
         if (item._isEmpty) {
             return (
@@ -746,20 +682,6 @@ export default function RosterScreen() {
                                     : `Empty ${item._slotType} slot`}
                     </span>
                 </div>
-            )
-        }
-        if (item._section === 'claims') {
-            return (
-                <RosterClaimItem
-                    claim={item as WaiverClaim}
-                    onTimeline={() => current && push({ pathname: '/timeline', params: { memberId: current.id, entityId: item.id, filter: 'claims' } })}
-                    cancellingId={cancellingId}
-                    waiverMode={currentLeague?.waiver_mode ?? 'rolling'}
-                    onCancel={handleCancelClaim}
-                    onEditBid={handleEditClaimBid}
-                    onEditTaxi={handleEditClaimTaxi}
-                    onReorder={handleReorderClaim}
-                />
             )
         }
         if (item._section === 'picks') {
@@ -835,9 +757,8 @@ export default function RosterScreen() {
     }, [
         showRosterTable, avgMap, avgStatsMap, taxi, taxiSlots, ir.length, irSlots, lineup.starters.length,
         startersFilled, benchFilled, benchCapacity,
-        togglingId, taxiingId, droppingId, cancellingId, claimsDetail,
-        currentLeague?.waiver_mode, currentLeague?.status, current, push, handleOpenRosterPlayer,
-        handleCancelClaim, handleEditClaimBid, handleEditClaimTaxi, handleReorderClaim,
+        togglingId, taxiingId, droppingId,
+        currentLeague?.status, current, handleOpenRosterPlayer,
         handleToggleIR, handleToggleTaxi, handleDropPrompt,
     ])
 
