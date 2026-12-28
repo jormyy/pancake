@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { createMemoryRouter, Outlet, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { findDismissDelta, resolveHref, RouteBoundary, useLocalSearchParams, useRouter, type Router } from '@/lib/navigation'
 
@@ -71,6 +71,32 @@ describe('router hooks', () => {
 })
 
 describe('RouteBoundary', () => {
+    it('keeps a healthy shell mounted across tabs and leaves a failed tab on navigation', async () => {
+        const Shell = () => React.createElement('main', null, React.createElement(Outlet))
+        const Broken = () => { throw new Error('Could not read roster') }
+        const fallback = () => React.createElement('span', { role: 'alert' }, 'Unavailable')
+        const router = createMemoryRouter([{
+            element: React.createElement(RouteBoundary, { fallback }, React.createElement(Shell)),
+            children: [
+                { index: true, element: 'Matchup' },
+                { path: 'players', element: 'Players' },
+                { path: 'roster', element: React.createElement(Broken) },
+            ],
+        }])
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+        try {
+            await act(async () => { screen = render(React.createElement(RouterProvider, { router })) })
+            const shell = screen!.getByRole('main')
+            await act(() => router.navigate('/players'))
+            expect(screen!.getByRole('main')).toBe(shell)
+            expect(shell.textContent).toBe('Players')
+            await act(() => router.navigate('/roster'))
+            expect(screen!.getByRole('alert').textContent).toBe('Unavailable')
+            await act(() => router.navigate('/'))
+            expect(screen!.getByRole('main').textContent).toBe('Matchup')
+        } finally { consoleError.mockRestore() }
+    })
+
     it('shows the fallback for a render error and clears it on retry', async () => {
         let fail = true
         const Screen = () => {

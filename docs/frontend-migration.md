@@ -1,13 +1,4 @@
-# React Native to React DOM migration
-
-The app builds with Vite and React Router and renders DOM elements styled with CSS Modules. The migration from React Native and react-native-web is complete.
-
-| Phase | Scope |
-| --- | --- |
-| 1 | Vite, React Router, Expo removal (done) |
-| 2 | Shared `components/ui` pieces become DOM + CSS Modules; DOM test setup (done) |
-| 3 | Screens and feature components convert by feature area, with their tests (done) |
-| 4 | Remove react-native-web, react-native and safe-area-context (done) |
+# React DOM component guide
 
 ## Writing a component
 

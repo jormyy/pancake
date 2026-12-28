@@ -185,8 +185,13 @@ export type ErrorBoundaryProps = { error: Error; retry: () => Promise<void> }
 
 type RouteBoundaryProps = { fallback: (props: ErrorBoundaryProps) => ReactNode; children?: ReactNode }
 
-class RouteBoundaryInner extends Component<RouteBoundaryProps, { error: Error | null }> {
-    state = { error: null as Error | null }
+class RouteBoundaryInner extends Component<RouteBoundaryProps & { pathname: string }, { error: Error | null; pathname: string }> {
+    state = { error: null as Error | null, pathname: this.props.pathname }
+
+    // A pathname key would also discard the healthy outer shell and restart its subscriptions.
+    static getDerivedStateFromProps({ pathname }: { pathname: string }, state: { pathname: string }) {
+        return state.pathname === pathname ? null : { pathname, error: null }
+    }
 
     static getDerivedStateFromError(error: unknown) {
         return { error: error instanceof Error ? error : new Error(String(error)) }
@@ -200,10 +205,9 @@ class RouteBoundaryInner extends Component<RouteBoundaryProps, { error: Error | 
     }
 }
 
-/** Per-route error boundary that resets when the path changes, matching Expo Router's ErrorBoundary export. */
 export function RouteBoundary(props: RouteBoundaryProps) {
     const { pathname } = useLocation()
-    return <RouteBoundaryInner key={pathname} {...props} />
+    return <RouteBoundaryInner pathname={pathname} {...props} />
 }
 
 const navigationListeners = new Set<() => void>()

@@ -6,7 +6,6 @@ import { createPortal } from 'react-dom'
 import { Link, useGlobalSearchParams, usePathname, useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
 import { usePendingTradeCount } from '@/hooks/use-pending-trade-count'
-import { useBootShellHandoff } from '@/hooks/use-boot-shell-handoff'
 import { brand, breakpoints, colors, controlSize, spacing, themeVariablesCss, webBackgrounds, webOverlays } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import { ScrollArea } from '@/components/ui/ScrollArea'
@@ -518,7 +517,6 @@ export function WebAppShell({ children, chrome = true }: PropsWithChildren<{ chr
     usePancakeWebTheme()
     useDocumentTitle()
 
-    useBootShellHandoff()
     const [menuOpen, setMenuOpen] = useState(false)
 
     return (
