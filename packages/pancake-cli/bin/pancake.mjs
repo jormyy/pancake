@@ -14,7 +14,8 @@ const defaultApiUrl = 'https://ceeytbfmwsnzalxlkalc.supabase.co/functions/v1/api
 const exitCodes = { success: 0, usage: 2, missing: 4, limited: 5, network: 6, server: 7 }
 const resources = Object.keys(contract.resources)
 const views = {
-  web: 'web [resource] [filters] — public Markdown index or page',
+  web: 'web [resource|agents.md|llms.txt] [filters] — public Markdown index, page or guide',
+  'push-config': 'push-config — public web push configuration, not a subscription',
   live: 'live [--date YYYY-MM-DD] — today or yesterday in New York',
   'games-today': 'games-today — regular-season games in New York today',
   health: 'health — API release and availability',
@@ -180,9 +181,10 @@ function endpoint(value) {
     (base.protocol === 'http:' && !['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname))) throw new CliError('Use HTTPS or a loopback HTTP API URL', 2)
   return base.href.replace(/\/+$/, '')
 }
+const guides = ['agents.md', 'llms.txt']
 function viewUrl(name, target, options, environment, base) {
   if (options.fixture) throw new CliError('Fixtures support only JSON league resources', 2)
-  if (name === 'web') {
+  if (name === 'web' && !guides.includes(target)) {
     if (target && !resources.includes(target)) throw new CliError('Unknown resource', 2)
     const params = queryOptions(options, target ?? 'leagues')
     return `${base}/public/web${target ? `/${target}` : ''}${params.size ? `?${params}` : ''}`
@@ -194,12 +196,15 @@ function viewUrl(name, target, options, environment, base) {
     if (!/^\d{3,10}$/.test(target)) throw new CliError('Use headshot NBA_ID with 3 to 10 digits', 2)
     return `${base}/players/headshot/${target}`
   }
-  if (name === 'live') {
+  if (name === 'web' || name === 'live') {
+    const origin = base === defaultApiUrl ? 'https://pancakedynasty.vercel.app' : new URL(base).origin
+    const web = endpoint(options['web-url'] ?? environment.PANCAKE_WEB_URL ?? origin)
+    if (name === 'web') return `${web}/${target}`
     const date = options.date ?? new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
     if (!calendarDate(date)) throw new CliError('Invalid live date', 2)
-    const origin = base === defaultApiUrl ? 'https://pancakedynasty.vercel.app' : new URL(base).origin
-    return `${endpoint(options['web-url'] ?? environment.PANCAKE_WEB_URL ?? origin)}/api/live/${date}`
+    return `${web}/api/live/${date}`
   }
+  if (name === 'push-config') return `${base}/profile/web-push/config`
   return `${base}/${name === 'health' ? 'health' : 'games/today'}`
 }
 async function remoteRead(name, options, url, fetcher) {
@@ -219,9 +224,13 @@ async function remoteRead(name, options, url, fetcher) {
   let receivedResponse = false
   const exhausted = () => new CliError(receivedResponse ? 'Public API did not recover within the request budget' : 'Could not reach the public API', receivedResponse ? 7 : 6)
   const signal = AbortSignal.timeout(15000)
+  // Public push configuration is a read, but the profile router requires POST and a request ID.
+  const request = name === 'push-config'
+    ? { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json', 'x-request-id': globalThis.crypto.randomUUID() } }
+    : { headers: { ...(schema && extensions.length ? { 'Pancake-Extensions': extensions.join(', ') } : {}), ...(cached ? { 'If-None-Match': cached.etag } : {}) } }
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      response = await fetcher(url, { headers: { ...(schema && extensions.length ? { 'Pancake-Extensions': extensions.join(', ') } : {}), ...(cached ? { 'If-None-Match': cached.etag } : {}) }, redirect: 'error', signal })
+      response = await fetcher(url, { ...request, redirect: 'error', signal })
       receivedResponse = true
       if (![502,503,504].includes(response.status) || attempt === 2) break
       await response.body?.cancel()
@@ -262,14 +271,19 @@ async function remoteRead(name, options, url, fetcher) {
     return data
   }
   if (name === 'web') {
-    if (!response.headers.get('content-type')?.startsWith('text/markdown')) throw new CliError('Expected a Markdown page', 7)
-    return data.toString('utf8')
+    const page = data.toString('utf8')
+    const guide = guides.includes(new URL(url).pathname.split('/').at(-1))
+    if (guide ? !page.startsWith('# Pancake') : !response.headers.get('content-type')?.startsWith('text/markdown')) throw new CliError('Expected a Markdown page', 7)
+    return page
   }
   let body
   try { body = JSON.parse(data.toString('utf8')) }
   catch { throw new CliError('Public API returned invalid JSON', 7) }
   if (schema) validate(body, schema)
-  else if (name === 'health' ? body?.ok !== true : !Array.isArray(body?.games) ||
+  else if (name === 'push-config') {
+    if (body?.ok !== true || !(body.publicKey === null || typeof body.publicKey === 'string')) throw new CliError('Invalid public push configuration', 7)
+    return { ok: true, publicKey: body.publicKey }
+  } else if (name === 'health' ? body?.ok !== true : !Array.isArray(body?.games) ||
     (name === 'live' && (body.version !== 1 || body.date !== url.split('/').at(-1) || !['public', 'database'].includes(body.mode)))) {
     throw new CliError('Response schema does not match', 7)
   }
@@ -298,7 +312,7 @@ export async function run(args, io = {}) {
     else if (options.help || !name || name === 'describe') result = description(target)
     else if (name === 'explain') result = explain(target)
     else if (resources.includes(name) || Object.hasOwn(views, name)) {
-      if (options['web-url'] && name !== 'live') throw new CliError('--web-url applies only to live', 2)
+      if (options['web-url'] && name !== 'live' && !(name === 'web' && guides.includes(target))) throw new CliError('--web-url applies only to live scores and guides', 2)
       if (name === 'headshot' && (options.text || (output.isTTY && !options.json))) throw new CliError('Redirect the PNG or use --json', 2)
       const params = resources.includes(name) ? queryOptions(options, name) : null
       if (params && options.fixture) {
