@@ -41,6 +41,22 @@ test('finalized zero totals cannot hide absent starter coverage outside the plan
   assert.throws(() => checkStarterCoverage(matchup, { source: {} }, ['b']), /home finalized matchup needs starter/)
 })
 
+test('a trade cannot give the recipient a game played before the transfer, even with an inherited draft date', () => {
+  const acquired_at = '2026-03-16T12:00:00Z', trade = '2026-03-18T12:00:00Z'
+  const stat = { player_id: 'p', position: 'PG' }
+  const candidates = rosterCandidates({
+    members: ['a', 'b'],
+    roster: [{ member_id: 'b', player_id: 'p', acquired_at }],
+    transactions: [
+      { id: '1', member_id: 'a', player_id: 'p', transaction_type: 'draft_won', occurred_at: acquired_at },
+      { id: '2', member_id: 'a', player_id: 'p', transaction_type: 'trade_out', occurred_at: trade },
+      { id: '3', member_id: 'b', player_id: 'p', transaction_type: 'trade_in', occurred_at: trade },
+    ],
+    stats: [{ ...stat, points: 17, game_time: '2026-03-17T23:00:00Z' }, { ...stat, points: 23, game_time: trade }],
+  })
+  assert.deepEqual(candidates.map(row => [row.member_id, row.points]), [['a', 17], ['b', 23]])
+})
+
 test('maximum candidates retain a past bench player after a later drop and respect taxi returns', () => {
   const stat = { player_id: 'p', game_time: '2026-03-17T23:00:00Z', position: 'PG', points: 20.4 }
   const tx = (id, transaction_type, occurred_at, acquired_to_taxi = false) => ({ id, transaction_type, occurred_at, acquired_to_taxi, member_id: 'a', player_id: 'p' })

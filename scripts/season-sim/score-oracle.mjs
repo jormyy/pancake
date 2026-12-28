@@ -119,7 +119,8 @@ export function rosterCandidates({ stats, transactions, roster, members }) {
     if (!eligible.some(position => positions.has(position))) continue
     for (const member of members) {
       const key = `${member}:${stat.player_id}`, cutoff = Date.parse(stat.game_time)
-      const events = (history.get(key) ?? []).filter(row => Date.parse(row.occurred_at) <= cutoff)
+      const timeline = history.get(key) ?? []
+      const events = timeline.filter(row => Date.parse(row.occurred_at) <= cutoff)
       const ownership = events.filter(row => additions.has(row.transaction_type) || removals.has(row.transaction_type))
       let owned = false, available = false
       if (ownership.length) {
@@ -130,6 +131,7 @@ export function rosterCandidates({ stats, transactions, roster, members }) {
           else if (owned && active.has(event.transaction_type)) available = true
         }
       } else {
+        if (timeline.some(event => additions.has(event.transaction_type))) continue
         const row = current.get(key)
         if (!row || row.is_on_ir || row.is_on_taxi || row.acquired_at && Date.parse(row.acquired_at) > cutoff) continue
         owned = true
