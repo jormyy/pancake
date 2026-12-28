@@ -2,6 +2,7 @@
 import { boundary, held } from '../helpers/screen-view-boundary'
 import { homePayload, lineup } from '../helpers/home-view-fixture'
 import { act, fireEvent, render } from '@testing-library/react'
+import { Profiler } from 'react'
 import { expect, it, vi } from 'vitest'
 
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'account' } }) }))
@@ -9,22 +10,32 @@ vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
     memberships: [{ id: 'member' }], current: { id: 'member', leagues: { id: 'league' } }, currentLeague: { id: 'league' }, membershipValidated: true,
 }) }))
 
-it('selects a Home day without remeasuring the viewport or enabling stale rows before the next lineup arrives', async () => {
+// Matchup navigation must commit visible rows and controls without first building an offscreen bench.
+it.each([[390, 844, false], [1440, 900, false], [1440, 1200, true]] as const)('prioritizes visible lineups and day feedback at %i×%i', async (w, height, benchVisible) => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-10-27T14:00:00Z'))
     vi.doMock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({}) }))
     const { default: Home } = await import('@/app/(tabs)/index')
     const initial = homePayload('2026-10-27')
     initial.weekDays.push({ ...initial.weekDays[0], date: '2026-10-28', dayLabel: 'W', dateNum: 28, isToday: false })
-    initial.myLineup = lineup('Derrick White')
+    const guard = lineup('Jrue Holiday').bench[0]
+    const starters = ['PG', 'SG', 'G', 'SF', 'PF', 'F', 'C', 'UTIL', 'UTIL', 'UTIL'].map((slotType, i) => ({ slotType, player: i ? null : guard }))
+    initial.myLineup = { ...lineup('Derrick White'), starters }
     const next = held<typeof initial>()
     boundary.read.mockResolvedValueOnce(initial).mockReturnValue(next.promise)
-    const viewport = Object.assign(new EventTarget(), { height: 844, scale: 1 })
-    const width = vi.fn(() => 390)
+    const viewport = Object.assign(new EventTarget(), { height, scale: 1 })
+    const width = vi.fn(() => w)
     vi.stubGlobal('visualViewport', Object.defineProperty(viewport, 'width', { get: width }))
-    const screen = render(<Home />)
+    const commits: boolean[] = []
+    const observe = () => {
+        if (document.querySelector('[data-testid="matchup-daily-total"]')) commits.push(Boolean(document.querySelector('[aria-label="Bench"]')))
+    }
+    const screen = render(<Profiler id="Matchup" onRender={observe}><Home /></Profiler>)
     try {
         const wednesday = await screen.findByRole('button', { name: /Wednesday, October 28/ })
+        await screen.findByLabelText('Open Derrick White player profile')
+        expect(commits[0]).toBe(benchVisible)
+        expect(screen.getByLabelText('Open Jrue Holiday player profile')).toBeTruthy()
         expect(width).toHaveBeenCalled()
         width.mockClear()
         fireEvent.click(wednesday)

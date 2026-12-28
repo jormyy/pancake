@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { useFittedText } from '@/components/ui/useFittedText'
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
-it('shrinks long names to the available web width and restores the font on disposal', async () => {
+it('fits a desktop name on the first layout notification without forcing layout during navigation', async () => {
     let width = 50
     let resized = () => {}
     const disconnect = vi.fn()
@@ -15,12 +15,13 @@ it('shrinks long names to the available web width and restores the font on dispo
         disconnect = disconnect
     })
     vi.spyOn(window, 'getComputedStyle').mockReturnValue({ fontSize: '20px' } as CSSStyleDeclaration)
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
+    const measure = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
     vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(100)
     function Name() { return React.createElement('span', { ref: useFittedText('Antetokounmpo') }, 'Antetokounmpo') }
-    let screen!: ReturnType<typeof render>
-    await act(async () => { screen = render(React.createElement(Name)) })
+    const screen = render(React.createElement(Name))
+    expect(measure).not.toHaveBeenCalled()
     const node = screen.getByText('Antetokounmpo')
+    resized()
     expect(node.style.fontSize).toBe('10px')
     width = 25
     resized()

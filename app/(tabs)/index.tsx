@@ -88,13 +88,12 @@ export default function HomeScreen() {
     )
 
     const statColumns = useMemo(() => lineupStatColumns(scoringSettings), [scoringSettings])
-    const statLineupMin = statLineupWidth(statColumns)
-    const showStatColumns = !narrow && usableWidth >= statLineupMin
-    const lineupWidth = showStatColumns ? layout.statLineupMaxWidth : layout.lineupMaxWidth
-    // Lower bound for the shell, team arrows, day buttons, score, starter band and daily total padding.
-    const aboveReserves = layout.shell.topbarHeight + layout.shell.bottomBarHeight + 2 * controlSize.minTouch
-        + typeScale.score.lineHeight + componentTokens.sectionBand.minHeight + 2 * spacing.lg
-        + (myLineup?.starters.length ?? 0) * componentTokens.matchupRow.rowHeight
+    const showStatColumns = !narrow && usableWidth >= statLineupWidth(statColumns)
+    // Count only guaranteed height: phone bars or desktop row padding, week, arrows, score, forecast, days, starters and total.
+    const { rowHeight, paddingVertical } = componentTokens.matchupRow
+    const aboveReserves = (narrow ? layout.shell.topbarHeight + layout.shell.bottomBarHeight : 0)
+        + typeScale.micro.lineHeight + typeScale.small.lineHeight + 2 * (controlSize.minTouch + typeScale.score.lineHeight + spacing.lg)
+        + componentTokens.sectionBand.minHeight + (myLineup?.starters.length ?? 0) * (rowHeight + (narrow || dense ? 0 : 2 * paddingVertical))
 
     const [detailsRow, setDetailsRow] = useState<DetailsRow | null>(null)
     const [previewPlayer, setPreviewPlayer] = useState<LineupPlayer | null>(null)
@@ -119,7 +118,7 @@ export default function HomeScreen() {
             <DeferredContent key={JSON.stringify([user.id, league?.id, current?.id])} ready={homeSurface !== 'loading'} busy={matchupRefreshing || lineupLoading}>
             {matchup ? (
                 <div className={styles.playSurface} style={{ paddingLeft: padX, paddingRight: padX }}>
-                    <div className={styles.mainColumn} style={{ maxWidth: lineupWidth }}>
+                    <div className={styles.mainColumn} style={{ maxWidth: showStatColumns ? layout.statLineupMaxWidth : layout.lineupMaxWidth }}>
 
                     <ScoreCard matchup={matchup} compact={compact}
                         onPreviousMatchup={() => openMatchup(adjacentMatchupId(leagueMatchups, matchup.id, -1))}
@@ -130,7 +129,7 @@ export default function HomeScreen() {
                     {weekDays.length > 0 && <DaySelector timezone={league?.timezone} days={weekDays} selectedDate={selectedDate} onSelect={setSelectedDate} compact={compact} />}
                     <LineupForDay key={gameScope} failed={lineupError} gamesReady={gamesReady}>
                         {myLineup && oppLineup && <MatchupLineupView
-                            reservesBelowFold={narrow && !pageScroll.restoring && weekDays.length > 0 && height <= aboveReserves}
+                            reservesBelowFold={!pageScroll.restoring && weekDays.length > 0 && height <= aboveReserves}
                             myLineup={myLineup} oppLineup={oppLineup} playingTeams={todayPlayingTeams}
                             liveStats={liveStats} liveTeams={liveTeams} onCourt={liveSnapshot.onCourt}
                             scoringSettings={scoringSettings} teamMatchups={teamMatchups} timezone={timezone}
