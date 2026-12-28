@@ -34,19 +34,19 @@ import * as NotFound from '@/app/+not-found'
 
 type RouteModule = { default?: ComponentType; ErrorBoundary?: ComponentType<ErrorBoundaryProps> }
 
-function element({ default: Screen = Outlet, ErrorBoundary }: RouteModule) {
+function element({ default: Screen = Outlet, ErrorBoundary }: RouteModule, layout = false) {
     if (!ErrorBoundary) return <Screen />
-    return <RouteBoundary fallback={props => <ErrorBoundary {...props} />}><Screen /></RouteBoundary>
+    return <RouteBoundary layout={layout} fallback={props => <ErrorBoundary {...props} />}><Screen /></RouteBoundary>
 }
 
 const page = (path: string, module: RouteModule): RouteObject => ({ path, element: element(module) })
 
 /** Mirrors the former Expo Router file tree; route groups do not appear in URLs. */
 export const routes: RouteObject[] = [{
-    element: element(RootLayout),
+    element: element(RootLayout, true),
     children: [
         {
-            element: element(TabsLayout),
+            element: element(TabsLayout, true),
             children: [
                 { index: true, element: element(Home) },
                 page('players', Players),

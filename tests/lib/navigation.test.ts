@@ -76,7 +76,7 @@ describe('RouteBoundary', () => {
         const Broken = () => { throw new Error('Could not read roster') }
         const fallback = () => React.createElement('span', { role: 'alert' }, 'Unavailable')
         const router = createMemoryRouter([{
-            element: React.createElement(RouteBoundary, { fallback }, React.createElement(Shell)),
+            element: React.createElement(RouteBoundary, { fallback, layout: true }, React.createElement(Shell)),
             children: [
                 { index: true, element: 'Matchup' },
                 { path: 'players', element: 'Players' },

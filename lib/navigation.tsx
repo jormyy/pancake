@@ -183,7 +183,7 @@ export function Link({ href, replace, dismissTo, asChild, onClick, style, childr
 
 export type ErrorBoundaryProps = { error: Error; retry: () => Promise<void> }
 
-type RouteBoundaryProps = { fallback: (props: ErrorBoundaryProps) => ReactNode; children?: ReactNode }
+type RouteBoundaryProps = { layout?: boolean; fallback: (props: ErrorBoundaryProps) => ReactNode; children?: ReactNode }
 
 class RouteBoundaryInner extends Component<RouteBoundaryProps & { pathname: string }, { error: Error | null; pathname: string }> {
     state = { error: null as Error | null, pathname: this.props.pathname }
@@ -207,7 +207,7 @@ class RouteBoundaryInner extends Component<RouteBoundaryProps & { pathname: stri
 
 export function RouteBoundary(props: RouteBoundaryProps) {
     const { pathname } = useLocation()
-    return <RouteBoundaryInner pathname={pathname} {...props} />
+    return <RouteBoundaryInner key={props.layout ? undefined : pathname} pathname={pathname} {...props} />
 }
 
 const navigationListeners = new Set<() => void>()
