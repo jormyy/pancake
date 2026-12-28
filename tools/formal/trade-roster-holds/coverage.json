@@ -61,8 +61,8 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20270115070000_trade_attention_notifs_and_league_id.sql",
-    "sha256": "9c379dcc035af6ba155672307828ef784c2abcc5a4403fd43527a95d0c1ef290"
+    "through": "20270115080000_trade_settlement_ownership.sql",
+    "sha256": "c9f93ab5b427bc12899db869d5098febce622d7155228ece3513b38da52255fc"
   },
-  "filesSha256": "aa5527951b6a2b71c7cfbaff2f4aafd11422074cc31341d0b59a87a09fb79e17"
+  "filesSha256": "b7c439c894ef0219a3160d5a486736e58a6241c83f51b48ccb13cb0e04cd22e2"
 }

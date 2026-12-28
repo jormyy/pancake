@@ -241,8 +241,9 @@ BEGIN
       UPDATE roster_players
          SET member_id = v_to_member,
              acquired_via = 'trade',
+             acquired_at = now(),
              is_on_taxi = v_item.to_taxi OR (v_league.allow_inactive_trades AND is_on_taxi),
-             is_on_ir = CASE WHEN v_league.allow_inactive_trades THEN v_item.to_ir ELSE is_on_ir END
+             is_on_ir = v_item.to_ir
        WHERE league_id = v_trade.league_id
          AND league_season_id = v_trade.league_season_id
          AND member_id = v_from_member

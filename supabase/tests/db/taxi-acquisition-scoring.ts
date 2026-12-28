@@ -48,10 +48,20 @@ try{
     PERFORM public.set_trade_taxi_destinations_atomic(t,pg_temp.taxi_id('life-b'),ARRAY[pg_temp.taxi_id('life-trade-in')],pg_temp.taxi_id('user-b'));
     PERFORM public.accept_trade_atomic(t,pg_temp.taxi_id('life-b'));
     PERFORM public.complete_accepted_trade_atomic(t);
+
+    UPDATE roster_players SET acquired_at=now()-interval '7 days' WHERE league_id=pg_temp.taxi_id('late-league');
+    INSERT INTO roster_transactions(league_id,league_season_id,member_id,player_id,transaction_type,occurred_at)
+      SELECT league_id,league_season_id,member_id,player_id,'draft_won',acquired_at FROM roster_players
+      WHERE league_id=pg_temp.taxi_id('late-league');
+    t:=public.propose_trade_atomic(pg_temp.taxi_id('late-league'),pg_temp.taxi_id('late-season'),pg_temp.taxi_id('late-a'),
+      pg_temp.taxi_id('late-b'),ARRAY[pg_temp.taxi_id('late-offer')],ARRAY[pg_temp.taxi_id('late-return')],'{}','{}');
+    PERFORM public.accept_trade_atomic(t,pg_temp.taxi_id('late-b'));
+    UPDATE trades SET veto_window_expires_at=now()-interval '1 minute' WHERE id=t;
+    PERFORM public.complete_accepted_trade_atomic(t);
   END $$`)
   for(const leagueId of leagueIds){await sql(`DELETE FROM lineup_slot_templates WHERE league_id=${literal(leagueId)}; INSERT INTO lineup_slot_templates(league_id,slot_type,slot_count) VALUES(${literal(leagueId)},'PG',1)`)}
   const gameId=crypto.randomUUID();gameIds.push(gameId)
-  const day=new Date(Date.now()+86400000).toLocaleDateString('en-CA',{timeZone:'America/New_York'})
+  const day=await sql("SELECT ((now() AT TIME ZONE 'America/New_York')::date + 1)::text")
   const year=Number(await sql('SELECT public.current_season_year_et(now())'))
   await sql(`INSERT INTO nba_games(id,nba_game_id,season_year,week_number,game_date,game_time,home_team,away_team,status)
     VALUES(${literal(gameId)},${literal('002-taxi-max-'+gameId)},${year},1,${literal(day)},${literal(day+'T23:00:00Z')},'XTM','XTA','Final')`)
@@ -66,7 +76,7 @@ try{
     const safe=history.map((row:any)=>({player_id:row.player_id,type:row.transaction_type,at:row.occurred_at,...('acquired_to_taxi' in row?{acquired_to_taxi:row.acquired_to_taxi}:{})}))
     results.push({scenario:`${world}-${side}`,actual:scores.get(member)!,expected,history:safe})
   }
-  console.log(JSON.stringify({actualAcquisitionScores:results,clock:'Synthetic game/stat cutoff tomorrow; acquisition SQL is actual now. Auction timer alone is explicitly expired as fixture setup.',sourceScorer:true}))
+  console.log(JSON.stringify({actualAcquisitionScores:results,clock:'Synthetic game/stat cutoff tomorrow; acquisition SQL is actual now. The fixture expires the auction timer and trade review window.',sourceScorer:true}))
   const mismatch=results.filter(row=>row.actual!==row.expected)
   assert.deepEqual(mismatch,[],'Taxi acquisitions cannot earn maximum-possible points before activation')
   {
@@ -76,9 +86,10 @@ try{
       if(await sql(`SELECT NOT EXISTS(SELECT 1 FROM season_weeks WHERE season_year=${candidate}) AND NOT EXISTS(SELECT 1 FROM league_seasons WHERE season_year=${candidate}) AND NOT EXISTS(SELECT 1 FROM nba_games WHERE season_year=${candidate})`) ==='t'){calendarYear=candidate;break}
     }
     assert.ok(calendarYear)
+    // Keep yesterday's and tomorrow's games in one scoring week on opposite sides of the trade.
     for(let i=0;i<2;i++){
       const id=crypto.randomUUID();weekIds.push(id)
-      await q(supabase.from('season_weeks').insert({id,season_year:calendarYear,week_number:i+1,week_start:shift(i*7-1),week_end:shift(i*7+5)}))
+      await q(supabase.from('season_weeks').insert({id,season_year:calendarYear,week_number:i+1,week_start:shift(i*7-2),week_end:shift(i*7+4)}))
     }
     await q(supabase.from('league_seasons').update({season_year:calendarYear}).in('id',seasonIds))
     await q(supabase.from('nba_games').update({season_year:calendarYear,stats_synced_at:new Date().toISOString()}).eq('id',gameId))
@@ -124,6 +135,31 @@ try{
     const history=await q(supabase.from('roster_transactions').select('acquired_to_taxi').eq('member_id',ids['life-a']).eq('transaction_type','trade_in').single())
     assert.equal(history.acquired_to_taxi,true)
     console.log(JSON.stringify({actualActivationMax:100,acquisitionFlagPreserved:true}))
+
+    const previousGame = crypto.randomUUID(), matchup = crypto.randomUUID(), player = ids['late-offer']
+    gameIds.push(previousGame)
+    await q(supabase.from('leagues').update({ scoring_settings: { points: 1 }, status: 'active' }).eq('id', ids['late-league']))
+    await q(supabase.from('nba_games').insert({ id: previousGame, nba_game_id: `002-transfer-${previousGame}`,
+      season_year: calendarYear, week_number: 1, game_date: shift(-2), game_time: `${shift(-2)}T23:00:00Z`,
+      home_team: 'XTM', away_team: 'XTB', status: 'Final', stats_synced_at: new Date().toISOString() }))
+    await q(supabase.from('player_game_stats').insert([
+      { game_id: previousGame, player_id: player, season_year: calendarYear, week_number: 1, game_date: shift(-2), points: 17, did_not_play: false },
+      { game_id: gameId, player_id: player, season_year: calendarYear, week_number: 1, game_date: day, points: 23, did_not_play: false },
+    ]))
+    await q(supabase.from('matchups').insert({ id: matchup, league_id: ids['late-league'], league_season_id: ids['late-season'],
+      week_number: 1, home_member_id: ids['late-a'], away_member_id: ids['late-b'], matchup_type: 'regular_season' }))
+    const checkTransfer = async (before: number) => {
+      await syncScores(ids['late-league'], reference)
+      const saved = await q(supabase.from('matchups').select('is_finalized,home_max_possible_points,away_max_possible_points').eq('id', matchup).single())
+      console.log(JSON.stringify({ activeTransfer: saved, expectedMaxima: [before, 23] }))
+      assert.deepEqual(saved, { is_finalized: true, home_max_possible_points: before, away_max_possible_points: 23 })
+      const standings = await q(supabase.from('standings').select('member_id,max_possible_points').eq('league_season_id', ids['late-season']).eq('week_number', 1))
+      assert.deepEqual(Object.fromEntries(standings.map((row: { member_id: string; max_possible_points: number }) => [row.member_id, row.max_possible_points])),
+        { [ids['late-a']]: before, [ids['late-b']]: 23 })
+    }
+    await checkTransfer(17)
+    await q(supabase.from('player_game_stats').update({ points: 19 }).eq('game_id', previousGame).eq('player_id', player))
+    await checkTransfer(19)
   }
 }finally{
   if(!committed){try{await sql('ROLLBACK')}catch{}}
