@@ -10,7 +10,7 @@ import { decodeSavedLiveView, homeVersionAffects, homeForecastOnly, mergeHomeFor
 export type ScreenName = 'home' | 'roster' | 'players' | 'player' | 'trades' | 'trade-block' | 'trade-details' | 'trade-analysis' | 'league' | 'league-schedule' | 'standings' | 'activity' | 'picks' | 'settings' | 'lineup' | 'claim-editor' | 'draft-rooms' | 'draft-room' | 'profile'
 export type ScreenScope = { accountId: string; leagueId?: string | null; memberId?: string | null; seasonId?: string | null; screen: ScreenName; params?: Record<string, unknown> }
 export type ViewContext = { league?: { timezone?: string | null }; pendingIncomingCount?: number; leagueId: string; memberId: string; seasonId: string | null; seasonYear: number; weekNumber: number | null; today: string; version: number | string | null; stale: boolean }
-export type ScreenEnvelope<T> = { schema: 1; scope: ScreenScope; lookupScope?: ScreenScope; version: string; savedAt: number; value: T; dirty: boolean }
+export type ScreenEnvelope<T> = { schema: 1 | 2; scope: ScreenScope; lookupScope?: ScreenScope; version: string; savedAt: number; value: T; dirty: boolean }
 const prefix = 'pancake:screen-view:v1:'
 const contextPrefix = 'pancake:screen-context:v1:'
 const maxBytes = 4 * 1024 * 1024
@@ -178,7 +178,12 @@ export function screenCacheKey(scope: ScreenScope): string {
 }
 
 function storage(): Storage | null {
-    try { return typeof window === 'undefined' ? null : window.localStorage } catch { return null }
+    try {
+        const local = typeof window === 'undefined' ? null : window.localStorage
+        // Memory hits skip storage entirely. Recheck completeness before any operation can skip on-disk siblings.
+        if (fullyRestored && (local !== restoredStorage || local?.length !== restoredStorageLength)) fullyRestored = false
+        return local
+    } catch { return null }
 }
 
 function savedKeys(): string[] {
@@ -188,6 +193,9 @@ function savedKeys(): string[] {
 }
 
 function setEntry(lookup: string, scopeKey: string, entry: ScreenEnvelope<unknown>, serializedLength: number, serialized?: string): void {
+    // An explicit season can reuse a v1 resolved key. Its former lookup must not later evict the new save.
+    const displaced = lookupByScopeKey.get(scopeKey)
+    if (displaced && displaced !== lookup) deleteEntry(displaced)
     const prevBytes = entryBytes.get(lookup)
     if (prevBytes !== undefined) totalBytes -= prevBytes
     const prevScopeKey = scopeKeyByLookup.get(lookup)
@@ -213,45 +221,43 @@ function deleteEntry(lookup: string): void {
     serializedEntries.delete(lookup)
     const prevScopeKey = scopeKeyByLookup.get(lookup)
     if (prevScopeKey) {
-        scopeKeyByLookup.delete(prevScopeKey)
+        scopeKeyByLookup.delete(lookup)
         if (lookupByScopeKey.get(prevScopeKey) === lookup) lookupByScopeKey.delete(prevScopeKey)
     }
     entries.delete(lookup)
 }
 
 function restoreSingleKey(local: Storage, key: string): void {
-    const existingLookup = lookupByScopeKey.get(key)
-    if (existingLookup !== undefined) {
-        const existing = entries.get(existingLookup)
-        if (existing && !(existing.scope.screen === 'home' && existing.version === '0' && existing.dirty)) return
-    }
+    if (lookupByScopeKey.has(key)) return
     try {
         const raw = local.getItem(key)
         if (!raw) return
         const entry = JSON.parse(raw) as ScreenEnvelope<unknown>
-        const valid = entry.schema === 1 && entry.scope?.accountId && /^\d+$/.test(entry.version) && Number.isFinite(entry.savedAt)
-        const currentKey = valid ? screenCacheKey(entry.scope) : ''
-        const legacyHome = valid && entry.scope.screen === 'home' && key === rawScopeKey(entry.scope, false)
-        if (valid && (currentKey === key || legacyHome)) {
-            if (legacyHome) {
-                entry.version = '0'
-                entry.dirty = true
-            }
-            const lookup = screenCacheKey(entry.lookupScope ?? entry.scope)
-            const existing = entries.get(lookup)
-            if (!existing || existing.savedAt < entry.savedAt) {
-                setEntry(lookup, currentKey, entry, byteLength(raw), legacyHome ? undefined : raw)
-            }
+        if (!entry.scope?.accountId || !/^\d+$/.test(entry.version) || !Number.isFinite(entry.savedAt)) { local.removeItem(key); return }
+        const lookup = screenCacheKey(entry.lookupScope ? { ...entry.scope, seasonId: entry.lookupScope.seasonId } : entry.scope)
+        const legacy = entry.schema === 1 && (key === screenCacheKey(entry.scope)
+            || entry.scope.screen === 'home' && key === rawScopeKey(entry.scope, false))
+        if (!legacy && (entry.schema !== 2 || key !== lookup)) { local.removeItem(key); return }
+        // Any v1 envelope could inherit a season refresh counter, even from a different screen.
+        if (legacy) {
+            entry.version = '0'
+            entry.dirty = true
         }
-        else local.removeItem(key)
+        const existing = entries.get(lookup)
+        if (!existing || existing.savedAt < entry.savedAt) {
+            setEntry(lookup, key, entry, byteLength(raw), legacy ? undefined : raw)
+        }
     } catch { try { local.removeItem(key) } catch {} }
+}
+
+function restoreLookup(local: Storage, scope: ScreenScope, key: string): void {
+    restoreSingleKey(local, key)
+    if (!entries.has(key) && scope.screen === 'home') restoreSingleKey(local, rawScopeKey(scope, false))
 }
 
 function restore(): void {
     const local = storage()
-    if (!local) return
-    const len = local.length
-    if (fullyRestored && local === restoredStorage && len === restoredStorageLength) return
+    if (!local || fullyRestored) return
     for (const key of savedKeys()) restoreSingleKey(local, key)
     restoredStorage = local
     restoredStorageLength = local.length
@@ -260,26 +266,16 @@ function restore(): void {
 
 export function cachedScreenView<T>(scope: ScreenScope): ScreenEnvelope<T> | undefined {
     const key = screenCacheKey(scope)
-    const local = storage()
-    if (!local) return entries.get(key) as ScreenEnvelope<T> | undefined
-    const len = local.length
-    if (local !== restoredStorage || len !== restoredStorageLength) {
-        fullyRestored = false
-    }
     const hit = entries.get(key)
-    if (hit && (fullyRestored || (local === restoredStorage && len === restoredStorageLength))) {
-        return hit as ScreenEnvelope<T>
-    }
-    if (local.getItem(key) !== null) {
-        restoreSingleKey(local, key)
-    }
-    if (scope.screen === 'home') {
-        const legacyKey = rawScopeKey(scope, false)
-        if (legacyKey !== key && local.getItem(legacyKey) !== null) restoreSingleKey(local, legacyKey)
-    }
+    if (hit) return hit as ScreenEnvelope<T>
+    const local = storage()
+    if (!local) return undefined
+    restoreLookup(local, scope, key)
     const direct = entries.get(key)
     if (direct) return direct as ScreenEnvelope<T>
     if (!fullyRestored) {
+        // Old saves used the resolved season, which may not be known until the first response.
+        const len = local.length
         const screenToken = `"screen":${JSON.stringify(scope.screen)}`
         const accountToken = `"accountId":${JSON.stringify(scope.accountId)}`
         for (let i = 0; i < len; i++) {
@@ -345,11 +341,11 @@ function extractVersion(raw: string): string | undefined {
 }
 
 function rawIsClean(raw: string): boolean {
-    if (raw.endsWith(',"dirty":false}')) return true
-    if (raw.endsWith(',"dirty":true}')) return false
+    if (raw.startsWith('{"schema":2,') && raw.endsWith(',"dirty":false}')) return true
+    if (raw.startsWith('{"schema":1,') || raw.endsWith(',"dirty":true}')) return false
     try {
         const parsed = JSON.parse(raw) as ScreenEnvelope<unknown>
-        return parsed.schema === 1 && parsed.dirty === false
+        return parsed.schema === 2 && parsed.dirty === false
     } catch { return false }
 }
 
@@ -371,13 +367,13 @@ function invalidateOlderLeagueEntries(leagueId: string, version: string, exceptK
         if (!key || !key.startsWith(prefix) || key === exceptKey || lookupByScopeKey.has(key) || !key.includes(leagueToken)) continue
         try {
             const raw = local.getItem(key)
-            if (!raw || raw.endsWith(',"dirty":true}')) continue
+            if (!raw || !rawIsClean(raw)) continue
             const stored = extractVersion(raw)
             if (!stored || compareLeagueVersions(stored, version) >= 0) continue
             if (raw.endsWith(',"dirty":false}')) local.setItem(key, raw.slice(0, -6) + 'true}')
             else {
                 const parsed = JSON.parse(raw) as ScreenEnvelope<unknown>
-                if (parsed && parsed.schema === 1 && !parsed.dirty) { parsed.dirty = true; local.setItem(key, JSON.stringify(parsed)) }
+                if (parsed && parsed.schema === 2 && !parsed.dirty) { parsed.dirty = true; local.setItem(key, JSON.stringify(parsed)) }
             }
         } catch { continue }
         forecastReads.delete(key); scoreReads.delete(key)
@@ -414,13 +410,7 @@ function minimumCleanVersion(leagueId: string): string | undefined {
 export function saveScreenView<T>(scope: ScreenScope, value: T, version: string, replace = false): void {
     const local = storage()
     const key = screenCacheKey(scope)
-    if (!entries.has(key) && local) {
-        if (local.getItem(key) !== null) restoreSingleKey(local, key)
-        else if (scope.screen === 'home') {
-            const legacyKey = rawScopeKey(scope, false)
-            if (legacyKey !== key && local.getItem(legacyKey) !== null) restoreSingleKey(local, legacyKey)
-        }
-    }
+    if (!entries.has(key) && local) restoreLookup(local, scope, key)
     const previous = entries.get(key)
     forecastReads.delete(key); scoreReads.delete(key)
     const partial = !replace && scope.screen === 'players' && typeof scope.params?.limit === 'number' && !scope.params.offset && previous
@@ -430,7 +420,7 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
     if (context?.leagueId && context.league) rememberLeagueTimezone(context.leagueId, context.league.timezone)
     const resolvedScope = context?.seasonId ? { ...scope, seasonId: context.seasonId } : scope
     const savedAt = Date.now()
-    const entry: ScreenEnvelope<T> = { schema: 1, scope: resolvedScope, lookupScope: scope, value, version, savedAt, dirty: Boolean(partial || !replace && scope.screen === 'players' && previous?.dirty) }
+    const entry: ScreenEnvelope<T> = { schema: 2, scope: resolvedScope, lookupScope: scope, value, version, savedAt, dirty: Boolean(partial || !replace && scope.screen === 'players' && previous?.dirty) }
     const serialized = JSON.stringify(entry)
     const serializedBytes = byteLength(serialized)
     if (serializedBytes > maxBytes) return
@@ -440,16 +430,16 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
         latestContextByScope.set(ctxKey, ctxRecord)
         try { local?.setItem(ctxKey, JSON.stringify(ctxRecord)) } catch {}
     }
-    const currentKey = screenCacheKey(resolvedScope)
-    const previousScopeKey = previous ? (scopeKeyByLookup.get(key) ?? screenCacheKey(previous.scope)) : undefined
-    if (previousScopeKey && previousScopeKey !== currentKey) { try { local?.removeItem(previousScopeKey) } catch {} }
-    setEntry(key, currentKey, entry, serializedBytes, serialized)
+    // Persist under the request key so restoring a season-resolved view needs only one lookup.
+    const previousScopeKey = scopeKeyByLookup.get(key)
+    if (previousScopeKey && previousScopeKey !== key) { try { local?.removeItem(previousScopeKey) } catch {} }
+    setEntry(key, key, entry, serializedBytes, serialized)
     try {
-        local?.setItem(currentKey, serialized)
+        local?.setItem(key, serialized)
         if (local && scope.screen === 'home') for (const item of [scope, resolvedScope, previous?.scope]) {
             if (!item) continue
             const legacyKey = rawScopeKey(item, false)
-            if (legacyKey !== currentKey) local.removeItem(legacyKey)
+            if (legacyKey !== key) local.removeItem(legacyKey)
         }
     } catch {}
     if (fullyRestored || !local) {
@@ -494,7 +484,7 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
             }
         }
     }
-    if (local) { restoredStorage = local; restoredStorageLength = local.length }
+    if (fullyRestored && local) restoredStorageLength = local.length
     publish(key)
     for (const listener of contextListeners) listener()
 }
@@ -665,7 +655,7 @@ export function invalidateScreenViews(leagueId?: string, matches?: (entry: Scree
                     local.setItem(k, raw.slice(0, -6) + 'true}')
                 } else if (!raw.endsWith(',"dirty":true}')) {
                     const parsed = JSON.parse(raw) as ScreenEnvelope<unknown>
-                    if (parsed && parsed.schema === 1 && !parsed.dirty) {
+                    if (parsed && (parsed.schema === 1 || parsed.schema === 2) && !parsed.dirty) {
                         parsed.dirty = true
                         local.setItem(k, JSON.stringify(parsed))
                     }
@@ -807,13 +797,14 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
         const auth = await readAccessToken()
         if (!current() || !auth || auth.userId !== scope.accountId) throw new Error('Your account changed. Please retry.')
         let value!: T
-        let revision: number
         let version: string
-        do {
+        let scheduleRetries = 0
+        for (;;) {
             const partialBase = !options.force && (forecastReads.has(key) || scoreReads.has(key)) ? cachedScreenView<T>(scope)?.value : undefined
             let partialSection = partialBase !== undefined ? forecastReads.has(key) ? 'forecast' : 'scores' : undefined
-            revision = revisions.get(key) ?? 0
-            version = scope.leagueId ? leagueVersionSnapshot(scope.leagueId).version : '0'
+            const revision = revisions.get(key) ?? 0
+            const startVersion = scope.leagueId ? leagueVersionSnapshot(scope.leagueId).version : '0'
+            version = startVersion
             const paginated = scope.screen === 'players' && typeof scope.params?.limit === 'number' && !scope.params.offset
             let offset = 0
             let combined: PlayerPages | undefined
@@ -839,16 +830,26 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
                 value = combined as T
                 if (!page.hasMore || page.players.length === 0) break
             } while (!paginated || offset < playerPageOffset(cachedScreenView<PlayerPages>(scope)?.value ?? combined!))
+            // Only Home and Schedule replace view_context's season refresh counter with a league version.
+            const published = (value as { context?: { version?: unknown } } | null)?.context?.version
             if (scope.screen === 'league-schedule') {
-                const published = (value as { context?: { version?: unknown } }).context?.version
                 if (typeof published !== 'string' || !/^\d+$/.test(published)) throw new Error('Could not read the schedule version.')
                 version = published
+            } else if (scope.screen === 'home' && typeof published === 'string' && /^\d+$/.test(published)
+                && compareLeagueVersions(published, version) > 0) version = published
+
+            const stale = scope.leagueId && screenAffected(scope, leagueVersionSnapshot(scope.leagueId), version, value)
+            if (!stale && revision === (revisions.get(key) ?? 0)) break
+            if (scope.screen === 'league-schedule') {
+                // Two lower HTTP observations can confirm a cursor reset. Never cache a known stale reply as current.
+                if (++scheduleRetries > 2) throw new Error('The schedule changed while loading. Please retry.')
+                if (stale && compareLeagueVersions(version, startVersion) < 0) {
+                    await checkVersion(scope, true)
+                    if (!current()) throw new Error('Your account or league changed. Please retry.')
+                }
             }
-            const raw = (value as { context?: { version?: unknown } } | null)?.context?.version
-            const published = typeof raw === 'number' && Number.isSafeInteger(raw) ? String(raw) : raw
-            try { if (typeof published === 'string' && /^\d+$/.test(published) && compareLeagueVersions(published, version) > 0) version = published } catch {}
-        } while (revision !== (revisions.get(key) ?? 0) || Boolean(scope.leagueId && screenAffected(scope, leagueVersionSnapshot(scope.leagueId), version, value)))
-        if (scope.leagueId) {
+        }
+        if (scope.leagueId && (scope.screen === 'home' || scope.screen === 'league-schedule')) {
             seedLeagueVersion(scope.leagueId, version)
             invalidateOlderLeagueEntries(scope.leagueId, version, key)
         }

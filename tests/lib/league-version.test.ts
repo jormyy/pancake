@@ -98,6 +98,71 @@ it('starts an empty screen cache at the connected baseline without a version req
     stop()
 })
 
+it.each([false, true])('opens Schedule at 7 after Standings 900 and applies score hint 8 (connected baseline: %s)', async baseline => {
+    const cache = await import('@/lib/cache/screen-cache')
+    const selected = { accountId: 'account', leagueId: 'league', memberId: 'member' }
+    const standings = { ...selected, screen: 'league' as const, params: { tab: 'results', limit: 20 } }
+    const schedule = { ...selected, screen: 'league-schedule' as const }
+    const receive = stream.leagueChangeReceiver('league', value => stream.notifyLeagueChange('league', value))
+    const score = (version: string) => receive({ league_id: 'league', topic: 'version', details: [{ ...change(version), topic: 'score', scope: { topics: ['score'] } }] })
+    stream.setLeagueChangesConnected('league', true)
+    if (baseline) score('7')
+    const stop = cache.subscribeScreenView(standings, () => {})
+    const results = { context: { version: 900, seasonId: 'season' }, standings: [{ wins: 4 }] }
+    const weeks = (version: string) => ({ context: { version, seasonId: 'season' }, schedule: [{ weekNumber: 1, myPoints: Number(version) }] })
+    let published = '7'
+    let reads = 0
+    const request = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.endsWith('/rpc/view_league')) return Response.json(results)
+        if (url.endsWith('/rpc/view_league_schedule') && ++reads <= 2) return Response.json(weeks(published))
+        throw new Error(`Unexpected request ${url}`)
+    })
+    vi.stubGlobal('fetch', request)
+    try {
+        expect(await cache.readScreenView(standings)).toEqual(results)
+        expect(await cache.readScreenView(schedule)).toEqual(weeks('7'))
+        expect(reads).toBe(1)
+        expect(cache.cachedScreenView(standings)?.version).toBe(baseline ? '7' : '0')
+        expect(versions.leagueVersionSnapshot('league').version).toBe('7')
+        expect(cache.cachedScreenView(schedule)).toMatchObject({ version: '7', dirty: false })
+        published = '8'
+        score(published)
+        expect(versions.leagueVersionSnapshot('league').version).toBe('8')
+        expect(cache.cachedScreenView(schedule)?.dirty).toBe(true)
+        expect(cache.cachedScreenView(standings)?.dirty).toBe(true)
+        expect(await cache.readScreenView(schedule)).toEqual(weeks('8'))
+        expect(cache.cachedScreenView(schedule)).toMatchObject({ version: '8', dirty: false })
+        expect(request).toHaveBeenCalledTimes(3)
+    } finally { stop() }
+})
+
+it.each(['7', '8'])('checks a leading Schedule cursor and bounds stale reads when the server confirms %s', async confirmed => {
+    const cache = await import('@/lib/cache/screen-cache')
+    const schedule = { accountId: 'account', leagueId: 'league', screen: 'league-schedule' as const }
+    const value = { context: { version: '7' }, schedule: [{ weekNumber: 1 }] }
+    versions.seedLeagueVersion('league', '8')
+    let reads = 0
+    let checks = 0
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.endsWith('/rpc/view_league_schedule') && ++reads <= 3) return Response.json(value)
+        if (url.includes('/version?league=league&since=8') && ++checks <= 2) return Response.json({ version: confirmed, changes: [] })
+        throw new Error(`Unexpected request ${url}`)
+    }))
+    const reading = cache.readScreenView(schedule)
+    if (confirmed === '7') {
+        expect(await reading).toEqual(value)
+        expect(cache.cachedScreenView(schedule)).toMatchObject({ version: '7', dirty: false })
+        expect(checks).toBe(2)
+    } else {
+        await expect(reading).rejects.toThrow('Please retry')
+        expect(cache.cachedScreenView(schedule)).toBeUndefined()
+        expect(checks).toBeGreaterThan(0)
+    }
+    expect(versions.leagueVersionSnapshot('league').version).toBe(confirmed)
+})
+
 it('returns the current version when an older HTTP response arrives after realtime', async () => {
     let release!: (response: Response) => void
     const request = vi.fn(() => new Promise<Response>(resolve => { release = resolve }))
