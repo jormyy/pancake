@@ -19,11 +19,9 @@ export { RouteErrorBoundary as ErrorBoundary } from '@/components/navigation/Rou
 
 export default function RootLayout() {
     return (
-        <FeedbackProvider>
-            <AuthProvider>
-                <RootContent />
-            </AuthProvider>
-        </FeedbackProvider>
+        <AuthProvider>
+            <RootContent />
+        </AuthProvider>
     )
 }
 
@@ -50,6 +48,8 @@ function RootContent() {
 
     return (
         <LeagueProvider>
+            {/* Retire private dialogs and their update holds on account changes without remounting the shell. */}
+            <FeedbackProvider key={session?.user.id}>{null}</FeedbackProvider>
             {authenticated ? <AuthenticatedRuntime /> : null}
             <WebAppShell chrome={authenticated}>
                 <AuthHydrationFrame route={route}>

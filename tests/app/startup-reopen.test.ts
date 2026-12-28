@@ -16,6 +16,8 @@ import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useBootShellHandoff } from '@/hooks/use-boot-shell-handoff'
 import RootLayout from '@/app/_layout'
+import { confirmAction, showSuccess } from '@/lib/alert'
+import { isPwaUpdateHeld } from '@/lib/pwa-update-guard'
 import SignInScreen from '@/app/(auth)/sign-in'
 import type { LeagueMembership } from '@/types/app'
 
@@ -33,9 +35,7 @@ vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, usePathname: () =
     Link: 'link' }))
 vi.mock('react-router', () => ({ Outlet: () => React.createElement(RouteProbe) }))
 vi.mock('@/hooks/use-web-push-notifications', () => ({ useWebPushNotifications: () => {} }))
-vi.mock('@/components/ui/feedback', () => ({ FeedbackProvider: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui', () => ({
-    FeedbackProvider: ({ children }: React.PropsWithChildren) => children,
     Button: 'button', Input: 'input',
 }))
 vi.mock('@/components/auth/AuthScaffold', () => ({ AuthScaffold: ({ children }: React.PropsWithChildren) => children }))
@@ -302,6 +302,39 @@ describe('installed PWA restoration', () => {
         expect(snapshots.at(-1)?.user).toBeNull()
         expect(snapshots.at(-1)?.loading).toBe(false)
         expect(readPersistentCache(selectionKey())).toBeNull()
+    })
+
+    it.each(['offline expiry', 'cross-tab logout', 'account switch'])('drops private trade feedback on %s, not on an owner refresh', async transition => {
+        vi.unstubAllGlobals()
+        vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false }))
+        window.localStorage.clear()
+        vi.stubGlobal('navigator', { onLine: false })
+        seedSession()
+        await mount()
+        const accept = vi.fn()
+        await act(async () => {
+            confirmAction('Accept trade', 'E2E Team 2 sends $10 FAAB', accept)
+            confirmAction('Drop player', 'Release E2E Player008', accept)
+            showSuccess('Offer from E2E Team 2')
+            window.dispatchEvent(new Event('focus'))
+        })
+        expect(document.querySelector('[role=dialog]')?.textContent).toContain('$10 FAAB')
+        expect(document.body.textContent).toContain('Offer from E2E Team 2')
+        expect(isPwaUpdateHeld()).toBe(true)
+        await act(async () => {
+            if (transition === 'offline expiry') vi.setSystemTime(Date.now() + 3600_001)
+            else if (transition === 'cross-tab logout') window.localStorage.removeItem(authStorageKey(fixtureProject))
+            else seedSession('other')
+            window.dispatchEvent(new StorageEvent('storage', { key: authStorageKey(fixtureProject) }))
+        })
+        if (transition !== 'account switch') expect(mocks.replace).toHaveBeenCalledWith('/sign-in')
+        expect(document.querySelector('[role=dialog]')).toBeNull()
+        expect(document.body.textContent).not.toContain('Offer from E2E Team 2')
+        expect(isPwaUpdateHeld()).toBe(false)
+        await act(async () => { mocks.callback?.('SIGNED_IN', seedSession('other')) })
+        expect(sessionOwner()).toBe('other')
+        expect(document.querySelector('[role=dialog]')).toBeNull()
+        expect(accept).not.toHaveBeenCalled()
     })
 
     it.each(['same owner', 'other owner', 'logout', 'rejected refresh'])('isolates an offline cancellation through expiry and %s', async outcome => {
