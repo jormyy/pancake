@@ -23,26 +23,14 @@ npm start
 
 Fill `.env` from `supabase status -o env`; `.env.example` names each value.
 
-## Verification
+## Guides
 
-Run `npm run check:gate` before opening a PR. See the [verification guide](docs/verification.md).
-
-## Releases
-
-Release the database first, then Edge, then merge the frontend. A merge to main deploys the frontend on Vercel. Follow the [release guide](scripts/release/README.md) and the [database runbook](supabase/RELEASE-DB.md).
-
-## Documentation
-
-[Operations](docs/operations.md) covers the scheduler, data sources, live scores, and forecasts.
+- [Verification](docs/verification.md): run `npm run check:gate` before opening a PR.
+- [Releases](scripts/release/README.md): follow the [database runbook](supabase/RELEASE-DB.md), then deploy Edge and merge the frontend. Merging to main deploys the site on Vercel.
+- [Operations](docs/operations.md): scheduler, data sources, live scores and forecasts.
 
 ## Public CLI
 
-The `pancake` CLI reads public data from every league, including game logs, league history, playoff brackets, dynasty values and draft order, and needs no account or token. The same data is readable without tools from the [public league pages](https://ceeytbfmwsnzalxlkalc.supabase.co/functions/v1/api/public/web).
+[Install the read-only CLI](packages/pancake-cli/README.md) to browse leagues, scores, schedules and player data without signing in. Run `pancake describe` for the current resources and filters. The CLI uses production by default; set `PANCAKE_API_URL` and `PANCAKE_WEB_URL` for local reads.
 
-```sh
-npm install -g ./packages/pancake-cli
-pancake describe
-pancake leagues --json
-```
-
-The CLI uses the production Edge API by default; set `PANCAKE_API_URL` to override it. The [public agent guide](https://pancakedynasty.vercel.app/agents.md) covers commands and schemas.
+Without the CLI, open the [public league pages](https://ceeytbfmwsnzalxlkalc.supabase.co/functions/v1/api/public/web) or the [agent guide](https://pancakedynasty.vercel.app/agents.md).

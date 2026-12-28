@@ -302,11 +302,22 @@ function firstText(...values) {
 async function get(path, timeoutMs = 2500) {
   const response = await workFetch(`${ESPN}${path}`, { signal: AbortSignal.timeout(timeoutMs), redirect: "error" });
   if (!response.ok)
-    throw new Error(`ESPN ${response.status} for ${path}`);
+    throw new EspnHttpError(response.status, path);
   return await response.json();
 }
 
+class EspnHttpError extends Error {
+  status;
+  constructor(status, path) {
+    super(`ESPN ${status} for ${path}`);
+    this.status = status;
+  }
+}
+
 class EspnSnapshotError extends Error {
+}
+
+class EspnBackoff extends Error {
 }
 
 class EspnLiveSource {
@@ -320,14 +331,14 @@ class EspnLiveSource {
   async request(key, run) {
     const previous = this.backoffs.get(key);
     if (previous && this.now() < previous.retryAt)
-      throw new Error(`ESPN ${key}: backoff until ${new Date(previous.retryAt).toISOString()}`);
+      throw new EspnBackoff(`ESPN ${key}: backoff until ${new Date(previous.retryAt).toISOString()}`);
     try {
       const value = await run();
       this.backoffs.delete(key);
       return value;
     } catch (error) {
       const failures = error instanceof EspnSnapshotError ? 1 : Math.min((previous?.failures ?? 0) + 1, 4);
-      const delay = error instanceof EspnSnapshotError ? 1e4 : Math.min(120000, 20000 * 2 ** (failures - 1));
+      const delay = error instanceof EspnSnapshotError ? 1e4 : error instanceof EspnHttpError && error.status === 403 ? 120000 : Math.min(120000, 20000 * 2 ** (failures - 1));
       this.backoffs.set(key, { failures, retryAt: this.now() + delay });
       throw error;
     }
@@ -434,7 +445,7 @@ function parseEspnSummary(summary, event) {
     const team = teamCode(side.team.abbreviation);
     if (![game.homeTeam.teamTricode, game.awayTeam.teamTricode].includes(team))
       throw new Error(`ESPN ${event.id}: unexpected box side`);
-    const groups = side.statistics.filter((group2) => group2.names.includes("PTS"));
+    const groups = side.statistics.filter((group) => group.names.includes("PTS"));
     if (groups.length !== 1)
       throw new Error(`ESPN ${event.id}: ambiguous statistics`);
     const group = groups[0];
