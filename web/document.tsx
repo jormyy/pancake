@@ -70,7 +70,10 @@ if (window.isSecureContext) {
           return;
         }
         sessionStorage.setItem(key, pendingVersion);
-      } catch { return; }
+      } catch {
+        // Without a retry marker only an explicit reload is safe from an automatic loop.
+        if (!manual) { showNotice(true); return; }
+      }
       if (assetMissed) showNotice();
       reloaded = true;
       if (noticeTimer) clearTimeout(noticeTimer);
@@ -93,7 +96,10 @@ if (window.isSecureContext) {
         try {
           previous = sessionStorage.getItem(workerVersionKey);
           sessionStorage.setItem(workerVersionKey, version);
-        } catch { return; }
+        } catch {
+          if (manualReload) tryReload(true);
+          return;
+        }
         if ((documentVersion || previous) === version || (!documentVersion && !previous)) {
           try {
             var reloadKey = 'pancake-update-reload:' + window.location.pathname;
