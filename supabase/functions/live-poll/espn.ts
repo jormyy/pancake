@@ -32,7 +32,11 @@ async function get<T>(path: string, timeoutMs = 2500): Promise<T> {
 }
 
 class EspnHttpError extends Error {
-  constructor(readonly status: number, path: string) { super(`ESPN ${status} for ${path}`) }
+  readonly status: number
+  constructor(status: number, path: string) {
+    super(`ESPN ${status} for ${path}`)
+    this.status = status
+  }
 }
 class EspnSnapshotError extends Error {}
 export class EspnBackoff extends Error {}
