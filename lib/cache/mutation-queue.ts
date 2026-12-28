@@ -535,6 +535,11 @@ export function mutationSnapshot(): readonly QueuedMutation[] {
     return sessionOwner() ? read() : noMutations
 }
 
+// The shell notice owns disk reconciliation and replay. Row renders must never start either.
+export function mutationBadgeSnapshot(): readonly QueuedMutation[] {
+    return sessionOwner() ? jobs ?? noMutations : noMutations
+}
+
 export function pendingMutations(accountId = sessionOwner()): QueuedMutation[] {
     return mutationSnapshot().filter(job => job.accountId === accountId)
 }
@@ -547,9 +552,19 @@ export function hasBlockingMutations(accountId = sessionOwner(), leagueId?: stri
     )
 }
 
+function reconcileStorage(event: StorageEvent) {
+    if (!sessionOwner() || (event.key && !event.key.startsWith(mutationKeyPrefix))) return
+    read()
+    notify()
+}
+
 export function subscribeMutations(listener: () => void): () => void {
+    if (!listeners.size && typeof window !== 'undefined') window.addEventListener?.('storage', reconcileStorage)
     listeners.add(listener)
-    return () => { listeners.delete(listener) }
+    return () => {
+        listeners.delete(listener)
+        if (!listeners.size && typeof window !== 'undefined') window.removeEventListener?.('storage', reconcileStorage)
+    }
 }
 
 export function configureMutationReplay(send: Sender, transport: 'api' | 'rpc' = 'api'): void {
