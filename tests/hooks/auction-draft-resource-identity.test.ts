@@ -18,13 +18,17 @@ const mocks = vi.hoisted(() => ({
     closeExpiredNominations: vi.fn(),
     visibility: 'visible',
     change: vi.fn<() => void>(),
+    catchup: vi.fn<() => void>(),
     reconnectCallback: null as null | (() => Promise<boolean>),
     statusCallback: null as ((status: 'SUBSCRIBED' | 'TIMED_OUT' | 'CLOSED' | 'CHANNEL_ERROR') => void) | null,
     unsubscribeFromDraft: vi.fn(async () => undefined),
 }))
 
 vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: (scope: { params: { draftId: string } }, options?: { force: boolean }) => mocks.getDraftState(scope.params.draftId, options) }))
-vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
+vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: (_league: string, receive: (change: unknown) => void) => {
+    mocks.catchup.mockImplementation(() => receive({ changes: [{ topic: 'catchup', scope: {} }] }))
+    return () => mocks.catchup.mockReset()
+} }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league' } }) }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
@@ -136,13 +140,14 @@ describe('auction draft resource identity', () => {
         } finally { await act(async () => renderer?.unmount()) }
     })
 
-    it.each(['before join', 'during catch-up', 'after resuming', 'leaving the room'])('handles a missed 25-dollar bid %s', async phase => {
+    it.each(['before join', 'during catch-up', 'during league catch-up', 'after join', 'after resuming', 'leaving the room'])('handles a missed 25-dollar bid %s', async phase => {
         vi.useFakeTimers()
         const clock = vi.spyOn(serverClock, 'serverClockKnown').mockReturnValue(true)
         const held = Promise.withResolvers<DraftState>()
         const live = liveState('draft-a')
         live.openNomination!.currentBidAmount = 25
         if (phase !== 'before join') mocks.getDraftState.mockResolvedValueOnce(liveState('draft-a'))
+        if (phase === 'after join') mocks.getDraftState.mockResolvedValueOnce(liveState('draft-a'))
         // The screen cache shares a pending room response even with forced reads.
         mocks.getDraftState.mockReturnValue(held.promise)
         const visibility = vi.spyOn(document, 'visibilityState', 'get')
@@ -160,8 +165,12 @@ describe('auction draft resource identity', () => {
             await act(async () => {
                 mocks.statusCallback?.('SUBSCRIBED')
                 void mocks.reconnectCallback?.()
-                if (phase !== 'before join') mocks.change()
-                await vi.advanceTimersByTimeAsync(300)
+                if (phase === 'after join') {
+                    await vi.advanceTimersByTimeAsync(0)
+                    mocks.catchup()
+                    mocks.catchup()
+                } else if (phase === 'during league catch-up') mocks.catchup()
+                else if (phase !== 'before join') mocks.change()
             })
             if (phase === 'after resuming' || left) {
                 for (const state of ['hidden', 'visible'] as const) await act(async () => {
@@ -173,6 +182,8 @@ describe('auction draft resource identity', () => {
             if (left) await act(async () => renderer.rerender(React.createElement(Probe, { id: 'draft-b' })))
             const reads = mocks.getDraftState.mock.calls.length
             await act(async () => { held.resolve(liveState('draft-a')) })
+            // A restored manager must be able to bid as soon as the verified price arrives, without a burst timer.
+            if (!left) expect(latest.realtimeConnected && latest.bidText).toBe('26')
             await act(async () => { await vi.advanceTimersByTimeAsync(500) })
             expect(unlocked).not.toContain('2')
             expect(mocks.getDraftState).toHaveBeenCalledTimes(reads + (left ? 0 : 1))

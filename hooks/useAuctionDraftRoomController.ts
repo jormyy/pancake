@@ -210,18 +210,20 @@ export function useAuctionDraftRoomController({
         let active = true
 
         let refreshTimer: ReturnType<typeof setTimeout> | null = null
-        const trigger = () => {
+        let joining = false
+        const refresh = () => { if (active && pendingRefreshRef.current) void load() }
+        const trigger = (immediate = false) => {
             if (!active) return
             blockActions()
             pendingRefreshRef.current = true
             if (!canRead()) return
             const pending = inFlightRef.current
-            // Never consume a newer bid by joining the read it supersedes.
-            if (pending?.identity === identity && pending.epoch === capture()) pending.followUp = trigger
-            else refreshTimer ??= setTimeout(() => {
-                refreshTimer = null
-                if (pendingRefreshRef.current) void load()
-            }, 250)
+            // Join and version catch-ups must wait for the old read, not for the live bid burst timer as well.
+            if (pending?.identity === identity && pending.epoch === capture()) {
+                if (immediate || joining) pending.followUp = refresh
+                else pending.followUp ??= trigger
+            } else if (immediate) refresh()
+            else refreshTimer ??= setTimeout(() => { refreshTimer = null; refresh() }, 250)
         }
         const channel = subscribeToDraft(draftId, null, trigger, (status) => {
             if (!active) return
@@ -235,12 +237,13 @@ export function useAuctionDraftRoomController({
                 loadSeqRef.current += 1
                 await pending.promise
             }
-            return active && load({ force: true })
+            joining = true
+            try { return active && await load({ force: true }) }
+            finally { joining = false }
         })
         const stopVersion = viewLeagueId && subscribeLeagueVersion(viewLeagueId, snapshot => {
             if (!snapshot.changes.some(change => change.topic === 'draft' || change.topic === 'catchup' || Array.isArray(change.scope.topics) && change.scope.topics.includes('draft'))) return
-            if (inFlightRef.current) trigger()
-            else void load()
+            trigger(true)
         })
         return () => {
             active = false
