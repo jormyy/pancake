@@ -320,6 +320,18 @@ it('shows age, experience, and rank as one row inside Player info and absent fro
     vi.useRealTimers()
 })
 
+it('shows only the latest measured draft combine wingspan in Player info', async () => {
+    // NBA.com measured Trey Alexander at 82 inches, then 82.5 at his next combine.
+    state.data.player = { ...headerPlayer({ display_name: 'Trey Alexander', nba_id: '1641725' }), id: 'player' }
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    const info = findByTestId(screen!.baseElement, 'player-availability').parentElement
+    expect(info?.textContent).toContain('Wingspan 6′10.5″')
+
+    state.data.player = { ...headerPlayer({ display_name: 'Nikola Jokić', nba_id: '203999', height_inches: 83 }), id: 'player' }
+    await act(async () => screen!.rerender(React.createElement(PlayerDetailScreen)))
+    expect(screen!.baseElement.textContent).not.toContain('Wingspan')
+})
+
 it('leaves no trailing separator when the player has no dynasty rank', async () => {
     state.data.player = { ...headerPlayer({ dynasty_rank: null, years_exp: 2 }), id: 'player' }
     await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
