@@ -25,8 +25,6 @@ export function findByLabel(root: ParentNode, label: string) {
 
 /** Text elements: spans. */
 export const textHosts = (root: ParentNode) => all(root, 'span')
-/** The text of every span, in document order. */
-export const texts = (root: ParentNode) => textHosts(root).map(node => node.textContent ?? '')
 
 /** A single-line label: the shared `oneLine` class. */
 export const isOneLine = (node: Element) => node.classList.contains('oneLine')
@@ -52,8 +50,6 @@ export function fieldOf(root: ParentNode, id: string) {
     if (found.length !== 1) throw new Error(`Expected one text field with test id "${id}", found ${found.length}`)
     return found[0] as HTMLInputElement | HTMLTextAreaElement
 }
-/** Types into a text field the way a person does: the value changes and React's onChange runs. */
-export const typeInto = (node: Element, value: string) => { fireEvent.change(node, { target: { value } }) }
 
 /** An element's selected, disabled, expanded, checked and busy state, from its attributes. */
 export function a11yState(node: Element): Record<string, unknown> {

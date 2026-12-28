@@ -47,7 +47,7 @@ export function findMock(root: ParentNode, name: string) {
 }
 
 /** Mocked components of any kind whose props include every key and value in `props`. */
-export const findAllMocksByProps = (root: ParentNode, props: Record<string, unknown>) => ([...root.querySelectorAll('[data-mock]')] as MockElement[])
+const findAllMocksByProps = (root: ParentNode, props: Record<string, unknown>) => ([...root.querySelectorAll('[data-mock]')] as MockElement[])
     .filter(node => Object.entries(props).every(([key, value]) => node.props[key] === value))
 export function findMockByProps(root: ParentNode, props: Record<string, unknown>) {
     const found = findAllMocksByProps(root, props)
