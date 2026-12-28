@@ -91,9 +91,9 @@ export async function submitWaiverClaim(
     if (generation === sessionGeneration()) notifyMemberClaimsChanged(memberId)
 }
 
-export async function cancelWaiverClaim(claimId: string, memberId: string): Promise<void> {
+export async function cancelWaiverClaim(claimId: string, memberId: string, leagueId: string): Promise<void> {
     const generation = sessionGeneration()
-    await apiPost(`/waivers/claims/${claimId}/cancel`, { memberId })
+    await apiPost(`/waivers/claims/${claimId}/cancel`, { memberId }, { queueLeagueId: leagueId })
     if (generation === sessionGeneration()) notifyMemberClaimsChanged(memberId)
 }
 
@@ -109,6 +109,7 @@ export async function editWaiverClaim(
     claimId: string,
     memberId: string,
     updates: WaiverClaimEdit,
+    leagueId: string,
 ): Promise<void> {
     const generation = sessionGeneration()
     await apiPost(`/waivers/claims/${claimId}/edit`, {
@@ -118,7 +119,7 @@ export async function editWaiverClaim(
         claimOrder: updates.claimOrder ?? null,
         ...(updates.toIr !== undefined ? { toIr: updates.toIr } : {}),
         ...(updates.toTaxi !== undefined ? { toTaxi: updates.toTaxi } : {}),
-    })
+    }, { queueLeagueId: leagueId })
     if (generation === sessionGeneration()) notifyMemberClaimsChanged(memberId)
 }
 
@@ -126,12 +127,13 @@ export async function reorderWaiverClaim(
     claimId: string,
     memberId: string,
     direction: 'up' | 'down',
+    leagueId: string,
 ): Promise<number> {
     const generation = sessionGeneration()
     const result = await apiPost<{ claimOrder: number }>(`/waivers/claims/${claimId}/reorder`, {
         memberId,
         direction,
-    })
+    }, { queueLeagueId: leagueId })
     if (generation === sessionGeneration()) notifyMemberClaimsChanged(memberId)
     return result.claimOrder
 }

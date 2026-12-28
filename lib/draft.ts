@@ -398,9 +398,10 @@ export async function placeBid(
     memberId: string,
     nominationId: string,
     amount: number,
-    toTaxi = false,
+    toTaxi: boolean,
+    leagueId: string,
 ): Promise<void> {
-    await sharedApiPost(`/draft/${draftId}/bid`, { memberId, nominationId, amount, toTaxi })
+    await sharedApiPost(`/draft/${draftId}/bid`, { memberId, nominationId, amount, toTaxi }, { queueLeagueId: leagueId })
 }
 
 export async function withdrawNomination(

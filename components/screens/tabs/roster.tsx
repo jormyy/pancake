@@ -608,7 +608,7 @@ export default function RosterScreen() {
         if (!identity) return
         setCancellingId(claimId)
         try {
-            await cancelWaiverClaim(claimId, current.id)
+            await cancelWaiverClaim(claimId, current.id, current.leagues.id)
         } catch (e) {
             if (isCurrentAction(generation, identity)) {
                 setCancellingId(null)
@@ -624,7 +624,7 @@ export default function RosterScreen() {
         if (!identity) return
         try {
             if (!await rosterLegality.check(roster, undefined, claimEditChangesRosterCapacity(claim, updates))) return
-            await editWaiverClaim(claim.id, current.id, updates)
+            await editWaiverClaim(claim.id, current.id, updates, current.leagues.id)
             return isCurrentAction(generation, identity)
         } catch (e) {
             if (isCurrentAction(generation, identity) && !await rosterLegality.report(e)) showAlert('Error', getErrorMessage(e))
@@ -645,7 +645,7 @@ export default function RosterScreen() {
         const identity = ownerIdentity
         if (!identity) return
         try {
-            await reorderWaiverClaim(claimId, current.id, direction)
+            await reorderWaiverClaim(claimId, current.id, direction, current.leagues.id)
         } catch (e) {
             if (isCurrentAction(generation, identity)) showAlert('Error', getErrorMessage(e))
         }

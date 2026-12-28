@@ -295,7 +295,7 @@ export default function ClaimPlayerScreen() {
                 await editWaiverClaim(claimId, current.id, {
                     dropPlayerId: selectedDrop?.players.id ?? null,
                     bidAmount, toIr, toTaxi,
-                })
+                }, currentLeague.id)
             } else {
                 await submitWaiverClaim(current.id, currentLeague.id, playerId, selectedDrop?.players.id, { bidAmount, ...(irEligible ? { toIr } : {}), ...(taxiEligible ? { toTaxi } : {}) })
             }

@@ -365,7 +365,7 @@ export function useAuctionDraftRoomController({
         bidRequestRef.current = request
         setBidding(true)
         try {
-            await placeBid(draftId, memberId, visibleState.openNomination.id, amount, bidToTaxi)
+            await placeBid(draftId, memberId, visibleState.openNomination.id, amount, bidToTaxi, visibleState.draft.leagueId)
             if (!isCurrent(actionEpoch) || activeDraftIdRef.current !== requestedDraftId) return
             await load(true)
         } catch (e) {

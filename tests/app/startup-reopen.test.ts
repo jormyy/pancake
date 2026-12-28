@@ -3,12 +3,15 @@ import '../setup-expo'
 import React from 'react'
 import { act, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '../helpers/detached-render'
+import { enumerableStorage } from '../helpers/enumerable-storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthApiError } from '@supabase/supabase-js'
 import { authSession, fixtureProject } from '../helpers/auth-session'
 import { authStorageKey, inspectSession, readStoredAuth } from '@/lib/auth-session'
 import { clearPersistentCaches, readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
-import { setSessionOwner, sessionGeneration } from '@/lib/session-cache-registry'
+import { setSessionOwner, sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
+import { discardMutation, mutationSnapshot, pendingMutations, replayMutations } from '@/lib/cache/mutation-queue'
+import { cancelWaiverClaim } from '@/lib/waivers'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useBootShellHandoff } from '@/hooks/use-boot-shell-handoff'
@@ -102,12 +105,12 @@ beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-13T12:00:00Z'))
     const entries = new Map<string, string>()
-    const localStorage = {
+    const localStorage = enumerableStorage({
         get length() { return entries.size }, key: (index: number) => [...entries.keys()][index] ?? null,
         getItem: (key: string) => entries.get(key) ?? null,
         setItem: (key: string, value: string) => { entries.set(key, value) },
         removeItem: (key: string) => { entries.delete(key) }, clear: () => entries.clear(),
-    }
+    }, () => [...entries.keys()])
     vi.stubGlobal('window', Object.assign(new EventTarget(), { localStorage }))
     vi.stubGlobal('document', Object.assign(new EventTarget(), {
         visibilityState: 'visible', getElementById: () => ({ remove: mocks.shellRemoved }),
@@ -299,6 +302,71 @@ describe('installed PWA restoration', () => {
         expect(snapshots.at(-1)?.user).toBeNull()
         expect(snapshots.at(-1)?.loading).toBe(false)
         expect(readPersistentCache(selectionKey())).toBeNull()
+    })
+
+    it.each(['same owner', 'other owner', 'logout', 'rejected refresh'])('isolates an offline cancellation through expiry and %s', async outcome => {
+        vi.stubGlobal('navigator', { onLine: false })
+        seedSession()
+        seedCache(selectionKey(), selected.id)
+        seedCache(membershipKey(), [first, selected])
+        const sends: { id: string | null; body: unknown }[] = []
+        vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+            if (url.endsWith('/cancel')) sends.push({ id: new Headers(init.headers).get('x-request-id'), body: JSON.parse(String(init.body)) })
+            return Response.json({ ok: true, version: '1', changes: [] })
+        })
+        await mount()
+        const cancel = (id: string) => cancelWaiverClaim(id, selected.id, selected.leagues.id).catch(error => error.message)
+        await act(async () => { void cancel('discarded') })
+        const discarded = pendingMutations()[0]
+        await act(async () => { discardMutation(discarded.id); void cancel('future') })
+        const saved = pendingMutations()[0]
+        const input = `pancake:offline-mutation:v1:owner:${saved.id}`
+        const proof = `pancake:offline-mutation-done:v1:owner:${discarded.id}`
+        expect(saved.path).toBe('/waivers/claims/future/cancel')
+        expect(renderer?.baseElement.textContent).toContain('1 action pending')
+        await act(async () => { await vi.advanceTimersByTimeAsync(3600_001) })
+        expect(sessionOwner()).toBeNull()
+        expect(snapshots.at(-1)).toMatchObject({ user: null, league: null, status: 'expired' })
+        expect(readPersistentCache(membershipKey())).toBeNull()
+        expect(mutationSnapshot()).toEqual([])
+        expect(pendingMutations('owner')).toEqual([])
+        expect(window.localStorage.getItem(input)).toBe(JSON.stringify(saved))
+        expect(window.localStorage.getItem(proof)).not.toBeNull()
+        expect(sends).toEqual([])
+
+        if (outcome === 'logout') {
+            window.localStorage.removeItem(authStorageKey(fixtureProject))
+            await act(async () => { mocks.callback?.('SIGNED_OUT', null) })
+        } else if (outcome === 'other owner') {
+            await act(async () => { mocks.callback?.('SIGNED_IN', seedSession('other')) })
+        } else {
+            await act(async () => { renderer?.unmount() })
+            await mount()
+            expect(window.localStorage.getItem(input)).not.toBeNull()
+            vi.stubGlobal('navigator', { onLine: true })
+            const error = outcome === 'rejected refresh' ? new AuthApiError('Rejected', 400, 'refresh_token_not_found') : new Error('Network down')
+            mocks.getSession.mockResolvedValueOnce({ data: { session: null }, error })
+            await act(async () => { window.dispatchEvent(new Event('online')) })
+            expect(sends).toEqual([])
+            if (outcome === 'same owner') {
+                expect(window.localStorage.getItem(input)).not.toBeNull()
+                window.localStorage.setItem('pancake:offline-mutations:v1', JSON.stringify([discarded, saved]))
+            }
+        }
+        if (outcome !== 'same owner') {
+            expect(window.localStorage.getItem(input)).toBeNull()
+            expect(window.localStorage.getItem(proof)).toBeNull()
+        }
+        vi.stubGlobal('navigator', { onLine: true })
+        mocks.getSession.mockImplementation(async () => ({ data: { session: seedSession() }, error: null }))
+        await act(async () => { window.dispatchEvent(new Event('online')) })
+        expect(sends).toHaveLength(outcome === 'same owner' ? 1 : 0)
+        await act(async () => { await replayMutations() })
+        expect(sessionOwner()).toBe('owner')
+        expect(window.localStorage.getItem(input)).toBeNull()
+        expect(pendingMutations()).toEqual([])
+        console.log(JSON.stringify({ outcome, savedId: saved.id, sends }))
+        expect(sends).toEqual(outcome === 'same owner' ? [{ id: saved.id, body: { memberId: selected.id, requestId: saved.id } }] : [])
     })
 
     it('keeps the same user object across unchanged resume and restore events', async () => {

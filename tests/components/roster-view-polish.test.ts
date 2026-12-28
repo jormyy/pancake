@@ -145,6 +145,7 @@ it.each(['cancel', 'edit', 'reorder'])('refreshes the shared Waivers view after 
     })
     const mutation = operation === 'cancel' ? mocks.cancel : operation === 'edit' ? mocks.edit : mocks.reorder
     expect(mutation).toHaveBeenCalledOnce()
+    expect(mutation.mock.calls[0].at(-1)).toBe('league')
     expect(mocks.view.refresh).toHaveBeenCalledExactlyOnceWith(true)
     expect(mocks.roster).not.toHaveBeenCalled()
     expect(mocks.claims).not.toHaveBeenCalled()
@@ -171,7 +172,7 @@ it('keeps offline claim actions available for the merged mutation queue', async 
     expect(row.props.cancellingId).toBeNull()
     expect(screen.baseElement.textContent).toContain('Offline. Changes stay pending until you reconnect.')
     await act(async () => { row.props.onCancel('claim') })
-    expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith('claim', 'member')
+    expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith('claim', 'member', 'league')
     expect(mocks.view.refresh).toHaveBeenCalledExactlyOnceWith(true)
 })
 

@@ -15,28 +15,30 @@ it('sends direct IR preference in the claim body', async () => {
     expect(mocks.post).toHaveBeenCalledWith('/waivers/claims', expect.objectContaining({ toIr: true, dropPlayerId: null }))
 })
 it('preserves stored IR preference when an older editor changes a bid or drop', async () => {
-    await editWaiverClaim('claim', 'member', { dropPlayerId: null, bidAmount: 5 })
+    await editWaiverClaim('claim', 'member', { dropPlayerId: null, bidAmount: 5 }, 'league')
     expect(mocks.read).not.toHaveBeenCalled()
-    expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/waivers/claims/claim/edit', { memberId: 'member', dropPlayerId: null, bidAmount: 5, claimOrder: null })
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/waivers/claims/claim/edit', { memberId: 'member', dropPlayerId: null, bidAmount: 5, claimOrder: null }, { queueLeagueId: 'league' })
 })
 it('honors an explicit changed IR preference without an extra read', async () => {
-    await editWaiverClaim('claim', 'member', { dropPlayerId: null, toIr: false })
+    await editWaiverClaim('claim', 'member', { dropPlayerId: null, toIr: false }, 'league')
     expect(mocks.read).not.toHaveBeenCalled()
-    expect(mocks.post).toHaveBeenCalledWith('/waivers/claims/claim/edit', expect.objectContaining({ toIr: false }))
+    expect(mocks.post).toHaveBeenCalledWith('/waivers/claims/claim/edit', expect.objectContaining({ toIr: false }), { queueLeagueId: 'league' })
 })
 it('edits without depending on an obsolete preference read', async () => {
     mocks.read.mockResolvedValue({ data: null, error: new Error('offline') })
-    await editWaiverClaim('claim', 'member', { dropPlayerId: null })
+    await editWaiverClaim('claim', 'member', { dropPlayerId: null }, 'league')
     expect(mocks.read).not.toHaveBeenCalled()
     expect(mocks.post).toHaveBeenCalledOnce()
+    expect(mocks.post.mock.calls[0][2]).toEqual({ queueLeagueId: 'league' })
 })
 
 
 it('keeps an omitted taxi destination and forwards only an explicit edit', async () => {
-    await editWaiverClaim('claim', 'member', { dropPlayerId: null, bidAmount: 5 })
+    await editWaiverClaim('claim', 'member', { dropPlayerId: null, bidAmount: 5 }, 'league')
     expect(mocks.post.mock.calls[0][1]).not.toHaveProperty('toTaxi')
-    await editWaiverClaim('claim', 'member', { dropPlayerId: null, toTaxi: false })
+    await editWaiverClaim('claim', 'member', { dropPlayerId: null, toTaxi: false }, 'league')
     expect(mocks.post.mock.calls[1][1]).toHaveProperty('toTaxi', false)
+    expect(mocks.post.mock.calls[1][2]).toEqual({ queueLeagueId: 'league' })
 })
 
 it('classifies bid-only edits as leaving roster capacity alone and placement or drop edits as changing it', async () => {
