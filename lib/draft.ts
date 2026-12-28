@@ -1,8 +1,6 @@
 import { supabase } from '@/lib/supabase'
-import { RealtimeChannel } from '@supabase/supabase-js'
 import { apiPost as sharedApiPost } from '@/lib/shared/api'
-import { subscribeToTableChanges, unsubscribeFromTableChanges } from '@/lib/realtime'
-import type { RealtimeSubscriptionStatus } from '@/lib/realtime'
+import { subscribeToTableChanges, unsubscribeFromTableChanges, type TableChangeHandle, type RealtimeSubscriptionStatus } from '@/lib/realtime'
 import { assertReadActive } from '@/lib/shared/read-admission'
 import { onSessionCachesCleared, sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 
@@ -423,7 +421,7 @@ export function subscribeToDraft(
     onChange: () => void,
     onStatus?: (status: RealtimeSubscriptionStatus) => void,
     onReconnect?: () => Promise<boolean>,
-): RealtimeChannel {
+): TableChangeHandle {
     return subscribeToTableChanges(`draft:${draftId}`, {
         mode: 'fallback',
         watches: [
@@ -437,6 +435,6 @@ export function subscribeToDraft(
     })
 }
 
-export async function unsubscribeFromDraft(channel: RealtimeChannel): Promise<void> {
+export async function unsubscribeFromDraft(channel: TableChangeHandle): Promise<void> {
     await unsubscribeFromTableChanges(channel)
 }

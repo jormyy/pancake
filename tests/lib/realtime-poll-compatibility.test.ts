@@ -9,11 +9,10 @@ const transport = vi.hoisted(() => {
     return { channel: vi.fn(() => channel), removeChannel: vi.fn(async () => undefined), emit: (event: unknown) => receive(event) }
 })
 
-vi.mock('@/lib/supabase', () => ({ supabase: {
-    channel: transport.channel,
-    removeChannel: transport.removeChannel,
-    auth: { getSession: async () => ({ data: { session: { access_token: 'local-test' } } }) },
-} }))
+vi.mock('@/lib/supabase', async () => {
+    const { realtime, session, readStoredAuthState } = await import('../helpers/realtime-session')
+    return { readStoredAuthState, supabase: { realtime, ...transport, auth: { getSession: async () => ({ data: { session } }) } } }
+})
 vi.mock('@/lib/shared/api-url', () => ({ API_URL: 'http://127.0.0.1:62221/functions/v1/api' }))
 
 import { leagueChangeReceiver, notifyLeagueChange } from '@/lib/league-changes'

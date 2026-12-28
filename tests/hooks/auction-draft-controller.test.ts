@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { setSessionOwner } from '@/lib/session-cache-registry'
 import { act, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -21,20 +20,23 @@ vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: () => mocks.getDraf
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league' } }) }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
-vi.mock('@/lib/supabase', () => ({ supabase: {
-    channel: () => {
-        const channel = {
-            on: vi.fn(() => channel),
-            subscribe: vi.fn((callback: (status: RealtimeSubscriptionStatus) => void) => {
-                mocks.callbacks.push(callback)
-                return channel
-            }),
-        }
-        mocks.channels.push(channel)
-        return channel
-    },
-    removeChannel: mocks.remove,
-} }))
+vi.mock('@/lib/supabase', async () => {
+    const { realtime, readStoredAuthState } = await import('../helpers/realtime-session')
+    return { readStoredAuthState, supabase: { realtime,
+        channel: () => {
+            const channel = {
+                on: vi.fn(() => channel),
+                subscribe: vi.fn((callback: (status: RealtimeSubscriptionStatus) => void) => {
+                    mocks.callbacks.push(callback)
+                    return channel
+                }),
+            }
+            mocks.channels.push(channel)
+            return channel
+        },
+        removeChannel: mocks.remove,
+    } }
+})
 vi.mock('@/lib/shared/api', () => ({ apiPost: vi.fn() }))
 vi.mock('@/lib/draft', async (original) => ({
     ...await original<typeof import('@/lib/draft')>(),
@@ -42,7 +44,6 @@ vi.mock('@/lib/draft', async (original) => ({
     getDraftPollRevision: mocks.revision,
 }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
-setSessionOwner('draft-test-user')
 
 let renderer: RenderResult | undefined
 let latest!: ReturnType<typeof useAuctionDraftRoomController>
@@ -173,28 +174,33 @@ it('catches up after a reachable error and socket rejoin', async () => {
     expect(mocks.revision).not.toHaveBeenCalled()
 })
 
-it('opens one subscription and one initial read while resolving the league', async () => {
+it('catches up once for nominations missed before the first private join', async () => {
     await mount()
+    expect(mocks.getDraftState).toHaveBeenCalledOnce()
+    mocks.getDraftState.mockResolvedValue({ ...draftState(), draft: { ...draftState().draft, currentNominationOrder: 2 } })
     await status('SUBSCRIBED')
-    expect(mocks.getDraftState).toHaveBeenCalledTimes(1)
+    expect(latest.state?.draft.currentNominationOrder).toBe(2)
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(2)
     expect(mocks.channels).toHaveLength(1)
 })
 
 it('rebuilds a terminally closed channel and loads the room once', async () => {
     await mount()
     await status('SUBSCRIBED')
+    mocks.getDraftState.mockClear()
     mocks.getDraftState.mockResolvedValue({ ...draftState(), draft: { ...draftState().draft, currentNominationOrder: 4 } })
     await status('CLOSED')
     await advance(3_000)
     await status('SUBSCRIBED')
     expect(latest.state?.draft.currentNominationOrder).toBe(4)
     expect(mocks.channels).toHaveLength(2)
-    expect(mocks.getDraftState).toHaveBeenCalledTimes(2)
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(1)
 })
 
 it('retries a failed recovery while retaining usable state', async () => {
     await mount()
     await status('SUBSCRIBED')
+    mocks.getDraftState.mockClear()
     mocks.getDraftState.mockRejectedValueOnce(new Error('Read unavailable'))
     await status('TIMED_OUT')
     await status('SUBSCRIBED')
@@ -204,7 +210,7 @@ it('retries a failed recovery while retaining usable state', async () => {
     await advance(2_000)
     expect(latest.state?.draft.currentNominationOrder).toBe(2)
     expect(latest.loadError).toBeNull()
-    expect(mocks.getDraftState).toHaveBeenCalledTimes(3)
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(2)
 })
 
 it('retains hidden and offline catch-up until the page is usable', async () => {
@@ -218,21 +224,22 @@ it('retains hidden and offline catch-up until the page is usable', async () => {
     vi.stubGlobal('navigator', network)
     await mount()
     await status('SUBSCRIBED')
+    mocks.getDraftState.mockClear()
     visibilityState = 'hidden'
     network.onLine = false
     await status('CHANNEL_ERROR')
     await status('SUBSCRIBED')
-    expect(mocks.getDraftState).toHaveBeenCalledTimes(1)
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(0)
     visibilityState = 'visible'
     await act(async () => { documentEvents.dispatchEvent(new Event('visibilitychange')) })
-    expect(mocks.getDraftState).toHaveBeenCalledTimes(1)
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(0)
     mocks.getDraftState.mockResolvedValue({ ...draftState(), draft: { ...draftState().draft, currentNominationOrder: 3 } })
     network.onLine = true
     await act(async () => { browserEvents.dispatchEvent(new Event('online')) })
     expect(latest.state?.draft.currentNominationOrder).toBe(3)
-    expect(mocks.getDraftState).toHaveBeenCalledTimes(2)
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(1)
     await act(async () => { browserEvents.dispatchEvent(new Event('online')); documentEvents.dispatchEvent(new Event('visibilitychange')) })
-    expect(mocks.getDraftState).toHaveBeenCalledTimes(2)
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(1)
 })
 
 it('disposes recovery after an owner change, including late status and read callbacks', async () => {

@@ -1,5 +1,6 @@
 import type { RealtimeChannel } from '@supabase/supabase-js'
-import { supabase } from '@/lib/supabase'
+import { readStoredAuthState, supabase } from '@/lib/supabase'
+import { onSessionCachesCleared, sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { announceRejoin, onLifecycle, readsAllowed } from '@/lib/lifecycle'
 import { type FallbackTableChangeWatch, type TableChangeWatch } from '@/lib/realtime-config'
 
@@ -15,7 +16,38 @@ type SubscriptionWithStatus = TableChangeSubscription & {
 
 let channelNonce = 0
 const CLOSED_REJOIN_MS = 3_000
-const channelCleanups = new WeakMap<RealtimeChannel, () => Promise<void>>()
+export type TableChangeHandle = () => Promise<void>
+const subscriptions = new Set<TableChangeHandle>()
+let generation = sessionGeneration()
+onSessionCachesCleared(() => {
+    if (generation === sessionGeneration()) return
+    generation = sessionGeneration()
+    for (const handle of subscriptions) reportRealtimeCleanup('previous account', unsubscribeFromTableChanges(handle))
+})
+
+// The SDK snapshots its token at subscribe(), before its asynchronous socket authentication finishes.
+async function joinPrivate(channel: RealtimeChannel, current: () => boolean, report: (status: RealtimeSubscriptionStatus) => void) {
+    const owner = sessionOwner()
+    try {
+        let { session } = readStoredAuthState()
+        if (!session && owner) {
+            await supabase.auth.getSession()
+            if (!current()) return
+            session = readStoredAuthState().session
+        }
+        if (!session || session.user.id !== owner) return report('CHANNEL_ERROR')
+        if (session.access_token !== supabase.realtime.accessTokenValue) {
+            await supabase.realtime.setAuth(session.access_token)
+            if (!current()) return
+            const latest = readStoredAuthState().session
+            if (!latest || latest.user.id !== owner || latest.access_token !== supabase.realtime.accessTokenValue) return report('CHANNEL_ERROR')
+        }
+        channel.subscribe(report)
+    } catch {
+        if (current()) report('CHANNEL_ERROR')
+    }
+}
+
 type ChangePayload = Parameters<TableChangeWatch['onChange']>[0]
 type HintBatch = { hints: { event?: ChangePayload['eventType']; row?: Record<string, unknown>; payload?: ChangePayload }[] }
 type BroadcastListener = { receive: (payload: ChangePayload) => void; status: (status: RealtimeSubscriptionStatus) => void }
@@ -72,8 +104,9 @@ function acquireBroadcast(topic: string, listener: BroadcastListener): Broadcast
                 if (!change || change.schema !== 'public' || !['INSERT', 'UPDATE', 'DELETE'].includes(change.eventType)) continue
                 for (const receiver of connection.listeners) receiver.receive(change)
             }
-        }).subscribe(status => {
-            if (connection.channel !== channel) return
+        })
+        void joinPrivate(channel, current, status => {
+            if (!current() || connection.channel !== channel) return
             connection.status = status
             rejoined(status)
             for (const receiver of connection.listeners) receiver.status(status)
@@ -112,11 +145,12 @@ async function releaseBroadcast(topic: string, connection: BroadcastConnection, 
     finally { if (retiringBroadcasts.get(topic) === retiring) retiringBroadcasts.delete(topic) }
 }
 
-function subscribeToBroadcasts(subscription: SubscriptionWithStatus, topics: string[]): RealtimeChannel {
+function subscribeToBroadcasts(subscription: SubscriptionWithStatus, topics: string[]): TableChangeHandle {
     let disposed = false
     let previous: RealtimeSubscriptionStatus | undefined
     const statuses = new Map<string, RealtimeSubscriptionStatus | undefined>(topics.map(topic => [topic, undefined]))
-    const recovery = subscription.onReconnect ? reconnectRecovery(subscription.onReconnect) : null
+    const room = topics.some(topic => topic.startsWith('l1:draft:'))
+    const recovery = subscription.onReconnect ? reconnectRecovery(subscription.onReconnect, room) : null
     const entries = [...new Set(topics)].map(topic => {
         const listener: BroadcastListener = {
             receive: payload => {
@@ -142,25 +176,17 @@ function subscribeToBroadcasts(subscription: SubscriptionWithStatus, topics: str
         }
         return { topic, listener, connection: acquireBroadcast(topic, listener) }
     })
-    const handle = new Proxy(entries[0].connection.channel, {
-        get: (_target, key) => {
-            const channel = entries[0].connection.channel
-            const value = Reflect.get(channel, key, channel)
-            return typeof value === 'function' ? value.bind(channel) : value
-        },
-    })
-    channelCleanups.set(handle, async () => {
+    return async () => {
         disposed = true
         recovery?.cancel()
         await Promise.all(entries.map(({ topic, connection, listener }) => releaseBroadcast(topic, connection, listener)))
-    })
-    return handle
+    }
 }
 
-function reconnectRecovery(reload: NonNullable<SubscriptionWithStatus['onReconnect']>) {
+function reconnectRecovery(reload: NonNullable<SubscriptionWithStatus['onReconnect']>, catchUpOnJoin = false) {
     let disposed = false
     let joined = false
-    let disconnected = false
+    let disconnected = catchUpOnJoin
     let pending = false
     let inFlight = false
     let attempts = 0
@@ -219,9 +245,15 @@ function reconnectRecovery(reload: NonNullable<SubscriptionWithStatus['onReconne
 export function subscribeToTableChanges(
     channelName: string,
     subscription: SubscriptionWithStatus,
-): RealtimeChannel {
+): TableChangeHandle {
     const topics = subscription.watches.map(broadcastTopic)
-    if (topics.length && topics.every((topic): topic is string => topic !== null)) return subscribeToBroadcasts(subscription, topics)
+    const handle = topics.length && topics.every((topic): topic is string => topic !== null)
+        ? subscribeToBroadcasts(subscription, topics) : subscribeToPostgres(channelName, subscription)
+    subscriptions.add(handle)
+    return handle
+}
+
+function subscribeToPostgres(channelName: string, subscription: SubscriptionWithStatus): TableChangeHandle {
     const recovery = subscription.onReconnect ? reconnectRecovery(subscription.onReconnect) : null
     const rejoined = rejoinTracker()
     let disposed = false
@@ -230,6 +262,7 @@ export function subscribeToTableChanges(
     const open = () => {
         const opened = supabase.channel(`${channelName}:${++channelNonce}`, { config: { private: true } })
         channel = opened
+        const current = () => !disposed && channel === opened
         const register = (watch: FallbackTableChangeWatch, onChange: TableChangeWatch['onChange']) => {
             opened.on(
                 'postgres_changes',
@@ -239,7 +272,7 @@ export function subscribeToTableChanges(
                     table: watch.table,
                     ...(watch.filter ? { filter: watch.filter } : {}),
                 },
-                onChange,
+                payload => { if (current()) onChange(payload) },
             )
         }
         if (subscription.mode === 'per-watch') {
@@ -247,8 +280,8 @@ export function subscribeToTableChanges(
         } else {
             for (const watch of subscription.watches) register(watch, subscription.onChange)
         }
-        opened.subscribe((status) => {
-            if (disposed || channel !== opened) return
+        void joinPrivate(opened, current, status => {
+            if (!current()) return
             rejoined(status)
             subscription.onStatus?.(status)
             recovery?.onStatus(status)
@@ -260,19 +293,12 @@ export function subscribeToTableChanges(
         })
     }
     open()
-    const handle = new Proxy(channel, {
-        get: (_target, key) => {
-            const value = Reflect.get(channel, key, channel)
-            return typeof value === 'function' ? value.bind(channel) : value
-        },
-    })
-    channelCleanups.set(handle, async () => {
+    return async () => {
         disposed = true
         if (rebuild) clearTimeout(rebuild)
         recovery?.cancel()
         await supabase.removeChannel(channel)
-    })
-    return handle
+    }
 }
 
 function rejoinTracker() {
@@ -303,15 +329,12 @@ export function debounceRealtimeRefresh(onChange: () => void, delayMs = 250) {
     return { trigger, cancel }
 }
 
-export async function unsubscribeFromTableChanges(channel: RealtimeChannel): Promise<void> {
-    const cleanup = channelCleanups.get(channel)
-    if (!cleanup) return
-    channelCleanups.delete(channel)
-    await cleanup()
+export async function unsubscribeFromTableChanges(handle: TableChangeHandle): Promise<void> {
+    if (subscriptions.delete(handle)) await handle()
 }
 
 export async function disposeTableChangeSubscription(
-    channel: RealtimeChannel,
+    channel: TableChangeHandle,
     refreshes: { cancel: () => void }[],
 ): Promise<void> {
     for (const refresh of refreshes) refresh.cancel()

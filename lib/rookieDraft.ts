@@ -1,10 +1,9 @@
 import type { DraftYear } from '@/lib/picks'
 import { validateRookieTimerSeconds } from '@/lib/draft-options'
 import { supabase } from '@/lib/supabase'
-import { RealtimeChannel } from '@supabase/supabase-js'
 import { apiPost as sharedApiPost, apiReadPost as sharedApiReadPost } from '@/lib/shared/api'
 import type { RookieTimerExpiryBehavior } from '@/lib/draft'
-import { subscribeToTableChanges, unsubscribeFromTableChanges } from '@/lib/realtime'
+import { subscribeToTableChanges, unsubscribeFromTableChanges, type TableChangeHandle } from '@/lib/realtime'
 
 type PickSwap = {
     status: 'open' | 'exercised' | 'unused'
@@ -202,7 +201,7 @@ export async function advanceSeason(leagueId: string) {
     return sharedApiPost<any>('/league/advance-season', { leagueId })
 }
 
-export function subscribeToRookieDraft(draftId: string, onChange: () => void, onReconnect?: () => Promise<boolean>): RealtimeChannel {
+export function subscribeToRookieDraft(draftId: string, onChange: () => void, onReconnect?: () => Promise<boolean>): TableChangeHandle {
     return subscribeToTableChanges(`rookie-draft:${draftId}`, {
         mode: 'fallback',
         watches: [
@@ -214,6 +213,6 @@ export function subscribeToRookieDraft(draftId: string, onChange: () => void, on
     })
 }
 
-export async function unsubscribeFromRookieDraft(channel: RealtimeChannel): Promise<void> {
+export async function unsubscribeFromRookieDraft(channel: TableChangeHandle): Promise<void> {
     await unsubscribeFromTableChanges(channel)
 }

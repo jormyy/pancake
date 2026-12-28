@@ -139,6 +139,30 @@ describe('auction draft resource identity', () => {
         } finally { await act(async () => renderer?.unmount()) }
     })
 
+    it('catches up bids placed between the saved room read and its private join', async () => {
+        const first = Promise.withResolvers<DraftState>()
+        const live = liveState('draft-a')
+        live.openNomination!.currentBidAmount = 25
+        mocks.getDraftState.mockReturnValueOnce(first.promise).mockResolvedValue(live)
+        let latest!: ReturnType<typeof useAuctionDraftRoomController>
+        const Probe = () => {
+            latest = useAuctionDraftRoomController({ draftId: 'draft-a', memberId: 'member' })
+            return null
+        }
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
+        try {
+            await act(async () => {
+                mocks.statusCallback?.('SUBSCRIBED')
+                const recovery = mocks.reconnectCallback?.()
+                first.resolve(liveState('draft-a'))
+                await recovery
+            })
+            expect(latest.bidText).toBe('26')
+            expect(latest.realtimeConnected).toBe(true)
+        } finally { await act(async () => renderer.unmount()) }
+    })
+
     it('fails closed until subscription and authoritative recovery both finish', async () => {
         mocks.getDraftState.mockResolvedValue(state('draft-a'))
         let latest!: ReturnType<typeof useAuctionDraftRoomController>

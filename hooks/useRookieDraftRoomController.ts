@@ -129,7 +129,6 @@ export function useRookieDraftRoomController({
     const loadSeqRef = useRef(0)
     const prospectsSeqRef = useRef(0)
     const activeDraftIdRef = useRef(draftId)
-    const pollRevisionRef = useRef<string | null>(null)
     const seasonIdentity = stateOwnerRef.current === readOwnerKey && state
         ? `${state.draft.leagueSeasonId}:${state.draft.isCurrentSeason}` : ''
     const ownerIdentity = `${readOwnerKey}:${seasonIdentity}`
@@ -160,7 +159,6 @@ export function useRookieDraftRoomController({
         renderedReadOwnerRef.current = readOwnerKey
         loadSeqRef.current += 1
         prospectsSeqRef.current += 1
-        pollRevisionRef.current = null
         draftEndCheckedRef.current = false
         expiryAttemptRef.current = null
     }
@@ -174,7 +172,6 @@ export function useRookieDraftRoomController({
         loadSeqRef.current += 1
         prospectsSeqRef.current += 1
         stateOwnerRef.current = readOwnerKey
-        pollRevisionRef.current = null
         draftEndCheckedRef.current = false
         expiryAttemptRef.current = null
         queryRef.current = ''
@@ -221,7 +218,7 @@ export function useRookieDraftRoomController({
         setSelectionOutcome(null)
     }, [ownerIdentity])
 
-    const load = useCallback(async (deferInitialPaint = false) => {
+    const load = useCallback(async (deferInitialPaint = false, force = false) => {
         if (!canRefresh() || activeReadOwnerRef.current !== readOwnerKey) return false
         const readEpoch = capture()
         const requestedDraftId = draftId
@@ -233,7 +230,7 @@ export function useRookieDraftRoomController({
         try {
             // A saved room carries no server time, so until a response has set the server clock the room is read
             // from the server rather than its saved copy.
-            const payload = leagueId && memberId ? await readScreenView<RookieDraftState>(screenScope('draft-room', leagueId, memberId, { draftId: requestedDraftId }), serverClockKnown() ? { checkVersion: true } : { force: true }) : null
+            const payload = leagueId && memberId ? await readScreenView<RookieDraftState>(screenScope('draft-room', leagueId, memberId, { draftId: requestedDraftId }), { force: force || !serverClockKnown() }) : null
             const data = payload?.draft ? payload : null
             if (!activityIsCurrent(readEpoch) || seq !== loadSeqRef.current || activeDraftIdRef.current !== requestedDraftId || activeReadOwnerRef.current !== readOwnerKey) return false
             const previous = roomSnapshotRef.current
@@ -330,7 +327,7 @@ export function useRookieDraftRoomController({
                         const refreshPool = poolPending || prospectsDirtyRef.current
                         poolPending = false
                         const deferInitialPaint = roomSnapshotRef.current === null
-                        const stateLoaded = await load(deferInitialPaint)
+                        const stateLoaded = await load(deferInitialPaint, refreshPool)
                         const poolRead = refreshPool && isCurrent() && canRefresh()
                         const poolLoaded = poolRead || prospectsDirtyRef.current && isCurrent() && canRefresh()
                             ? await loadProspects(queryRef.current.trim() || undefined) : true
@@ -382,7 +379,7 @@ export function useRookieDraftRoomController({
 
     useEffect(() => {
         reloadRoom.activate()
-        if (!draftId) return reloadRoom.cancel
+        if (!draftId || !memberId || !leagueId) return reloadRoom.cancel
         let active = true
 
         const requestedDraftId = draftId
@@ -390,13 +387,11 @@ export function useRookieDraftRoomController({
             && activeReadOwnerRef.current === readOwnerKey
         const channel = subscribeToRookieDraft(requestedDraftId, () => {
             if (!isCurrent()) return
-            pollRevisionRef.current = null
             reloadRoom.trigger()
         }, async () => {
             if (!isCurrent()) return false
-            pollRevisionRef.current = null
             blockActions()
-            return reloadRoom.run(true, true)
+            return reloadRoom.run(true)
         })
         channelRef.current = channel
         const stopVersion = leagueId ? subscribeLeagueVersion(leagueId, snapshot => { if (snapshot.changes.some(change => change.topic === 'draft' || change.topic === 'catchup' || Array.isArray(change.scope.topics) && change.scope.topics.includes('draft'))) reloadRoom.versionChanged() }) : undefined
@@ -409,10 +404,9 @@ export function useRookieDraftRoomController({
             }
             stopVersion?.()
         }
-    }, [canRefresh, draftId, readOwnerKey, reloadRoom, capture, activityIsCurrent, blockActions, leagueId])
+    }, [draftId, memberId, readOwnerKey, reloadRoom, blockActions, leagueId])
 
     useEffect(() => {
-        pollRevisionRef.current = null
         if (canRefresh() && !canAct()) void reloadRoom.run(false, true)
         else if (!canRefresh()) {
             if (!completionErrorRef.current) {
