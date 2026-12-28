@@ -29,6 +29,22 @@ Deno.test('ESPN scoreboard errors back off for 20, 40 and 80 seconds then reset 
   } finally { globalThis.fetch = original }
 })
 
+Deno.test('a denied scoreboard request waits the full provider cooldown, then recovers', async () => {
+  let now = 0, calls = 0
+  const source = new EspnLiveSource(() => now)
+  const original = globalThis.fetch
+  globalThis.fetch = async () => ++calls === 1 ? Response.json({}, { status: 403 }) : Response.json(raw)
+  try {
+    await assert.rejects(() => source.scoreboard(['2026-10-29']), /403/)
+    now = 119_999
+    await assert.rejects(() => source.scoreboard(['2026-10-29']), /backoff/)
+    assert.equal(calls, 1)
+    now++
+    assert.equal((await source.scoreboard(['2026-10-29'])).length, raw.events.length)
+    assert.equal(calls, 2)
+  } finally { globalThis.fetch = original }
+})
+
 Deno.test('an inconsistent summary backs off only its own game', async () => {
   let now = Date.parse('2026-10-30T01:00:50Z'), calls = 0
   const source = new EspnLiveSource(() => now)

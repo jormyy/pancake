@@ -27,11 +27,15 @@ export type EspnPlayer = { espnId: string; player: NBABoxScorePlayer; team: stri
 
 async function get<T>(path: string, timeoutMs = 2500): Promise<T> {
   const response = await workFetch(`${ESPN}${path}`, { signal: AbortSignal.timeout(timeoutMs), redirect: 'error' })
-  if (!response.ok) throw new Error(`ESPN ${response.status} for ${path}`)
+  if (!response.ok) throw new EspnHttpError(response.status, path)
   return await response.json() as T
 }
 
+class EspnHttpError extends Error {
+  constructor(readonly status: number, path: string) { super(`ESPN ${status} for ${path}`) }
+}
 class EspnSnapshotError extends Error {}
+export class EspnBackoff extends Error {}
 
 type Backoff = { failures: number; retryAt: number }
 
@@ -48,14 +52,17 @@ export class EspnLiveSource {
 
   private async request<T>(key: string, run: () => Promise<T>): Promise<T> {
     const previous = this.backoffs.get(key)
-    if (previous && this.now() < previous.retryAt) throw new Error(`ESPN ${key}: backoff until ${new Date(previous.retryAt).toISOString()}`)
+    if (previous && this.now() < previous.retryAt) throw new EspnBackoff(`ESPN ${key}: backoff until ${new Date(previous.retryAt).toISOString()}`)
     try {
       const value = await run()
       this.backoffs.delete(key)
       return value
     } catch (error) {
       const failures = error instanceof EspnSnapshotError ? 1 : Math.min((previous?.failures ?? 0) + 1, 4)
-      const delay = error instanceof EspnSnapshotError ? 10_000 : Math.min(120_000, 20_000 * 2 ** (failures - 1))
+      // Retrying an explicit denial every tick wastes the time available for the NBA fallback.
+      const delay = error instanceof EspnSnapshotError ? 10_000
+        : error instanceof EspnHttpError && error.status === 403 ? 120_000
+        : Math.min(120_000, 20_000 * 2 ** (failures - 1))
       this.backoffs.set(key, { failures, retryAt: this.now() + delay })
       throw error
     }

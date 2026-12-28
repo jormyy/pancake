@@ -1,4 +1,4 @@
-import { liveEspnSource, matchEspnGame, espnGame } from './espn.ts'
+import { EspnBackoff, liveEspnSource, matchEspnGame, espnGame } from './espn.ts'
 import type { EspnEvent } from './espn.ts'
 import { prepareLiveSources, liveFailureText } from './fallback.ts'
 import { shouldKeepPolling } from './policy.ts'
@@ -83,7 +83,7 @@ export async function ingestTick(holder: string, onRetry?: () => void, gameIds?:
   if (!dates.length) dates.push(new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }))
   const espn = work.some(game => game.status !== 'Final')
     ? liveEspnSource.scoreboard(dates).catch(error => {
-      console.warn('[live-poll] ESPN scoreboard unavailable; using NBA:', errorMessage(error))
+      if (!(error instanceof EspnBackoff)) console.warn('[live-poll] ESPN scoreboard unavailable; using NBA:', errorMessage(error))
       return []
     }) : Promise.resolve([])
   const nba = boardGames.length ? fetchTodaysGames(2500).catch(error => {

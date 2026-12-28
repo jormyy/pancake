@@ -6,10 +6,11 @@ const serve = Object.getOwnPropertyDescriptor(Deno, 'serve')!
 Object.defineProperty(Deno, 'serve', { configurable: true, value: (value: typeof handler) => { handler = value } })
 try { await import('./index.ts') } finally { Object.defineProperty(Deno, 'serve', serve) }
 
-for (const mode of ['manual', 'scheduled', 'future-empty', 'playing-replacement', 'locked', 'postponed', 'postponed-text', 'staggered', 'scheduled-staggered', 'manual-start-pin', 'manual-bench-pin', 'scheduled-start-pin', 'scheduled-bench-pin']) {
+for (const mode of ['manual', 'scheduled', 'scheduled-lock-timeout', 'future-empty', 'playing-replacement', 'locked', 'postponed', 'postponed-text', 'staggered', 'scheduled-staggered', 'manual-start-pin', 'manual-bench-pin', 'scheduled-start-pin', 'scheduled-bench-pin']) {
   Deno.test(`${mode} date optimizer fills slots and retains unreplaced starters`, async () => {
     const original = globalThis.fetch
     const date = '2099-01-02'
+    let writes = 0
     const staggered = mode.includes('staggered')
     let assignments: { player_id: string; slot_type: string }[] = []
     globalThis.fetch = async (input, init) => {
@@ -54,6 +55,10 @@ for (const mode of ['manual', 'scheduled', 'future-empty', 'playing-replacement'
         { player_id: 'guard', projection_fantasy_points: 20 },
       ])
       if (name === 'auto_set_lineup_service_atomic') {
+        writes++
+        if (mode === 'scheduled-lock-timeout' && writes === 1) {
+          return Response.json({ code: '55P03', message: 'canceling statement due to lock timeout' }, { status: 500 })
+        }
         assignments = (await request.json()).p_assignments
         return new Response(null, { status: 204 })
       }
@@ -70,6 +75,7 @@ for (const mode of ['manual', 'scheduled', 'future-empty', 'playing-replacement'
       }))
       const body = await response.json()
       if (response.status !== 200 || body.failed !== 0 || body.optimized !== 1) throw new Error(`Date optimization failed: ${JSON.stringify(body)}`)
+      if (mode === 'scheduled-lock-timeout' && writes !== 2) throw new Error('A rolled back lineup needs one more write')
       if (staggered) {
         if (assignments.length !== 2 || !assignments.some(entry => entry.player_id === 'starter' && entry.slot_type === 'PG')
           || !assignments.some(entry => entry.player_id === 'replacement' && entry.slot_type === 'UTIL')) throw new Error('Date path discards tipoff order.')
