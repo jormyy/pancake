@@ -16,4 +16,4 @@ function NavigationRoot() {
 const router = createBrowserRouter([{ element: <NavigationRoot />, children: routes }])
 router.subscribe(() => notifyNavigationStart())
 
-createRoot(document.getElementById('root')!).render(<RouterProvider router={router} />)
+createRoot(document.getElementById('root')!).render(<RouterProvider router={router} useTransitions={false} />)

@@ -1,6 +1,6 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { Outlet } from 'react-router'
-import { ComponentProps, startTransition, type MouseEvent, type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react'
+import { ComponentProps, type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { createPortal } from 'react-dom'
 import { Link, useGlobalSearchParams, usePathname, useRouter } from '@/lib/navigation'
@@ -66,34 +66,6 @@ const SIDEBAR_BACKGROUND = { backgroundImage: webBackgrounds.sidebar }
 const ACTIVE_BADGE = { backgroundColor: webOverlays.navBadgeActive }
 // The scroller fills the sidebar from a zero basis.
 const FILL = { flex: 1 }
-
-type TabPress = {
-    defaultPrevented?: boolean
-    preventDefault?: () => void
-    metaKey?: boolean
-    ctrlKey?: boolean
-    shiftKey?: boolean
-    altKey?: boolean
-    button?: number
-    nativeEvent?: TabPress
-}
-
-const transitionedPresses = new WeakSet<object>()
-
-function isPlainTabPress(event: unknown) {
-    if (event == null || typeof event !== 'object') return false
-    const press = ((event as TabPress).nativeEvent ?? event) as TabPress
-    if (typeof press !== 'object' || press === null) return false
-    if (press.defaultPrevented || press.metaKey || press.ctrlKey || press.shiftKey || press.altKey) return false
-    if (press.button !== undefined && press.button !== 0) return false
-    if (transitionedPresses.has(press) || transitionedPresses.has(event)) return false
-    transitionedPresses.add(press)
-    transitionedPresses.add(event)
-    const outer = event as TabPress
-    outer.preventDefault?.()
-    if (press !== outer) press.preventDefault?.()
-    return true
-}
 
 function tradesNavLabel(label: string, pendingCount: number) {
     if (pendingCount <= 0) return label
@@ -304,11 +276,6 @@ function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
     )
 }
 
-/** The anchor Link clones for a sidebar item, taking its href and press handler. */
-function NavAnchor({ href, onClick, ...props }: { href?: string; onClick?: (event: MouseEvent<HTMLAnchorElement>) => void } & Omit<ComponentProps<'a'>, 'href' | 'onClick'>) {
-    return <a href={href} onClick={onClick} {...props} />
-}
-
 function SidebarNavButton({
     label,
     icon,
@@ -324,27 +291,20 @@ function SidebarNavButton({
     badge?: number
     'aria-label'?: string
 }) {
-    const router = useRouter()
-    const onLinkPress = (event: unknown) => {
-        if (!isPlainTabPress(event)) return
-        startTransition(() => router.dismissTo(href))
-    }
     return (
-        <Link href={href} dismissTo asChild onClick={onLinkPress}>
-            <NavAnchor
-                className={active ? styles.sideNavItemActive : styles.sideNavItem}
-                aria-label={ariaLabel ?? label}
-                aria-selected={active}
-                aria-current={active ? 'page' : undefined}
-            >
-                <NavIcon name={icon} active={active} />
-                <span className={active ? styles.sideNavTextActive : styles.sideNavText}>{label}</span>
-                {typeof badge === 'number' && badge > 0 ? (
-                    <div className={styles.navBadge} style={active ? ACTIVE_BADGE : undefined} aria-hidden>
-                        <span className={styles.navBadgeText}>{badge}</span>
-                    </div>
-                ) : null}
-            </NavAnchor>
+        <Link href={href} dismissTo
+            className={active ? styles.sideNavItemActive : styles.sideNavItem}
+            aria-label={ariaLabel ?? label}
+            aria-selected={active}
+            aria-current={active ? 'page' : undefined}
+        >
+            <NavIcon name={icon} active={active} />
+            <span className={active ? styles.sideNavTextActive : styles.sideNavText}>{label}</span>
+            {typeof badge === 'number' && badge > 0 ? (
+                <div className={styles.navBadge} style={active ? ACTIVE_BADGE : undefined} aria-hidden>
+                    <span className={styles.navBadgeText}>{badge}</span>
+                </div>
+            ) : null}
         </Link>
     )
 }
@@ -449,11 +409,7 @@ function MobileBottomNav() {
                     <button
                         key={item.href}
                         type="button"
-                        onClick={(event) => {
-                            if (atDestination) return
-                            if (isPlainTabPress(event)) startTransition(() => router.dismissTo(item.href))
-                            else router.dismissTo(item.href)
-                        }}
+                        onClick={() => { if (!atDestination) router.dismissTo(item.href) }}
                         className={styles.bottomNavItem}
                         role="link"
                         aria-label={item.href === '/trades' ? tradesNavLabel(item.label, pendingTradeCount) : item.label}
