@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDynastyRankings } from '@/hooks/use-dynasty-rankings'
 
@@ -32,7 +33,6 @@ vi.mock('@/lib/dynasty-decisions', async (importOriginal) => {
 })
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: vi.fn() } }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const deferred = <Value,>() => {
     let resolve!: (value: Value) => void
@@ -74,8 +74,8 @@ describe('dynasty rankings identity', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)); await flush() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)); await flush() })
         await act(async () => { latest.setView('rookies-picks'); await flush() })
         const pick = latest.players.find(player => player.displayName === '2026 Round 1')
         expect(pick?.strategyValues).toEqual({ overall: 619, contend: 508, rebuild: 705 })
@@ -110,8 +110,8 @@ describe('dynasty rankings identity', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)); await flush() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)); await flush() })
         await act(async () => { latest.setView('rookies-picks'); await flush() })
 
         expect(latest.players.filter((player) => !player.isDraftPick).map((player) => player.displayName)).toEqual([
@@ -135,11 +135,11 @@ describe('dynasty rankings identity', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { leagueId: 'league-a' })); await flush() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { leagueId: 'league-a' })); await flush() })
         expect(latest.players.map((player) => player.displayName)).toEqual(['Player league-a'])
 
-        await act(async () => { renderer.update(React.createElement(Probe, { leagueId: 'league-b' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { leagueId: 'league-b' })) })
         expect(latest.players).toEqual([])
         await act(async () => { secondSeason.resolve({ seasonYear: 2050 }); await secondSeason.promise; await flush() })
         expect(latest.players.map((player) => player.displayName)).toEqual(['Player league-b'])
@@ -161,9 +161,9 @@ describe('dynasty rankings identity', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { leagueId: 'league-a' })); await flush() })
-        await act(async () => { renderer.update(React.createElement(Probe, { leagueId: 'league-b' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { leagueId: 'league-a' })); await flush() })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { leagueId: 'league-b' })) })
         await act(async () => { secondSeason.reject(new Error('season failed')); try { await secondSeason.promise } catch {} })
 
         expect(latest.players).toEqual([])

@@ -1,9 +1,9 @@
+// @vitest-environment happy-dom
 import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import { homeHarness, homePayload, lineup } from '../helpers/home-view-fixture'
-import { act } from 'react-test-renderer'
+import { act } from '@testing-library/react'
 import { beforeEach, expect, it } from 'vitest'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const h = homeHarness()
 beforeEach(() => { boundary.read.mockResolvedValue(homePayload()) })
 it('reuses the same lineup reference while the server version stays unchanged', async () => {

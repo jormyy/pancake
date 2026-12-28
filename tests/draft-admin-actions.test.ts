@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useDraftAdminControls } from '@/components/league/draft-room/useDraftAdminControls'
 
@@ -8,9 +9,8 @@ const actions = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/alert', () => ({ confirmAction: actions.confirm, showAlert: vi.fn() }))
 vi.mock('@/lib/draft', () => ({ pauseDraft: actions.pause, resumeDraft: actions.resume, resetDraft: actions.reset, stopDraft: actions.stop }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-let screen: ReactTestRenderer
+let screen: RenderResult
 let controls: ReturnType<typeof useDraftAdminControls>
 function Probe() {
     controls = useDraftAdminControls({
@@ -21,7 +21,7 @@ function Probe() {
 }
 beforeEach(async () => {
     vi.clearAllMocks()
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = render(React.createElement(Probe)) })
 })
 afterEach(async () => { await act(async () => screen.unmount()) })
 

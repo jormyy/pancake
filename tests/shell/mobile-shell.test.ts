@@ -1,8 +1,12 @@
+// @vitest-environment happy-dom
 import React from 'react'
 import Module from 'node:module'
 import { load as loadHtml } from 'cheerio'
 import { BOOT_SHELL_HTML } from '@/constants/boot-shell'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, fireEvent, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '@/tests/helpers/detached-render'
+import { elements } from '@/tests/helpers/dom-tree'
+import { findMock, mockHost } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WebAppShell } from '@/components/navigation/WebTabShell'
 
@@ -19,10 +23,10 @@ const state = vi.hoisted(() => {
 
 vi.mock('react-dom', () => ({ createPortal: (children: React.ReactNode) => children }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 402, height: 874 }) }))
-vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
-vi.mock('@/lib/navigation', () => ({
-    usePathname: () => state.pathname, useGlobalSearchParams: () => state.params, useRouter: () => ({ push: state.push, navigate: state.navigate, dismissTo: state.dismissTo }), Link: 'Link',
-}))
+vi.mock('@/components/ui/MaterialIcons', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ default: mockHost('MaterialIcons') }) })
+vi.mock('@/lib/navigation', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
+    usePathname: () => state.pathname, useGlobalSearchParams: () => state.params, useRouter: () => ({ push: state.push, navigate: state.navigate, dismissTo: state.dismissTo }), Link: mockHost('Link'),
+}) })
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ ...state, currentLeague: state.current.leagues, membershipStatus: 'ready', isCommissioner: false }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user-1' } }) }))
 vi.mock('@/hooks/use-pending-trade-count', () => ({ usePendingTradeCount: () => 0 }))
@@ -34,15 +38,14 @@ vi.mock('@/hooks/use-draft-room-launcher', () => ({ useDraftRoomLauncher: () => 
 }) }))
 vi.mock('@/lib/auth', () => ({ getProfile: vi.fn(), suspendProfileRead: vi.fn() }))
 vi.mock('@/lib/profile-updates', () => ({ listenForProfileUpdates: vi.fn() }))
-vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
-vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ visible, children, ...props }: React.PropsWithChildren<{ visible: boolean }>) => visible ? React.createElement('Sheet', props, children) : null }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
+vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: ({ visible, children, ...props }: React.PropsWithChildren<{ visible: boolean }>) => visible ? React.createElement(mockHost('Sheet'), props, children) : null }) })
 
-let screen: ReactTestRenderer
+let screen: RenderResult
 const render = async () => {
-    await act(async () => { screen = create(React.createElement(WebAppShell, {}, React.createElement('Content')), { createNodeMock: () => ({ getBoundingClientRect: () => ({ left: 56, top: 0, width: 280, height: 44 }), focus: vi.fn() }) }) })
+    await act(async () => { screen = renderDetached(React.createElement(WebAppShell, {}, React.createElement(mockHost('Content')))) })
 }
-const controls = (label: string) => screen.root.findAll(node => (node.type === ('button' as React.ElementType) || node.type === ('a' as React.ElementType)) && node.props['aria-label'] === label)
+const controls = (label: string) => elements(screen.baseElement).filter(node => (node.tagName === 'BUTTON' || node.tagName === 'A') && node.getAttribute('aria-label') === label)
 
 beforeEach(() => {
     state.pathname = '/'
@@ -62,11 +65,11 @@ afterEach(async () => { await act(async () => screen?.unmount()); vi.restoreAllM
 it('opens the switch with one league and keeps it when another league becomes available', async () => {
     await render()
     expect(controls('Switch league')).toHaveLength(1)
-    expect(screen.root.findAll(node => node.type === ('span' as React.ElementType) && node.props.children === 'Sunday Dynasty')).toHaveLength(1)
+    expect(elements(screen.baseElement).filter(node => node.tagName === 'SPAN' && node.textContent === 'Sunday Dynasty')).toHaveLength(1)
     state.memberships = [state.current, { ...state.current, id: 'member-2', leagues: { id: 'league-2', name: 'Second League' } }]
-    await act(async () => screen.update(React.createElement(WebAppShell)))
+    await act(async () => screen.rerender(React.createElement(WebAppShell)))
     expect(controls('Switch league')).toHaveLength(1)
-    expect(controls('Switch league')[0].props.onClick).toEqual(expect.any(Function))
+    expect(controls('Switch league')[0].tagName).toBe('BUTTON')
 })
 
 it.each([
@@ -76,10 +79,10 @@ it.each([
     state.pathname = pathname
     await render()
     expect(controls('Open menu')).toHaveLength(1)
-    expect(screen.root.findAll(node => node.props.role === 'link')).toHaveLength(5)
-    const main = screen.root.find(node => node.type === ('div' as React.ElementType) && node.props.role === 'main')
+    expect(elements(screen.baseElement).filter(node => node.getAttribute('role') === 'link')).toHaveLength(5)
+    const main = elements(screen.baseElement).find(node => node.tagName === 'DIV' && node.getAttribute('role') === 'main')!
     // contentCompact pads the content below the top bar and above the bottom navigation.
-    expect(String(main.props.className).split(' ')).toContain('contentCompact')
+    expect(String(main.className).split(' ')).toContain('contentCompact')
 })
 
 it.each(['/', '/roster', '/players', '/trades', '/league', '/bracket'])('keeps the league header on %s', async pathname => {
@@ -91,8 +94,8 @@ it.each(['/', '/roster', '/players', '/trades', '/league', '/bracket'])('keeps t
 it.each(['/', '/roster', '/players', '/trades', '/league'])('ignores the active bottom tab at %s', async pathname => {
     state.pathname = pathname
     await render()
-    const active = screen.root.find(node => node.props.role === 'link' && node.props['aria-selected'])
-    await act(async () => active.props.onClick())
+    const active = elements(screen.baseElement).find(node => node.getAttribute('role') === 'link' && node.getAttribute('aria-selected') === 'true')!
+    await act(async () => fireEvent.click(active))
     expect(state.push).not.toHaveBeenCalled()
     expect(state.navigate).not.toHaveBeenCalled()
     expect(state.dismissTo).not.toHaveBeenCalled()
@@ -100,7 +103,7 @@ it.each(['/', '/roster', '/players', '/trades', '/league'])('ignores the active 
 
 it('navigates to another bottom tab without pushing a new history entry', async () => {
     await render()
-    await act(async () => controls('Roster')[0].props.onClick())
+    await act(async () => fireEvent.click(controls('Roster')[0]))
     expect(state.dismissTo).toHaveBeenCalledExactlyOnceWith('/roster')
     expect(state.push).not.toHaveBeenCalled()
 })
@@ -114,8 +117,8 @@ it.each([
 ])('returns from %s to its selected bottom tab', async (pathname, label, href) => {
     state.pathname = pathname
     await render()
-    expect(controls(label)[0].props['aria-selected']).toBe(true)
-    await act(async () => controls(label)[0].props.onClick())
+    expect(controls(label)[0].getAttribute('aria-selected')).toBe('true')
+    await act(async () => fireEvent.click(controls(label)[0]))
     expect(state.dismissTo).toHaveBeenCalledExactlyOnceWith(href)
     expect(state.push).not.toHaveBeenCalled()
 })
@@ -124,15 +127,15 @@ it('opens a trade with one header and restores the list header without remountin
     state.pathname = '/trades'
     state.params = { tradeId: 'incoming-trade' }
     await render()
-    const content = screen.root.findByType('Content' as React.ElementType)
+    const content = findMock(screen.baseElement, 'Content')
     expect(controls('Open menu')).toHaveLength(1)
     state.params = {}
-    await act(async () => screen.update(React.createElement(WebAppShell, {}, React.createElement('Content'))))
+    await act(async () => screen.rerender(React.createElement(WebAppShell, {}, React.createElement(mockHost('Content')))))
     expect(controls('Open menu')).toHaveLength(1)
-    expect(screen.root.findByType('Content' as React.ElementType)).toBe(content)
+    expect(findMock(screen.baseElement, 'Content')).toBe(content)
     state.pathname = '/players'
     state.params = { tradeId: 'incoming-trade' }
-    await act(async () => screen.update(React.createElement(WebAppShell)))
+    await act(async () => screen.rerender(React.createElement(WebAppShell)))
     expect(controls('Open menu')).toHaveLength(1)
 })
 
@@ -146,12 +149,12 @@ it.each([
     state.draft = draft
     state.draftError = error
     await render()
-    await act(async () => controls('Open menu')[0].props.onClick())
+    await act(async () => fireEvent.click(controls('Open menu')[0]))
     expect(controls('Draft Room')).toHaveLength(0)
     expect(controls('Playoffs')).toHaveLength(0)
     expect(state.openDraftRoom).not.toHaveBeenCalled()
     expect(controls('Profile & settings')).toHaveLength(0)
-    await act(async () => controls('League').at(-1)!.props.onClick())
+    await act(async () => fireEvent.click(controls('League').at(-1)!))
     expect(state.dismissTo).toHaveBeenCalledWith('/league')
     expect(state.push).not.toHaveBeenCalled()
     expect(controls('Profile & settings')).toHaveLength(0)
@@ -169,7 +172,7 @@ it('dismisses the trade detail when its already-selected tab is tapped', async (
         tabs = { ...tabs, routes: [tabs.routes[0], { ...tabs.routes[1], params: {} }] }
     })
     await render()
-    await act(async () => controls('Trades')[0].props.onClick())
+    await act(async () => fireEvent.click(controls('Trades')[0]))
     expect(state.dismissTo).toHaveBeenCalledExactlyOnceWith('/trades')
     expect(tabs.routes[tabs.index].params).not.toHaveProperty('tradeId')
 })
@@ -188,7 +191,7 @@ it('reuses the original tabs tree after repeated root-level player visits', asyn
     await render()
     for (const id of ['1', '2']) {
         root = { ...root, index: root.routes.length, routes: [...root.routes, { key: `player-${id}`, name: 'player/[id]', params: { id } }] }
-        await act(async () => controls('Players')[0].props.onClick())
+        await act(async () => fireEvent.click(controls('Players')[0]))
         expect(root.routes.map(route => route.name)).toEqual(['(tabs)'])
         expect(root.routes[0].key).toBe(originalTabs)
     }
@@ -209,11 +212,11 @@ it.each(['Join with Invite Code', 'Create a League'])('opens the existing %s flo
     vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
     try {
         await render()
-        await act(async () => controls('Switch league')[0].props.onClick())
-        expect(controls('Switch to Sunday Dynasty')[0].props['aria-selected']).toBe(true)
+        await act(async () => fireEvent.click(controls('Switch league')[0]))
+        expect(controls('Switch to Sunday Dynasty')[0].getAttribute('aria-selected')).toBe('true')
         expect(controls('Join or create a league')).toHaveLength(1)
-        await act(async () => controls('Join or create a league')[0].props.onClick())
-        await act(async () => controls(label)[0].props.onClick())
+        await act(async () => fireEvent.click(controls('Join or create a league')[0]))
+        await act(async () => fireEvent.click(controls(label)[0]))
         expect(state.push).toHaveBeenCalledExactlyOnceWith(label === 'Create a League' ? '/(modals)/create-league' : '/(modals)/join-league')
     } finally { vi.unstubAllGlobals() }
 })
@@ -221,17 +224,17 @@ it.each(['Join with Invite Code', 'Create a League'])('opens the existing %s flo
 it('keeps primary navigation ordered and reachable before and after the app mounts', async () => {
     await render()
     const routes = ['/', '/roster', '/players', '/trades', '/league']
-    const links = screen.root.findAll(node => node.props.role === 'link')
-    expect(links.map(link => link.props['aria-label'])).toEqual(['Matchup', 'Roster', 'Players', 'Trades', 'League'])
+    const links = elements(screen.baseElement).filter(node => node.getAttribute('role') === 'link')
+    expect(links.map(link => link.getAttribute('aria-label'))).toEqual(['Matchup', 'Roster', 'Players', 'Trades', 'League'])
     state.pathname = '/profile'
-    await act(async () => screen.update(React.createElement(WebAppShell)))
+    await act(async () => screen.rerender(React.createElement(WebAppShell)))
     for (const [index, route] of routes.entries()) {
-        const links = screen.root.findAll(node => node.props.role === 'link')
-        await act(async () => links[index].props.onClick())
+        const links = elements(screen.baseElement).filter(node => node.getAttribute('role') === 'link')
+        await act(async () => fireEvent.click(links[index]))
         expect(state.dismissTo).toHaveBeenLastCalledWith(route)
     }
     state.pathname = '/'
-    await act(async () => screen.update(React.createElement(WebAppShell)))
+    await act(async () => screen.rerender(React.createElement(WebAppShell)))
     const boot = loadHtml(BOOT_SHELL_HTML)
     const navigation = boot('nav[aria-label="Primary"]')
     expect(navigation).toHaveLength(2)
@@ -240,18 +243,18 @@ it('keeps primary navigation ordered and reachable before and after the app moun
         expect(links.map((_index, link) => boot(link).attr('href')).get().filter(href => routes.includes(href))).toEqual(routes)
         expect(links.filter('[aria-hidden="true"]')).toHaveLength(0)
     })
-    await act(async () => controls('Open menu')[0].props.onClick())
+    await act(async () => fireEvent.click(controls('Open menu')[0]))
     expect(controls('Profile & settings')).toHaveLength(0)
-    await act(async () => controls('League').at(-1)!.props.onClick())
+    await act(async () => fireEvent.click(controls('League').at(-1)!))
     expect(state.dismissTo).toHaveBeenCalledWith('/league')
 })
 
 it('opens account and league settings directly from the menu', async () => {
     await render()
-    await act(async () => controls('Open menu')[0].props.onClick())
+    await act(async () => fireEvent.click(controls('Open menu')[0]))
     for (const label of ['League settings', 'Invite link', 'Notification settings', 'Profile']) expect(controls(label)).toHaveLength(1)
     expect(controls('Commissioner tools')).toHaveLength(0)
-    await act(async () => controls('Profile')[0].props.onClick())
+    await act(async () => fireEvent.click(controls('Profile')[0]))
     expect(state.push).toHaveBeenCalledExactlyOnceWith('/profile')
     expect(controls('Invite link')).toHaveLength(0)
 })
@@ -259,7 +262,7 @@ it('opens account and league settings directly from the menu', async () => {
 it('returns from another matchup to the own matchup through Home', async () => {
     state.pathname = '/matchup'
     await render()
-    await act(async () => controls('Matchup')[0].props.onClick())
+    await act(async () => fireEvent.click(controls('Matchup')[0]))
     expect(state.dismissTo).toHaveBeenCalledExactlyOnceWith('/')
     expect(state.push).not.toHaveBeenCalled()
 })

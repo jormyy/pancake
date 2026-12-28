@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { clearScreenViews, saveScreenView, invalidateScreenViews, type ScreenScope } from '@/lib/cache/screen-cache'
@@ -9,15 +11,14 @@ vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => state.onlin
 vi.mock('@/lib/session-cache-registry', () => ({ sessionGeneration: () => state.generation, sessionOwner: () => 'account', onSessionCachesCleared: (callback: () => void) => state.clears.push(callback) }))
 vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: 'account' }, access_token: 'fixture' } } }) } }, readStoredAuthState: () => ({ session: null, status: 'missing' }) }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {}, compareLeagueVersions: () => 0, leagueVersionSnapshot: () => ({ version: '1', changes: [] }), seedLeagueVersion: (_league: string, value: unknown) => String(value), readLeagueVersion: async () => { state.requests(); return { version: '1', changes: [] } } }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const scope: ScreenScope = { accountId: 'account', leagueId: 'league', memberId: 'member', seasonId: 'season', screen: 'roster' }
 beforeEach(() => { clearScreenViews(); state.online = false; state.focused = true; state.requests.mockClear(); vi.stubGlobal('navigator', { onLine: false }) })
 it('renders the cached text on its first render while offline', async () => {
     saveScreenView(scope, { text: 'Accepted trade and awarded claim' }, '1')
     const renders: string[] = []
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     const Probe = () => { const view = useScreenView<{ text: string }>(scope); renders.push(`${view.data?.text}|${view.loading}|${view.offline}`); return React.createElement('span', null, view.data?.text) }
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     expect(renders[0]).toBe('Accepted trade and awarded claim|false|true'); expect(state.requests).not.toHaveBeenCalled()
     await act(async () => { renderer.unmount() })
 })
@@ -26,19 +27,19 @@ it('never exposes the previous league during the first render after a switch', a
     const next = { ...scope, leagueId: 'other' }
     saveScreenView(next, { text: 'Second league' }, '1')
     const renders: string[] = []
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     const Probe = ({ selected }: { selected: ScreenScope }) => { const view = useScreenView<{ text: string }>(selected); renders.push(view.data?.text ?? 'empty'); return null }
-    await act(async () => { renderer = create(React.createElement(Probe, { selected: scope })) })
+    await act(async () => { renderer = renderDetached(React.createElement(Probe, { selected: scope })) })
     renders.length = 0
-    await act(async () => { renderer.update(React.createElement(Probe, { selected: next })) })
+    await act(async () => { renderer.rerender(React.createElement(Probe, { selected: next })) })
     expect(renders).not.toContain('Private first league'); expect(renders[0]).toBe('Second league')
     await act(async () => { renderer.unmount() })
 })
 it('does no network work for an inactive screen', async () => {
     state.online = true; state.focused = false
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     const Probe = () => { useScreenView(scope); return null }
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     expect(state.requests).not.toHaveBeenCalled()
     await act(async () => { renderer.unmount() })
 })
@@ -50,9 +51,9 @@ it('skips version revalidation on a cold home miss', async () => {
     vi.stubGlobal('fetch', fetch)
     const home: ScreenScope = { ...scope, screen: 'home' }
     let refresh!: (force?: boolean, checkVersion?: boolean) => Promise<boolean>
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     const Probe = () => { refresh = useScreenView<{ text: string }>(home).refresh; return null }
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     await act(async () => { void refresh(); await Promise.resolve(); await Promise.resolve() })
     expect(state.requests).not.toHaveBeenCalled()
     expect(fetch).toHaveBeenCalledOnce()
@@ -72,13 +73,13 @@ it.each(['home', 'roster', 'players', 'waivers', 'trades-offers', 'trades-block'
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ text: 'Updated in background' })))
     vi.stubGlobal('fetch', fetch)
     const renders: string[] = []
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     const Probe = () => {
         const view = useScreenView<{ text: string }>(selected)
         renders.push(`${view.data?.text}|${view.loading}`)
         return React.createElement('span', null, view.data?.text)
     }
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     expect(renders[0]).toBe('20 players · 2026–2027 adds|false')
     expect(state.requests).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()

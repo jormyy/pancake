@@ -1,6 +1,8 @@
+// @vitest-environment happy-dom
 import React from 'react'
 import { setSessionOwner } from '@/lib/session-cache-registry'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAuctionDraftRoomController } from '@/hooks/useAuctionDraftRoomController'
 vi.mock('@/lib/persistent-cache', () => ({ readPersistentCache: () => null, writePersistentCache: vi.fn() }))
@@ -34,13 +36,12 @@ vi.mock('@/lib/realtime', () => ({
 }))
 setSessionOwner('draft-test-user')
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let renderer: ReactTestRenderer | undefined
+let renderer: RenderResult | undefined
 const Probe = ({ draftId = 'draft-1' }: { draftId?: string }) => {
     useAuctionDraftRoomController({ draftId, memberId: 'member-1' })
     return null
 }
-const mount = async () => { await act(async () => { renderer = create(React.createElement(Probe)) }) }
+const mount = async () => { await act(async () => { renderer = renderDetached(React.createElement(Probe)) }) }
 const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 let page: EventTarget
 const transition = async (next: 'active' | 'background') => {

@@ -1,15 +1,16 @@
+// @vitest-environment happy-dom
 import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render as mount, type RenderResult } from '@testing-library/react'
+import { settleBackground } from '../helpers/frames'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { useLeagueTabResources } from '@/hooks/use-league-tab-resources'
 import type { LeagueTab } from '@/lib/league/tabs'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer | undefined, latest: ReturnType<typeof useLeagueTabResources>
+let screen: RenderResult | undefined, latest: ReturnType<typeof useLeagueTabResources>
 const frames: string[][] = []
 const Probe = ({ member = 'member', tab = 'history', authorized = true }: { member?: string; tab?: LeagueTab; authorized?: boolean }) => { latest = useLeagueTabResources('league', member || undefined, tab, authorized); frames.push(latest.transactions.map(row => row.id)); return null }
-const render = async (props = {}) => { await act(async () => { if (screen) screen.update(React.createElement(Probe, props)); else screen = create(React.createElement(Probe, props)) }); await act(async () => { await new Promise<void>(resolve => setImmediate(resolve)) }) }
+const render = async (props = {}) => { await act(async () => { if (screen) screen.rerender(React.createElement(Probe, props)); else screen = mount(React.createElement(Probe, props)) }); await act(async () => { await new Promise<void>(resolve => setImmediate(resolve)) }); await settleBackground() }
 const page = (offset = 0, count = 20) => Array.from({ length: count }, (_, index) => ({ id: `row-${offset + index}`, occurredAt: new Date(Date.UTC(2026, 9, 27, 12, -offset - index)).toISOString() }))
 let total = 200
 beforeEach(() => { frames.length = 0; total = 200; boundary.read.mockImplementation(async scope => { const offset = Number(scope.params.offset ?? 0), limit = Number(scope.params.limit ?? 20), rows = page(0, 200).slice(offset, Math.min(total, offset + limit)); return { rows, offset: offset + rows.length, hasMore: rows.length === limit } }) })

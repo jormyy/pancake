@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useQuickAdd } from '@/hooks/use-quick-add'
 import type { RosterPlayer } from '@/lib/roster'
@@ -10,7 +11,6 @@ vi.mock('@/lib/roster-add-flow', () => ({
     loadRosterAddGate: mocks.gate, addFreeAgentOrRequestDrop: mocks.add, resolveRosterAddIRConflict: vi.fn(),
 }))
 vi.mock('@/lib/alert', () => ({ showAlert: mocks.alert, showSuccess: mocks.success, confirmAction: vi.fn() }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const player = { id: 'player-a', display_name: 'Player A' }
 const other = { id: 'player-b', display_name: 'Player B' }
 const clearGate = { roster: [] as RosterPlayer[], ineligible: [] as RosterPlayer[] }
@@ -20,7 +20,7 @@ const deferred = <T,>() => {
     const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail })
     return { promise, resolve, reject }
 }
-let renderer: ReactTestRenderer | null
+let renderer: RenderResult | null
 let latest: ReturnType<typeof useQuickAdd>
 const changed = vi.fn()
 const Probe = ({ memberId = 'member' }: { memberId?: string }) => {
@@ -31,7 +31,7 @@ beforeEach(async () => {
     vi.resetAllMocks()
     mocks.gate.mockResolvedValue(clearGate)
     mocks.add.mockResolvedValue({ status: 'added' })
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = render(React.createElement(Probe)) })
 })
 afterEach(async () => { await act(async () => { renderer?.unmount(); renderer = null }) })
 
@@ -104,8 +104,8 @@ describe('claim pending admission', () => {
         mocks.gate.mockReturnValueOnce(oldGate.promise).mockReturnValueOnce(newGate.promise)
         let old!: Promise<void>, fresh!: Promise<void>
         await act(async () => { old = latest.handleAdd(player) })
-        await act(async () => { renderer!.update(React.createElement(Probe, { memberId: 'different' })) })
-        await act(async () => { renderer!.update(React.createElement(Probe)) })
+        await act(async () => { renderer!.rerender(React.createElement(Probe, { memberId: 'different' })) })
+        await act(async () => { renderer!.rerender(React.createElement(Probe)) })
         await act(async () => { fresh = latest.handleAdd(player) })
         await act(async () => { oldGate.resolve(clearGate); await old })
         expect(latest.adding).toBe(player.id)

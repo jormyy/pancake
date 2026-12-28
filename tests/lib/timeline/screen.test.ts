@@ -1,22 +1,23 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { textHosts } from '@/tests/helpers/dom-tree'
+import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TeamTimelineScreen } from '@/components/timeline/TeamTimelineScreen'
 import { timelineMatches, timelineRelativeTime, type TimelineEvent } from '@/lib/timeline'
-import { textHosts } from '../../helpers/host-tree'
 
-vi.mock('@/components/ui/ScreenFrame', () => ({ ScreenFrame: 'ScreenFrame' }))
-vi.mock('@/components/ui/SegmentedControl', () => ({ SegmentedControl: 'SegmentedControl' }))
-vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))
+vi.mock('@/components/ui/ScreenFrame', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ScreenFrame: mockHost('ScreenFrame') }) })
+vi.mock('@/components/ui/SegmentedControl', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ SegmentedControl: mockHost('SegmentedControl') }) })
+vi.mock('@/components/ui/Button', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button') }) })
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 const mocks = vi.hoisted(() => ({ state: { events: [] as TimelineEvent[], loading: false, loadingMore: false, hasMore: false,
     error: null as string | null, refresh: vi.fn(), loadMore: vi.fn(), retry: vi.fn() } }))
 vi.mock('@/lib/timeline/useTeamTimeline', () => ({ useTeamTimeline: () => mocks.state }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const makeEvent = (id: string, kind: string, summary: string, reason: string | null): TimelineEvent => ({
     id, createdAt: new Date().toISOString(), kind, summary, reason, memberId: 'a', entityId: id, detail: {},
 })
-function content(renderer: ReactTestRenderer) { return textHosts(renderer.root).map(node => node.props.children).flat().join(' ') }
+function content(renderer: RenderResult) { return textHosts(renderer.baseElement).map(node => node.textContent).flat().join(' ') }
 beforeEach(() => {
     mocks.state.events = [makeEvent('1', 'claim.failed', 'Waiver claim failed', 'Bid tied; the other team has priority.'),
         makeEvent('2', 'trade.executed', 'Trade executed', 'Review window completed.'),
@@ -27,8 +28,8 @@ beforeEach(() => {
 })
 describe('timeline screen', () => {
     it('renders recorded reasons for claims and trades plus lineup and score outcomes', async () => {
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(TeamTimelineScreen, { leagueId: 'league', memberId: 'a' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(TeamTimelineScreen, { leagueId: 'league', memberId: 'a' })) })
         for (const entry of mocks.state.events) {
             expect(content(renderer)).toContain(entry.summary)
             if (entry.reason) expect(content(renderer)).toContain(entry.reason)
@@ -37,9 +38,9 @@ describe('timeline screen', () => {
         await act(async () => { renderer.unmount() })
     })
     it('filters entries and retains the recorded reason text', async () => {
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(TeamTimelineScreen, { leagueId: 'league', memberId: 'a' })) })
-        const filter = renderer.root.findByType('SegmentedControl' as React.ElementType)
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(TeamTimelineScreen, { leagueId: 'league', memberId: 'a' })) })
+        const filter = findMock(renderer.baseElement, 'SegmentedControl')
         expect(filter.props.options.map((option: { label: string }) => option.label)).toEqual(['All', 'Claims', 'Trades', 'Lineups', 'Scores'])
         await act(async () => { filter.props.onChange('claims') })
         expect(content(renderer)).toContain('Bid tied; the other team has priority.')
@@ -48,10 +49,10 @@ describe('timeline screen', () => {
     })
     it('retains paging access when the first page has no matching category', async () => {
         mocks.state.hasMore = true
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(TeamTimelineScreen, { leagueId: 'league', memberId: 'a', entityId: 'older' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(TeamTimelineScreen, { leagueId: 'league', memberId: 'a', entityId: 'older' })) })
         expect(content(renderer)).toContain('No matching activity on this page.')
-        const button = renderer.root.findAllByType('Button' as React.ElementType).find(node => node.props.title === 'Load older activity')!
+        const button = findAllMocks(renderer.baseElement, 'Button').find(node => node.props.title === 'Load older activity')!
         await act(async () => { button.props.onClick() })
         expect(mocks.state.loadMore).toHaveBeenCalledOnce()
         await act(async () => { renderer.unmount() })
@@ -62,8 +63,8 @@ describe('timeline screen', () => {
             { ...makeEvent('old', 'trade.sent', 'Trade offer sent', null), threadId: 'old' },
             { ...makeEvent('other', 'trade.executed', 'Unrelated trade', null), threadId: 'other' },
         ]
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(TeamTimelineScreen, { leagueId: 'league', memberId: 'a', entityId: 'new', filter: 'trades' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(TeamTimelineScreen, { leagueId: 'league', memberId: 'a', entityId: 'new', filter: 'trades' })) })
         expect(content(renderer)).toContain('Trade executed')
         expect(content(renderer)).toContain('Trade offer sent')
         expect(content(renderer)).not.toContain('Unrelated trade')

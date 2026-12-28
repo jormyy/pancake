@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useQuickAdd } from '@/hooks/use-quick-add'
 import type { RosterLimits } from '@/lib/roster-capacity'
@@ -27,11 +28,10 @@ vi.mock('@/lib/roster-add-flow', () => ({
 }))
 vi.mock('@/lib/alert', () => ({ showAlert: mocks.alert, showSuccess: mocks.success, confirmAction: vi.fn() }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const incoming = { id: 'player-b', display_name: 'Player B' }
 const changed = vi.fn()
-let renderer: ReactTestRenderer | null = null
+let renderer: RenderResult | null = null
 let latest: ReturnType<typeof useQuickAdd>
 
 const Probe = ({ limits, memberId = 'member', leagueId = 'league' }: { limits: RosterLimits | null; memberId?: string; leagueId?: string }) => {
@@ -40,7 +40,7 @@ const Probe = ({ limits, memberId = 'member', leagueId = 'league' }: { limits: R
 }
 
 async function mount(limits: RosterLimits | null) {
-    await act(async () => { renderer = create(React.createElement(Probe, { limits })) })
+    await act(async () => { renderer = render(React.createElement(Probe, { limits })) })
 }
 
 beforeEach(() => {
@@ -85,7 +85,7 @@ it('uses limits that arrive after mount for a drop-and-add', async () => {
     expect(mocks.loadGate).not.toHaveBeenCalled()
     expect(mocks.claim).not.toHaveBeenCalled()
 
-    await act(async () => renderer!.update(React.createElement(Probe, { limits: { rosterSize: 20, irSlots: 2, taxiSlots: 0 } })))
+    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: { rosterSize: 20, irSlots: 2, taxiSlots: 0 } })))
     await act(async () => latest.handleDropAndAdd(drop))
 
     expect(mocks.loadGate).toHaveBeenCalledOnce()
@@ -96,7 +96,7 @@ it('stops a drop-and-add when limits go unknown', async () => {
     await mount({ rosterSize: 20, irSlots: 2, taxiSlots: 0 })
     const drop = rosterPlayer({ id: 'drop' })
     await act(async () => latest.setDropPickerPlayer(incoming))
-    await act(async () => renderer!.update(React.createElement(Probe, { limits: null })))
+    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: null })))
     await act(async () => latest.handleDropAndAdd(drop))
 
     expect(mocks.loadGate).not.toHaveBeenCalled()
@@ -121,7 +121,7 @@ it.each([
     await act(async () => latest.setDropPickerPlayer(incoming))
     let placing!: Promise<void>
     await act(async () => { placing = latest.handleAddActive() })
-    await act(async () => renderer!.update(React.createElement(Probe, { limits: next })))
+    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: next })))
     await act(async () => { gate.resolve({ roster: [], ineligible: [], taxiExitIds: new Set() }); await placing })
 
     expect(mocks.addOrRequestDrop).not.toHaveBeenCalled()
@@ -135,7 +135,7 @@ it('adds once when limits stay the same while the roster read is pending', async
     await act(async () => latest.setDropPickerPlayer(incoming))
     let placing!: Promise<void>
     await act(async () => { placing = latest.handleAddActive() })
-    await act(async () => renderer!.update(React.createElement(Probe, { limits: { ...LIMITS } })))
+    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: { ...LIMITS } })))
     await act(async () => { gate.resolve({ roster: [], ineligible: [], taxiExitIds: new Set() }); await placing })
 
     expect(mocks.addOrRequestDrop).toHaveBeenCalledOnce()
@@ -148,7 +148,7 @@ it('does not hand off a drop-and-add when limits disappear while the roster read
     await act(async () => latest.setDropPickerPlayer(incoming))
     let dropping!: Promise<void>
     await act(async () => { dropping = latest.handleDropAndAdd(rosterPlayer({ id: 'drop' })) })
-    await act(async () => renderer!.update(React.createElement(Probe, { limits: null })))
+    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: null })))
     await act(async () => { gate.resolve({ roster: [], ineligible: [], taxiExitIds: new Set() }); await dropping })
 
     expect(mocks.claim).not.toHaveBeenCalled()
@@ -164,7 +164,7 @@ it('drops exactly once from an open resolution modal after limits disappear, the
     await mount(LIMITS)
     let injured!: ReturnType<typeof rosterPlayer>
     await act(async () => { injured = openResolution() })
-    await act(async () => renderer!.update(React.createElement(Probe, { limits: null })))
+    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: null })))
     const drop = deferred<void>()
     mocks.dropPlayer.mockReturnValueOnce(drop.promise)
     let first!: Promise<void>
@@ -187,7 +187,7 @@ it('stops the pickup when limits change while a resolution drop is pending', asy
     mocks.dropPlayer.mockReturnValueOnce(drop.promise)
     let pending!: Promise<void>
     await act(async () => { pending = latest.handleResolutionDrop(injured) })
-    await act(async () => renderer!.update(React.createElement(Probe, { limits: { ...LIMITS, rosterSize: 21 } })))
+    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: { ...LIMITS, rosterSize: 21 } })))
     await act(async () => { drop.resolve(); await pending })
 
     expect(mocks.dropPlayer).toHaveBeenCalledOnce()
@@ -211,7 +211,7 @@ it('does not move to IR from an open resolution modal while limits are unknown',
     await mount(LIMITS)
     let injured!: ReturnType<typeof rosterPlayer>
     await act(async () => { injured = openResolution() })
-    await act(async () => renderer!.update(React.createElement(Probe, { limits: null })))
+    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: null })))
     await act(async () => latest.handleResolutionMoveToIR(injured))
 
     expect(mocks.toggleIR).not.toHaveBeenCalled()
@@ -229,7 +229,7 @@ it.each([
     await mount(LIMITS)
     let injured!: ReturnType<typeof rosterPlayer>
     await act(async () => { injured = openResolution() })
-    await act(async () => renderer!.update(React.createElement(Probe, { limits: next })))
+    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: next })))
     const healthyIr = rosterPlayer({ id: 'ir', is_on_ir: true })
     if (action === 'activate') await act(async () => latest.handleIRActivate(injured))
     else if (action === 'drop-and-activate') await act(async () => latest.handleDropAndIRActivate(rosterPlayer({ id: 'drop' }), injured))
@@ -245,7 +245,7 @@ it.each(['activate', 'drop-and-activate', 'swap'] as const)('alerts and closes w
     await mount(null)
     const injured = rosterPlayer({ id: 'injured', is_on_ir: true })
     await act(async () => latest.setIrModal({ ineligible: [injured], roster: [injured], pendingPlayer: incoming, action: 'add', limits: null }))
-    await act(async () => renderer!.update(React.createElement(Probe, { limits: LIMITS })))
+    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: LIMITS })))
     const healthyIr = rosterPlayer({ id: 'ir', is_on_ir: true })
     if (action === 'activate') await act(async () => latest.handleIRActivate(injured))
     else if (action === 'drop-and-activate') await act(async () => latest.handleDropAndIRActivate(rosterPlayer({ id: 'drop' }), injured))
@@ -273,7 +273,7 @@ it.each([
     else if (action === 'drop-and-activate') await act(async () => latest.handleDropAndIRActivate(rosterPlayer({ id: 'drop' }), injured))
     else await act(async () => latest.handleSwapWithInjured(rosterPlayer({ id: 'ir', is_on_ir: true }), injured))
     expect(stillValid?.()).toBe(true)
-    await act(async () => renderer!.update(React.createElement(Probe, { limits: { ...LIMITS }, ...team })))
+    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: { ...LIMITS }, ...team })))
     mocks.alert.mockClear()
     expect(stillValid?.()).toBe(false)
     expect(mocks.alert).not.toHaveBeenCalled()

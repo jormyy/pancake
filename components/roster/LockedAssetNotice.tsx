@@ -1,6 +1,6 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useRef, type ReactNode, type CSSProperties } from 'react'
-import type { MotionPressable } from '@/components/Motion'
+import type { PressButton } from '@/components/Motion'
 import { cx } from '@/lib/cx'
 import { colors, controlSize } from '@/constants/tokens'
 import { assetLockReason, type AssetLock } from '@/lib/locked-assets'
@@ -44,8 +44,8 @@ type AssetSelectionRowProps = {
     children: ReactNode
     onClick?: () => void
     disabled?: boolean
-    /** MotionPressable rows dim when disabled; a plain row keeps its look. */
-    component?: typeof MotionPressable
+    /** PressButton rows dim when disabled; a plain row keeps its look. */
+    component?: typeof PressButton
     disabledOpacity?: number
     className?: string
     style?: CSSProperties

@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RetainedPanel } from '@/components/ui/RetainedPanel'
 import { notifyLeagueChange, setLeagueChangesConnected, leagueSnapshotRevision } from '@/lib/league-changes'
@@ -39,7 +41,6 @@ vi.mock('@/lib/dynasty-decisions', async (importOriginal) => {
 })
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: vi.fn() } }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const deferred = <Value,>() => {
     let resolve!: (value: Value) => void
@@ -75,7 +76,7 @@ let events: EventTarget
 let doc: EventTarget
 let hidden = false
 let online = true
-let renderer: ReactTestRenderer | undefined
+let renderer: RenderResult | undefined
 let latest: ReturnType<typeof useDynastyRankings>
 const Probe = () => {
     latest = useDynastyRankings({ userId: 'user', memberId: 'member', leagueId: 'league', scoringSettings, teamCount: 12 })
@@ -83,7 +84,7 @@ const Probe = () => {
 }
 const send = async (name: string) => { await act(async () => { events.dispatchEvent(new Event(name)); await flush() }) }
 const visibility = async (value: boolean) => { hidden = value; await act(async () => { doc.dispatchEvent(new Event('visibilitychange')); await flush() }) }
-const mount = async () => { await act(async () => { renderer = create(React.createElement(Probe)); await flush() }) }
+const mount = async () => { await act(async () => { renderer = renderDetached(React.createElement(Probe)); await flush() }) }
 beforeEach(() => {
     hidden = false; online = true; events = new EventTarget(); doc = new EventTarget()
     Object.defineProperty(doc, 'visibilityState', { get: () => hidden ? 'hidden' : 'visible' })
@@ -190,12 +191,12 @@ it('keeps a saved offline view but clears it when the offline account and league
         return null
     }
     online = false
-    await act(async () => { renderer = create(React.createElement(Scoped, { owner: 'first' })); await flush() })
+    await act(async () => { renderer = renderDetached(React.createElement(Scoped, { owner: 'first' })); await flush() })
     expect(latest.players[0].displayName).toBe('Player saved')
     expect(latest.loading).toBe(false)
     expect(latest.error).toBeNull()
     mocks.readPersistentCache.mockReturnValue(null)
-    await act(async () => { renderer!.update(React.createElement(Scoped, { owner: 'second' })); await flush() })
+    await act(async () => { renderer!.rerender(React.createElement(Scoped, { owner: 'second' })); await flush() })
     expect(latest.players).toEqual([])
     expect(latest.loading).toBe(false)
     expect(latest.error?.message).toBe('No saved rankings. Connect to load them.')
@@ -210,9 +211,9 @@ it('keeps a saved offline view but clears it when the offline account and league
 it('defers the retained rankings source while its outer panel is hidden', async () => {
     const panel = (active: boolean) => React.createElement(RetainedPanel, { active }, React.createElement(Probe))
     mocks.readPersistentCache.mockReturnValue(null)
-    await act(async () => { renderer = create(panel(false)); await flush() })
+    await act(async () => { renderer = renderDetached(panel(false)); await flush() })
     const readsWhileHidden = mocks.getCurrentSeason.mock.calls.length
-    await act(async () => { renderer!.update(panel(true)); await flush() })
+    await act(async () => { renderer!.rerender(panel(true)); await flush() })
     expect(readsWhileHidden).toBe(0)
     expect(mocks.getDynastyDecisionInputs).toHaveBeenCalledOnce()
     expect(latest.players[0].displayName).toBe('Player new')

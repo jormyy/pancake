@@ -1,9 +1,10 @@
+// @vitest-environment happy-dom
 import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import { homeHarness, homePayload } from '../helpers/home-view-fixture'
-import { act } from 'react-test-renderer'
+import { act } from '@testing-library/react'
+import { settleBackground } from '../helpers/frames'
 import { beforeEach, expect, it } from 'vitest'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const h = homeHarness()
 beforeEach(() => { boundary.read.mockImplementation(async scope => homePayload(String(scope.params.date))) })
 it.each(['hidden', 'offline', 'inactive'] as const)('defers %s reads and catches up on resume', async mode => {
@@ -42,6 +43,7 @@ it('reuses an unchanged route and catches up a hidden lineup change', async () =
     expect(boundary.read).toHaveBeenCalledOnce()
     boundary.hidden = false
     await act(async () => { await document.dispatchEvent(new Event('visibilitychange')) })
+    await settleBackground()
     expect(h.latest.matchup?.myPoints).toBe(9)
     expect(boundary.read).toHaveBeenCalledTimes(2)
 })

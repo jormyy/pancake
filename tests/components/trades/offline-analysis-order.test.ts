@@ -1,12 +1,13 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestInstance } from 'react-test-renderer'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
+import { textHosts } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Trade, TradePickItem } from '@/lib/trades'
 import { trade } from '../../helpers/fixtures'
 import { analyzeDynastyTrade } from '@/core/src/dynasty/tradeScoring'
 import TradeAnalyzer from '@/components/trades/TradeAnalyzer'
 import { storedDraftYear } from '@/lib/picks'
-import { textHosts } from '../../helpers/host-tree'
 
 const saved = vi.hoisted(() => new Map<string, unknown>())
 const request = vi.hoisted(() => vi.fn())
@@ -20,9 +21,9 @@ vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'div' }))
 vi.mock('@/components/ui/DeferredContent', () => ({ DeferredContent: ({ children }: { children: React.ReactNode }) => children }))
 vi.mock('@/components/ui/Page', () => ({ usePageMetrics: () => ({ padX: 12, usableWidth: 402 }) }))
-vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
+vi.mock('@/components/ui/MaterialIcons', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ default: mockHost('MaterialIcons') }) })
 vi.mock('@/components/player/PlayerRowContent', () => ({ PlayerRowContent: ({ name }: { name: string }) => React.createElement('span', {}, name) }))
-vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'me', team_name: 'My team' }, currentLeague: { id: 'league' } }) }))
+vi.mock('@/contexts/league-context', async () => { return ({ useLeagueContext: () => ({ current: { id: 'me', team_name: 'My team' }, currentLeague: { id: 'league' } }) }) })
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => state.online }))
 vi.mock('@/hooks/use-multi-team-trade-composer', () => ({ useMultiTeamTradeComposer: () => composer }))
@@ -30,7 +31,7 @@ vi.mock('@/lib/shared/api', () => ({ apiReadPost: request }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/contexts/panel-activity', () => ({ usePanelActivity: () => true }))
 vi.mock('@/lib/league-changes', () => ({ deferLeagueRefresh: () => ({ trigger: vi.fn(), cancel: vi.fn() }), listenForLeagueChanges: () => () => {} }))
-vi.mock('@/lib/league', () => ({ getLeagueMembers: vi.fn(async () => [{ id: 'them', team_name: 'Their team' }]), isTradingClosed: () => false }))
+vi.mock('@/lib/league', async () => { return ({ getLeagueMembers: vi.fn(async () => [{ id: 'them', team_name: 'Their team' }]), isTradingClosed: () => false }) })
 vi.mock('@/lib/dynasty-decisions', () => ({
     dynastyAnalyzerLatestScopeCacheKey: () => 'scope',
     dynastyAnalyzerSnapshotCacheKey: () => 'snapshot', dynastyAnalyzerRouteSignature: (items: unknown[]) => items.length ? 'selected-route' : '', dynastyScoringSignature: () => '',
@@ -41,10 +42,9 @@ vi.mock('@/lib/persistent-cache', () => ({
 }))
 vi.mock('@/lib/trade-analyzer-session', () => ({ saveTradeAnalyzerDraft: vi.fn() }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 
-let renderer: ReturnType<typeof create> | undefined
+let renderer: RenderResult | undefined
 beforeEach(() => { saved.clear(); state.online = true; composer.assetsReady = true; vi.useFakeTimers(); request.mockReset() })
 afterEach(async () => { await act(async () => renderer?.unmount()); renderer = undefined; vi.useRealTimers() })
 
@@ -68,15 +68,14 @@ it.each(['missing', 'rejected'])('offers a retry instead of live values after a 
         tradeId: prefillTrade.id, analysis, seasonYear: 2027, expiresAt: new Date(Date.now() + 600000).toISOString(),
     } })
 
-    await act(async () => { renderer = create(React.createElement(TradeAnalyzer, { prefillTrade })) })
-    const text = () => renderer!.root.findAll(node => typeof node.type === 'string')
-        .map(node => node.children.filter(child => typeof child === 'string').join('')).join(' ')
+    await act(async () => { renderer = render(React.createElement(TradeAnalyzer, { prefillTrade })) })
+    const text = () => renderer!.baseElement.textContent ?? ''
     await act(async () => { await vi.advanceTimersByTimeAsync(300) })
     expect(text()).toContain(outcome === 'missing' ? 'Trade estimate unavailable' : 'Trade inputs changed')
     expect(text()).not.toMatch(/Valued with current inputs|Updating values/)
     expect(text()).toContain('Retry')
-    const retry = renderer!.root.findByType('button')
-    await act(async () => retry.props.onClick())
+    const retry = renderer!.baseElement.querySelector<HTMLElement>('button')!
+    await act(async () => fireEvent.click(retry))
     expect(text()).toContain('Updating values')
     expect(text()).not.toContain('Valued with current inputs')
     await act(async () => { await vi.advanceTimersByTimeAsync(300) })
@@ -100,10 +99,10 @@ it('orders metadata-free server assets from historical picks and saves the resul
     const prefillTrade: Trade = trade({ id: 'history', routedItems: metadata.map(pick => ({ ...pick, fromMemberId: 'me', toMemberId: 'them' })) })
     const value = { id: 'quote', analysis, seasonYear: 2027, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 600000).toISOString() }
     request.mockResolvedValue({ revaluation: { ...value, tradeId: 'history' } })
-    await act(async () => { renderer = create(React.createElement(TradeAnalyzer, { prefillTrade })) })
+    await act(async () => { renderer = render(React.createElement(TradeAnalyzer, { prefillTrade })) })
     await act(async () => { await vi.advanceTimersByTimeAsync(300) })
-    const shown = (node: ReactTestInstance): string => node.children.map(child => typeof child === 'string' ? child : shown(child)).join('')
-    const labels = () => textHosts(renderer!.root).flatMap(node => /Round/.test(shown(node)) ? [shown(node)] : [])
+    const shown = (node: HTMLElement): string => node.textContent ?? ''
+    const labels = () => textHosts(renderer!.baseElement).flatMap(node => /Round/.test(shown(node)) ? [shown(node)] : [])
     expect(labels()).toEqual(['2029 Round 1 · My team', '2030 Round 2 · My team', '2031 Round 1 · My team'])
     const snapshot = saved.get('snapshot') as { analysis: typeof analysis }
     expect(snapshot.analysis.assets).toEqual(analysis.assets.map((asset, index) => ({ ...asset, round: picks[index].round, seasonYear: picks[index].seasonYear, originalTeamName: 'My team' })))
@@ -115,7 +114,7 @@ it('orders metadata-free server assets from historical picks and saves the resul
     composer.participantViews = []
     composer.assetsReady = false
     request.mockClear()
-    await act(async () => { renderer = create(React.createElement(TradeAnalyzer, { prefillTrade })) })
+    await act(async () => { renderer = render(React.createElement(TradeAnalyzer, { prefillTrade })) })
     expect(labels()).toEqual(['2029 Round 1 · My team', '2030 Round 2 · My team', '2031 Round 1 · My team'])
     expect(saved.get('snapshot')).toEqual(snapshot)
     expect(request).not.toHaveBeenCalled()
@@ -141,9 +140,9 @@ it('orders an old saved result offline without fetching or rewriting its values'
     state.online = false
     composer.assetsReady = false
     composer.participantViews = []
-    await act(async () => { renderer = create(React.createElement(TradeAnalyzer, { prefillTrade: trade({ id: 'history' }) })) })
-    const labels = textHosts(renderer!.root).flatMap(node =>
-        typeof node.props.children === 'string' && routes.some(asset => asset.label === node.props.children) ? [node.props.children] : [])
+    await act(async () => { renderer = render(React.createElement(TradeAnalyzer, { prefillTrade: trade({ id: 'history' }) })) })
+    const labels = textHosts(renderer!.baseElement).flatMap(node =>
+        typeof node.textContent === 'string' && routes.some(asset => asset.label === node.textContent) ? [node.textContent] : [])
     expect(labels).toEqual(['High', 'Tie', 'Tie', 'Low', 'Zero', 'A missing', '2030 Round 2 · My team', '2031 Round 1 · My team'])
     expect(saved.get('snapshot')).toEqual(snapshot)
     expect(request).not.toHaveBeenCalled()

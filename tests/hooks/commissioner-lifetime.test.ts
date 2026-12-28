@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LeagueInfo } from '@/types/app'
 import { useCommissionerSettingsResource } from '@/hooks/use-commissioner-settings-resource'
@@ -33,7 +35,6 @@ vi.mock('@/constants/tokens', () => ({ colors: { danger: '#f00', primaryDark: '#
 vi.mock('@/lib/alert', () => ({
     showAlert: mocks.showAlert, showSuccess: mocks.showSuccess, confirmAction: mocks.confirmAction,
 }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const fixture: LeagueInfo = {
     id: 'league-a', name: 'Synthetic league', invite_code: null, status: 'setup',
@@ -85,8 +86,8 @@ describe('originating screen lifetime', () => {
                 isCommissioner: true, refresh, onSaved })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         expect(latest.loadState).toBe('ready')
         expect(latest.authorityReady).toBe(true)
         await act(async () => { latest.updateField('rosterSize', '22') })
@@ -117,8 +118,8 @@ describe('originating screen lifetime', () => {
                 isCommissioner: true, refresh, onSaved })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         expect(latest.authorityReady).toBe(true)
         await act(async () => { latest.updateField('rosterSize', '22') })
         await act(async () => { await latest.save() })
@@ -139,8 +140,8 @@ describe('originating screen lifetime', () => {
                 isCommissioner: true, refresh: vi.fn(), onSaved: vi.fn() })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         await act(async () => { await latest.save() })
         expect(latest.authorityReady).toBe(false)
         expect(mocks.fetchUserLeagues).not.toHaveBeenCalled()
@@ -156,8 +157,8 @@ describe('originating screen lifetime', () => {
                 isCommissioner: true, refresh: vi.fn(), onSaved })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         expect(latest.authorityReady).toBe(true)
         await act(async () => { latest.updateField('rosterSize', '22') })
         mocks.fetchUserLeagues.mockResolvedValue([])
@@ -179,8 +180,8 @@ describe('originating screen lifetime', () => {
                 isCommissioner: true, refresh, onSaved })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         await act(async () => { latest.updateField('rosterSize', '22') })
         let pending!: Promise<void>
         await act(async () => { pending = latest.save() })
@@ -201,8 +202,8 @@ describe('originating screen lifetime', () => {
                 refresh: vi.fn(async () => undefined), onDeleted: vi.fn() })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         const action = latest.lifecycle.actions.find((item) => item.id === 'generate-schedule')
         expect(action).toBeDefined()
         let pending!: void | Promise<void>
@@ -227,8 +228,8 @@ describe('originating screen lifetime', () => {
             latest = useCommissionerOverrides('user-a', 'league-a', members)
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         await act(async () => { latest.setOverrideFaab('12') })
         let pending!: Promise<unknown>
         await act(async () => { pending = latest.handleFaabOverride() })
@@ -248,9 +249,9 @@ it.each(['2026-10-23', '2026-10-24', null])('hides schedule reset when the first
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-24T18:00:00Z'))
     let latest!: ReturnType<typeof useCommissionerAdminActions>
     const Probe = () => { latest = useCommissionerAdminActions({ league: { ...fixture, status: 'active' }, ownerId: 'user-a', refresh: vi.fn(), onDeleted: vi.fn(), scheduleStart }); return null }
-    let screen!: ReactTestRenderer
+    let screen!: RenderResult
     try {
-        await act(async () => { screen = create(React.createElement(Probe)) })
+        await act(async () => { screen = renderDetached(React.createElement(Probe)) })
         expect([...latest.lifecycle.actions, ...latest.lowerPriorityActions].some(action => action.id === 'reset-schedule')).toBe(false)
     } finally { await act(async () => screen.unmount()); vi.useRealTimers() }
 })
@@ -259,9 +260,9 @@ it('explains that reset rebuilds the schedule for every current member', async (
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-24T18:00:00Z'))
     let latest!: ReturnType<typeof useCommissionerAdminActions>
     const Probe = () => { latest = useCommissionerAdminActions({ league: fixture, ownerId: 'user-a', refresh: vi.fn(), onDeleted: vi.fn(), scheduleStart: '2026-10-25' }); return null }
-    let screen!: ReactTestRenderer
+    let screen!: RenderResult
     try {
-        await act(async () => { screen = create(React.createElement(Probe)) })
+        await act(async () => { screen = renderDetached(React.createElement(Probe)) })
         await act(async () => latest.lifecycle.actions.find(action => action.id === 'reset-schedule')!.onClick())
         expect(mocks.confirmAction.mock.calls[0][1]).toContain('every current member')
     } finally { await act(async () => screen.unmount()); vi.useRealTimers() }
@@ -271,9 +272,9 @@ it('shows the schedule conflict from the server without a success notice', async
     mocks.apiPost.mockRejectedValue(new Error('The regular season has started. The schedule cannot be rebuilt.'))
     let latest!: ReturnType<typeof useCommissionerAdminActions>
     const Probe = () => { latest = useCommissionerAdminActions({ league: fixture, ownerId: 'user-a', refresh: vi.fn(), onDeleted: vi.fn() }); return null }
-    let screen!: ReactTestRenderer
+    let screen!: RenderResult
     try {
-        await act(async () => { screen = create(React.createElement(Probe)) })
+        await act(async () => { screen = renderDetached(React.createElement(Probe)) })
         await act(async () => latest.lifecycle.actions.find(action => action.id === 'generate-schedule')!.onClick())
         expect(mocks.showAlert).toHaveBeenCalledWith('Error', 'The regular season has started. The schedule cannot be rebuilt.')
         expect(mocks.showSuccess).not.toHaveBeenCalled()
@@ -285,9 +286,9 @@ it.each(['2026-10-25', '2026-10-24', null])('reports a skipped schedule without 
     mocks.apiPost.mockResolvedValue({ ok: true, skipped: true })
     let latest!: ReturnType<typeof useCommissionerAdminActions>
     const Probe = () => { latest = useCommissionerAdminActions({ league: fixture, ownerId: 'user-a', refresh: vi.fn(), onDeleted: vi.fn(), scheduleStart }); return null }
-    let screen!: ReactTestRenderer
+    let screen!: RenderResult
     try {
-        await act(async () => { screen = create(React.createElement(Probe)) })
+        await act(async () => { screen = renderDetached(React.createElement(Probe)) })
         await act(async () => latest.lifecycle.actions.find(action => action.id === 'generate-schedule')!.onClick())
         expect(mocks.showSuccess).not.toHaveBeenCalled()
         expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Schedule already exists', 'A schedule already exists.' + (scheduleStart === '2026-10-25' ? ' Use Reset & Regenerate Schedule to rebuild it.' : ''), 'info')

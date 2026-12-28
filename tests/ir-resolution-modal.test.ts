@@ -1,13 +1,14 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { findByLabel } from '@/tests/helpers/dom-tree'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { IRResolutionModal } from '@/components/IRResolutionModal'
 import { rosterPlayer } from './helpers/fixtures'
-vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
-vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))
-vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
+vi.mock('@/components/ui/Button', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button') }) })
+vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: mockHost('Sheet') }) })
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => null }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 it('returns to the remaining IR player after the first full-roster activation', async () => {
     const player = rosterPlayer().players
@@ -18,19 +19,19 @@ it('returns to the remaining IR player after the first full-roster activation', 
     const onDropAndActivate = vi.fn().mockResolvedValue(undefined)
     const props = { visible: true, ineligibleIR: [a, b], activeRoster: [drop1, drop2], rosterSize: 2,
         pendingPlayerName: 'Pickup', onActivate: vi.fn(), onDropAndActivate, onCancel: vi.fn() }
-    let r!: ReactTestRenderer
-    await act(async () => { r = create(React.createElement(IRResolutionModal, props)) })
+    let r!: RenderResult
+    await act(async () => { r = render(React.createElement(IRResolutionModal, props)) })
     const press = async (name: string) => {
-        const button = r.root.findByProps({ 'aria-label': name })
-        await act(async () => { await button.props.onClick() })
+        const button = findByLabel(r.baseElement, name)
+        await act(async () => { await fireEvent.click(button) })
     }
     try {
         await press('Activate IR A')
         await press('Drop Drop One')
         expect(onDropAndActivate).toHaveBeenLastCalledWith(drop1, a)
-        await act(async () => { r.update(React.createElement(IRResolutionModal, { ...props,
+        await act(async () => { r.rerender(React.createElement(IRResolutionModal, { ...props,
             ineligibleIR: [b], activeRoster: [{ ...a, is_on_ir: false }, drop2] })) })
-        expect(r.root.findAllByProps({ 'aria-label': 'Drop Drop Two' })).toHaveLength(0)
+        expect([...r.baseElement.querySelectorAll<HTMLElement>('[aria-label="Drop Drop Two"]')]).toHaveLength(0)
         await press('Activate IR B')
         await press('Drop Drop Two')
         expect(onDropAndActivate).toHaveBeenLastCalledWith(drop2, b)

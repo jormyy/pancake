@@ -1,6 +1,7 @@
+// @vitest-environment happy-dom
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render as mount, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useDynastyTradeAnalysis } from '@/hooks/use-dynasty-trade-analysis'
 import type { TradeEstimateQuote } from '@/lib/trade-estimates'
@@ -19,7 +20,6 @@ vi.mock('@/lib/league-changes', async importOriginal => ({
     deferLeagueRefresh: (fn: () => void) => ({ trigger: () => { if (mocks.delay) mocks.pendingRefresh = fn; else fn() }, cancel: vi.fn() }),
     listenForLeagueChanges: (_league: string, fn: typeof mocks.change) => { mocks.change = fn; return () => { mocks.change = null } },
 }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const base: Parameters<typeof useDynastyTradeAnalysis>[0] = {
     enabled: true, leagueId: 'league-a', memberId: 'member-a', scoringSettings: { points: 1 }, teams: 10, faabBudget: 100,
@@ -30,7 +30,7 @@ const quote = (id = 'quote-a', seasonYear = 2042): TradeEstimateQuote => ({
     expiresAt: new Date(Date.now() + 600000).toISOString(),
     analysis: { strategy: 'overall', teams: [], assets: [], sources: [], confidence: 0.5, missingInputs: [], assumptions: [] },
 })
-let renderer: ReactTestRenderer | undefined
+let renderer: RenderResult | undefined
 let latest: ReturnType<typeof useDynastyTradeAnalysis>
 const observations: ReturnType<typeof useDynastyTradeAnalysis>[] = []
 function Probe({ input = base }: { input?: typeof base }) {
@@ -40,8 +40,8 @@ function Probe({ input = base }: { input?: typeof base }) {
 }
 async function render(input = base) {
     await act(async () => {
-        if (renderer) renderer.update(React.createElement(Probe, { input }))
-        else renderer = create(React.createElement(Probe, { input }))
+        if (renderer) renderer.rerender(React.createElement(Probe, { input }))
+        else renderer = mount(React.createElement(Probe, { input }))
     })
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
 }

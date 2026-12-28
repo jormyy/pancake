@@ -1,13 +1,13 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render as mount, type RenderResult } from '@testing-library/react'
+import { findByTestId, testIdOf } from '@/tests/helpers/dom-tree'
 import { afterEach, expect, it } from 'vitest'
 import { MatchupForecastSummary } from '@/components/MatchupForecastSummary'
 import type { MatchupForecast } from '@/types/matchup-forecast'
-import { findByTestId, testIdOf } from '@/tests/helpers/host-tree'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer
-const text = () => screen.root.findAllByType('span' as React.ElementType).map(node => node.props.children).flat().join(' ')
+let screen: RenderResult
+const text = () => [...screen.baseElement.querySelectorAll<HTMLElement>('span')].map(node => node.textContent).flat().join(' ')
 afterEach(async () => { await act(async () => screen?.unmount()) })
 const forecast = (): MatchupForecast => ({
     matchupId: 'matchup', modelVersion: 'independent-games-v1', status: 'available', stale: false,
@@ -18,7 +18,7 @@ const forecast = (): MatchupForecast => ({
     ], tieProbability: 0, missingInputs: [], games: [],
 })
 const render = async (value: MatchupForecast | null, stale = false, pending = false) => act(async () => {
-    screen = create(React.createElement(MatchupForecastSummary, { forecast: value, stale, pending, error: false, myMemberId: 'mine', opponentMemberId: 'other' }))
+    screen = mount(React.createElement(MatchupForecastSummary, { forecast: value, stale, pending, error: false, myMemberId: 'mine', opponentMemberId: 'other' }))
 })
 it('shows shared final points and odds next to each team', async () => {
     await render(forecast())
@@ -96,16 +96,16 @@ it.each([0.68, 0.5, 0.95, 0.05])('places projections outside the odds and splits
     value.teams[0].winProbability = probability
     value.teams[1].winProbability = 1 - probability
     await render(value)
-    const summary = findByTestId(screen.root, 'matchup-forecast')
-    expect(summary.children.map(child => typeof child === 'string' ? child : testIdOf(child))).toEqual([
+    const summary = findByTestId(screen.baseElement, 'matchup-forecast')
+    expect([...summary.children].map(child => testIdOf(child))).toEqual([
         'matchup-projection-left', 'matchup-odds-left', 'matchup-probability-bar', 'matchup-odds-right', 'matchup-projection-right',
     ])
     // The bar class fills the row; each portion grows by its share in the success (leading) or danger (trailing) color.
-    const bar = findByTestId(screen.root, 'matchup-probability-bar')
-    expect(String(bar.props.className).split(' ')).toContain('bar')
-    expect(bar.children.map(child => typeof child === 'string' ? null : [child.props.style, String(child.props.className).split(' ')[0]])).toEqual([
-        [{ flex: probability }, probability >= 0.5 ? 'leading' : 'trailing'],
-        [{ flex: 1 - probability }, probability < 0.5 ? 'leading' : 'trailing'],
+    const bar = findByTestId(screen.baseElement, 'matchup-probability-bar')
+    expect(String(bar.className).split(' ')).toContain('bar')
+    expect([...bar.children].map(child => [Math.round(Number((child as HTMLElement).style.flexGrow) * 1e6) / 1e6, String(child.className).split(' ')[0]])).toEqual([
+        [Math.round(probability * 1e6) / 1e6, probability >= 0.5 ? 'leading' : 'trailing'],
+        [Math.round((1 - probability) * 1e6) / 1e6, probability < 0.5 ? 'leading' : 'trailing'],
     ])
 })
 

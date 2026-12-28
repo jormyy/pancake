@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useDraftRoomLauncher } from '@/hooks/use-draft-room-launcher'
 import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'
@@ -13,11 +15,10 @@ vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => 
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: boundary.member, leagues: { id: 'league' } } }) }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 type Response = { data: unknown; error: Error | null }
 let reads: { table: string; resolve: (response: Response) => void }[]
-let renderer: ReactTestRenderer | undefined
+let renderer: RenderResult | undefined
 let visible: boolean
 let page: EventTarget
 const launchers = new Map<string, ReturnType<typeof useDraftRoomLauncher>>()
@@ -63,7 +64,7 @@ afterEach(() => {
 })
 
 it('joins one pending read across separate launchers with the same identity', async () => {
-    await act(async () => { renderer = create(pair()) })
+    await act(async () => { renderer = renderDetached(pair()) })
     await act(async () => { void launchers.get('first')!.openDraftRoom(); void launchers.get('second')!.openDraftRoom() })
     expect(reads.map(read => read.table)).toEqual(['drafts'])
     await resolveRead(0, { id: 'auction', draft_type: 'auction' })
@@ -74,7 +75,7 @@ it('joins one pending read across separate launchers with the same identity', as
 })
 
 it('stops fallback after suspension and starts one fresh read on resume', async () => {
-    await act(async () => { renderer = create(pair()) })
+    await act(async () => { renderer = renderDetached(pair()) })
     await act(async () => { void launchers.get('first')!.openDraftRoom(); void launchers.get('second')!.openDraftRoom() })
     await act(async () => { visible = false; page.dispatchEvent(new Event('visibilitychange')) })
     await resolveRead(0, null)
@@ -88,10 +89,10 @@ it('stops fallback after suspension and starts one fresh read on resume', async 
 
 it('releases a prior membership without borrowing its read when it becomes current again', async () => {
     const view = () => React.createElement(Probe, { name: 'first' })
-    await act(async () => { renderer = create(view()) })
+    await act(async () => { renderer = renderDetached(view()) })
     await act(async () => { void launchers.get('first')!.openDraftRoom() })
-    await act(async () => { boundary.member = 'replacement'; renderer!.update(view()) })
-    await act(async () => { boundary.member = 'member'; renderer!.update(view()) })
+    await act(async () => { boundary.member = 'replacement'; renderer!.rerender(view()) })
+    await act(async () => { boundary.member = 'member'; renderer!.rerender(view()) })
     await act(async () => { void launchers.get('first')!.openDraftRoom() })
     expect(reads.map(read => read.table)).toEqual(['drafts', 'drafts'])
     await resolveRead(0, null)
@@ -103,9 +104,9 @@ it('releases a prior membership without borrowing its read when it becomes curre
 })
 
 it('keeps a shared fallback alive when only one launcher unmounts', async () => {
-    await act(async () => { renderer = create(pair()) })
+    await act(async () => { renderer = renderDetached(pair()) })
     await act(async () => { void launchers.get('first')!.openDraftRoom(); void launchers.get('second')!.openDraftRoom() })
-    await act(async () => { renderer!.update(pair(false)) })
+    await act(async () => { renderer!.rerender(pair(false)) })
     await resolveRead(0, null)
     expect(reads.map(read => read.table)).toEqual(['drafts', 'league_seasons'])
     await resolveRead(1, { id: 'season' })
@@ -116,7 +117,7 @@ it('keeps a shared fallback alive when only one launcher unmounts', async () => 
 
 it('joins a pending read acquired outside the launcher with the current membership', async () => {
     const external = acquireJoinableDraft('league', { memberId: 'member', includeCompletedRookie: true, canRead: () => true })
-    await act(async () => { renderer = create(React.createElement(Probe, { name: 'first' })) })
+    await act(async () => { renderer = renderDetached(React.createElement(Probe, { name: 'first' })) })
     await act(async () => { void launchers.get('first')!.openDraftRoom() })
     expect(reads).toHaveLength(1)
     await resolveRead(0, { id: 'shared', draft_type: 'auction' })

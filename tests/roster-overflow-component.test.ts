@@ -1,15 +1,15 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
+import { elements, labelOf, press, pressables } from '@/tests/helpers/dom-tree'
 import { describe, expect, it, vi } from 'vitest'
 import { RosterTrimBanner } from '@/components/roster/RosterTrimBanner'
 import type { RosterPlayer } from '@/lib/roster'
-import { labelOf, press, pressables } from './helpers/host-tree'
 
-vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => null }))
 vi.mock('@/lib/roster', () => ({ isIREligible: () => false }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const player = (id: string): RosterPlayer => ({
     id: `roster-${id}`,
@@ -31,23 +31,23 @@ const player = (id: string): RosterPlayer => ({
 
 describe('roster overflow recovery ownership', () => {
     it('disables every recovery action while any roster mutation is in flight', async () => {
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         const onDrop = vi.fn()
         const props = { players: [player('one'), player('two')], excess: 1, irAvailable: false,
             busyId: 'roster-one', onDrop, onMoveToIR: vi.fn() }
         await act(async () => {
-            renderer = create(React.createElement(RosterTrimBanner, props))
+            renderer = render(React.createElement(RosterTrimBanner, props))
         })
-        const dropActions = renderer.root.findAll((node) =>
-            (node.type === ('button' as React.ElementType)) && String(labelOf(node) ?? '').startsWith('Drop '))
+        const dropActions = elements(renderer.baseElement).filter((node) =>
+            (node.tagName === 'BUTTON') && String(labelOf(node) ?? '').startsWith('Drop '))
 
         expect(dropActions).toHaveLength(2)
-        expect(dropActions.every((node) => node.props.disabled === true)).toBe(true)
-        await act(async () => { renderer.update(React.createElement(RosterTrimBanner, { ...props, busyId: null })) })
-        const ready = pressables(renderer.root)
+        expect(dropActions.every((node) => (node as HTMLButtonElement).disabled === true)).toBe(true)
+        await act(async () => { renderer.rerender(React.createElement(RosterTrimBanner, { ...props, busyId: null })) })
+        const ready = pressables(renderer.baseElement)
         expect(ready).toHaveLength(2)
-        expect(ready.every(node => node.props.disabled === false)).toBe(true)
-        await act(async () => { press(ready[1]) })
+        expect(ready.every(node => (node as HTMLButtonElement).disabled === false)).toBe(true)
+        await act(async () => { await press(ready[1]) })
         expect(onDrop).toHaveBeenCalledWith(props.players[1])
         await act(async () => { renderer.unmount() })
     })
@@ -56,14 +56,14 @@ describe('roster overflow recovery ownership', () => {
 it('lists invalid reserve players with Activate and Drop even without active overflow', async () => {
     const taxi = { ...player('taxi'), is_on_taxi: true }
     const onActivate = vi.fn()
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(RosterTrimBanner, {
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(RosterTrimBanner, {
         players: [], excess: 0, irAvailable: false, busyId: null, onDrop: vi.fn(), onMoveToIR: vi.fn(), onActivate,
         problems: [{ kind: 'taxi', player: taxi, message: 'taxi no longer qualifies for taxi.' }],
     })) })
-    const activate = renderer.root.findByProps({ 'aria-label': 'Activate taxi' })
-    expect(renderer.root.findAllByProps({ 'aria-label': 'Drop taxi' }).length).toBeGreaterThan(0)
-    await act(async () => activate.props.onClick())
+    const activate = renderer.baseElement.querySelector<HTMLElement>('[aria-label="Activate taxi"]')!
+    expect([...renderer.baseElement.querySelectorAll<HTMLElement>('[aria-label="Drop taxi"]')].length).toBeGreaterThan(0)
+    await act(async () => fireEvent.click(activate))
     expect(onActivate).toHaveBeenCalledWith(taxi)
     await act(async () => renderer.unmount())
 })

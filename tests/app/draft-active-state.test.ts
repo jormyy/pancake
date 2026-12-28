@@ -1,12 +1,12 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { ActiveDraftEntry } from '@/components/league/DraftActiveState'
 import type { Draft } from '@/lib/draft'
-import { labelOf, pressables, textHosts } from '@/tests/helpers/host-tree'
+import { labelOf, pressables, textHosts } from '@/tests/helpers/dom-tree'
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 393, height: 852 }) }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const draft = (status: string): Draft => ({
     id: 'draft', leagueId: 'league', status, draftType: 'snake', isMock: false, currentNominationOrder: 0, nominationOrderMode: 'user_nominated',
@@ -23,16 +23,16 @@ it.each([
     ['cancelled', 'drafting', 'Draft Stopped', 'View Rookie Draft Results'],
     ['cancelled', 'active', 'Draft Stopped', 'View Rookie Draft Results'],
 ] as const)('names a %s rookie draft in a %s league', async (status, leagueStatus, title, action) => {
-    let card!: ReactTestRenderer
+    let card!: RenderResult
     await act(async () => {
-        card = create(React.createElement(ActiveDraftEntry, {
+        card = render(React.createElement(ActiveDraftEntry, {
             activeDraft: draft(status), activeDraftLoading: false, leagueStatus, isCommissioner: false, draftLoading: false,
             onJoinDraft: vi.fn(), onReseedRookiePicks: vi.fn(),
         }))
     })
     try {
-        const texts = textHosts(card.root).map((node) => node.props.children)
+        const texts = textHosts(card.baseElement).map((node) => node.textContent)
         expect(texts[0]).toBe(title)
-        expect(pressables(card.root).map(labelOf)).toEqual([action])
+        expect(pressables(card.baseElement).map(labelOf)).toEqual([action])
     } finally { await act(async () => card.unmount()) }
 })

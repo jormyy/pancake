@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DynastyHub } from '@/components/dynasty/DynastyHub'
 import TradeAnalyzer from '@/components/trades/TradeAnalyzer'
@@ -11,7 +12,7 @@ import {
 } from '@/lib/dynasty-decisions'
 import { trade } from '../helpers/fixtures'
 import { TRADE_FORMULA_VERSION } from '@/core/src/dynasty/tradeScoring'
-import { a11yState, findAllByLabel } from '../helpers/host-tree'
+import { a11yState, findAllByLabel, elements } from '../helpers/dom-tree'
 
 const mocks = vi.hoisted(() => ({
     getLeagueMembers: vi.fn(),
@@ -79,7 +80,6 @@ vi.mock('@/hooks/use-multi-team-trade-composer', () => ({
     useMultiTeamTradeComposer: () => mocks.composer,
 }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 beforeEach(() => {
     vi.clearAllMocks()
@@ -101,17 +101,17 @@ beforeEach(() => {
 
 describe('dynasty tools UI', () => {
     it('renders only the three requested ranking tabs with 5-year selected', async () => {
-        let renderer!: ReturnType<typeof create>
-        await act(async () => { renderer = create(React.createElement(DynastyHub, { section: 'rankings' })) })
-        const tabs = renderer.root.findAll((node) => node.props.role === 'tab')
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(DynastyHub, { section: 'rankings' })) })
+        const tabs = elements(renderer.baseElement).filter((node) => node.getAttribute('role') === 'tab')
         const rankingTabs = tabs.filter((node) => ['5-Year Points', '3-Year Points', 'Rookies & Picks']
-            .includes(node.props['aria-label']))
+            .includes(node.getAttribute('aria-label') ?? ''))
 
-        expect(rankingTabs.map((node) => node.props['aria-label'])).toEqual([
+        expect(rankingTabs.map((node) => node.getAttribute('aria-label'))).toEqual([
             '5-Year Points', '3-Year Points', 'Rookies & Picks',
         ])
         expect(rankingTabs.map((node) => a11yState(node)?.selected)).toEqual([true, false, false])
-        expect(tabs.some((node) => ['Overall', 'Contend', 'Rebuild'].includes(node.props['aria-label']))).toBe(false)
+        expect(tabs.some((node) => ['Overall', 'Contend', 'Rebuild'].includes(node.getAttribute('aria-label') ?? ''))).toBe(false)
         await act(async () => { renderer.unmount() })
     })
 
@@ -136,11 +136,11 @@ describe('dynasty tools UI', () => {
             return null
         })
 
-        let renderer!: ReturnType<typeof create>
-        await act(async () => { renderer = create(React.createElement(TradeAnalyzer, { prefillTrade: trade({ id: 'history' }) })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(TradeAnalyzer, { prefillTrade: trade({ id: 'history' }) })) })
 
         expect(mocks.readPersistentCache).toHaveBeenCalledWith(snapshotKey)
-        expect(findAllByLabel(renderer.root, 'Dynasty trade analysis')).toHaveLength(1)
+        expect(findAllByLabel(renderer.baseElement, 'Dynasty trade analysis')).toHaveLength(1)
         expect(mocks.readPersistentCache.mock.calls.some(([key]) => String(key).includes(':4:100'))).toBe(false)
         await act(async () => { renderer.unmount() })
     })

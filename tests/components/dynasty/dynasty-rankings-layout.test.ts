@@ -1,10 +1,11 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DynastyHub } from '@/components/dynasty/DynastyHub'
 import { table } from '@/constants/tokens'
 import type { DynastyRankPlayer } from '@/lib/dynasty'
-import { findByLabel, textHosts } from '../../helpers/host-tree'
+import { findByLabel, textHosts, elements } from '../../helpers/dom-tree'
 
 const mocks = vi.hoisted(() => ({
     useDynastyRankings: vi.fn(),
@@ -61,7 +62,6 @@ vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/persistent-cache', () => ({ readPersistentCache: () => null, writePersistentCache: vi.fn() }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => true }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const draftPick = {
     rankingId: 'pick-band:2027:1', playerId: null, displayName: '2026 Round 1', dynastyRank: 9001,
@@ -77,7 +77,7 @@ function rankingsState(overrides: Record<string, unknown> = {}) {
     }
 }
 
-let renderer: ReactTestRenderer | undefined
+let renderer: RenderResult | undefined
 
 beforeEach(() => {
     mocks.listMounts.count = 0
@@ -91,23 +91,23 @@ afterEach(async () => {
 
 describe('dynasty rankings layout', () => {
     it('keeps one rankings list mounted while the view changes', async () => {
-        await act(async () => { renderer = create(React.createElement(DynastyHub, { section: 'rankings' })) })
+        await act(async () => { renderer = render(React.createElement(DynastyHub, { section: 'rankings' })) })
         expect(mocks.listMounts.count).toBe(1)
         mocks.useDynastyRankings.mockReturnValue(rankingsState({ view: 'three-year' }))
-        await act(async () => { renderer!.update(React.createElement(DynastyHub, { section: 'rankings' })) })
+        await act(async () => { renderer!.rerender(React.createElement(DynastyHub, { section: 'rankings' })) })
         mocks.useDynastyRankings.mockReturnValue(rankingsState({ view: 'rookies-picks' }))
-        await act(async () => { renderer!.update(React.createElement(DynastyHub, { section: 'rankings' })) })
+        await act(async () => { renderer!.rerender(React.createElement(DynastyHub, { section: 'rankings' })) })
         expect(mocks.listMounts.count).toBe(1)
     })
 
     it('gives the rank column room for the full rank', async () => {
         mocks.useDynastyRankings.mockReturnValue(rankingsState({ players: [draftPick] }))
-        await act(async () => { renderer = create(React.createElement(DynastyHub, { section: 'rankings' })) })
-        const row = findByLabel(renderer!.root, '2026 Round 1')
+        await act(async () => { renderer = render(React.createElement(DynastyHub, { section: 'rankings' })) })
+        const row = findByLabel(renderer!.baseElement, '2026 Round 1')
         // The rank column keeps a minimum width of a stat column and never shrinks or fixes its width.
-        const rankColumn = row.find(node => typeof node.type === 'string' && String(node.props.className ?? '').split(' ').includes('rankNumber'))
-        expect(rankColumn.props.style).toBeUndefined()
+        const rankColumn = elements(row).find(node => String(node.className ?? '').split(' ').includes('rankNumber'))
+        expect(rankColumn!.getAttribute('style')).toBeNull()
         expect(table.statColWidth).toBeGreaterThan(0)
-        expect(textHosts(rankColumn).map(node => String(node.props.children))).toContain('9001')
+        expect(textHosts(rankColumn!).map(node => String(node.textContent))).toContain('9001')
     })
 })

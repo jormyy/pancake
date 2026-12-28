@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDeferredScreen } from '@/lib/deferred-screen'
 
@@ -10,8 +11,7 @@ function Marker({ label }: MarkerProps) {
     return React.createElement('marker', {}, label)
 }
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer | null = null
+let screen: RenderResult | null = null
 
 afterEach(async () => {
     if (screen) await act(async () => screen?.unmount())
@@ -25,9 +25,9 @@ describe('createDeferredScreen', () => {
         const Screen = createDeferredScreen<MarkerProps>(load)
         await Screen.preload()
         await act(async () => {
-            screen = create(React.createElement(Screen, { label: 'cached' }))
+            screen = render(React.createElement(Screen, { label: 'cached' }))
         })
-        expect(screen!.root.findByType('marker' as React.ElementType).props.children).toBe('cached')
+        expect(screen!.baseElement.querySelector<HTMLElement>('marker')!.textContent).toBe('cached')
         expect(load).toHaveBeenCalledTimes(1)
     })
 
@@ -36,14 +36,14 @@ describe('createDeferredScreen', () => {
         const load = vi.fn(() => new Promise<{ default: typeof Marker }>(done => { resolve = done }))
         const Screen = createDeferredScreen<MarkerProps>(load)
         await act(async () => {
-            screen = create(React.createElement(Screen, { label: 'cold' }))
+            screen = render(React.createElement(Screen, { label: 'cold' }))
         })
-        expect(screen!.toJSON()).toBeNull()
+        expect(screen!.container.innerHTML).toBe('')
         expect(load).toHaveBeenCalledTimes(1)
         await act(async () => {
             resolve({ default: Marker })
         })
-        expect(screen!.root.findByType('marker' as React.ElementType).props.children).toBe('cold')
+        expect(screen!.baseElement.querySelector<HTMLElement>('marker')!.textContent).toBe('cold')
     })
 
     it('renders a preload that settles between first render and its effect', async () => {
@@ -60,10 +60,10 @@ describe('createDeferredScreen', () => {
         environment.IS_REACT_ACT_ENVIRONMENT = false
         vi.spyOn(console, 'error').mockImplementation(() => {})
         try {
-            screen = create(React.createElement(React.Fragment, null, React.createElement(Screen, { label: 'raced' }), React.createElement(SettleOnCommit)))
+            screen = render(React.createElement(React.Fragment, null, React.createElement(Screen, { label: 'raced' }), React.createElement(SettleOnCommit)))
             await new Promise(done => setTimeout(done, 20))
         } finally { environment.IS_REACT_ACT_ENVIRONMENT = true }
-        expect(screen!.root.findByType('marker' as React.ElementType).props.children).toBe('raced')
+        expect(screen!.baseElement.querySelector<HTMLElement>('marker')!.textContent).toBe('raced')
     })
 
     it('deduplicates concurrent and repeated preloads', async () => {
@@ -80,13 +80,13 @@ describe('createDeferredScreen', () => {
             .mockResolvedValueOnce({ default: Marker })
         const Screen = createDeferredScreen<MarkerProps>(load)
         await act(async () => {
-            screen = create(React.createElement(Screen, { label: 'retry' }))
+            screen = render(React.createElement(Screen, { label: 'retry' }))
         })
-        expect(screen!.root.findByProps({ role: 'alert' }).props.children).toContain('could not load')
+        expect(screen!.baseElement.querySelector<HTMLElement>('[role="alert"]')!.textContent).toContain('could not load')
         await act(async () => {
-            screen!.root.findByType('button' as React.ElementType).props.onClick()
+            fireEvent.click(screen!.baseElement.querySelector<HTMLElement>('button')!)
         })
-        expect(screen!.root.findByType('marker' as React.ElementType).props.children).toBe('retry')
+        expect(screen!.baseElement.querySelector<HTMLElement>('marker')!.textContent).toBe('retry')
         expect(load).toHaveBeenCalledTimes(2)
     })
 })

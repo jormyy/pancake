@@ -1,13 +1,14 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFocusAsyncData } from '@/hooks/use-focus-async-data'
 import { RetainedPanel } from '@/components/ui/RetainedPanel'
 
 vi.mock('@/lib/navigation', () => ({ useFocusEffect: (callback: React.EffectCallback) => React.useEffect(callback, [callback]) }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-let screen: ReactTestRenderer, visible: boolean, online: boolean
+let screen: RenderResult, visible: boolean, online: boolean
 let latest: ReturnType<typeof useFocusAsyncData<string>>
 const read = vi.fn<() => Promise<string>>(), saved = vi.fn()
 function Probe({ enabled = true }: { enabled?: boolean }) {
@@ -37,7 +38,7 @@ const fire = async (target: EventTarget, type: string) => { await act(async () =
 describe('retained read activity', () => {
     it('defers the first offline read, retains saved rows, and catches up once online', async () => {
         online = false
-        await act(async () => { screen = create(render()) })
+        await act(async () => { screen = renderDetached(render()) })
         const callsWhileOffline = read.mock.calls.length
         expect(latest.data).toBe('saved')
         expect(latest.loading).toBe(false)
@@ -51,24 +52,24 @@ describe('retained read activity', () => {
     })
 
     it('inherits the hidden outer panel and preserves forced refresh intent until visible', async () => {
-        await act(async () => { screen = create(render(false)) })
+        await act(async () => { screen = renderDetached(render(false)) })
         const initialReads = read.mock.calls.length
         await act(async () => { expect(await latest.refresh()).toBe(false) })
         const hiddenReads = read.mock.calls.length
-        await act(async () => screen.update(render(true)))
+        await act(async () => screen.rerender(render(true)))
         expect(initialReads).toBe(0)
         expect(hiddenReads).toBe(0)
         expect(read).toHaveBeenCalledOnce()
         expect(latest.data).toBe('current')
-        await act(async () => screen.update(render(false)))
-        await act(async () => screen.update(render(true)))
+        await act(async () => screen.rerender(render(false)))
+        await act(async () => screen.rerender(render(true)))
         expect(read).toHaveBeenCalledOnce()
     })
 
     it('defers a disabled resource even when its parent panel is visible', async () => {
-        await act(async () => { screen = create(render(true, false)) })
+        await act(async () => { screen = renderDetached(render(true, false)) })
         const disabledReads = read.mock.calls.length
-        await act(async () => screen.update(render(true, true)))
+        await act(async () => screen.rerender(render(true, true)))
         expect(disabledReads).toBe(0)
         expect(read).toHaveBeenCalledOnce()
     })
@@ -76,11 +77,11 @@ describe('retained read activity', () => {
     it.each(['panel', 'visibility', 'network'])('releases a stalled read across %s inactivity and ignores its late snapshot', async kind => {
         const old = pending()
         read.mockReturnValueOnce(old.promise).mockResolvedValueOnce('after return')
-        await act(async () => { screen = create(render()) })
+        await act(async () => { screen = renderDetached(render()) })
         expect(read).toHaveBeenCalledOnce()
         if (kind === 'panel') {
-            await act(async () => screen.update(render(false)))
-            await act(async () => screen.update(render(true)))
+            await act(async () => screen.rerender(render(false)))
+            await act(async () => screen.rerender(render(true)))
         } else if (kind === 'visibility') {
             visible = false; await fire(document, 'visibilitychange')
             visible = true; await fire(document, 'visibilitychange')
@@ -105,7 +106,7 @@ it('waits for admission before capturing a revision or starting its authoritativ
         latest = useFocusAsyncData(read, ['gate'], { beforeRead: () => gate.promise, cacheRevision: () => revision, onLoaded: saved })
         return null
     }
-    await act(async () => { screen = create(React.createElement(Gated)) })
+    await act(async () => { screen = renderDetached(React.createElement(Gated)) })
     expect(read).not.toHaveBeenCalled()
     revision = 'after'
     await act(async () => { gate.resolve('ready') })
@@ -121,7 +122,7 @@ it('joins one current follow-up when the source changes during a held authoritat
         latest = useFocusAsyncData(read, ['source'], { cacheRevision: () => revision, onLoaded: saved, followSourceChanges: true })
         return null
     }
-    await act(async () => { screen = create(React.createElement(Versioned)) })
+    await act(async () => { screen = renderDetached(React.createElement(Versioned)) })
     revision = 'after'
     await act(async () => { first.resolve('older') })
     expect(read).toHaveBeenCalledTimes(2)
@@ -136,7 +137,7 @@ it('retains a dirty raw event during a held read even when the shared stream is 
         latest = useFocusAsyncData(read, ['raw'], { cacheRevision: () => null, followSourceChanges: true })
         return null
     }
-    await act(async () => { screen = create(React.createElement(Unconnected)) })
+    await act(async () => { screen = renderDetached(React.createElement(Unconnected)) })
     await act(async () => { latest.markStale() })
     await act(async () => { first.resolve('older') })
     expect(read).toHaveBeenCalledTimes(2)

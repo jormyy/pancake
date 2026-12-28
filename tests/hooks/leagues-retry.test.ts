@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useLeagues } from '@/hooks/use-leagues'
 import { writePersistentCache } from '@/lib/persistent-cache'
@@ -23,15 +25,14 @@ vi.mock('@/lib/realtime', () => ({
     unsubscribeFromTableChanges: vi.fn(),
     reportRealtimeCleanup: vi.fn(),
 }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-let screen: ReactTestRenderer | null
+let screen: RenderResult | null
 let latest: ReturnType<typeof useLeagues>
 const rows = [{ id: 'member', leagues: { id: 'league', roster_size: 20, ir_slots: 2, taxi_slots: 0 } }]
 const Probe = () => { latest = useLeagues(); return null }
 const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
-const mount = async () => { await act(async () => { screen = create(React.createElement(Probe)) }) }
-const render = async () => { await act(async () => { screen!.update(React.createElement(Probe)) }) }
+const mount = async () => { await act(async () => { screen = renderDetached(React.createElement(Probe)) }) }
+const render = async () => { await act(async () => { screen!.rerender(React.createElement(Probe)) }) }
 
 beforeEach(() => {
     vi.useFakeTimers()

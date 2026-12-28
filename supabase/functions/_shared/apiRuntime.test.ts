@@ -1,7 +1,7 @@
 const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, (req) => {
   if (new URL(req.url).pathname !== '/functions/v1/slow-body') return Response.json({ ok: true })
 
-  let timer: number | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       timer = setTimeout(() => {

@@ -1,6 +1,9 @@
+// @vitest-environment happy-dom
 import '../setup-expo'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '@/tests/helpers/detached-render'
+import { findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import RootLayout, * as RootExports from '@/app/_layout'
 import * as ModalExports from '@/app/(modals)/_layout'
@@ -32,7 +35,7 @@ vi.mock('@/contexts/league-context', () => ({
 }))
 vi.mock('@/hooks/use-web-push-notifications', () => ({ useWebPushNotifications: () => { navigation.mounted.push('push') } }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
+vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
 vi.mock('@/components/ui/feedback', () => ({ FeedbackProvider: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui', () => ({ FeedbackProvider: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/auth/AuthHydrationFrame', () => ({ AuthHydrationFrame: ({ children }: React.PropsWithChildren) => children }))
@@ -46,8 +49,7 @@ vi.mock('@/components/navigation/WebTabShell', () => ({
     },
 }))
 vi.mock('@/hooks/use-boot-shell-handoff', () => ({ useBootShellHandoff: () => { navigation.mounts.boot += 1 } }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer
+let screen: RenderResult
 
 beforeEach(() => {
     navigation.ready = false
@@ -65,53 +67,53 @@ afterEach(async () => { await act(async () => screen?.unmount()); vi.unstubAllGl
 
 it('waits for the navigator to mount before redirecting a cached session', async () => {
     navigation.authenticated = true
-    await act(async () => { screen = create(React.createElement(RootLayout)) })
+    await act(async () => { screen = renderDetached(React.createElement(RootLayout)) })
     expect(navigation.replace).toHaveBeenCalledWith('/')
 })
 
 it('keeps auth routes inside the stable shell without authenticated runtime providers', async () => {
-    await act(async () => { screen = create(React.createElement(RootLayout)) })
+    await act(async () => { screen = renderDetached(React.createElement(RootLayout)) })
     expect([...new Set(navigation.mounted)]).toEqual(['league', 'shell-bare'])
 })
 
 it('mounts the authenticated shell and its providers for signed-in app routes', async () => {
     navigation.authenticated = true
     navigation.pathname = '/'
-    await act(async () => { screen = create(React.createElement(RootLayout)) })
+    await act(async () => { screen = renderDetached(React.createElement(RootLayout)) })
     expect([...new Set(navigation.mounted)]).toEqual(['league', 'push', 'perf', 'shell', 'access', 'offline'])
 })
 
 it('keeps the league provider mounted on app routes while the session restores', async () => {
     navigation.pathname = '/'
-    await act(async () => { screen = create(React.createElement(RootLayout)) })
+    await act(async () => { screen = renderDetached(React.createElement(RootLayout)) })
     expect([...new Set(navigation.mounted)]).toEqual(['league', 'shell-bare'])
 })
 
 it('hands the boot shell off on unauthenticated auth routes', async () => {
-    await act(async () => { screen = create(React.createElement(RootLayout)) })
+    await act(async () => { screen = renderDetached(React.createElement(RootLayout)) })
     expect(navigation.mounts.boot).toBeGreaterThan(0)
 })
 
 it('hands the boot shell off while an app route waits for the session', async () => {
     navigation.pathname = '/'
-    await act(async () => { screen = create(React.createElement(RootLayout)) })
+    await act(async () => { screen = renderDetached(React.createElement(RootLayout)) })
     expect(navigation.mounts.boot).toBeGreaterThan(0)
 })
 
 it('does not remount the stack or league provider when auth settles', async () => {
     navigation.pathname = '/'
-    await act(async () => { screen = create(React.createElement(RootLayout)) })
+    await act(async () => { screen = renderDetached(React.createElement(RootLayout)) })
     expect(navigation.mounts.stack).toBe(1)
     expect(navigation.mounts.league).toBe(1)
 
     navigation.authenticated = true
-    await act(async () => { screen.update(React.createElement(RootLayout)) })
+    await act(async () => { screen.rerender(React.createElement(RootLayout)) })
     expect(navigation.mounts.stack).toBe(1)
     expect(navigation.mounts.league).toBe(1)
     expect(navigation.mounted).toContain('shell')
 
     navigation.authenticated = false
-    await act(async () => { screen.update(React.createElement(RootLayout)) })
+    await act(async () => { screen.rerender(React.createElement(RootLayout)) })
     expect(navigation.mounts.stack).toBe(1)
     expect(navigation.mounts.league).toBe(1)
 })
@@ -122,8 +124,8 @@ it.each([['root', RootExports], ['modals', ModalExports]])('offers a reload for 
     vi.stubGlobal('window', Object.assign(new EventTarget(), { location: { reload } }))
     const Boundary = (layout as { ErrorBoundary?: React.ComponentType<{ error: Error; retry: () => Promise<void> }> }).ErrorBoundary
     expect(Boundary).toEqual(expect.any(Function))
-    await act(async () => { screen = create(React.createElement(Boundary!, { error: new Error('Loading module failed'), retry })) })
-    const fallback = screen.root.findByType('EmptyState' as React.ElementType)
+    await act(async () => { screen = renderDetached(React.createElement(Boundary!, { error: new Error('Loading module failed'), retry })) })
+    const fallback = findMock(screen.baseElement, 'EmptyState')
     expect(fallback.props.actionLabel).toBe('Reload')
     await act(async () => fallback.props.onAction())
     expect(reload).toHaveBeenCalledOnce()
@@ -131,11 +133,13 @@ it.each([['root', RootExports], ['modals', ModalExports]])('offers a reload for 
 })
 
 it.each([['root', RootExports], ['modals', ModalExports]])('retries a failed route under %s without a browser', async (_name, layout) => {
-    vi.stubGlobal('window', undefined)
     const retry = vi.fn(async () => {})
     const Boundary = (layout as { ErrorBoundary?: React.ComponentType<{ error: Error; retry: () => Promise<void> }> }).ErrorBoundary
     expect(Boundary).toEqual(expect.any(Function))
-    await act(async () => { screen = create(React.createElement(Boundary!, { error: new Error('Unavailable module'), retry })) })
-    await act(async () => screen.root.findByType('EmptyState' as React.ElementType).props.onAction())
+    await act(async () => { screen = renderDetached(React.createElement(Boundary!, { error: new Error('Unavailable module'), retry })) })
+    const { onAction } = findMock(screen.baseElement, 'EmptyState').props
+    // The action checks for a window only when it runs, as it would outside a browser.
+    vi.stubGlobal('window', undefined)
+    try { await act(async () => onAction()) } finally { vi.unstubAllGlobals() }
     expect(retry).toHaveBeenCalledOnce()
 })

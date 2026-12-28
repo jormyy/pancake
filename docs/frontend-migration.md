@@ -31,6 +31,8 @@ Write a cases file in `tools/parity/cases/` and run `node tools/parity/run.mjs t
 
 ## Testing a DOM component
 
-Add `// @vitest-environment happy-dom` at the top of a `.test.tsx` file and use `@testing-library/react` (add `@testing-library/user-event` with the first test that types or clicks). CSS Module class names are unscoped in tests, so `styles.card` renders as `card`.
+Add `// @vitest-environment happy-dom` at the top of a test file and render with `@testing-library/react`. CSS Module class names are unscoped in tests, so `styles.card` renders as `card`, and class names include composed base classes (`separator view`), so match them with `toContain`.
 
-react-test-renderer tests use `tests/helpers/host-tree.ts`: `findByTestId` matches `testID` and `data-testid`, `labelOf` reads `accessibilityLabel` or `aria-label`, and `textHosts` returns `span` hosts. Class names in tests include composed base classes (`separator view`), so match them with `toContain`.
+`tests/helpers/dom-tree.ts` holds the shared DOM queries: `findByTestId`, `labelOf` (`aria-label`), `textHosts` (`span` elements), `linesOf`, `a11yState`, `inlineStyle`, and `press`, which clicks and lets the click handler's awaited work finish. Accessibility attributes are strings in the DOM (`'true'`), so compare them as strings.
+
+To stand in for a component, use `mockHost('Name')` from `tests/helpers/mock-host.ts`: it renders a `mock-host` element (a `button` for buttons) that forwards accessibility, test and click attributes, and exposes the props it received as `.props`. To read the props of a real component while it still renders, wrap it with `spyComponent` from `tests/helpers/component-spy.ts` in a `vi.mock` factory, then read `instancesOf('Name')`.

@@ -1,11 +1,12 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { MultiTeamTradeBuilder } from '@/components/trades/MultiTeamTradeBuilder'
 import { validateTradeNotes } from '@/lib/trade-composer'
 import { MAX_TRADE_NOTES_BYTES } from '@pancake/core'
 import type { TradeParticipantView } from '@/lib/trade-ui-model'
-import { fieldOf, findByTestId } from './helpers/host-tree'
+import { fieldOf, findByTestId } from './helpers/dom-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 1_024, height: 768 }) }))
@@ -13,7 +14,6 @@ vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/components/trades/MultiTeamTradeOverview', () => ({ MultiTeamTradeOverview: 'MultiTeamTradeOverview' }))
 vi.mock('@/components/trades/ParticipantTradePanel', () => ({ ParticipantTradePanel: 'ParticipantTradePanel' }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const participant = (memberId: string, destinationId: string): TradeParticipantView => ({
     memberId,
@@ -29,10 +29,10 @@ const participant = (memberId: string, destinationId: string): TradeParticipantV
 })
 
 const renderBuilder = async (notes: string) => {
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     const onNotesChange = vi.fn()
     await act(async () => {
-        renderer = create(React.createElement(MultiTeamTradeBuilder, {
+        renderer = render(React.createElement(MultiTeamTradeBuilder, {
             participants: [participant('me', 'them'), participant('them', 'me')],
             items: [],
             myMemberId: 'me',
@@ -63,28 +63,28 @@ const renderBuilder = async (notes: string) => {
 describe('trade notes input', () => {
     it('accepts and counts the 2,000-byte boundary', async () => {
         const { renderer, onNotesChange } = await renderBuilder('é'.repeat(1_000))
-        const input = fieldOf(renderer.root, 'trade-notes-input')
-        const count = findByTestId(renderer.root, 'trade-notes-count')
+        const input = fieldOf(renderer.baseElement, 'trade-notes-input')
+        const count = findByTestId(renderer.baseElement, 'trade-notes-count')
 
-        expect(input.props.maxLength).toBeUndefined()
-        expect(input.props['aria-invalid']).toBe(false)
-        expect(count.props.children).toEqual([MAX_TRADE_NOTES_BYTES, ' / ', MAX_TRADE_NOTES_BYTES, ' bytes'])
-        await act(async () => { input.props.onChange('é'.repeat(1_001)) })
+        expect(input.getAttribute('maxlength')).toBeNull()
+        expect(input.getAttribute('aria-invalid')).toBe('false')
+        expect(count.textContent).toBe(`${MAX_TRADE_NOTES_BYTES} / ${MAX_TRADE_NOTES_BYTES} bytes`)
+        await act(async () => { fireEvent.change(input, { target: { value: 'é'.repeat(1_001) } }) })
         expect(onNotesChange).not.toHaveBeenCalled()
         await act(async () => { renderer.unmount() })
     })
 
     it('announces and counts an oversized edit or counter prefill', async () => {
         const { renderer, onNotesChange } = await renderBuilder('😀'.repeat(501))
-        const input = fieldOf(renderer.root, 'trade-notes-input')
-        const count = findByTestId(renderer.root, 'trade-notes-count')
-        const error = findByTestId(renderer.root, 'trade-notes-error')
+        const input = fieldOf(renderer.baseElement, 'trade-notes-input')
+        const count = findByTestId(renderer.baseElement, 'trade-notes-count')
+        const error = findByTestId(renderer.baseElement, 'trade-notes-error')
 
-        expect(input.props['aria-invalid']).toBe(true)
-        expect(input.props['aria-label']).toContain('Notes must contain at most 2000 UTF-8 bytes.')
-        expect(count.props.children).toEqual([2_004, ' / ', MAX_TRADE_NOTES_BYTES, ' bytes'])
-        expect(error.props.role).toBe('alert')
-        await act(async () => { input.props.onChange('😀'.repeat(500)) })
+        expect(input.getAttribute('aria-invalid')).toBe('true')
+        expect(input.getAttribute('aria-label')).toContain('Notes must contain at most 2000 UTF-8 bytes.')
+        expect(count.textContent).toBe(`2004 / ${MAX_TRADE_NOTES_BYTES} bytes`)
+        expect(error.getAttribute('role')).toBe('alert')
+        await act(async () => { fireEvent.change(input, { target: { value: '😀'.repeat(500) } }) })
         expect(onNotesChange).toHaveBeenCalledWith('😀'.repeat(500))
         await act(async () => { renderer.unmount() })
     })

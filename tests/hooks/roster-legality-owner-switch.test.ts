@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useRosterLegality } from '@/hooks/use-roster-legality'
 import type { RosterLimits } from '@/lib/roster-capacity'
@@ -18,7 +19,6 @@ vi.mock('@/lib/roster', () => ({
 vi.mock('@/lib/roster-locks', () => ({ getRosterStatusChangeLockMessage: state.lock }))
 vi.mock('@/lib/alert', () => ({ showAlert: state.alert }))
 vi.mock('@/lib/shared/season', () => ({ currentSeasonYear: () => 2026 }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const LIMITS: RosterLimits = { rosterSize: 1, irSlots: 1, taxiSlots: 0 }
 const TEAM_A = { memberId: 'synthetic-team-a', leagueId: 'synthetic-league-1' }
@@ -33,7 +33,7 @@ const injured = rosterPlayer({ id: 'synthetic-injured-active' })
 injured.players = { ...injured.players, injury_status: 'Out' }
 const filler = rosterPlayer({ id: 'synthetic-filler-active' })
 
-let screen: ReactTestRenderer
+let screen: RenderResult
 let latest: ReturnType<typeof useRosterLegality>
 const Probe = ({ team }: { team: { memberId: string; leagueId: string } }) => {
     latest = useRosterLegality({ ...team, limits: { ...LIMITS }, onChanged: state.changed })
@@ -47,7 +47,7 @@ beforeEach(async () => {
     state.roster.mockResolvedValue([healthy, injured, filler])
     const gate = new Promise<string | null>(resolve => { releaseLock = resolve })
     state.lock.mockImplementation(() => gate)
-    await act(async () => { screen = create(React.createElement(Probe, { team: TEAM_A })) })
+    await act(async () => { screen = render(React.createElement(Probe, { team: TEAM_A })) })
     await act(async () => { await latest.check() })
 })
 afterEach(async () => { await act(async () => screen?.unmount()) })
@@ -63,7 +63,7 @@ it.each(cases)('synthetic roster: cancels %s when the manager selects another %s
     expect(latest.modalProps.visible).toBe(true)
     let pending: Promise<unknown> = Promise.resolve()
     await act(async () => { pending = actions[action]() })
-    await act(async () => screen.update(React.createElement(Probe, { team })))
+    await act(async () => screen.rerender(React.createElement(Probe, { team })))
     await act(async () => { releaseLock(null); await pending })
     expect(state.writes).toEqual([])
     expect(state.alert).not.toHaveBeenCalled()
@@ -73,7 +73,7 @@ it.each(cases)('synthetic roster: cancels %s when the manager selects another %s
 it.each(Object.keys(actions) as (keyof typeof actions)[])('synthetic roster: still writes %s once when the manager stays on the team', async action => {
     let pending: Promise<unknown> = Promise.resolve()
     await act(async () => { pending = actions[action]() })
-    await act(async () => screen.update(React.createElement(Probe, { team: { ...TEAM_A } })))
+    await act(async () => screen.rerender(React.createElement(Probe, { team: { ...TEAM_A } })))
     await act(async () => { releaseLock(null); await pending })
     expect(state.writes).toHaveLength(1)
 })

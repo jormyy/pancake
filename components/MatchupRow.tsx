@@ -13,7 +13,7 @@ import { InjuryTag, injuryTagKind } from '@/components/InjuryTag'
 import { InjuryBadge } from '@/components/Badge'
 import { formatAvgPoints, formatPoints, playerHeadshotUrl } from '@/lib/format'
 import type { StatColumn } from '@/lib/score-breakdown'
-import { MotionPressable, MotionView } from '@/components/Motion'
+import { PressButton, MotionView } from '@/components/Motion'
 import { Avatar } from '@/components/Avatar'
 import { formatLeagueClock } from '@/lib/timezone'
 import { fitCompactPlayerName, LOGO_CHARS, matchupName } from '@/components/player/matchup-name'
@@ -334,18 +334,18 @@ function PlayerSide({
 
     const gameStarted = stats != null || isLive || matchup?.status === 'InProgress' || matchup?.status === 'Final'
     const score = (
-        <MotionPressable key="score" className={cx(styles.scoreTarget, compact && styles.scoreTargetCompact, compact && (left ? styles.scoreTargetCompactLeft : styles.scoreTargetCompactRight))} onClick={onOpenDetails} disabled={!player || !onOpenDetails}
+        <PressButton key="score" className={cx(styles.scoreTarget, compact && styles.scoreTargetCompact, compact && (left ? styles.scoreTargetCompactLeft : styles.scoreTargetCompactRight))} onClick={onOpenDetails} disabled={!player || !onOpenDetails}
             aria-label={player ? `Score breakdown for ${player.displayName}` : 'Empty score'}>
             <FantasyScore value={player && gameStarted ? fpts ?? 0 : null}
                 isLive={isLive} isFinal={isFinal} side={side} compact={compact} dense={dense} />
-        </MotionPressable>
+        </PressButton>
     )
     const body = (
-        <MotionPressable key="body" className={cx(styles.playerBlock, compact && styles.playerBlockCompact, dense && !compact && styles.playerBlockDense)} style={{ alignItems: align }}
+        <PressButton key="body" className={cx(styles.playerBlock, compact && styles.playerBlockCompact, dense && !compact && styles.playerBlockDense)} style={{ alignItems: align }}
             onClick={onOpenPlayer} disabled={!player || !onOpenPlayer}
             aria-label={player ? `Open ${player.displayName} player profile` : emptySlotLabel(slotType)}>
             {block}
-        </MotionPressable>
+        </PressButton>
     )
     const cells = statColumns ? <StatCells key="cells" columns={statColumns} stats={player ? stats : undefined} isLive={isLive} /> : null
     return <>{left ? [body, cells, score] : [score, cells, body]}</>

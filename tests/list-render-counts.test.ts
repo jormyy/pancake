@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React, { useState } from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderCounts as renders } from './helpers/native-component-mocks'
 import { PlayerSearchItem } from '@/components/PlayerSearchItem'
@@ -17,7 +18,7 @@ const stableProps = {
     animate: false, onAdd: () => {}, onClick: () => {},
 }
 
-let renderer: ReactTestRenderer | null = null
+let renderer: RenderResult | null = null
 let setAdding!: (value: string | null) => void
 
 function List() {
@@ -36,7 +37,7 @@ afterEach(async () => {
 
 describe('player list render budget', () => {
     it('re-renders only the rows whose add state changed', async () => {
-        await act(async () => { renderer = create(React.createElement(List)) })
+        await act(async () => { renderer = render(React.createElement(List)) })
         expect(renders.avatar).toBe(ROWS)
 
         renders.avatar = 0

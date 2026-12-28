@@ -1,22 +1,21 @@
+// @vitest-environment happy-dom
 import '../../helpers/native-component-mocks'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { elements, testIdOf, labelOf, findByTestId } from '@/tests/helpers/dom-tree'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PicksBankList } from '@/components/league/LeaguePicksBank'
-import { ItemSeparator } from '@/components/ItemSeparator'
-import { SectionBand } from '@/components/ui/SectionBand'
 import { storedDraftYear } from '@/lib/picks'
 import { borderWidth, spacing } from '@/constants/tokens'
-import { findByTestId, labelOf, testIdOf } from '@/tests/helpers/host-tree'
 
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
+vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState') }) })
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'div' }))
-vi.mock('@/components/ui/SegmentedControl', () => ({ SegmentedControl: 'SegmentedControl' }))
+vi.mock('@/components/ui/SegmentedControl', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ SegmentedControl: mockHost('SegmentedControl') }) })
 vi.mock('@/components/ui/Page', () => ({ usePageMetrics: () => ({ padX: 16 }) }))
 const viewport = vi.hoisted(() => ({ viewportWidth: 390, viewportHeight: 844, compactLandscape: false }))
 vi.mock('@/hooks/use-web-viewport', () => ({ useWebViewport: () => viewport }))
 
-let screen: ReactTestRenderer
+let screen: RenderResult
 afterEach(async () => {
     await act(async () => screen?.unmount())
     viewport.viewportWidth = 390
@@ -34,8 +33,8 @@ const projected = [
     pick(2027, 2, 1, { projectedSlot: 3 }), pick(2027, 2, 2, { projectedSlot: 1 }),
     pick(2028, 1, 1, { projectedSlot: 10 }), pick(2028, 1, 2, { projectedSlot: 9 }), pick(2028, 1, 3, { projectedSlot: 8 }),
 ]
-const show = async (picks: ReturnType<typeof pick>[]) => { await act(async () => { screen = create(React.createElement(PicksBankList, { picks })) }) }
-const rows = () => screen.root.findAll(node => node.props.role === 'listitem').map(row => String(labelOf(row)))
+const show = async (picks: ReturnType<typeof pick>[]) => { await act(async () => { screen = render(React.createElement(PicksBankList, { picks })) }) }
+const rows = () => elements(screen.baseElement).filter(node => node.getAttribute('role') === 'listitem').map(row => String(labelOf(row)))
 
 // The ask: order the Picks screen by the projected slot.
 it('orders each round of each year by projected slot', async () => {
@@ -70,10 +69,10 @@ it('orders a round by its draft order once set, and keeps a pick with no slot af
 })
 
 // Everything the list draws, top to bottom: each row by its year and round, and what is drawn between rows.
-const drawn = () => screen.root.findAll(node => node.type === ItemSeparator || node.type === SectionBand
-    || node.props.role === 'listitem' || testIdOf(node) === 'pick-round-divider' || testIdOf(node) === 'pick-year-divider').map(node =>
-    node.type === ItemSeparator ? 'line'
-        : node.type === SectionBand ? `band ${node.props.label}`
+const drawn = () => elements(screen.baseElement).filter(node => node.classList.contains('separator') || node.classList.contains('band')
+    || node.getAttribute('role') === 'listitem' || testIdOf(node) === 'pick-round-divider' || testIdOf(node) === 'pick-year-divider').map(node =>
+    node.classList.contains('separator') ? 'line'
+        : node.classList.contains('band') ? `band ${node.querySelector('span')?.textContent}`
             : testIdOf(node) === 'pick-round-divider' ? 'round rule'
                 : testIdOf(node) === 'pick-year-divider' ? 'year gap'
                     : String(labelOf(node)).split(' (')[0])
@@ -88,10 +87,10 @@ it('separates years with a gap and rounds with a rule on a phone, each heavier t
         'year gap',
         '2028 Round 1', 'line', '2028 Round 1', 'line', '2028 Round 1',
     ])
-    expect(screen.root.findAllByType(ItemSeparator)[0].findByType('div' as React.ElementType).props.className).toContain('separator')
+    expect(screen.baseElement.querySelector<HTMLElement>('.separator')!.className).toContain('separator')
     // The roundDivider class is a strong border tall and the yearDivider class a large space tall (tools/parity/cases/LeagueTables.tsx draws both).
-    expect(findByTestId(screen.root, 'pick-round-divider').props.className).toContain('roundDivider')
-    expect(findByTestId(screen.root, 'pick-year-divider').props.className).toContain('yearDivider')
+    expect(findByTestId(screen.baseElement, 'pick-round-divider').className).toContain('roundDivider')
+    expect(findByTestId(screen.baseElement, 'pick-year-divider').className).toContain('yearDivider')
     expect(borderWidth.strong).toBeGreaterThan(borderWidth.thin)
     expect(spacing.lg).toBeGreaterThan(borderWidth.strong)
 })

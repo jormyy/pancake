@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMultiTeamTradeComposer } from '@/hooks/use-multi-team-trade-composer'
 import type { RosterStatsMaps } from '@/lib/roster-stats'
@@ -48,7 +49,6 @@ vi.mock('@/lib/roster-stats', () => ({
 }))
 vi.mock('@/lib/alert', () => ({ getErrorMessage: (error: unknown) => String(error) }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 beforeEach(() => {
     vi.clearAllMocks()
@@ -71,8 +71,8 @@ describe('useMultiTeamTradeComposer', () => {
             React.useEffect(() => setParticipants(['me', 'other']), [setParticipants])
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         expect(getRostersForMembers).toHaveBeenCalledTimes(1)
         expect(getRostersForMembers).toHaveBeenCalledWith(['me', 'other'], 'league')
         expect(getPicksForMembers).toHaveBeenCalledTimes(1)
@@ -94,8 +94,8 @@ describe('useMultiTeamTradeComposer', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { leagueId: 'league-a', memberId: 'member-a' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { leagueId: 'league-a', memberId: 'member-a' })) })
         await act(async () => {
             latest.setParticipantIds(['member-a', 'member-other'])
             latest.selectParticipantAsset('member-a', 'player', 'player-a')
@@ -103,7 +103,7 @@ describe('useMultiTeamTradeComposer', () => {
         })
         expect(latest.participantIds).toEqual(['member-a', 'member-other'])
         expect(latest.buildMultiTeamItems()).toHaveLength(2)
-        await act(async () => { renderer.update(React.createElement(Probe, { leagueId: 'league-b', memberId: 'member-b' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { leagueId: 'league-b', memberId: 'member-b' })) })
         expect(latest.participantIds).toEqual(['member-b'])
         expect(latest.selectedParticipantIds.size).toBe(0)
         expect(latest.buildMultiTeamItems()).toEqual([])
@@ -123,12 +123,12 @@ describe('useMultiTeamTradeComposer', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { enabled: false })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { enabled: false })) })
         await act(async () => { latest.setParticipantIds(['member-a', 'member-b']) })
         getRostersForMembers.mockRejectedValueOnce(new Error('offline'))
         await act(async () => {
-            renderer.update(React.createElement(Probe, { enabled: true }))
+            renderer.rerender(React.createElement(Probe, { enabled: true }))
             await Promise.resolve()
             await Promise.resolve()
         })
@@ -157,8 +157,8 @@ describe('useMultiTeamTradeComposer', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)); await Promise.resolve() })
         await act(async () => { latest.setParticipantIds(['member-a', 'member-b']); await Promise.resolve(); await Promise.resolve() })
 
         expect(latest.assetsReady).toBe(true)
@@ -184,8 +184,8 @@ describe('useMultiTeamTradeComposer', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)); await Promise.resolve(); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)); await Promise.resolve(); await Promise.resolve() })
         expect(latest.assetsReady).toBe(true)
 
         expect(latest.displayReady).toBe(false)
@@ -219,9 +219,9 @@ describe('useMultiTeamTradeComposer', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { leagueId: 'league-a' })); await Promise.resolve(); await Promise.resolve() })
-        await act(async () => { renderer.update(React.createElement(Probe, { leagueId: 'league-b' })); await Promise.resolve(); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { leagueId: 'league-a' })); await Promise.resolve(); await Promise.resolve() })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { leagueId: 'league-b' })); await Promise.resolve(); await Promise.resolve() })
         expect(latest.avgMap.size).toBe(0)
 
         await act(async () => {
@@ -252,8 +252,8 @@ describe('useMultiTeamTradeComposer', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)); await Promise.resolve(); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)); await Promise.resolve(); await Promise.resolve() })
         await act(async () => { latest.setParticipantIds(['member-a', 'member-b']); await Promise.resolve(); await Promise.resolve() })
         const loadsBeforeRemoval = getRostersForMembers.mock.calls.filter(([memberIds]) => memberIds.includes('member-b')).length
         await act(async () => { latest.setParticipantIds(['member-a']); await Promise.resolve() })
@@ -279,12 +279,12 @@ it('defers participant reads and retry while inactive without discarding the off
     let latest!: ReturnType<typeof useMultiTeamTradeComposer>
     const Probe = () => { latest = useMultiTeamTradeComposer({ enabled: true, leagueId: 'league',
         myMemberId: 'member', myTeamName: 'Team', members: [], faabEnabled: true }); return null }
-    let view!: ReactTestRenderer
-    await act(async () => { view = create(React.createElement(Probe)) })
+    let view!: RenderResult
+    await act(async () => { view = render(React.createElement(Probe)) })
     await act(async () => { latest.setParticipantIds(['member', 'other']); latest.setParticipantFaab('member', 'other', '9'); latest.retry() })
     expect(getRostersForMembers).not.toHaveBeenCalled()
     activity.active = true; activity.epoch += 1
-    await act(async () => view.update(React.createElement(Probe)))
+    await act(async () => view.rerender(React.createElement(Probe)))
     expect(getRostersForMembers).toHaveBeenCalledTimes(1)
     expect(latest.buildMultiTeamItems()).toEqual([expect.objectContaining({ faabAmount: 9 })])
     await act(async () => view.unmount())
@@ -296,8 +296,8 @@ it('separates loaded assets from refresh readiness and retains them during retry
     let latest!: ReturnType<typeof useMultiTeamTradeComposer>
     const Probe = () => { latest = useMultiTeamTradeComposer({ enabled: true, leagueId: 'league',
         myMemberId: 'member', myTeamName: 'Team', members: [], faabEnabled: false }); return null }
-    let view!: ReactTestRenderer
-    await act(async () => { view = create(React.createElement(Probe)) })
+    let view!: RenderResult
+    await act(async () => { view = render(React.createElement(Probe)) })
     expect(latest.assetsLoaded).toBe(true)
     const pending = deferred<Record<string, ReturnType<typeof rosterPlayer>[]>>()
     getRostersForMembers.mockReturnValue(pending.promise)
@@ -322,8 +322,8 @@ it('reads loaded picks again when their slots change and keeps the selection', a
         myTeamName: 'Team', members: [{ id: 'other', team_name: 'Other' }], faabEnabled: false }); return null }
     const otherPick = () => latest.participantViews.find((participant) => participant.memberId === 'other')?.picks[0]
     const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 300)) })
-    let view!: ReactTestRenderer
-    await act(async () => { view = create(React.createElement(Probe)) })
+    let view!: RenderResult
+    await act(async () => { view = render(React.createElement(Probe)) })
     await act(async () => { latest.setParticipantIds(['member', 'other']) })
     await act(async () => { latest.selectParticipantAsset('other', 'pick', 'pick-other') })
     expect(otherPick()).toMatchObject({ projectedSlot: 9, draftSlot: null })
@@ -360,13 +360,13 @@ const picksAt = (projectedSlot: number) => async (memberIds: string[]): Promise<
 const picksHint = { topic: 'inventory' as const, scopes: null, details: [{ resource: 'picks' as const, season_id: 'season' }] }
 // An offer left open by a test that fails midway still hears league changes and would take the next test's reads, so
 // every offer closes after its test.
-const openOffers: ReactTestRenderer[] = []
+const openOffers: RenderResult[] = []
 afterEach(() => act(async () => { for (const view of openOffers.splice(0)) view.unmount() }))
 const openOffer = async () => {
     let latest!: ReturnType<typeof useMultiTeamTradeComposer>
     const Probe = () => { latest = useMultiTeamTradeComposer({ enabled: true, leagueId: 'league', myMemberId: 'member',
         myTeamName: 'Team', members: [{ id: 'other', team_name: 'Other' }], faabEnabled: false }); return null }
-    await act(async () => { openOffers.push(create(React.createElement(Probe))) })
+    await act(async () => { openOffers.push(render(React.createElement(Probe))) })
     return { composer: () => latest, otherSlot: () => latest.participantViews.find((participant) => participant.memberId === 'other')?.picks[0]?.projectedSlot }
 }
 const settleRefresh = () => act(async () => { await new Promise((done) => setTimeout(done, 300)) })

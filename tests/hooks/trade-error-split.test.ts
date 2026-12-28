@@ -1,6 +1,7 @@
+// @vitest-environment happy-dom
 import { boundary } from '../helpers/screen-view-boundary'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Trade } from '@/lib/trades'
 import { storedDraftYear } from '@/lib/picks'
@@ -35,7 +36,6 @@ beforeEach(() => {
         : await mocks.getTradesForScreen())
 })
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve() }) }
 
 describe('useTradeBlock action errors', () => {
@@ -47,10 +47,10 @@ describe('useTradeBlock action errors', () => {
             latest = useTradeBlock('member-offline', 'league-offline', online)
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { online: false })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { online: false })) })
         await act(async () => { await latest.addPick({ kind: 'pick', pickId: 'pick', seasonYear: storedDraftYear(2027), round: 1, originalTeamName: 'Own' }) })
-        await act(async () => { renderer.update(React.createElement(Probe, { online: true })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { online: true })) })
         expect(mocks.addTradeBlockItem.mock.calls.length).toBe(before)
         await act(async () => { renderer.unmount() })
     })
@@ -59,8 +59,8 @@ describe('useTradeBlock action errors', () => {
         const { useTradeBlock } = await import('@/hooks/use-trade-block')
         let latest!: ReturnType<typeof useTradeBlock>
         const Probe = () => { latest = useTradeBlock('member-1', 'league-1'); return null }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         await flush()
         expect(latest.error).toBeNull()
 
@@ -81,8 +81,8 @@ describe('useTradesFeed load-more errors', () => {
         const { useTradesFeed } = await import('@/hooks/use-trades-feed')
         let latest!: ReturnType<typeof useTradesFeed>
         const Probe = () => { latest = useTradesFeed('member-1', 'league-1'); return null }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         await flush()
         expect(latest.error).toBeNull()
         expect(latest.hasMore).toBe(true)

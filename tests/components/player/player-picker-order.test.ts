@@ -1,17 +1,18 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { headingHosts } from '@/tests/helpers/dom-tree'
+import { findAllMocks } from '@/tests/helpers/mock-host'
 import { afterEach, expect, it, vi } from 'vitest'
 import { DropPlayerPickerModal } from '@/components/DropPlayerPickerModal'
 import { rosterPlayer } from '@/tests/helpers/fixtures'
-import { headingHosts } from '@/tests/helpers/host-tree'
 
-vi.mock('@/components/player/PlayerAvatar', () => ({ PlayerAvatar: 'PlayerAvatar' }))
-vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
-vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))
-vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
+vi.mock('@/components/player/PlayerAvatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PlayerAvatar: mockHost('PlayerAvatar') }) })
+vi.mock('@/components/PosTag', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PosTag: mockHost('PosTag') }) })
+vi.mock('@/components/ui/Button', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button') }) })
+vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: mockHost('Sheet') }) })
 vi.mock('@/lib/players', () => ({ getEligiblePositions: () => [] }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer
+let screen: RenderResult
 
 afterEach(async () => { await act(async () => screen?.unmount()) })
 
@@ -20,12 +21,12 @@ it('keeps drop and IR choices in the same order when roster rows arrive in anoth
     const adams = make('a', 'Adams'), baker = make('b', 'Baker')
     const roster = [baker, adams]
     const props = { visible: true, title: 'Add a player', roster, irMoveCandidates: roster, dropping: null, onDrop: vi.fn(), onMoveToIR: vi.fn(), onCancel: vi.fn() }
-    const labels = () => screen.root.findAllByType('Button' as React.ElementType).map(node => node.props['aria-label'])
+    const labels = () => findAllMocks(screen.baseElement, 'Button').map(node => node.props['aria-label'])
     const expected = ['Move Adams to IR and add player', 'Move Baker to IR and add player', 'Drop Adams', 'Drop Baker']
-    await act(async () => { screen = create(React.createElement(DropPlayerPickerModal, props)) })
+    await act(async () => { screen = render(React.createElement(DropPlayerPickerModal, props)) })
     expect(labels()).toEqual(expected)
     expect(roster).toEqual([baker, adams])
-    await act(async () => screen.update(React.createElement(DropPlayerPickerModal, { ...props, roster: [adams, baker], irMoveCandidates: [adams, baker] })))
+    await act(async () => screen.rerender(React.createElement(DropPlayerPickerModal, { ...props, roster: [adams, baker], irMoveCandidates: [adams, baker] })))
     expect(labels()).toEqual(expected)
 })
 
@@ -35,11 +36,11 @@ it('separates drop choices into Roster, IR and Taxi and hides empty sections', a
     const make = (id: string, name: string, slot: { is_on_ir?: boolean; is_on_taxi?: boolean }) => rosterPlayer({ id, ...slot, players: { ...rosterPlayer().players, display_name: name } })
     const roster = [make('t', 'Taxi Tim', { is_on_taxi: true }), make('i', 'Injured Ian', { is_on_ir: true }), make('a', 'Active Amy', {})]
     const props = { visible: true, title: 'Add a player', roster, dropping: null, onDrop: vi.fn(), onCancel: vi.fn() }
-    const sections = () => headingHosts(screen.root).map(node => node.props.children)
-    const drops = () => screen.root.findAllByType('Button' as React.ElementType).map(node => node.props['aria-label'])
-    await act(async () => { screen = create(React.createElement(DropPlayerPickerModal, props)) })
+    const sections = () => headingHosts(screen.baseElement).map(node => node.textContent)
+    const drops = () => findAllMocks(screen.baseElement, 'Button').map(node => node.props['aria-label'])
+    await act(async () => { screen = render(React.createElement(DropPlayerPickerModal, props)) })
     expect(sections()).toEqual(['Roster', 'IR', 'Taxi'])
     expect(drops()).toEqual(['Drop Active Amy', 'Drop Injured Ian', 'Drop Taxi Tim'])
-    await act(async () => screen.update(React.createElement(DropPlayerPickerModal, { ...props, roster: [roster[2]] })))
+    await act(async () => screen.rerender(React.createElement(DropPlayerPickerModal, { ...props, roster: [roster[2]] })))
     expect(sections()).toEqual(['Roster'])
 })

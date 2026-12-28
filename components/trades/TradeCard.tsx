@@ -11,7 +11,7 @@ import { useRouter } from '@/lib/navigation'
 import { TRADE_STATUS_COLORS } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import type { Trade, TradeItem, TradeRosterPlan } from '@/lib/trades'
-import { MotionPressable } from '@/components/Motion'
+import { PressButton } from '@/components/Motion'
 
 import { playerEligiblePositions, playerSeasonContextText } from '@/lib/player-context'
 
@@ -140,10 +140,10 @@ function TradeItemLine({ item, showContext = true, pickContext, onOpen }: { item
     </>
     if (!onOpen) return <div className={styles.assetRow}>{content}</div>
     return (
-        <MotionPressable onClick={onOpen} className={cx(styles.assetRow, styles.assetLink)}
+        <PressButton onClick={onOpen} className={cx(styles.assetRow, styles.assetLink)}
             aria-label={`Show trade details for ${item.kind === 'pick' ? tradePickSpokenLabel(item, pickContext) : `$${item.amount} FAAB`}`}>
             {content}
-        </MotionPressable>
+        </PressButton>
     )
 }
 
@@ -273,7 +273,7 @@ export function TradeActionButtons({
                 const acceptBlocked = button.key === 'accept' && actions.acceptDisabled
                 const twoLines = shared && button.key === 'undo-acceptance'
                 return (
-                    <MotionPressable
+                    <PressButton
                         key={button.key}
                         className={cx(styles.actionBtn, shared && styles.actionBtnShared, shared && button.key !== 'undo-acceptance' && styles.actionBtnFixed,
                             button.primary ? styles.actionBtnPrimary : styles.actionBtnSecondary, acceptBlocked && styles.actionBtnDisabled)}
@@ -284,7 +284,7 @@ export function TradeActionButtons({
                     >
                         <span className={cx(button.primary ? styles.actionTextPrimary : styles.actionTextSecondary, acceptBlocked && styles.actionTextDisabled,
                             shared && styles.actionTextShared, twoLines ? styles.twoLines : styles.oneLine)}>{button.label}</span>
-                    </MotionPressable>
+                    </PressButton>
                 )
             })}
         </div>
@@ -356,7 +356,7 @@ export function TradeCard({
         <div className={styles.footer}>
             {note ? <span className={styles.notes}>“{note}”</span> : null}
             {onOpen ? (
-                <MotionPressable
+                <PressButton
                     className={cx(styles.linkButton, styles.footerLink)}
                     onClick={onOpen}
                     aria-label={`Show details of trade with ${model.opponentName}`}
@@ -365,7 +365,7 @@ export function TradeCard({
                     id={`trade-details-${trade.id}`}
                 >
                     <span className={styles.linkButtonText}>Details</span>
-                </MotionPressable>
+                </PressButton>
             ) : null}
         </div>
     ) : null
@@ -376,7 +376,7 @@ export function TradeCard({
             <div className={styles.cardHeader}>
                 <span className={styles.cardOpponent}>{model.opponentName}</span>
                 <div className={styles.cardHeaderControls}>
-                    {!reviewMode ? <MotionPressable
+                    {!reviewMode ? <PressButton
                         className={styles.linkButton}
                         onClick={onAnalyze}
                         disabled={acting}
@@ -385,7 +385,7 @@ export function TradeCard({
                         id={`trade-analyze-${trade.id}`}
                     >
                         <span className={styles.linkButtonText}>Revalue</span>
-                    </MotionPressable> : null}
+                    </PressButton> : null}
                     {reviewMode === 'propose' || trade.status !== 'pending' || model.isProposer || tab !== 'offers' ? <StatusChip model={model} /> : null}
                 </div>
             </div>

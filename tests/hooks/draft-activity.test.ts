@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuctionDraftRoomController } from '@/hooks/useAuctionDraftRoomController'
 import { useRookieDraftRoomController } from '@/hooks/useRookieDraftRoomController'
@@ -40,7 +42,7 @@ vi.mock('@/lib/realtime', () => ({reportRealtimeCleanup:vi.fn()}))
 let auction!:ReturnType<typeof useAuctionDraftRoomController>
 let rookie!:ReturnType<typeof useRookieDraftRoomController>
 let launcher!:ReturnType<typeof useDraftRoomLauncher>
-let renderer:ReactTestRenderer|undefined
+let renderer:RenderResult|undefined
 let page:EventTarget
 let network:EventTarget
 let visible:boolean
@@ -58,7 +60,7 @@ const event=async(kind:'hidden'|'visible'|'offline'|'online')=>{
         else{online=kind==='online';network.dispatchEvent(new Event(kind))}
     })
 }
-const mount=async()=>{await act(async()=>{renderer=create(React.createElement(Probe))})}
+const mount=async()=>{await act(async()=>{renderer=renderDetached(React.createElement(Probe))})}
 const readCounts=()=>[mocks.auction.mock.calls.length,mocks.rookie.mock.calls.length,mocks.pool.mock.calls.length,mocks.search.mock.calls.length,mocks.revision.mock.calls.length,mocks.launch.mock.calls.length]
 beforeEach(()=>{
     setSessionOwner('user-a')
@@ -115,7 +117,7 @@ describe('draft activity admission',()=>{
         let resolve!: (value:unknown)=>void
         mocks.auction.mockReturnValueOnce(new Promise(done=>{resolve=done}))
         await mount();await event('hidden');await act(async()=>{void launcher.openDraftRoom()})
-        await act(async()=>{renderer!.update(React.createElement(Probe,{member:'next-member'}))})
+        await act(async()=>{renderer!.rerender(React.createElement(Probe,{member:'next-member'}))})
         await act(async()=>{resolve({draft:{id:'old',status:'paused'},budgets:[],nominations:[],order:[],activeBids:[],openNomination:null})})
         expect(auction.state).toBeNull();expect(rookie.state).toBeNull()
         await event('visible')
@@ -128,7 +130,7 @@ describe('draft activity admission',()=>{
         await advance(60000)
         expect(readCounts()).toEqual([0,0,0,0,0,0])
         mocks.focused=true
-        await act(async()=>{renderer!.update(React.createElement(Probe))})
+        await act(async()=>{renderer!.rerender(React.createElement(Probe))})
         expect(readCounts().slice(0,3)).toEqual([1,1,1])
         expect(mocks.launch).toHaveBeenCalledTimes(1)
     })
@@ -142,7 +144,7 @@ describe('draft activity admission',()=>{
         setSessionOwner('user-b')
         await act(async()=>{void auction.refresh();void rookie.refresh();void launcher.openDraftRoom()})
         expect(readCounts()).toEqual(before)
-        await act(async()=>{renderer!.update(React.createElement(Probe,{member:'new-member'}))})
+        await act(async()=>{renderer!.rerender(React.createElement(Probe,{member:'new-member'}))})
         expect(mocks.auction).toHaveBeenCalledTimes(before[0]+1)
         expect(mocks.rookie).toHaveBeenCalledTimes(before[1]+1)
         expect(mocks.launch).toHaveBeenCalledTimes(before[5])

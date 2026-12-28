@@ -1,10 +1,10 @@
+// @vitest-environment happy-dom
 import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import { searchHarness, searchPayload } from '../helpers/search-view-fixture'
-import { act } from 'react-test-renderer'
+import { act } from '@testing-library/react'
 import { beforeEach, expect, it } from 'vitest'
 import { cachedScreenView, saveScreenView } from '@/lib/cache/screen-cache'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const h = searchHarness()
 let revision = 1
 const page = (offset = 0) => {

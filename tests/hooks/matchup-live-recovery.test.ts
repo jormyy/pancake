@@ -1,11 +1,11 @@
+// @vitest-environment happy-dom
 import { boundary, bumpView } from '../helpers/screen-view-boundary'
 import { homeHarness, homePayload } from '../helpers/home-view-fixture'
-import { act } from 'react-test-renderer'
+import { act } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { notifyLeagueChange, setLeagueChangesConnected } from '@/lib/league-changes'
 import { cachedScreenView, saveScreenView } from '@/lib/cache/screen-cache'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const h = homeHarness()
 const games = (status = 'InProgress', game_time = '2026-10-30T00:00:00Z') => [{ id: 'game', status, game_time, game_date: '2026-10-29' }]
 const payload = (points = 200, slate = games()) => ({ ...homePayload(undefined, points), todaysGames: slate })

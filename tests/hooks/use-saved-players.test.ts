@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSavedPlayers, type SavedPlayersState } from '@/hooks/use-saved-players'
 import { writeSavedPlayersCache } from '@/lib/saved-players'
@@ -18,7 +20,6 @@ vi.mock('@/lib/saved-players', async (importOriginal) => {
     }
 })
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 function installLocalStorage() {
     const store = new Map<string, string>()
@@ -35,7 +36,7 @@ function installLocalStorage() {
 }
 
 let latest: SavedPlayersState
-let renderer: ReactTestRenderer | null = null
+let renderer: RenderResult | null = null
 
 function Harness(props: Parameters<typeof useSavedPlayers>[0]) {
     latest = useSavedPlayers(props)
@@ -61,7 +62,7 @@ describe('useSavedPlayers', () => {
         api.fetchSavedPlayerIds.mockResolvedValue(['p-server'])
 
         await act(async () => {
-            renderer = create(React.createElement(Harness, { accountId: 'u1', leagueId: 'l1', memberId: 'm1', enabled: true, online: true }))
+            renderer = renderDetached(React.createElement(Harness, { accountId: 'u1', leagueId: 'l1', memberId: 'm1', enabled: true, online: true }))
         })
 
         expect(latest.savedIdList).toEqual(['p-server'])
@@ -71,7 +72,7 @@ describe('useSavedPlayers', () => {
 
     it('optimistically saves and unsaves players', async () => {
         await act(async () => {
-            renderer = create(React.createElement(Harness, { accountId: 'u1', leagueId: 'l1', memberId: 'm1', enabled: true, online: true }))
+            renderer = renderDetached(React.createElement(Harness, { accountId: 'u1', leagueId: 'l1', memberId: 'm1', enabled: true, online: true }))
         })
 
         await act(async () => { await latest.toggleSave('p-1') })
@@ -87,7 +88,7 @@ describe('useSavedPlayers', () => {
         api.setPlayerSaved.mockRejectedValueOnce(new Error('Network failed'))
 
         await act(async () => {
-            renderer = create(React.createElement(Harness, { accountId: 'u1', leagueId: 'l1', memberId: 'm1', enabled: true, online: true }))
+            renderer = renderDetached(React.createElement(Harness, { accountId: 'u1', leagueId: 'l1', memberId: 'm1', enabled: true, online: true }))
         })
 
         await act(async () => { await latest.toggleSave('p-1') })
@@ -97,7 +98,7 @@ describe('useSavedPlayers', () => {
 
     it('blocks toggles while offline', async () => {
         await act(async () => {
-            renderer = create(React.createElement(Harness, { accountId: 'u1', leagueId: 'l1', memberId: 'm1', enabled: true, online: false }))
+            renderer = renderDetached(React.createElement(Harness, { accountId: 'u1', leagueId: 'l1', memberId: 'm1', enabled: true, online: false }))
         })
 
         await act(async () => { await latest.toggleSave('p-1') })
@@ -112,12 +113,12 @@ describe('useSavedPlayers', () => {
         api.fetchSavedPlayerIds.mockResolvedValueOnce(['p-1']).mockResolvedValueOnce(['p-2'])
 
         await act(async () => {
-            renderer = create(React.createElement(Harness, { accountId: 'u1', leagueId: 'l1', memberId: 'm1', enabled: true, online: true }))
+            renderer = renderDetached(React.createElement(Harness, { accountId: 'u1', leagueId: 'l1', memberId: 'm1', enabled: true, online: true }))
         })
         expect(latest.savedIdList).toEqual(['p-1'])
 
         await act(async () => {
-            renderer!.update(React.createElement(Harness, { accountId: 'u1', leagueId: 'l2', memberId: 'm2', enabled: true, online: true }))
+            renderer!.rerender(React.createElement(Harness, { accountId: 'u1', leagueId: 'l2', memberId: 'm2', enabled: true, online: true }))
         })
         expect(latest.savedIdList).toEqual(['p-2'])
     })

@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useMatchupData } from '@/hooks/use-matchup-data'
 import { clearScreenViews } from '@/lib/cache/screen-cache'
@@ -7,8 +8,7 @@ vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => true }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => 'account', sessionGeneration: () => 0, onSessionCachesCleared: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: 'account' }, access_token: 'synthetic' } } }) } } }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let renderer: ReactTestRenderer | undefined
+let renderer: RenderResult | undefined
 afterEach(async () => { if (renderer) await act(async () => renderer?.unmount()); renderer = undefined; vi.useRealTimers(); vi.unstubAllGlobals() })
 it('reads the new daily view at league midnight without polling unchanged data', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-28T06:59:30Z')); clearScreenViews()
@@ -22,7 +22,7 @@ it('reads the new daily view at league midnight without polling unchanged data',
     }))
     let latest!: ReturnType<typeof useMatchupData>
     const Probe = () => { latest = useMatchupData({ id: 'member' }, { id: 'account' }, { id: 'league' }); return null }
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     expect(latest.selectedDate).toBe('2026-10-27')
     await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
     expect(latest.selectedDate).toBe('2026-10-28')
@@ -44,7 +44,7 @@ it('requests Tuesday at 9:21 PM Pacific', async () => {
     }))
     let latest!: ReturnType<typeof useMatchupData>
     const Probe = () => { latest = useMatchupData({ id: 'member' }, { id: 'account' }, { id: 'league', timezone: 'America/Los_Angeles' }); return null }
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     expect(latest.selectedDate).toBe('2026-10-27')
     expect(dates).toEqual(['2026-10-27'])
 })
@@ -61,7 +61,7 @@ it('uses a newly loaded league timezone on its first request', async () => {
         useMatchupData(ready ? { id: 'member' } : null, { id: 'account' }, ready ? { id: 'league', timezone: 'America/New_York' } : null)
         return null
     }
-    await act(async () => { renderer = create(React.createElement(Probe)) })
-    await act(async () => { renderer!.update(React.createElement(Probe, { ready: true })) })
+    await act(async () => { renderer = render(React.createElement(Probe)) })
+    await act(async () => { renderer!.rerender(React.createElement(Probe, { ready: true })) })
     expect(dates).toEqual(['2026-10-28'])
 })

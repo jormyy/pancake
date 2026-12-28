@@ -1,10 +1,11 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PlayerDetailScreen from '@/components/screens/player/[id]'
 import { writeSavedPlayersCache } from '@/lib/saved-players'
 import { headerPlayer, memberTransactionState } from '../../helpers/fixtures'
-import { a11yState, findByLabel, press } from '../../helpers/host-tree'
+import { a11yState, findByLabel, press } from '../../helpers/dom-tree'
 
 const state = vi.hoisted(() => ({
     params: { id: 'player' },
@@ -43,9 +44,8 @@ vi.mock('@/lib/saved-players', async (importOriginal) => {
 })
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ data: { roster: [] } }) }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-let screen: ReactTestRenderer | undefined
+let screen: RenderResult | undefined
 
 beforeEach(() => {
     vi.clearAllMocks()
@@ -71,34 +71,38 @@ afterEach(async () => {
 })
 
 it('saves and unsaves the player from the profile header', async () => {
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
 
-    const save = () => findByLabel(screen!.root, 'Save Player A to saved list')
-    expect(a11yState(save())).toEqual({ selected: false, disabled: false })
+    const save = () => findByLabel(screen!.baseElement, 'Save Player A to saved list')
+    expect(a11yState(save())).toEqual({ selected: false }); expect((save() as HTMLButtonElement).disabled).toBe(false)
 
-    await act(async () => { press(save()) })
+    await act(async () => { await press(save()) })
     expect(savedApi.setPlayerSaved).toHaveBeenCalledExactlyOnceWith('league', 'player', true)
-    expect(a11yState(findByLabel(screen!.root, 'Remove Player A from saved list'))).toEqual({ selected: true, disabled: false })
+    const remove = findByLabel(screen!.baseElement, 'Remove Player A from saved list')
+    expect(a11yState(remove)).toEqual({ selected: true })
+    expect((remove as HTMLButtonElement).disabled).toBe(false)
 
-    const unsave = () => findByLabel(screen!.root, 'Remove Player A from saved list')
-    await act(async () => { press(unsave()) })
+    const unsave = () => findByLabel(screen!.baseElement, 'Remove Player A from saved list')
+    await act(async () => { await press(unsave()) })
     expect(savedApi.setPlayerSaved).toHaveBeenLastCalledWith('league', 'player', false)
-    expect(a11yState(save())).toEqual({ selected: false, disabled: false })
+    expect(a11yState(save())).toEqual({ selected: false }); expect((save() as HTMLButtonElement).disabled).toBe(false)
 })
 
 it('disables the profile save control while offline', async () => {
     state.online = false
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
 
-    expect(a11yState(findByLabel(screen!.root, 'Save Player A to saved list'))).toEqual({ selected: false, disabled: true })
+    expect(a11yState(findByLabel(screen!.baseElement, 'Save Player A to saved list'))).toEqual({ selected: false, disabled: true })
     expect(savedApi.fetchSavedPlayerIds).not.toHaveBeenCalled()
 })
 
 it('keeps the player unsaved and shows the error when saving fails', async () => {
     savedApi.setPlayerSaved.mockRejectedValueOnce(new Error('Network failed'))
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
 
-    await act(async () => { press(findByLabel(screen!.root, 'Save Player A to saved list')) })
-    expect(a11yState(findByLabel(screen!.root, 'Save Player A to saved list'))).toEqual({ selected: false, disabled: false })
-    expect(screen!.root.find(node => node.props.role === 'alert').props.children).toBe('Network failed')
+    await act(async () => { await press(findByLabel(screen!.baseElement, 'Save Player A to saved list')) })
+    const save = findByLabel(screen!.baseElement, 'Save Player A to saved list')
+    expect(a11yState(save)).toEqual({ selected: false })
+    expect((save as HTMLButtonElement).disabled).toBe(false)
+    expect(screen!.baseElement.querySelector('[role="alert"]')!.textContent).toBe('Network failed')
 })

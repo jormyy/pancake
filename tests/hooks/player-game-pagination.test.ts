@@ -1,9 +1,9 @@
-import { act } from 'react-test-renderer'
+// @vitest-environment happy-dom
+import { act } from '@testing-library/react'
 import { beforeEach, expect, it } from 'vitest'
 import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import { playerHarness, playerPayload } from '../helpers/player-view-fixture'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const h = playerHarness()
 const rows = playerPayload('player', 45).lines
 const cursor = (index: number) => ({ date: rows[index].game_date, id: rows[index].id })

@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useLeagueDraftController } from '@/hooks/use-league-draft-controller'
 import type { Draft } from '@/lib/draft'
@@ -39,7 +41,6 @@ vi.mock('@/lib/persistent-cache', () => ({
     writePersistentCache: vi.fn(),
 }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const draft = (id: string): Draft => ({
     id, leagueId: 'league', status: 'pending', draftType: 'auction', isMock: false,
@@ -71,8 +72,8 @@ describe('useLeagueDraftController', () => {
             latest = useLeagueDraftController('league')
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         await act(async () => { void latest.fetchActiveDraft('league') })
         expect(mocks.getJoinableDraft).toHaveBeenCalledTimes(1)
         await act(async () => { first.resolve(draft('first')); await first.promise })
@@ -90,8 +91,8 @@ describe('useLeagueDraftController', () => {
             latest = useLeagueDraftController('league')
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)); await Promise.resolve() })
         expect(latest.activeDraft?.id).toBe('visible')
 
         await act(async () => { await latest.fetchActiveDraft('league') })
@@ -110,10 +111,10 @@ describe('useLeagueDraftController', () => {
             latest = useLeagueDraftController(leagueId)
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { leagueId: 'league-a' })); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe, { leagueId: 'league-a' })); await Promise.resolve() })
         await act(async () => { await latest.handleStartDraft() })
-        await act(async () => { renderer.update(React.createElement(Probe, { leagueId: 'league-b' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { leagueId: 'league-b' })) })
         await act(async () => { await confirm() })
 
         expect(mocks.startDraft).not.toHaveBeenCalled()
@@ -130,8 +131,8 @@ describe('useLeagueDraftController', () => {
             latest = useLeagueDraftController(leagueId)
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { leagueId: 'league-a' })); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe, { leagueId: 'league-a' })); await Promise.resolve() })
         mocks.getJoinableDraft.mockReturnValueOnce(join.promise).mockResolvedValueOnce(null)
         mocks.getActiveRookieDraft.mockReturnValueOnce(activeRookie.promise)
         let joinRequest!: Promise<void>
@@ -141,7 +142,7 @@ describe('useLeagueDraftController', () => {
             reseedRequest = latest.handleReseedRookiePicks()
             await Promise.resolve()
         })
-        await act(async () => { renderer.update(React.createElement(Probe, { leagueId: 'league-b' })); await Promise.resolve() })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { leagueId: 'league-b' })); await Promise.resolve() })
         await act(async () => {
             join.resolve(draft('draft-a'))
             activeRookie.resolve({ id: 'rookie-a' })
@@ -162,9 +163,9 @@ it('defers hidden draft status and retry, then joins one current read on return'
     mocks.getJoinableDraft.mockResolvedValue(draft('fresh'))
     let latest!: ReturnType<typeof useLeagueDraftController>
     const Probe = () => { latest = useLeagueDraftController('league'); return null }
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     try {
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         await act(async () => { await latest.retryActiveDraft() })
         expect(mocks.getJoinableDraft).not.toHaveBeenCalled()
         hidden = false
@@ -182,13 +183,13 @@ it('fences same-league member changes and refuses unvalidated draft actions', as
         latest = useLeagueDraftController('league', { memberId: member, authorized })
         return null
     }
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     try {
-        await act(async () => { renderer = create(React.createElement(Probe, { member: 'first' })) })
-        await act(async () => { renderer.update(React.createElement(Probe, { member: 'second' })) })
+        await act(async () => { renderer = renderDetached(React.createElement(Probe, { member: 'first' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { member: 'second' })) })
         await act(async () => { pending.resolve(draft('stale')) })
         expect(latest.activeDraft?.id).toBe('current')
-        await act(async () => { renderer.update(React.createElement(Probe, { member: 'second', authorized: false })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { member: 'second', authorized: false })) })
         await act(async () => { await latest.handleJoinDraftRoom(); await latest.handleStartDraft() })
         expect(mocks.push).not.toHaveBeenCalled()
         expect(mocks.confirmAction).not.toHaveBeenCalled()
@@ -200,8 +201,8 @@ it('shows the opening-night warning before any start request', async () => {
     mocks.getRookieStartWarning.mockResolvedValue({ code: 'opening_night_overrun', openingNightCutoff: '2026-10-20T13:00:00Z' })
     let latest!: ReturnType<typeof useLeagueDraftController>
     const Probe = () => { latest = useLeagueDraftController('league'); return null }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     try {
         await act(async () => { latest.setDraftTimerSeconds(604800) })
         await act(async () => { await latest.handleStartRookieDraft() })
@@ -215,8 +216,8 @@ it('shows unpublished opening night before confirmation', async () => {
     mocks.getJoinableDraft.mockResolvedValue(null)
     let latest!: ReturnType<typeof useLeagueDraftController>
     const Probe = () => { latest = useLeagueDraftController('league'); return null }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     try {
         await act(async () => { await latest.handleStartRookieDraft() })
         expect(mocks.confirmAction.mock.calls.at(-1)?.[1]).toContain('not published yet')
@@ -231,9 +232,9 @@ it('replaces submitted auction setup with the saved draft before opening its roo
     mocks.confirmAction.mockImplementation((_title, _message, onConfirm) => { confirm = onConfirm })
     let latest!: ReturnType<typeof useLeagueDraftController>
     const Probe = () => { latest = useLeagueDraftController('league'); return null }
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     try {
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         await act(async () => latest.setDraftTimerSeconds(30))
         await act(async () => latest.handleStartDraft())
         await act(async () => confirm())
@@ -250,9 +251,9 @@ it('retains failed rookie options and clears them only after a completed start',
     mocks.confirmAction.mockImplementation((_title, _message, onConfirm) => { confirm = onConfirm })
     let latest!: ReturnType<typeof useLeagueDraftController>
     const Probe = () => { latest = useLeagueDraftController('league'); return null }
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     try {
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         await act(async () => { latest.setDraftTimerSeconds(300); latest.setRookieRounds(2); latest.setRookieTimerExpiryBehavior('skip_pick') })
         await act(async () => latest.handleStartRookieDraft())
         await act(async () => confirm())

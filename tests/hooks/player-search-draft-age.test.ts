@@ -1,9 +1,9 @@
-import { act } from 'react-test-renderer'
+// @vitest-environment happy-dom
+import { act } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import { boundary } from '../helpers/screen-view-boundary'
 import { searchHarness, searchPayload } from '../helpers/search-view-fixture'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const search = searchHarness()
 
 it('waivers Draft Age: keeps the cutoff and youngest-first order across pages without changing the saved sort', async () => {

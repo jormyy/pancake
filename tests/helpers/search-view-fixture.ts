@@ -1,5 +1,6 @@
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render as mount, type RenderResult } from '@testing-library/react'
+import { settleBackground } from './frames'
 import { afterEach } from 'vitest'
 import { usePlayerSearch } from '@/hooks/use-player-search'
 import { playerRow } from './fixtures'
@@ -9,10 +10,10 @@ export function searchPayload(ids = ['player'], hasMore = false) {
 }
 const scoringSettings = { points: 1 }
 export function searchHarness() {
-    let latest!: ReturnType<typeof usePlayerSearch>, screen: ReactTestRenderer | undefined
+    let latest!: ReturnType<typeof usePlayerSearch>, screen: RenderResult | undefined
     const frames: ReturnType<typeof usePlayerSearch>[] = []
     const Probe = ({ owner = 'account', member = 'member', enabled = true }: { owner?: string; member?: string; enabled?: boolean }) => { latest = usePlayerSearch('league', new Map(), new Set(), member, { ownerId: owner, enabled, scoringSettings }); frames.push(latest); return null }
-    const render = async (props = {}) => { await act(async () => { if (screen) screen.update(React.createElement(Probe, props)); else screen = create(React.createElement(Probe, props)) }); await act(async () => { await new Promise<void>(resolve => setImmediate(resolve)) }) }
+    const render = async (props = {}) => { await act(async () => { if (screen) screen.rerender(React.createElement(Probe, props)); else screen = mount(React.createElement(Probe, props)) }); await act(async () => { await new Promise<void>(resolve => setImmediate(resolve)) }); await settleBackground() }
     const unmount = async () => { await act(async () => screen?.unmount()); screen = undefined }
     afterEach(async () => { await unmount(); frames.length = 0 })
     return { get latest() { return latest }, frames, render, unmount }

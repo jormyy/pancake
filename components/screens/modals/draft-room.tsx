@@ -9,7 +9,7 @@ import { ScrollArea } from '@/components/ui/ScrollArea'
 import { cx } from '@/lib/cx'
 import styles from './draft-room.module.css'
 import { LoadingState, usePageMetrics } from '@/components/ui'
-import { MotionPressable } from '@/components/Motion'
+import { PressButton } from '@/components/Motion'
 import { DraftAdminBar } from '@/components/league/draft-room/DraftAdminBar'
 import { DraftScreenHeader } from '@/components/league/draft-room/DraftScreenHeader'
 import { DraftNotFoundState } from '@/components/league/draft-room/DraftNotFoundState'
@@ -71,12 +71,12 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
                     {loading && !hasLoadError ? <LoadingState /> : hasLoadError ? <div className={styles.draftEndedContainer}>
                         <span className={styles.draftEndedTitle}>Could not load draft</span>
                         <span className={styles.draftEndedSub}>{loadError}</span>
-                        <MotionPressable
+                        <PressButton
                             className={styles.nominateButton}
                             onClick={refresh}
                         >
                             <span className={styles.nominateButtonText}>Try Again</span>
-                        </MotionPressable>
+                        </PressButton>
                     </div> : <DraftNotFoundState onBack={navigateBackToDraftList} />}
                 </ScreenFrame>
             </>
@@ -109,12 +109,12 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
                                     : 'The commissioner ended the draft. Players already drafted are on their rosters; everyone else is a free agent.'
                                 : 'Draft results are saved.'}
                         </span>
-                        <MotionPressable
+                        <PressButton
                             className={styles.nominateButton}
                             onClick={() => navigateBackToDraftList()}
                         >
                             <span className={styles.nominateButtonText}>Back to League</span>
-                        </MotionPressable>
+                        </PressButton>
                     </div>
                 </ScreenFrame>
             </>

@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { boundary } from '../helpers/screen-view-boundary'
 import { homeHarness, homePayload } from '../helpers/home-view-fixture'
 import { expect, it, vi } from 'vitest'

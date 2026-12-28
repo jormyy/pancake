@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useMultiTeamTradeComposer } from '@/hooks/use-multi-team-trade-composer'
 import { notifyLeagueChange } from '@/lib/league-changes'
@@ -49,18 +50,17 @@ vi.mock('@/lib/trade-player-values', () => ({ withTradeRosterValues: async (rost
 vi.mock('@/lib/roster', () => ({ getRostersForMembers: async (memberIds: string[]) => Object.fromEntries(memberIds.map(memberId => [memberId, []])) }))
 vi.mock('@/lib/roster-stats', () => ({ EMPTY_AVG_MAP: new Map(), EMPTY_STATS_MAP: new Map(),
     getRosterStatsMaps: async () => ({ avgMap: new Map(), avgStatsMap: new Map() }) }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 beforeEach(() => { db.started = false; db.failing = null; db.held = null; db.reads = [] })
 
 // An offer left open by a failed test still hears league changes and would take the next test's reads.
-const openOffers: ReactTestRenderer[] = []
+const openOffers: RenderResult[] = []
 afterEach(() => act(async () => { for (const view of openOffers.splice(0)) view.unmount() }))
 const openOffer = async () => {
     let latest!: ReturnType<typeof useMultiTeamTradeComposer>
     const Probe = () => { latest = useMultiTeamTradeComposer({ enabled: true, leagueId: 'league', myMemberId: 'member',
         myTeamName: 'Team', members: [{ id: 'other', team_name: 'Other' }], faabEnabled: false }); return null }
-    await act(async () => { openOffers.push(create(React.createElement(Probe))) })
+    await act(async () => { openOffers.push(render(React.createElement(Probe))) })
     await act(async () => { latest.setParticipantIds(['member', 'other']) })
     await act(async () => { latest.selectParticipantAsset('other', 'pick', 'pick-live') })
     return { composer: () => latest, other: () => latest.participantViews.find(participant => participant.memberId === 'other')! }

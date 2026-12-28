@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { useMemberClaimsStream } from '@/hooks/use-member-claims-stream'
 import { listenForMemberClaimsChanges } from '@/lib/claim-updates'
@@ -13,7 +14,6 @@ vi.mock('@/lib/realtime', () => ({
     unsubscribeFromTableChanges: boundary.stop,
     reportRealtimeCleanup: vi.fn(),
 }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 it('owns one selected-member stream, recovers joins and refuses callbacks after owner changes', async () => {
     setSessionOwner('user-a')
@@ -24,19 +24,19 @@ it('owns one selected-member stream, recovers joins and refuses callbacks after 
         useMemberClaimsStream(member, user, true)
         return null
     }
-    let renderer: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe, { member: 'member-a', user: 'user-a' })) })
+    let renderer: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe, { member: 'member-a', user: 'user-a' })) })
     const first = boundary.subscribe.mock.calls[0][1]
     expect(first.watches[0].filter).toBe('member_id=eq.member-a')
     first.watches[0].onChange()
     first.onStatus('SUBSCRIBED')
     expect(a).toHaveBeenCalledTimes(2)
-    await act(async () => { renderer.update(React.createElement(Probe, { member: 'member-a', user: 'user-a' })) })
+    await act(async () => { renderer.rerender(React.createElement(Probe, { member: 'member-a', user: 'user-a' })) })
     expect(boundary.subscribe).toHaveBeenCalledTimes(1)
     setSessionOwner('user-b')
     first.watches[0].onChange()
     expect(a).toHaveBeenCalledTimes(2)
-    await act(async () => { renderer.update(React.createElement(Probe, { member: 'member-b', user: 'user-b' })) })
+    await act(async () => { renderer.rerender(React.createElement(Probe, { member: 'member-b', user: 'user-b' })) })
     const second = boundary.subscribe.mock.calls[1][1]
     expect(second.watches[0].filter).toBe('member_id=eq.member-b')
     first.onStatus('SUBSCRIBED')

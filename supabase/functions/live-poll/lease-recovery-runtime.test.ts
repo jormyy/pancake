@@ -16,8 +16,8 @@ Deno.test('a temporary gateway failure on the running heartbeat does not lose a 
     assert.equal(milliseconds, 60000)
     heartbeat = callback
     return 1
-  }) as typeof setInterval
-  globalThis.clearInterval = (() => {}) as typeof clearInterval
+  }) as unknown as typeof setInterval
+  globalThis.clearInterval = (() => {}) as unknown as typeof clearInterval
   globalThis.fetch = async input => {
     const name = new URL(input instanceof Request ? input.url : input).pathname.split('/').at(-1)
     if (name === 'try_live_poll_lease') return Response.json('00000000-0000-4000-8000-000000000001')

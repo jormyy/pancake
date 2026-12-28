@@ -1,20 +1,24 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, fireEvent, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '@/tests/helpers/detached-render'
+import { findAllMocks } from '@/tests/helpers/mock-host'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { WebPushSettings } from '@/components/WebPushSettings'
-import { Button } from '@/components/ui'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import { showAlert } from '@/lib/alert'
 import { disableWebPush, enableWebPush, getWebPushStatus, getWebPushPublicKey, sendTestWebPush } from '@/lib/web-push'
 
-vi.mock('@/components/ui', () => ({ Button: 'Button' }))
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button') }) })
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 vi.mock('@/lib/web-push', () => ({
     disableWebPush: vi.fn(), enableWebPush: vi.fn(), getWebPushStatus: vi.fn(),
     getWebPushPublicKey: vi.fn(async () => 'synthetic-public-key'), sendTestWebPush: vi.fn(),
     webPushDeniedHint: vi.fn(() => 'Notifications are blocked. Allow them for this site in your browser settings, then reload Pancake.'),
 }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+/** The words a person sees: rendered text and the stand-in buttons' titles. */
+const shown = (renderer: RenderResult) => [renderer.container.textContent ?? '', ...findAllMocks(renderer.baseElement, 'Button').map(node => String(node.props.title))].join(' ')
 
 function deferred<T>() {
     let resolve!: (value: T) => void
@@ -26,12 +30,12 @@ function deferred<T>() {
 async function mount(status: 'on' | 'off' | 'denied' | 'dismissed') {
     vi.mocked(getWebPushStatus).mockResolvedValue(status)
     const onStatusChange = vi.fn()
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(WebPushSettings, { onStatusChange })) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = renderDetached(React.createElement(WebPushSettings, { onStatusChange })) })
     const press = (title: string) => {
-        const button = renderer.root.findAllByType(Button).find(node => node.props.title === title)
+        const button = findAllMocks(renderer.baseElement, 'Button').find(node => node.getAttribute('title') === title)
         expect(button).toBeDefined()
-        void button!.props.onClick()
+        void fireEvent.click(button!)
     }
     return { renderer, onStatusChange, press }
 }
@@ -97,22 +101,22 @@ describe('web notification controls retain their initiating owner', () => {
         vi.mocked(getWebPushStatus).mockResolvedValueOnce('on').mockReturnValueOnce(pending.promise)
         vi.mocked(disableWebPush).mockResolvedValue(undefined)
         const onStatusChange = vi.fn()
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         try {
-            await act(async () => { renderer = create(React.createElement(WebPushSettings, { onStatusChange })) })
+            await act(async () => { renderer = renderDetached(React.createElement(WebPushSettings, { onStatusChange })) })
             expect(getWebPushStatus).toHaveBeenCalledOnce()
             hidden = true
             await act(async () => { page.dispatchEvent(new Event('visibilitychange')) })
             hidden = false
             await act(async () => { page.dispatchEvent(new Event('visibilitychange')) })
             expect(getWebPushStatus).toHaveBeenCalledTimes(2)
-            const off = renderer.root.findAllByType(Button).find(node => node.props.title === 'Turn off')
+            const off = findAllMocks(renderer.baseElement, 'Button').find(node => node.getAttribute('title') === 'Turn off')
             expect(off).toBeDefined()
-            await act(async () => { void off!.props.onClick() })
+            await act(async () => { void fireEvent.click(off!) })
             expect(onStatusChange).toHaveBeenLastCalledWith('off')
             await act(async () => { pending.resolve('on') })
             expect(onStatusChange).toHaveBeenLastCalledWith('off')
-            expect(JSON.stringify(renderer.toJSON())).not.toContain('Push notifications are on.')
+            expect(renderer.baseElement.textContent).not.toContain('Push notifications are on.')
         } finally {
             await act(async () => { renderer.unmount() })
             vi.unstubAllGlobals()
@@ -124,11 +128,11 @@ describe('web notification controls retain their initiating owner', () => {
         const view = await mount('off')
         await act(async () => { view.press('Turn on') })
         expect(showAlert).not.toHaveBeenCalled()
-        const text = JSON.stringify(view.renderer.toJSON())
+        const text = shown(view.renderer)
         expect(text).toContain('Notifications were not turned on. Registration failed')
-        const retry = view.renderer.root.findAllByType(Button).find(node => node.props.title === 'Retry')
+        const retry = findAllMocks(view.renderer.baseElement, 'Button').find(node => node.getAttribute('title') === 'Retry')
         expect(retry).toBeDefined()
-        const button = view.renderer.root.findByType(Button)
+        const [button] = findAllMocks(view.renderer.baseElement, 'Button')
         expect(button.props.loading).toBe(false)
         await act(async () => { view.press('Retry') })
         expect(view.onStatusChange.mock.calls).toEqual([['off'], ['on']])
@@ -137,7 +141,7 @@ describe('web notification controls retain their initiating owner', () => {
 
     it.each(['dismissed', 'denied'] as const)('keeps %s devices off with a next step', async status => {
         const view = await mount(status)
-        const text = JSON.stringify(view.renderer.toJSON())
+        const text = shown(view.renderer)
         expect(text).not.toContain('Push notifications are on.')
         expect(text).not.toContain('Turn off')
         expect(text).toContain(status === 'dismissed' ? 'Tap Turn on to try again.' : 'browser settings')
@@ -168,11 +172,11 @@ it.each(['hidden', 'offline'])('does not warm push configuration during %s entry
 it.each(['needs-install', 'unsupported', 'denied'] as const)('does not read push configuration for %s browsers', async status => {
     vi.mocked(getWebPushStatus).mockResolvedValue(status)
     const onStatusChange = vi.fn()
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     try {
-        await act(async () => { renderer = create(React.createElement(WebPushSettings, { onStatusChange })) })
+        await act(async () => { renderer = renderDetached(React.createElement(WebPushSettings, { onStatusChange })) })
         for (let i = 0; i < 10; i += 1) {
-            await act(async () => { renderer.update(React.createElement(WebPushSettings, { onStatusChange })) })
+            await act(async () => { renderer.rerender(React.createElement(WebPushSettings, { onStatusChange })) })
         }
         expect(getWebPushStatus).toHaveBeenCalledOnce()
         expect(getWebPushPublicKey).not.toHaveBeenCalled()

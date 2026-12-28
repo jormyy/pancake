@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useLeagues } from '@/hooks/use-leagues'
 import { subscribeToTableChanges } from '@/lib/realtime'
@@ -25,7 +27,6 @@ vi.mock('@/lib/realtime', () => ({
     unsubscribeFromTableChanges: vi.fn(),
 }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 const finishReconnectWindow = async () => {
@@ -46,8 +47,8 @@ describe('league refresh contract', () => {
         mocks.fetchUserLeagues.mockResolvedValueOnce([]).mockReturnValueOnce(pending)
         let latest!: ReturnType<typeof useLeagues>
         const Probe = () => { latest = useLeagues(); return null }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)); await Promise.resolve() })
 
         let settled = false
         let refresh!: Promise<void>
@@ -72,9 +73,9 @@ describe('league refresh contract', () => {
             latest = useLeagues()
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { userId: 'user-a' })); await Promise.resolve() })
-        await act(async () => { renderer.update(React.createElement(Probe, { userId: 'user-b' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe, { userId: 'user-a' })); await Promise.resolve() })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { userId: 'user-b' })) })
         expect(latest.memberships.every((row) => !row.id.includes('user-a'))).toBe(true)
         await act(async () => { renderer.unmount() })
     })
@@ -84,8 +85,8 @@ describe('league refresh contract', () => {
         mocks.fetchUserLeagues.mockResolvedValueOnce(rows).mockResolvedValueOnce([])
         let latest!: ReturnType<typeof useLeagues>
         const Probe = () => { latest = useLeagues(); return null }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         expect(latest.memberships).toEqual(rows)
         const reconnect = vi.mocked(subscribeToTableChanges).mock.calls.at(-1)![1].onReconnect!
         await act(async () => { await reconnect() })
@@ -106,8 +107,8 @@ describe('league refresh contract', () => {
         mocks.fetchUserLeagues.mockResolvedValue(rows)
         let latest!: ReturnType<typeof useLeagues>
         const Probe = () => { latest = useLeagues(); return null }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         for (let cycle = 0; cycle < 3; cycle++) {
             await act(async () => { browser.dispatchEvent(new Event('focus')) })
             hidden = true; await act(async () => { page.dispatchEvent(new Event('visibilitychange')) })
@@ -138,25 +139,25 @@ it('recovers empty memberships on reconnect and clears an authoritative revocati
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     let latest!: ReturnType<typeof useLeagues>
     const Probe = () => { latest = useLeagues(); return null }
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     try {
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         expect(latest.memberships).toEqual([])
         expect(latest.membershipStatus).toBe('loading')
         expect(mocks.fetchUserLeagues).not.toHaveBeenCalled()
         mocks.online = true
-        await act(async () => { renderer.update(React.createElement(Probe)) })
+        await act(async () => { renderer.rerender(React.createElement(Probe)) })
         await finishReconnectWindow()
         expect(latest.memberships).toEqual(rows)
         expect(latest.membershipStatus).toBe('available')
         expect(latest.error).toBeNull()
-        await act(async () => { renderer.update(React.createElement(Probe)) })
+        await act(async () => { renderer.rerender(React.createElement(Probe)) })
         expect(mocks.fetchUserLeagues).toHaveBeenCalledTimes(1)
         mocks.online = false
-        await act(async () => { renderer.update(React.createElement(Probe)) })
+        await act(async () => { renderer.rerender(React.createElement(Probe)) })
         expect(latest.memberships).toEqual(rows)
         mocks.online = true
-        await act(async () => { renderer.update(React.createElement(Probe)) })
+        await act(async () => { renderer.rerender(React.createElement(Probe)) })
         await finishReconnectWindow()
         expect(latest.memberships).toEqual([])
         expect(latest.membershipStatus).toBe('empty')
@@ -180,23 +181,23 @@ it('rejects late reconnect results after account switch and logout', async () =>
         .mockReturnValueOnce(new Promise((resolve) => { finishNew = resolve }))
     let latest!: ReturnType<typeof useLeagues>
     const Probe = () => { latest = useLeagues(); return null }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     mocks.online = true
-    await act(async () => { renderer.update(React.createElement(Probe)) })
+    await act(async () => { renderer.rerender(React.createElement(Probe)) })
     await finishReconnectWindow()
     expect(mocks.fetchUserLeagues).toHaveBeenCalledTimes(1)
     mocks.userId = 'user-b'
-    await act(async () => { renderer.update(React.createElement(Probe)) })
+    await act(async () => { renderer.rerender(React.createElement(Probe)) })
     await act(async () => { finishOld([{ id: 'old-member' }]) })
     expect(latest.memberships.map((row) => row.id)).toEqual(['new-member'])
     mocks.online = false
-    await act(async () => { renderer.update(React.createElement(Probe)) })
+    await act(async () => { renderer.rerender(React.createElement(Probe)) })
     mocks.online = true
-    await act(async () => { renderer.update(React.createElement(Probe)) })
+    await act(async () => { renderer.rerender(React.createElement(Probe)) })
     await finishReconnectWindow()
     mocks.userId = null
-    await act(async () => { renderer.update(React.createElement(Probe)) })
+    await act(async () => { renderer.rerender(React.createElement(Probe)) })
     await act(async () => { finishNew([{ id: 'new-member', leagues: { id: 'new-league', roster_size: 20, ir_slots: 2, taxi_slots: 0 } }]) })
     expect(latest.memberships).toEqual([])
     expect(latest.membershipStatus).toBe('signed-out')
@@ -218,9 +219,9 @@ it.each(['hidden', 'offline'])('defers %s bootstrap and never validates cached m
     mocks.fetchUserLeagues.mockReset().mockResolvedValue([])
     let latest!: ReturnType<typeof useLeagues>
     const Probe = () => { latest = useLeagues(); return null }
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     try {
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         expect(mocks.fetchUserLeagues).not.toHaveBeenCalled()
         expect(latest.memberships).toEqual(rows)
         expect(latest.membershipValidated).toBe(false)
@@ -230,7 +231,7 @@ it.each(['hidden', 'offline'])('defers %s bootstrap and never validates cached m
         online = true
         mocks.online = true
         await act(async () => {
-            renderer.update(React.createElement(Probe))
+            renderer.rerender(React.createElement(Probe))
         })
         await act(async () => { page.dispatchEvent(new Event('visibilitychange')) })
         expect(mocks.fetchUserLeagues).toHaveBeenCalledOnce()
@@ -247,10 +248,10 @@ it('does not read memberships for a nomination-only draft update', async () => {
     mocks.online = true
     mocks.cache.clear()
     mocks.fetchUserLeagues.mockReset().mockResolvedValue([{ id: 'member', leagues: { id: 'league', roster_size: 20, ir_slots: 2, taxi_slots: 0 } }])
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     const Probe = () => { useLeagues(); return null }
     try {
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         const subscription = vi.mocked(subscribeToTableChanges).mock.calls.at(-1)![1]
         expect(subscription.watches).not.toContainEqual({ table: 'drafts', filter: 'league_id=eq.league' })
         if (subscription.mode !== 'fallback') throw new Error('Expected a league refresh listener')
@@ -276,8 +277,8 @@ it('keeps offline cached memberships whose league limits are incomplete and leav
     const { rosterLimits } = await import('@/lib/roster-capacity')
     let latest!: ReturnType<typeof useLeagues>
     const Probe = () => { latest = useLeagues(); return null }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     expect(latest.memberships.map(row => row.id)).toEqual(['synthetic-member-complete', 'synthetic-member-older-cache'])
     expect(latest.memberships.map(row => rosterLimits(row.leagues))).toEqual([{ rosterSize: 20, irSlots: 2, taxiSlots: 1 }, null])
     expect(mocks.fetchUserLeagues).not.toHaveBeenCalled()

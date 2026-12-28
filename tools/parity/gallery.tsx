@@ -55,4 +55,6 @@ function Gallery() {
     )
 }
 
-createRoot(document.getElementById('root')!).render(<Gallery />)
+// Load every face before the first render, so no case ever paints its text in a fallback font first.
+void Promise.all([...document.fonts].map(face => face.load().catch(() => undefined)))
+    .then(() => createRoot(document.getElementById('root')!).render(<Gallery />))

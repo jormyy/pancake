@@ -75,7 +75,7 @@ Deno.test('a caller deadline aborts a body that stalls after headers', async () 
     return new Response(body, { status: 200 })
   }, async () => {
     const res = await fetchWithRetry('https://cdn.test/box', { signal: AbortSignal.timeout(30) }, { attemptTimeoutMs: 1000, ...noDelay })
-    let guard: number | undefined
+    let guard: ReturnType<typeof setTimeout> | undefined
     const bounded = new Promise((_, reject) => {
       guard = setTimeout(() => reject(new Error('body read did not abort')), 500)
     })

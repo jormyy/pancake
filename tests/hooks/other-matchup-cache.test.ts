@@ -1,18 +1,18 @@
+// @vitest-environment happy-dom
 import { boundary, bumpView } from '../helpers/screen-view-boundary'
 import { homePayload } from '../helpers/home-view-fixture'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render as mount, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { useMatchupData } from '@/hooks/use-matchup-data'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer | undefined
+let screen: RenderResult | undefined
 let latest: ReturnType<typeof useMatchupData>
 function Probe({ id, date }: { id?: string; date?: string }) {
     latest = useMatchupData({ id: 'member' }, { id: 'account' }, { id: 'league' }, true, null, undefined, id, date)
     return null
 }
-async function render(id?: string, date?: string) { await act(async () => { if (screen) screen.update(React.createElement(Probe, { id, date })); else screen = create(React.createElement(Probe, { id, date })) }) }
+async function render(id?: string, date?: string) { await act(async () => { if (screen) screen.rerender(React.createElement(Probe, { id, date })); else screen = mount(React.createElement(Probe, { id, date })) }) }
 async function unmount() { await act(async () => screen?.unmount()); screen = undefined }
 beforeEach(() => { boundary.read.mockImplementation(async scope => ({ ...homePayload(String(scope.params.date)), matchup: { ...homePayload().matchup, id: scope.params.matchupId ?? 'own' } })); })
 afterEach(unmount)

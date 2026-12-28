@@ -1,11 +1,12 @@
+// @vitest-environment happy-dom
 import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import { searchHarness, searchPayload } from '../helpers/search-view-fixture'
-import { act, create } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { settleBackground } from '../helpers/frames'
 import { beforeEach, expect, it } from 'vitest'
 import { useVisiblePlayerRows } from '@/hooks/use-player-search'
 import React from 'react'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const h = searchHarness()
 const totals = (points = 22, status = 'Final') => ({ ...searchPayload(['a', 'b', 'offscreen']), visibleTotals: [{ player_id: 'a', totals: { points, points_count: 2, games_played: 2 }, rounded_fantasy_average: null, game_status: status, game_time: null, started_at: null }] })
 beforeEach(() => { boundary.read.mockResolvedValue(totals()) })
@@ -14,8 +15,8 @@ it('uses totals from the page without another visible-row read', async () => {
     expect(h.latest.results.players[0].avg_fantasy_points).toBe(11)
     let rows!: ReturnType<typeof useVisiblePlayerRows>
     const Probe = () => { rows = useVisiblePlayerRows(h.latest.results.players, 'league', 2027, { points: 1 }, { enabled: true, ownerKey: 'account' }); return null }
-    let screen!: ReturnType<typeof create>
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    let screen!: RenderResult
+    await act(async () => { screen = render(React.createElement(Probe)) })
     expect(rows.rows.map(row => row.id)).toEqual(['a', 'b', 'offscreen'])
     expect(boundary.read).toHaveBeenCalledOnce()
     await act(async () => screen.unmount())
@@ -32,6 +33,7 @@ it('pauses hidden reads and catches up on return', async () => {
     expect(boundary.read).toHaveBeenCalledOnce()
     boundary.hidden = false
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    await settleBackground()
     expect(boundary.read).toHaveBeenCalledTimes(2)
 })
 it('pauses an inactive tab', async () => {

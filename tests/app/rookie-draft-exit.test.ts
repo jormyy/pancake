@@ -1,11 +1,13 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { elements, labelOf, textHosts, findAllByText } from '@/tests/helpers/dom-tree'
+import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import RookieDraftRoomScreen from '@/components/screens/modals/rookie-draft-room'
 import DraftRoomScreen from '@/components/screens/modals/draft-room'
 import { confirmAction } from '@/lib/alert'
 import { RookiePickRow } from '@/components/league/draft-room/RookiePickRow'
-import { labelOf, textHosts } from '../helpers/host-tree'
 
 const mocks = vi.hoisted(() => ({
     replace: vi.fn(), dismissTo: vi.fn(), drop: vi.fn(), trim: vi.fn(),
@@ -21,12 +23,12 @@ const mocks = vi.hoisted(() => ({
     picks: [] as unknown[], status: null as string | null, activeTab: 'prospects',
 }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 393, height: 852 }) }))
-vi.mock('@/components/ui/VirtualList', () => ({ VirtualList: 'VirtualList' }))
-vi.mock('@/lib/navigation', () => ({ Redirect: 'Redirect', useLocalSearchParams: () => ({ draftId: 'draft' }), useRouter: () => ({ replace: mocks.replace, dismissTo: mocks.dismissTo }) }))
+vi.mock('@/components/ui/VirtualList', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ VirtualList: mockHost('VirtualList') }) })
+vi.mock('@/lib/navigation', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Redirect: mockHost('Redirect'), useLocalSearchParams: () => ({ draftId: 'draft' }), useRouter: () => ({ replace: mocks.replace, dismissTo: mocks.dismissTo }) }) })
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
     current: { id: 'member' }, currentLeague: { id: 'league', roster_size: 1, ir_slots: 1, taxi_slots: 1 }, isCommissioner: mocks.isCommissioner,
 }) }))
-vi.mock('@/hooks/useRookieDraftRoomController', () => ({ useRookieDraftRoomController: () => ({
+vi.mock('@/hooks/useRookieDraftRoomController', async () => { return ({ useRookieDraftRoomController: () => ({
     state: mocks.hasState ? { draft: { id: 'draft', leagueId: 'league', status: mocks.status ?? (mocks.overflow || mocks.nextMember ? 'in_progress' : 'completed'), isMock: mocks.isMock, seasonYear: mocks.seasonYear }, picks: mocks.picks, orders: [],
         nextPick: mocks.nextMember ? { memberId: mocks.nextMember, teamName: 'Team on the clock', round: 1, overallPick: 1 } : null } : null,
     actionsReady: true,
@@ -39,31 +41,30 @@ vi.mock('@/hooks/useRookieDraftRoomController', () => ({ useRookieDraftRoomContr
     selection: mocks.selection, selectionOutcome: mocks.selectionOutcome, beginSelection: mocks.beginSelection,
     chooseSelectionDestination: mocks.chooseDestination, toggleSelectionDrop: mocks.toggleDrop,
     cancelSelection: mocks.cancelSelection, confirmSelection: mocks.confirmSelection,
-}) }))
-vi.mock('@/components/ui/SegmentedControl', () => ({ SegmentedControl: 'SegmentedControl' }))
+}) }) })
+vi.mock('@/components/ui/SegmentedControl', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ SegmentedControl: mockHost('SegmentedControl') }) })
 vi.mock('@/lib/draft', () => ({ pauseDraft: vi.fn(), resetDraft: vi.fn(), resumeDraft: vi.fn(), stopDraft: vi.fn() }))
-vi.mock('@/components/league/draft-room/DraftAdminBar', () => ({ DraftAdminBar: 'DraftAdminBar' }))
-vi.mock('@/components/league/draft-room/DraftScreenHeader', () => ({ DraftScreenHeader: 'DraftScreenHeader' }))
-vi.mock('@/components/Motion', () => ({ MotionPressable: 'MotionPressable' }))
-vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
-vi.mock('@/components/settings/SettingsGroup', () => ({ SettingsRow: 'SettingsRow', SettingsToggle: 'SettingsToggle' }))
-vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
-vi.mock('@/components/ui/ErrorBanner', () => ({ ErrorBanner: 'ErrorBanner' }))
-vi.mock('@/components/ui/LoadingState', () => ({ LoadingState: 'LoadingState' }))
-vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))
-vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
-vi.mock('@/components/ui', () => ({ LoadingState: 'LoadingState', usePageMetrics: () => ({ padX: 16 }) }))
-vi.mock('@/components/league/draft-room/AuctionDraftSidePanel', () => ({ AuctionDraftSidePanel: 'AuctionDraftSidePanel' }))
-vi.mock('@/components/league/draft-room/AuctionIdlePanel', () => ({ AuctionIdlePanel: 'AuctionIdlePanel' }))
-vi.mock('@/components/league/draft-room/AuctionLivePanel', () => ({ AuctionLivePanel: 'AuctionLivePanel' }))
+vi.mock('@/components/league/draft-room/DraftAdminBar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ DraftAdminBar: mockHost('DraftAdminBar') }) })
+vi.mock('@/components/league/draft-room/DraftScreenHeader', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ DraftScreenHeader: mockHost('DraftScreenHeader') }) })
+vi.mock('@/components/Motion', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PressButton: mockHost('PressButton') }) })
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
+vi.mock('@/components/settings/SettingsGroup', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ SettingsRow: mockHost('SettingsRow'), SettingsToggle: mockHost('SettingsToggle') }) })
+vi.mock('@/components/PosTag', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PosTag: mockHost('PosTag') }) })
+vi.mock('@/components/ui/ErrorBanner', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ErrorBanner: mockHost('ErrorBanner') }) })
+vi.mock('@/components/ui/LoadingState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ LoadingState: mockHost('LoadingState') }) })
+vi.mock('@/components/ui/Button', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button') }) })
+vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: mockHost('Sheet') }) })
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ LoadingState: mockHost('LoadingState'), usePageMetrics: () => ({ padX: 16 }) }) })
+vi.mock('@/components/league/draft-room/AuctionDraftSidePanel', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ AuctionDraftSidePanel: mockHost('AuctionDraftSidePanel') }) })
+vi.mock('@/components/league/draft-room/AuctionIdlePanel', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ AuctionIdlePanel: mockHost('AuctionIdlePanel') }) })
+vi.mock('@/components/league/draft-room/AuctionLivePanel', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ AuctionLivePanel: mockHost('AuctionLivePanel') }) })
 vi.mock('@/hooks/useAuctionDraftRoomController', () => ({ useAuctionDraftRoomController: () => ({
     state: null, loading: mocks.loading, loadError: mocks.loadError, refresh: mocks.refresh,
 }) }))
 vi.mock('@/lib/alert', () => ({ showSuccess: vi.fn(), showAlert: vi.fn(), confirmAction: vi.fn() }))
 vi.mock('@/lib/format', () => ({ countLabel: (count: number, word: string) => `${count} ${word}`, formatCountdown: (seconds: number) => `${seconds}s`, playerHeadshotUrl: () => '' }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-let screen: ReactTestRenderer
+let screen: RenderResult
 beforeEach(() => {
     vi.clearAllMocks(); mocks.overflow = null; mocks.trimOverflow = null; mocks.trimAwaitingLimits = false; mocks.nextMember = null
     mocks.hasState = true; mocks.loading = false; mocks.loadError = null; mocks.prospectsLoadError = null
@@ -75,8 +76,8 @@ afterEach(async () => { await act(async () => screen?.unmount()) })
 it('explains the roster and deadline requirements before stopping a rookie draft', async () => {
     mocks.isCommissioner = true
     mocks.nextMember = 'member'
-    await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
-    await act(async () => screen.root.findByType('DraftAdminBar' as React.ElementType).props.onStop())
+    await act(async () => { screen = render(React.createElement(RookieDraftRoomScreen)) })
+    await act(async () => findMock(screen.baseElement, 'DraftAdminBar').props.onStop())
     expect(confirmAction).toHaveBeenCalledWith('Stop draft?',
         'This ends the rookie draft now. Players already drafted stay on their rosters, and picks not yet made are used up. The season starts after every roster fits or at the opening-night deadline. This cannot be undone.',
         expect.any(Function), 'Stop Draft')
@@ -84,18 +85,18 @@ it('explains the roster and deadline requirements before stopping a rookie draft
 
 it.each(['member', 'other'])('only offers a pick when the manager owns the turn: %s', async (nextMember) => {
     mocks.nextMember = nextMember
-    await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
-    const prospect = screen.root.findByType('VirtualList' as React.ElementType).props.renderItem({
+    await act(async () => { screen = render(React.createElement(RookieDraftRoomScreen)) })
+    const prospect = findMock(screen.baseElement, 'VirtualList').props.renderItem({
         item: { id: 'prospect', display_name: 'A rookie', nba_team: 'LAL', position: 'SG', nba_draft_number: 1 },
     })
-    let row!: ReactTestRenderer
-    await act(async () => { row = create(prospect) })
+    let row!: RenderResult
+    await act(async () => { row = render(prospect) })
     try {
-        const action = row.root.findByType('MotionPressable' as React.ElementType)
+        const action = findMock(row.container, 'PressButton')
         expect(action.props.disabled).toBe(nextMember !== 'member')
         expect(action.props.role).toBe(nextMember === 'member' ? 'button' : 'text')
         expect(action.props['aria-label']).toBe(nextMember === 'member' ? 'Select A rookie' : 'A rookie')
-        expect(row.root.findAll((node) => node.props.children === 'Select')).toHaveLength(nextMember === 'member' ? 1 : 0)
+        expect(elements(row.container).filter((node) => node.textContent === 'Select')).toHaveLength(nextMember === 'member' ? 1 : 0)
         if (nextMember === 'member') {
             await act(async () => action.props.onClick())
             expect(mocks.beginSelection).toHaveBeenCalledWith(expect.objectContaining({ id: 'prospect' }))
@@ -112,27 +113,27 @@ const selection = (overrides: Record<string, unknown> = {}) => ({
     expectedOverallPick: 1, destination: 'active', dropIds: [], roster: [rosterRow('a1', 'active'), rosterRow('t1', 'taxi')],
     rosterError: null, error: null, requestId: 'request', ...overrides,
 })
-const sheetText = (sheet: ReturnType<ReactTestRenderer['root']['findByType']>) => textHosts(sheet)
-    .map((node) => [node.props.children].flat(3).join('')).join(' | ')
-const selectionSheet = () => screen.root.findAllByType('Sheet' as React.ElementType).find((node) => node.props.title === 'Draft A rookie')!
+const sheetText = (sheet: HTMLElement) => textHosts(sheet)
+    .map((node) => [node.textContent].flat(3).join('')).join(' | ')
+const selectionSheet = () => findAllMocks(screen.baseElement, 'Sheet').find((node) => node.props.title === 'Draft A rookie')!
 
 it('previews a full roster, requires a drop, and confirms only a legal final roster', async () => {
     mocks.nextMember = 'member'
     mocks.selection = selection()
-    await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
+    await act(async () => { screen = render(React.createElement(RookieDraftRoomScreen)) })
     let sheet = selectionSheet()
     expect(sheet.props.visible).toBe(true)
     expect(sheetText(sheet)).toContain('Active roster 2 of 1 · 1 over')
     expect(sheetText(sheet)).toContain('Your active roster is full. Choose who to drop:')
-    const confirm = () => sheet.findAllByType('Button' as React.ElementType).find((node) => node.props.title === 'Confirm pick')!
+    const confirm = () => findAllMocks(sheet, 'Button').find((node) => node.props.title === 'Confirm pick')!
     expect(confirm().props.disabled).toBe(true)
-    const drop = sheet.findAllByType('MotionPressable' as React.ElementType).find((node) => node.props['aria-label'] === 'Drop Player a1')!
+    const drop = findAllMocks(sheet, 'PressButton').find((node) => node.props['aria-label'] === 'Drop Player a1')!
     await act(async () => drop.props.onClick())
     expect(mocks.toggleDrop).toHaveBeenCalledWith('a1')
-    expect(sheet.findByType('SegmentedControl' as React.ElementType).props.options.map((option: { value: string }) => option.value)).toEqual(['active', 'taxi', 'drop'])
+    expect(findMock(sheet, 'SegmentedControl').props.options.map((option: { value: string }) => option.value)).toEqual(['active', 'taxi', 'drop'])
 
     mocks.selection = selection({ dropIds: ['a1'] })
-    await act(async () => { screen.update(React.createElement(RookieDraftRoomScreen)) })
+    await act(async () => { screen.rerender(React.createElement(RookieDraftRoomScreen)) })
     sheet = selectionSheet()
     expect(sheetText(sheet)).toContain('Active roster 1 of 1')
     expect(sheetText(sheet)).toContain('Dropping Player a1')
@@ -144,12 +145,12 @@ it('previews a full roster, requires a drop, and confirms only a legal final ros
 it('drops the rookie without touching the roster, and cancel changes nothing', async () => {
     mocks.nextMember = 'member'
     mocks.selection = selection({ destination: 'drop' })
-    await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
+    await act(async () => { screen = render(React.createElement(RookieDraftRoomScreen)) })
     const sheet = selectionSheet()
     expect(sheetText(sheet)).toContain('Released to waivers right away. The pick is still used.')
     expect(sheetText(sheet)).toContain('A rookie goes to waivers')
-    expect(sheet.findAllByType('Button' as React.ElementType).find((node) => node.props.title === 'Confirm pick')!.props.disabled).toBe(false)
-    await act(async () => sheet.findAllByType('Button' as React.ElementType).find((node) => node.props.title === 'Cancel')!.props.onClick())
+    expect(findAllMocks(sheet, 'Button').find((node) => node.props.title === 'Confirm pick')!.props.disabled).toBe(false)
+    await act(async () => findAllMocks(sheet, 'Button').find((node) => node.props.title === 'Cancel')!.props.onClick())
     expect(mocks.cancelSelection).toHaveBeenCalledTimes(1)
     expect(mocks.confirmSelection).not.toHaveBeenCalled()
 })
@@ -157,10 +158,10 @@ it('drops the rookie without touching the roster, and cancel changes nothing', a
 it('blocks a confirm once the pick on the clock moved to someone else', async () => {
     mocks.nextMember = 'other'
     mocks.selection = selection({ destination: 'drop' })
-    await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
+    await act(async () => { screen = render(React.createElement(RookieDraftRoomScreen)) })
     const sheet = selectionSheet()
     expect(sheetText(sheet)).toContain('This pick is no longer yours to make.')
-    expect(sheet.findAllByType('Button' as React.ElementType).find((node) => node.props.title === 'Confirm pick')!.props.disabled).toBe(true)
+    expect(findAllMocks(sheet, 'Button').find((node) => node.props.title === 'Confirm pick')!.props.disabled).toBe(true)
 })
 
 it('marks no team on the clock on a stopped draft board', async () => {
@@ -169,11 +170,11 @@ it('marks no team on the clock on a stopped draft board', async () => {
     mocks.activeTab = 'board'
     mocks.picks = [{ overallPick: 1, round: 1, pickInRound: 1, memberId: 'other', teamName: 'Beta', originalMemberId: 'other', originalTeamName: 'Beta',
         pickedAt: null, skippedAt: null, skipReason: null, timerExpiresAt: null, player: null, swap: null }]
-    await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
-    let row!: ReactTestRenderer
-    await act(async () => { row = create(screen.root.findByType('VirtualList' as React.ElementType).props.renderItem({ item: mocks.picks[0] })) })
+    await act(async () => { screen = render(React.createElement(RookieDraftRoomScreen)) })
+    let row!: RenderResult
+    await act(async () => { row = render(findMock(screen.baseElement, 'VirtualList').props.renderItem({ item: mocks.picks[0] })) })
     try {
-        const cells = textHosts(row.root).map((node) => [node.props.children].flat().join(''))
+        const cells = textHosts(row.container).map((node) => [node.textContent].flat().join(''))
         expect(cells).toEqual(['1', 'Beta', '—'])
     } finally { await act(async () => row.unmount()) }
 })
@@ -184,18 +185,18 @@ it('shows who picks next after the team on the clock', async () => {
         { overallPick: 1, round: 1, pickInRound: 1, memberId: 'member', teamName: 'Alpha', originalMemberId: 'other', originalTeamName: 'Beta', player: null, skippedAt: null },
         { overallPick: 2, round: 1, pickInRound: 2, memberId: 'other', teamName: 'Beta', originalMemberId: 'other', originalTeamName: 'Beta', player: null, skippedAt: null },
     ]
-    await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
-    const upNext = textHosts(screen.root).find((node) => [node.props.children].flat()[0] === 'Up next:')!
-    expect(textHosts(upNext).find((node) => node !== upNext)!.props.children).toEqual(['Beta', ''])
+    await act(async () => { screen = render(React.createElement(RookieDraftRoomScreen)) })
+    const upNext = textHosts(screen.baseElement).find((node) => node.firstChild?.textContent === 'Up next:')!
+    expect(textHosts(upNext)[0].textContent).toBe('Beta')
 })
 
 it.each(['overflow', 'trim'] as const)('leaves the %s dialog without changing the required roster correction', async (kind) => {
     if (kind === 'overflow') mocks.overflow = { newPlayerName: 'Drafted Rookie' }
     else mocks.trimOverflow = { excess: 1, dropList: [] }
-    await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
-    const dialog = screen.root.findAllByType('Sheet' as React.ElementType).find((node) => node.props.visible)
+    await act(async () => { screen = render(React.createElement(RookieDraftRoomScreen)) })
+    const dialog = findAllMocks(screen.baseElement, 'Sheet').find((node) => node.props.visible)
     expect(dialog).toBeDefined()
-    const exit = dialog!.findAllByType('Button' as React.ElementType).filter((node) => node.props['aria-label'] === 'Back to League')
+    const exit = findAllMocks(dialog!, 'Button').filter((node) => node.props['aria-label'] === 'Back to League')
     expect(exit).toHaveLength(1)
     await act(async () => exit[0].props.onClick())
     expect(mocks.dismissTo).toHaveBeenCalledWith('/league?tab=draft')
@@ -203,20 +204,20 @@ it.each(['overflow', 'trim'] as const)('leaves the %s dialog without changing th
     expect(mocks.dismissTo).toHaveBeenCalledTimes(2)
     expect(mocks.drop).not.toHaveBeenCalled()
     expect(mocks.trim).not.toHaveBeenCalled()
-    await act(async () => { screen.update(React.createElement(RookieDraftRoomScreen)) })
-    expect(screen.root.findAllByType('Sheet' as React.ElementType).filter((node) => node.props.visible)).toHaveLength(1)
+    await act(async () => { screen.rerender(React.createElement(RookieDraftRoomScreen)) })
+    expect(findAllMocks(screen.baseElement, 'Sheet').filter((node) => node.props.visible)).toHaveLength(1)
 })
 
 it.each([['rookie', RookieDraftRoomScreen], ['auction', DraftRoomScreen]] as const)('waits for the initial read, then offers a way back from a missing room: %s', async (_name, Room) => {
     mocks.hasState = false; mocks.loading = true
-    await act(async () => { screen = create(React.createElement(Room)) })
-    expect(screen.root.findAll((node) => node.props.children === 'Draft not found')).toHaveLength(0)
-    expect(screen.root.findAllByType('LoadingState' as React.ElementType)).toHaveLength(1)
+    await act(async () => { screen = render(React.createElement(Room)) })
+    expect(elements(screen.baseElement).filter((node) => node.textContent === 'Draft not found')).toHaveLength(0)
+    expect(findAllMocks(screen.baseElement, 'LoadingState')).toHaveLength(1)
     mocks.loading = false
-    await act(async () => screen.update(React.createElement(Room)))
-    expect(screen.root.findAll((node) => node.props.children === 'Draft not found')).toHaveLength(1)
-    expect(screen.root.findAll((node) => node.props.children === 'This draft is no longer available.')).toHaveLength(1)
-    const buttons = screen.root.findAllByType('Button' as React.ElementType)
+    await act(async () => screen.rerender(React.createElement(Room)))
+    expect(elements(screen.baseElement).filter((node) => node.textContent === 'Draft not found')).toHaveLength(1)
+    expect(elements(screen.baseElement).filter((node) => node.textContent === 'This draft is no longer available.')).toHaveLength(1)
+    const buttons = findAllMocks(screen.baseElement, 'Button')
     expect(buttons.map(button => button.props.title)).toEqual(['Back to League'])
     await act(async () => buttons[0].props.onClick())
     expect(mocks.dismissTo).toHaveBeenCalledWith('/league?tab=draft')
@@ -224,37 +225,37 @@ it.each([['rookie', RookieDraftRoomScreen], ['auction', DraftRoomScreen]] as con
 
 it('offers retry for an initial draft read failure without claiming the room is missing', async () => {
     mocks.hasState = false; mocks.loadError = 'Draft read unavailable'
-    await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
-    const banners = screen.root.findAllByType('ErrorBanner' as React.ElementType)
+    await act(async () => { screen = render(React.createElement(RookieDraftRoomScreen)) })
+    const banners = findAllMocks(screen.baseElement, 'ErrorBanner')
     expect(banners).toHaveLength(1)
     expect(banners[0].props.message).toContain('Could not load this draft')
-    expect(screen.root.findAll((node) => node.props.children === 'Draft not found')).toHaveLength(0)
+    expect(elements(screen.baseElement).filter((node) => node.textContent === 'Draft not found')).toHaveLength(0)
     await act(async () => banners[0].props.onRetry())
     expect(mocks.refresh).toHaveBeenCalledTimes(1)
     mocks.hasState = true; mocks.loadError = null
-    await act(async () => screen.update(React.createElement(RookieDraftRoomScreen)))
-    expect(screen.root.findAllByType('ErrorBanner' as React.ElementType)).toHaveLength(0)
+    await act(async () => screen.rerender(React.createElement(RookieDraftRoomScreen)))
+    expect(findAllMocks(screen.baseElement, 'ErrorBanner')).toHaveLength(0)
 })
 
 it('does not call a failed prospect read an empty draft pool', async () => {
     mocks.prospectsLoadError = 'Prospects read unavailable'
-    await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
-    const banners = screen.root.findAllByType('ErrorBanner' as React.ElementType)
+    await act(async () => { screen = render(React.createElement(RookieDraftRoomScreen)) })
+    const banners = findAllMocks(screen.baseElement, 'ErrorBanner')
     expect(banners).toHaveLength(1)
     expect(banners[0].props.message).toContain('Could not load prospects')
-    expect(screen.root.findByType('VirtualList' as React.ElementType).props.ListEmptyComponent).toBeNull()
+    expect(findMock(screen.baseElement, 'VirtualList').props.ListEmptyComponent).toBeNull()
     await act(async () => banners[0].props.onRetry())
     expect(mocks.refresh).toHaveBeenCalledTimes(1)
     mocks.prospectsLoadError = null
-    await act(async () => screen.update(React.createElement(RookieDraftRoomScreen)))
-    expect(screen.root.findAllByType('ErrorBanner' as React.ElementType)).toHaveLength(0)
-    expect(screen.root.findByType('VirtualList' as React.ElementType).props.ListEmptyComponent).not.toBeNull()
+    await act(async () => screen.rerender(React.createElement(RookieDraftRoomScreen)))
+    expect(findAllMocks(screen.baseElement, 'ErrorBanner')).toHaveLength(0)
+    expect(findMock(screen.baseElement, 'VirtualList').props.ListEmptyComponent).not.toBeNull()
 })
 
 it.each([['rookie', RookieDraftRoomScreen], ['auction', DraftRoomScreen]] as const)('returns from a draft by popping back to the league draft tab: %s', async (_name, Room) => {
-    await act(async () => { screen = create(React.createElement(Room)) })
+    await act(async () => { screen = render(React.createElement(Room)) })
     for (let visit = 0; visit < 2; visit++) {
-        await act(async () => screen.root.findByType('DraftScreenHeader' as React.ElementType).props.onBack())
+        await act(async () => findMock(screen.baseElement, 'DraftScreenHeader').props.onBack())
     }
     expect(mocks.dismissTo.mock.calls).toEqual([['/league?tab=draft'], ['/league?tab=draft']])
     expect(mocks.replace).not.toHaveBeenCalled()
@@ -263,28 +264,28 @@ it.each([['rookie', RookieDraftRoomScreen], ['auction', DraftRoomScreen]] as con
 it.each([false, true])("titles a rookie room with the draft calendar year, mock %s", async (isMock) => {
     mocks.seasonYear = 2028
     mocks.isMock = isMock
-    await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
-    expect(screen.root.findByType('DraftScreenHeader' as React.ElementType).props.title).toBe(isMock ? '2027 Mock Rookie Draft' : '2027 Rookie Draft')
+    await act(async () => { screen = render(React.createElement(RookieDraftRoomScreen)) })
+    expect(findMock(screen.baseElement, 'DraftScreenHeader').props.title).toBe(isMock ? '2027 Mock Rookie Draft' : '2027 Rookie Draft')
 })
 
 it('keeps the trim dialog open with a loading notice and no drop choices while roster settings load', async () => {
     mocks.trimAwaitingLimits = true
-    await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
-    const dialog = screen.root.findAllByType('Sheet' as React.ElementType).find((node) => node.props.visible)
+    await act(async () => { screen = render(React.createElement(RookieDraftRoomScreen)) })
+    const dialog = findAllMocks(screen.baseElement, 'Sheet').find((node) => node.props.visible)
     expect(dialog).toBeDefined()
-    expect(dialog!.findAll((node) => node.props.children === 'Roster settings are loading. Drop choices return once the league limit is known.')).toHaveLength(1)
-    expect(dialog!.findAll((node) => node.props.children === 'Select a player to drop:')).toHaveLength(0)
-    expect(dialog!.findAllByType('MotionPressable' as React.ElementType)).toHaveLength(0)
-    expect(dialog!.findAllByType('Button' as React.ElementType).map((node) => node.props['aria-label'])).toEqual(['Back to League'])
+    expect(findAllByText(dialog!, 'Roster settings are loading. Drop choices return once the league limit is known.')).toHaveLength(1)
+    expect(findAllByText(dialog!, 'Select a player to drop:')).toHaveLength(0)
+    expect(findAllMocks(dialog!, 'PressButton')).toHaveLength(0)
+    expect(findAllMocks(dialog!, 'Button').map((node) => node.props['aria-label'])).toEqual(['Back to League'])
 })
 
 it.each([
     ['exercised', 'Swap used', 'Beta swapped picks with Alpha.'],
     ['unused', 'Swap not used', 'Beta kept its pick; the swap with Alpha was not better.'],
 ] as const)('labels a traded pick with its original team and a %s swap', async (status, label, description) => {
-    let row!: ReactTestRenderer
+    let row!: RenderResult
     await act(async () => {
-        row = create(React.createElement(RookiePickRow, {
+        row = render(React.createElement(RookiePickRow, {
             item: {
                 overallPick: 5, round: 3, pickInRound: 1, memberId: 'beta', teamName: 'Beta', originalMemberId: 'alpha', originalTeamName: 'Alpha',
                 pickedAt: null, skippedAt: null, skipReason: null, timerExpiresAt: null, player: null,
@@ -295,8 +296,8 @@ it.each([
         }))
     })
     try {
-        expect(textHosts(row.root).some((node) => [node.props.children].flat().join('') === 'via Alpha')).toBe(true)
-        const swap = textHosts(row.root).filter((node) => [node.props.children].flat().join('') === label)
+        expect(textHosts(row.container).some((node) => [node.textContent].flat().join('') === 'via Alpha')).toBe(true)
+        const swap = textHosts(row.container).filter((node) => [node.textContent].flat().join('') === label)
         expect(swap).toHaveLength(1)
         expect(labelOf(swap[0])).toBe(description)
     } finally { await act(async () => row.unmount()) }

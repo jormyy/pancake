@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeagueProvider, useLeagueContext } from '@/contexts/league-context'
 import type { LeagueMembership } from '@/types/app'
@@ -32,7 +33,6 @@ vi.mock('@/lib/persistent-cache', () => ({
     removePersistentCache: vi.fn((key: string) => { mocks.cache.delete(key) }),
 }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const selectionKey = (userId: string) => `pancake:selected-league:v1:${userId}`
 
@@ -83,13 +83,13 @@ describe('LeagueProvider selection ownership', () => {
         const first = membership('member-a1')
         const selected = membership('member-a2')
         mocks.memberships = [first, selected]
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(tree()) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(tree()) })
 
         await act(async () => { latest.setCurrent(selected) })
         expect(latest.current?.id).toBe(selected.id)
         await act(async () => { renderer.unmount() })
-        await act(async () => { renderer = create(tree()) })
+        await act(async () => { renderer = render(tree()) })
 
         expect(latest.current?.id).toBe(selected.id)
         await act(async () => { renderer.unmount() })
@@ -100,15 +100,15 @@ describe('LeagueProvider selection ownership', () => {
         const selected = membership('member-a2')
         mocks.cache.set(selectionKey('user-a'), selected.id)
         mocks.loading = true
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(tree()) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(tree()) })
 
         expect(latest.current).toBeNull()
         expect(mocks.cache.get(selectionKey('user-a'))).toBe(selected.id)
 
         mocks.memberships = [first, selected]
         mocks.loading = false
-        await act(async () => { renderer.update(tree()) })
+        await act(async () => { renderer.rerender(tree()) })
 
         expect(latest.current?.id).toBe(selected.id)
         await act(async () => { renderer.unmount() })
@@ -118,8 +118,8 @@ describe('LeagueProvider selection ownership', () => {
         const available = membership('member-a1')
         mocks.cache.set(selectionKey('user-a'), 'removed-member')
         mocks.memberships = [available]
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(tree()) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(tree()) })
 
         expect(latest.current?.id).toBe(available.id)
         expect(mocks.cache.get(selectionKey('user-a'))).toBe(available.id)
@@ -131,18 +131,18 @@ describe('LeagueProvider selection ownership', () => {
         const selected = membership('member-a2')
         mocks.cache.set(selectionKey('user-a'), selected.id)
         mocks.error = new Error('offline')
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(tree()) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(tree()) })
         expect(latest.current).toBeNull()
         expect(mocks.cache.get(selectionKey('user-a'))).toBe(selected.id)
 
         mocks.memberships = [first, selected]
         mocks.error = null
-        await act(async () => { renderer.update(tree()) })
+        await act(async () => { renderer.rerender(tree()) })
         expect(latest.current?.id).toBe(selected.id)
 
         mocks.memberships = []
-        await act(async () => { renderer.update(tree()) })
+        await act(async () => { renderer.rerender(tree()) })
         expect(latest.current).toBeNull()
         expect(mocks.cache.has(selectionKey('user-a'))).toBe(false)
         await act(async () => { renderer.unmount() })
@@ -154,13 +154,13 @@ describe('LeagueProvider selection ownership', () => {
         mocks.cache.set(selectionKey('user-a'), selectedA.id)
         mocks.cache.set(selectionKey('user-b'), selectedB.id)
         mocks.memberships = [membership('member-a1'), selectedA]
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(tree()) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(tree()) })
         expect(latest.current?.id).toBe(selectedA.id)
 
         mocks.userId = 'user-b'
         mocks.memberships = [membership('member-b1'), selectedB]
-        await act(async () => { renderer.update(tree()) })
+        await act(async () => { renderer.rerender(tree()) })
         expect(latest.current?.id).toBe(selectedB.id)
         await act(async () => { latest.setCurrent(selectedA) })
         expect(latest.current?.id).toBe(selectedB.id)
@@ -168,7 +168,7 @@ describe('LeagueProvider selection ownership', () => {
 
         mocks.userId = null
         mocks.memberships = []
-        await act(async () => { renderer.update(tree()) })
+        await act(async () => { renderer.rerender(tree()) })
         expect(latest.current).toBeNull()
         await act(async () => { renderer.unmount() })
     })

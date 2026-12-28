@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LeagueInfo } from '@/types/app'
 import { useCommissionerAdminActions } from '@/hooks/use-commissioner-admin-actions'
@@ -43,7 +44,6 @@ vi.mock('@/lib/alert', () => ({
     showSuccess: mocks.showSuccess,
 }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const remoteLeagues = new Map<string, LeagueInfo>()
 const league = (id: string, rosterSize = 20): LeagueInfo => {
@@ -95,8 +95,8 @@ describe('commissioner settings resource', () => {
             latest = useCommissionerSettingsResource({ league: value, ownerId: 'user', isCommissioner: true, refresh: vi.fn(), onSaved: vi.fn() })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         await act(async () => { latest.updateField('playoffWeek', '24') })
         expect(latest.playoffFitStatus).toBe('does-not-fit')
         expect(latest.playoffFitMessage).toContain('Last available: week 24')
@@ -129,8 +129,8 @@ describe('commissioner settings resource', () => {
                 refresh: vi.fn(), onSaved: vi.fn() })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         expect(latest.draft.playoffRoundWeeks).toEqual(['', '2', '3'])
         expect(latest.draft.playoffEntrants).toBe('6')
         expect(latest.playoffRoundsNeedReview).toBe(true)
@@ -149,8 +149,8 @@ describe('commissioner settings resource', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         expect(latest.loadState).toBe('error')
         expect(latest.loadError).toBe('Could not load slots')
         await act(async () => { latest.retryLoad() })
@@ -176,9 +176,9 @@ describe('commissioner settings resource', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { value: league('a', 18) })) })
-        await act(async () => { renderer.update(React.createElement(Probe, { value: league('b', 24) })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { value: league('a', 18) })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { value: league('b', 24) })) })
         await act(async () => { second.resolve([]); await second.promise })
         expect(latest.draft.rosterSize).toBe('24')
         await act(async () => { first.resolve([]); await first.promise })
@@ -202,8 +202,8 @@ describe('commissioner settings resource', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)); await Promise.resolve() })
         await act(async () => { latest.updateField('rosterSize', '22') })
         await act(async () => { await latest.save() })
         expect(mocks.updateLeagueConfiguration).toHaveBeenCalledWith(
@@ -233,9 +233,9 @@ describe('commissioner settings resource', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(Probe, { ownerId: 'user-a', value: league('a') }))
+            renderer = render(React.createElement(Probe, { ownerId: 'user-a', value: league('a') }))
             await Promise.resolve()
         })
         await act(async () => { latest.updateField('rosterSize', '22') })
@@ -248,7 +248,7 @@ describe('commissioner settings resource', () => {
         expect(mocks.updateLeagueConfiguration).toHaveBeenCalledOnce()
 
         await act(async () => {
-            renderer.update(React.createElement(Probe, { ownerId: 'user-b', value: league('b') }))
+            renderer.rerender(React.createElement(Probe, { ownerId: 'user-b', value: league('b') }))
         })
         expect(latest.saving).toBe(false)
         await act(async () => { update.resolve(); await first })
@@ -272,15 +272,15 @@ describe('commissioner settings resource', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(Probe, { ownerId: 'user-a' }))
+            renderer = render(React.createElement(Probe, { ownerId: 'user-a' }))
             await Promise.resolve()
         })
         await act(async () => { latest.updateField('rosterSize', '99') })
 
         await act(async () => {
-            renderer.update(React.createElement(Probe, { ownerId: 'user-b' }))
+            renderer.rerender(React.createElement(Probe, { ownerId: 'user-b' }))
             await Promise.resolve()
         })
 
@@ -296,8 +296,8 @@ describe('commissioner admin actions', () => {
             latest = useCommissionerAdminActions({ ownerId: 'user', league: league('league'), refresh: vi.fn(), onDeleted: vi.fn() })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         expect([...latest.lifecycle.actions, ...latest.lowerPriorityActions].map(({ id }) => id))
             .not.toEqual(expect.arrayContaining([expect.stringMatching(/^(sync-|process-waivers$)/)]))
         await act(async () => { renderer.unmount() })
@@ -312,8 +312,8 @@ describe('commissioner admin actions', () => {
             latest = useCommissionerAdminActions({ ownerId: 'user', league: testLeague, refresh: vi.fn(), onDeleted: vi.fn() })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         const generateSchedule = latest.lifecycle.actions.find((action) => action.id === 'generate-schedule')
         expect(generateSchedule).toBeDefined()
         let pending: void | Promise<void> = undefined
@@ -332,8 +332,8 @@ describe('commissioner admin actions', () => {
             latest = useCommissionerAdminActions({ ownerId: 'user', league: league('league-a'), refresh: vi.fn(), onDeleted: vi.fn() })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         const generate = latest.lifecycle.actions.find((action) => action.id === 'generate-schedule')
 
         await act(async () => { await generate?.onClick() })
@@ -358,14 +358,14 @@ describe('commissioner admin actions', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { ownerId: 'user-a', leagueId: 'a' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { ownerId: 'user-a', leagueId: 'a' })) })
         const oldAction = latest.lifecycle.actions.find((action) => action.id === 'generate-schedule')
         let oldRequest!: Promise<void>
         await act(async () => { oldRequest = oldAction?.onClick() as Promise<void>; await Promise.resolve() })
 
         await act(async () => {
-            renderer.update(React.createElement(Probe, { ownerId: 'user-b', leagueId: 'b' }))
+            renderer.rerender(React.createElement(Probe, { ownerId: 'user-b', leagueId: 'b' }))
         })
         expect(latest.busyAction).toBeNull()
         const newAction = latest.lifecycle.actions.find((action) => action.id === 'generate-schedule')
@@ -386,8 +386,8 @@ describe('commissioner overrides', () => {
             latest = useCommissionerOverrides('user', 'league', [{ id: 'member' }])
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
 
         for (const malformed of ['12abc', '1.5', '9007199254740992']) {
             await act(async () => { latest.setOverrideFaab(malformed) })
@@ -406,8 +406,8 @@ describe('commissioner overrides', () => {
             latest = useCommissionerOverrides('user', 'league', [{ id: 'member' }])
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         await act(async () => { latest.setOverrideFaab('12') })
         await act(async () => { await latest.handleFaabOverride() })
 
@@ -423,14 +423,14 @@ describe('commissioner overrides', () => {
             latest = useCommissionerOverrides(ownerId, leagueId, [{ id: `member-${leagueId}` }])
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { ownerId: 'user-a', leagueId: 'a' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { ownerId: 'user-a', leagueId: 'a' })) })
         await act(async () => { latest.setOverrideFaab('12') })
         let pending!: Promise<unknown>
         await act(async () => { pending = latest.handleFaabOverride(); await Promise.resolve() })
 
         await act(async () => {
-            renderer.update(React.createElement(Probe, { ownerId: 'user-b', leagueId: 'b' }))
+            renderer.rerender(React.createElement(Probe, { ownerId: 'user-b', leagueId: 'b' }))
             await Promise.resolve()
         })
         await act(async () => { latest.setOverrideFaab('9') })
@@ -458,13 +458,13 @@ it('defers settings reads and retry until the current view returns', async () =>
     let latest!: ReturnType<typeof useCommissionerSettingsResource>
     const Probe = () => { latest = useCommissionerSettingsResource({ league: value, ownerId: 'user',
         isCommissioner: true, refresh: vi.fn(), onSaved: vi.fn() }); return null }
-    let view!: ReactTestRenderer
-    await act(async () => { view = create(React.createElement(Probe)) })
+    let view!: RenderResult
+    await act(async () => { view = render(React.createElement(Probe)) })
     await act(async () => latest.retryLoad())
     expect(mocks.getLineupSlots).not.toHaveBeenCalled()
     activity.active = true; activity.epoch += 1
     mocks.getLineupSlots.mockResolvedValue([])
-    await act(async () => view.update(React.createElement(Probe)))
+    await act(async () => view.rerender(React.createElement(Probe)))
     expect(mocks.getLineupSlots).toHaveBeenCalledTimes(1)
     await act(async () => view.unmount())
 })
@@ -475,23 +475,23 @@ it('keeps dirty settings across suspension and detects remote conflicts on retur
     let latest!: ReturnType<typeof useCommissionerSettingsResource>
     const Probe = () => { latest = useCommissionerSettingsResource({ league: value, ownerId: 'user',
         isCommissioner: true, refresh: vi.fn(), onSaved: vi.fn() }); return null }
-    let view!: ReactTestRenderer
-    await act(async () => { view = create(React.createElement(Probe)) })
+    let view!: RenderResult
+    await act(async () => { view = render(React.createElement(Probe)) })
     await act(async () => latest.updateField('rosterSize', '22'))
     activity.active = false; activity.epoch += 1
-    await act(async () => view.update(React.createElement(Probe)))
+    await act(async () => view.rerender(React.createElement(Probe)))
     await act(async () => latest.save())
     expect(mocks.updateLeagueConfiguration).not.toHaveBeenCalled()
     expect(latest.draft.rosterSize).toBe('22')
     activity.active = true; activity.epoch += 1
-    await act(async () => view.update(React.createElement(Probe)))
+    await act(async () => view.rerender(React.createElement(Probe)))
     expect(latest.draft.rosterSize).toBe('22')
     expect(latest.loadState).toBe('ready')
     activity.active = false; activity.epoch += 1
-    await act(async () => view.update(React.createElement(Probe)))
+    await act(async () => view.rerender(React.createElement(Probe)))
     remoteLeagues.set('dirty', { ...value, roster_size: 24 })
     activity.active = true; activity.epoch += 1
-    await act(async () => view.update(React.createElement(Probe)))
+    await act(async () => view.rerender(React.createElement(Probe)))
     expect(latest.draft.rosterSize).toBe('22')
     expect(latest.loadState).toBe('error')
     await act(async () => latest.save())
@@ -506,8 +506,8 @@ it('checks commissioner authority again before saving and accepts co-commissione
     let latest!: ReturnType<typeof useCommissionerSettingsResource>
     const Probe = () => { latest = useCommissionerSettingsResource({ league: value, ownerId: 'user',
         isCommissioner: true, refresh: vi.fn(), onSaved: vi.fn() }); return null }
-    let view!: ReactTestRenderer
-    await act(async () => { view = create(React.createElement(Probe)) })
+    let view!: RenderResult
+    await act(async () => { view = render(React.createElement(Probe)) })
     expect(latest.loadState).toBe('ready')
     await act(async () => latest.updateField('rosterSize', '22'))
     mocks.fetchUserLeagues.mockResolvedValue([{ role: 'member', leagues: value }])
@@ -524,12 +524,12 @@ it('keeps the settled settings ready while an activity refresh waits', async () 
     let latest!: ReturnType<typeof useCommissionerSettingsResource>
     const Probe = () => { latest = useCommissionerSettingsResource({ league: value, ownerId: 'user',
         isCommissioner: true, refresh: vi.fn(), onSaved: vi.fn() }); return null }
-    let view!: ReactTestRenderer
-    await act(async () => { view = create(React.createElement(Probe)) })
+    let view!: RenderResult
+    await act(async () => { view = render(React.createElement(Probe)) })
     const pending = deferred<[]>()
     mocks.getLineupSlots.mockReturnValue(pending.promise)
     activity.epoch += 1
-    await act(async () => view.update(React.createElement(Probe)))
+    await act(async () => view.rerender(React.createElement(Probe)))
     expect(latest.loadState).toBe('ready')
     expect(latest.draft.rosterSize).toBe('20')
     await act(async () => { pending.resolve([]) })

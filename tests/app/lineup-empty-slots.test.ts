@@ -1,11 +1,14 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '@/tests/helpers/detached-render'
+import { elements, a11yState, findAllByLabel, findByLabel, press, textHosts } from '@/tests/helpers/dom-tree'
+import { findAllMocks, findMock, type MockElement } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLeagueChangesConnected } from '@/lib/league-changes'
 import LineupScreen, { LineupEditor } from '@/components/screens/modals/lineup'
 import type { LineupPlayer } from '@/lib/lineup'
 import type { AssetLock } from '@/lib/locked-assets'
-import { a11yState, findAllByLabel, findByLabel, press, textHosts } from '../helpers/host-tree'
 
 const mocks = vi.hoisted(() => ({
     context: { current: { id: 'member-a' }, currentLeague: { id: 'league-a' } as { id: string; roster_size?: number; ir_slots?: number; taxi_slots?: number }, online: true, membershipValidated: false, membershipError: null as Error | null, refresh: vi.fn() },
@@ -54,17 +57,16 @@ vi.mock('@/lib/shared/season', () => ({ invalidateSeasonCache: vi.fn() }))
 vi.mock('@/lib/shared/week', () => ({ invalidateWeekNumberCache: vi.fn() }))
 vi.mock('@/lib/alert', () => ({ showAlert: mocks.showAlert }))
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => '' }))
-vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
-vi.mock('@/components/DaySelector', () => ({ DaySelector: 'DaySelector' }))
-vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
-vi.mock('@/components/Badge', () => ({ InjuryBadge: 'InjuryBadge' }))
-vi.mock('@/components/Motion', () => ({ MotionPressable: 'MotionPressable', MotionView: 'MotionView' }))
-vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
-vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
-vi.mock('@/components/ui', () => ({ Button: 'Button', Page: 'Page', PageHeader: 'PageHeader', usePageMetrics: () => ({ padX: 16, usableWidth: 358, compact: true }) }))
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
+vi.mock('@/components/DaySelector', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ DaySelector: mockHost('DaySelector') }) })
+vi.mock('@/components/PosTag', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PosTag: mockHost('PosTag') }) })
+vi.mock('@/components/Badge', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ InjuryBadge: mockHost('InjuryBadge') }) })
+vi.mock('@/components/Motion', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PressButton: mockHost('PressButton'), MotionView: mockHost('MotionView') }) })
+vi.mock('@/components/ui/MaterialIcons', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ default: mockHost('MaterialIcons') }) })
+vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: mockHost('Sheet') }) })
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button'), Page: mockHost('Page'), PageHeader: mockHost('PageHeader'), usePageMetrics: () => ({ padX: 16, usableWidth: 358, compact: true }) }) })
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => vi.fn() }))
-vi.mock('@/components/ScreenErrorFallback', () => ({ ScreenErrorFallback: 'ScreenErrorFallback' }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+vi.mock('@/components/ScreenErrorFallback', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ScreenErrorFallback: mockHost('ScreenErrorFallback') }) })
 
 function publishViewChange(leagueId: string, _change: unknown) {
     mocks.dirty = true
@@ -72,7 +74,7 @@ function publishViewChange(leagueId: string, _change: unknown) {
 }
 
 describe.each([['screen', LineupScreen], ['inline', () => React.createElement(LineupEditor, { inline: true })]] as const)('%s lineup', (_mode, Component) => {
-let screen: ReactTestRenderer
+let screen: RenderResult
 beforeEach(() => {
     vi.clearAllMocks(); setLeagueChangesConnected('league-a', false); vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-11T12:00:00Z'))
     vi.stubGlobal('window', new EventTarget())
@@ -93,16 +95,16 @@ beforeEach(() => {
     mocks.readView.mockReset().mockImplementation(async () => mocks.lineup)
 })
 afterEach(async () => { await act(async () => screen?.unmount()); setLeagueChangesConnected('league-a', false); vi.useRealTimers(); vi.unstubAllGlobals() })
-const mount = async () => { await act(async () => { screen = create(React.createElement(Component)) }) }
+const mount = async () => { await act(async () => { screen = renderDetached(React.createElement(Component)) }) }
 
-const emptyRows = () => textHosts(screen.root)
-    .filter((node) => node.props.children === 'Empty bench slot')
+const emptyRows = () => textHosts(screen.baseElement)
+    .filter((node) => node.textContent === 'Empty bench slot')
 
 const pinPlayer = (id: string, pin: LineupPlayer['lineupPin'] = null): LineupPlayer => ({
     playerId: id, rosterPlayerId: id, displayName: id, position: 'PG', eligiblePositions: ['PG'],
     nbaTeam: 'LAL', nbaId: null, injuryStatus: null, lineupPin: pin,
 })
-const pinButton = (label: string) => findByLabel(screen.root, label)
+const pinButton = (label: string) => findByLabel(screen.baseElement, label) as HTMLButtonElement & MockElement
 const tapPin = (label: string) => act(async () => pinButton(label).props.onClick({ stopPropagation: vi.fn() }))
 
 it('shows Start, Auto and Bench for occupied active rows only', async () => {
@@ -110,12 +112,12 @@ it('shows Start, Auto and Bench for occupied active rows only', async () => {
         bench: [pinPlayer('Bench', 'bench')], benchSlots: 3 }
     mocks.readView.mockResolvedValue({ ...mocks.lineup, ir: [pinPlayer('IR')], taxi: [pinPlayer('Taxi')] })
     await mount()
-    expect(screen.root.findAllByProps({ role: 'radio' })).toHaveLength(6)
+    expect([...screen.baseElement.querySelectorAll<HTMLElement>('[role="radio"]')]).toHaveLength(6)
     expect(a11yState(pinButton('Pin Starter to start')).checked).toBe(true)
     expect(a11yState(pinButton('Set Starter to Auto')).checked).toBe(false)
     expect(a11yState(pinButton('Pin Bench to bench')).checked).toBe(true)
-    expect(findAllByLabel(screen.root, 'Lineup pin for IR')).toHaveLength(0)
-    expect(findAllByLabel(screen.root, 'Lineup pin for Taxi')).toHaveLength(0)
+    expect(findAllByLabel(screen.baseElement, 'Lineup pin for IR')).toHaveLength(0)
+    expect(findAllByLabel(screen.baseElement, 'Lineup pin for Taxi')).toHaveLength(0)
 })
 
 it('keeps Auto selected when older saved data has no pin field', async () => {
@@ -134,7 +136,7 @@ it('shows Auto Lineup notices on first open without a pin change', async () => {
     mocks.readNotices.mockResolvedValue({ enabled: true, notices: [notice()] })
     await mount()
     await act(async () => {})
-    const text = JSON.stringify(screen.toJSON())
+    const text = screen.baseElement.textContent
     expect(text).toContain('Injured Star')
     expect(text).toContain('Injured players are competing for the last IR spot and their return dates are unclear.')
     expect(text).toContain('Choose who moves to IR')
@@ -145,11 +147,11 @@ it('shows the notices again after the screen is closed and reopened', async () =
     mocks.readNotices.mockResolvedValue({ enabled: true, notices: [notice()] })
     await mount()
     await act(async () => {})
-    expect(JSON.stringify(screen.toJSON())).toContain('Injured Star')
+    expect(screen.baseElement.textContent).toContain('Injured Star')
     await act(async () => screen.unmount())
     await mount()
     await act(async () => {})
-    expect(JSON.stringify(screen.toJSON())).toContain('Injured Star')
+    expect(screen.baseElement.textContent).toContain('Injured Star')
     expect(mocks.readNotices).toHaveBeenCalledTimes(2)
 })
 
@@ -159,17 +161,17 @@ it('refreshes the notices after a pin change', async () => {
         .mockResolvedValue({ enabled: true, notices: [notice({ playerName: 'Fresh Notice' })] })
     await mount()
     await act(async () => {})
-    expect(JSON.stringify(screen.toJSON())).not.toContain('Fresh Notice')
+    expect(screen.baseElement.textContent).not.toContain('Fresh Notice')
     await tapPin('Pin Bench to start')
     await act(async () => {})
-    expect(JSON.stringify(screen.toJSON())).toContain('Fresh Notice')
+    expect(screen.baseElement.textContent).toContain('Fresh Notice')
 })
 
 it('shows nothing when Auto Lineup is disabled', async () => {
     mocks.readNotices.mockResolvedValue({ enabled: false, notices: [notice()] })
     await mount()
     await act(async () => {})
-    expect(JSON.stringify(screen.toJSON())).not.toContain('Roster needs your call')
+    expect(screen.baseElement.textContent).not.toContain('Roster needs your call')
 })
 
 it.each(['starter', 'bench'] as const)('replaces the pin control with the lock on locked %s rows', async kind => {
@@ -178,9 +180,9 @@ it.each(['starter', 'bench'] as const)('replaces the pin control with the lock o
     else mocks.lineup.bench = [player]
     mocks.startedTeams = new Set(['LAL'])
     await mount()
-    expect(findAllByLabel(screen.root, 'Pin Locked to start')).toHaveLength(0)
-    expect(screen.root.findAll(node => typeof node.props['aria-label'] === 'string' && node.props['aria-label'].startsWith('Lineup pin for Locked'))).toHaveLength(0)
-    expect(textHosts(screen.root).some(node => node.props.children === 'LOCK')).toBe(true)
+    expect(findAllByLabel(screen.baseElement, 'Pin Locked to start')).toHaveLength(0)
+    expect(elements(screen.baseElement).filter(node => (node.getAttribute('aria-label') ?? '').startsWith('Lineup pin for Locked'))).toHaveLength(0)
+    expect(textHosts(screen.baseElement).some(node => node.textContent === 'LOCK')).toBe(true)
     expect(mocks.setPin).not.toHaveBeenCalled()
 })
 
@@ -188,12 +190,12 @@ it.each(['past', 'offline', 'read-only'] as const)('disables pins when %s', asyn
     mocks.lineup.bench = [pinPlayer('Player')]
     if (mode === 'offline') { mocks.snapshot = true; mocks.context.online = false }
     await mount()
-    if (mode === 'past') await act(async () => screen.root.findByType('DaySelector' as React.ElementType).props.onSelect('2026-10-10'))
+    if (mode === 'past') await act(async () => findMock(screen.baseElement, 'DaySelector').props.onSelect('2026-10-10'))
     if (mode === 'read-only') {
         mocks.readView.mockRejectedValueOnce(new Error('Unavailable'))
         await act(async () => publishViewChange('league-a', {}))
     }
-    expect(pinButton('Pin Player to start').props.disabled).toBe(true)
+    expect((pinButton('Pin Player to start') as HTMLButtonElement).disabled).toBe(true)
     await tapPin('Pin Player to start')
     expect(mocks.setPin).not.toHaveBeenCalled()
 })
@@ -201,7 +203,7 @@ it.each(['past', 'offline', 'read-only'] as const)('disables pins when %s', asyn
 it('saves the selected date pin, optimizes it, then reloads without selecting the row', async () => {
     mocks.lineup.bench = [pinPlayer('Player')]
     await mount()
-    await act(async () => screen.root.findByType('DaySelector' as React.ElementType).props.onSelect('2026-10-12'))
+    await act(async () => findMock(screen.baseElement, 'DaySelector').props.onSelect('2026-10-12'))
     const reads = mocks.readView.mock.calls.length
     let finishPin!: () => void
     let finishOptimize!: () => void
@@ -215,7 +217,7 @@ it('saves the selected date pin, optimizes it, then reloads without selecting th
     expect(mocks.setPin).toHaveBeenCalledExactlyOnceWith('league-a', 'Player', '2026-10-12', 'start')
     expect(mocks.optimizeDate).not.toHaveBeenCalled()
     expect(mocks.readView).toHaveBeenCalledTimes(reads)
-    expect(pinButton('Pin Player to bench').props.disabled).toBe(true)
+    expect((pinButton('Pin Player to bench') as HTMLButtonElement).disabled).toBe(true)
     await act(async () => finishPin())
     expect(mocks.optimizeDate).toHaveBeenCalledExactlyOnceWith('member-a', 'league-a', 'season-league-a', '2026-10-12')
     expect(mocks.readView).toHaveBeenCalledTimes(reads)
@@ -224,7 +226,7 @@ it('saves the selected date pin, optimizes it, then reloads without selecting th
     expect(mocks.readView).toHaveBeenCalledTimes(reads + 1)
     expect(a11yState(pinButton('Pin Player to start')).checked).toBe(true)
     expect(mocks.handleTap).not.toHaveBeenCalled()
-    await act(async () => press(findByLabel(screen.root, 'Bench Player')))
+    await act(async () => await press(findByLabel(screen.baseElement, 'Bench Player')))
     expect(mocks.handleTap).toHaveBeenCalledExactlyOnceWith({ kind: 'bench', index: 0 })
 })
 
@@ -239,7 +241,7 @@ it('shows the optimistic pin, then rolls it back and reports a failed pin save',
     await act(async () => failPin(new Error('Rejected')))
     expect(a11yState(pinButton('Pin Player to bench')).checked).toBe(true)
     expect(a11yState(pinButton('Pin Player to start')).checked).toBe(false)
-    expect(pinButton('Pin Player to start').props.disabled).toBe(false)
+    expect((pinButton('Pin Player to start') as HTMLButtonElement).disabled).toBe(false)
     expect(mocks.showAlert).toHaveBeenCalledWith('Error', 'Rejected')
     expect(mocks.readView).toHaveBeenCalledTimes(reads)
     expect(mocks.optimizeDate).not.toHaveBeenCalled()
@@ -265,22 +267,22 @@ it('suppresses dirty refetches between the pin and optimization then reconciles 
 it('keeps the previous lineup visible while the next day loads', async () => {
     mocks.lineup.bench = [pinPlayer('Previous', 'bench')]
     await mount()
-    expect(findAllByLabel(screen.root, 'Bench Previous')).toHaveLength(1)
+    expect(findAllByLabel(screen.baseElement, 'Bench Previous')).toHaveLength(1)
     let finish!: (value: typeof mocks.lineup) => void
     mocks.readView.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-    await act(async () => { screen.root.findByType('DaySelector' as React.ElementType).props.onSelect('2026-10-12') })
-    expect(screen.root.findByType('DaySelector' as React.ElementType).props.selectedDate).toBe('2026-10-12')
-    expect(findAllByLabel(screen.root, 'Bench Previous')).toHaveLength(1)
+    await act(async () => { findMock(screen.baseElement, 'DaySelector').props.onSelect('2026-10-12') })
+    expect(findMock(screen.baseElement, 'DaySelector').props.selectedDate).toBe('2026-10-12')
+    expect(findAllByLabel(screen.baseElement, 'Bench Previous')).toHaveLength(1)
     mocks.lineup = { starters: [], bench: [pinPlayer('Next', 'bench')], benchSlots: 3 }
     await act(async () => finish(mocks.lineup))
-    expect(findAllByLabel(screen.root, 'Bench Previous')).toHaveLength(0)
-    expect(findAllByLabel(screen.root, 'Bench Next')).toHaveLength(1)
+    expect(findAllByLabel(screen.baseElement, 'Bench Previous')).toHaveLength(0)
+    expect(findAllByLabel(screen.baseElement, 'Bench Next')).toHaveLength(1)
 })
 
 it.each(['start', null] as const)('reloads the saved pin after optimization fails: %s', async pin => {
     mocks.lineup.bench = [pinPlayer('Player', 'bench')]
     await mount()
-    await act(async () => screen.root.findByType('DaySelector' as React.ElementType).props.onSelect('2026-10-12'))
+    await act(async () => findMock(screen.baseElement, 'DaySelector').props.onSelect('2026-10-12'))
     const reads = mocks.readView.mock.calls.length
     mocks.setPin.mockImplementationOnce(async () => { mocks.lineup.bench = [pinPlayer('Player', pin)] })
     mocks.optimizeDate.mockRejectedValueOnce(new Error('Optimization failed'))
@@ -290,7 +292,7 @@ it.each(['start', null] as const)('reloads the saved pin after optimization fail
     expect(mocks.readView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { date: '2026-10-12' } }))
     expect(mocks.showAlert.mock.invocationCallOrder[0]).toBeLessThan(mocks.readView.mock.invocationCallOrder.at(-1)!)
     expect(a11yState(pinButton(pin === 'start' ? 'Pin Player to start' : 'Set Player to Auto')).checked).toBe(true)
-    expect(pinButton('Pin Player to bench').props.disabled).toBe(false)
+    expect((pinButton('Pin Player to bench') as HTMLButtonElement).disabled).toBe(false)
 })
 
 it.each(['date', 'owner'] as const)('does not reload an old pin date after the %s changes', async change => {
@@ -299,16 +301,16 @@ it.each(['date', 'owner'] as const)('does not reload an old pin date after the %
     let failOptimize!: (error: Error) => void
     mocks.optimizeDate.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { failOptimize = reject }))
     await tapPin('Pin Player to start')
-    if (change === 'date') await act(async () => screen.root.findByType('DaySelector' as React.ElementType).props.onSelect('2026-10-12'))
+    if (change === 'date') await act(async () => findMock(screen.baseElement, 'DaySelector').props.onSelect('2026-10-12'))
     else {
         mocks.context.current = { id: 'member-b' }
-        await act(async () => screen.update(React.createElement(Component)))
+        await act(async () => screen.rerender(React.createElement(Component)))
     }
     const reads = mocks.readView.mock.calls.length
     await act(async () => failOptimize(new Error('Optimization failed')))
     expect(mocks.readView).toHaveBeenCalledTimes(reads)
     if (change === 'owner') expect(mocks.showAlert).not.toHaveBeenCalled()
-    else expect(screen.root.findByType('DaySelector' as React.ElementType).props.selectedDate).toBe('2026-10-12')
+    else expect(findMock(screen.baseElement, 'DaySelector').props.selectedDate).toBe('2026-10-12')
 })
 
 it('clears a pin through Auto and ignores an already selected segment', async () => {
@@ -325,7 +327,7 @@ it('shows Pinned, no slot only on an unlocked Start-pinned bench player', async 
     mocks.lineup.starters = [{ slotType: 'PG', player: pinPlayer('Starter', 'start') }]
     mocks.lineup.bench = [pinPlayer('Pinned', 'start'), pinPlayer('Auto'), pinPlayer('Benched', 'bench')]
     await mount()
-    const notes = () => textHosts(screen.root).filter(node => node.props.children === 'Pinned, no slot')
+    const notes = () => textHosts(screen.baseElement).filter(node => node.textContent === 'Pinned, no slot')
     expect(notes()).toHaveLength(1)
     mocks.startedTeams = new Set(['LAL'])
     await act(async () => publishViewChange('league-a', {}))
@@ -347,8 +349,8 @@ it.each([
     mocks.lineup.bench = [{ ...pinPlayer('Player', 'start'), injuryStatus }]
     if (hasGame) mocks.teamMatchups['2026-10-11'] = { LAL: { opponent: 'BOS', isHome: true } }
     await mount()
-    const notes = () => textHosts(screen.root)
-        .map(node => node.props.children).filter(text => typeof text === 'string' && text.startsWith('Pinned,'))
+    const notes = () => textHosts(screen.baseElement)
+        .map(node => node.textContent).filter(text => typeof text === 'string' && text.startsWith('Pinned,'))
     expect(notes()).toEqual([note])
     mocks.startedTeams = new Set(['LAL'])
     await act(async () => publishViewChange('league-a', {}))
@@ -359,9 +361,9 @@ it('uses the selected day to explain a pin when the game schedule changes', asyn
     mocks.lineup.bench = [pinPlayer('Player', 'start')]
     mocks.teamMatchups['2026-10-11'] = { LAL: { opponent: 'BOS', isHome: true } }
     await mount()
-    const notes = () => textHosts(screen.root).map(node => node.props.children)
+    const notes = () => textHosts(screen.baseElement).map(node => node.textContent)
     expect(notes()).toContain('Pinned, no slot')
-    await act(async () => screen.root.findByType('DaySelector' as React.ElementType).props.onSelect('2026-10-12'))
+    await act(async () => findMock(screen.baseElement, 'DaySelector').props.onSelect('2026-10-12'))
     expect(notes()).toContain('Pinned, no game')
     expect(notes()).not.toContain('Pinned, no slot')
 })
@@ -374,7 +376,7 @@ it('shows each configured bench place on an entirely empty team', async () => {
 it('keeps occupied bench rows and every remaining place', async () => {
     mocks.lineup.bench = [{ playerId: 'player', rosterPlayerId: 'roster-player', displayName: 'Bench Player', position: 'PG', eligiblePositions: ['PG'], nbaTeam: null, nbaId: null, injuryStatus: null }]
     await mount()
-    expect(screen.root.findAll((node) => node.props['aria-label'] === 'Bench Bench Player')).toHaveLength(1)
+    expect(elements(screen.baseElement).filter((node) => node.getAttribute('aria-label') === 'Bench Bench Player')).toHaveLength(1)
     expect(emptyRows()).toHaveLength(2)
 })
 
@@ -386,19 +388,19 @@ it.each(['trade', 'claim'] as const)('allows starter and bench placement with a 
     mocks.lineup.bench = [{ ...reserved, playerId: 'bench', displayName: 'Reserved Bench' }]
     await mount()
     for (const [label, selection] of [['PG Reserved Player', { kind: 'starter', index: 0 }], ['Bench Reserved Bench', { kind: 'bench', index: 0 }]] as const) {
-        const row = findByLabel(screen.root, label)
-        expect(row.props.disabled).toBe(false)
+        const row = findByLabel(screen.baseElement, label)
+        expect((row as HTMLButtonElement).disabled).toBe(false)
         expect(a11yState(row).disabled).toBe(false)
-        await act(async () => press(row))
+        await act(async () => await press(row))
         expect(mocks.handleTap).toHaveBeenLastCalledWith(selection)
         mocks.selection = selection
-        await act(async () => screen.update(React.createElement(Component)))
-        expect(a11yState(findByLabel(screen.root, label)).selected).toBe(true)
+        await act(async () => screen.rerender(React.createElement(Component)))
+        expect(a11yState(findByLabel(screen.baseElement, label)).selected).toBe(true)
         expect(mocks.setSelected).not.toHaveBeenCalledWith(null)
     }
-    expect(findAllByLabel(screen.root, 'Asset locked')).toHaveLength(0)
-    expect(findAllByLabel(screen.root, `Locked by a pending ${sourceKind === 'trade' ? 'trade' : 'waiver claim'}`)).toHaveLength(2)
-    expect(screen.root.findAllByType('Switch' as React.ElementType)).toHaveLength(0)
+    expect(findAllByLabel(screen.baseElement, 'Asset locked')).toHaveLength(0)
+    expect(findAllByLabel(screen.baseElement, `Locked by a pending ${sourceKind === 'trade' ? 'trade' : 'waiver claim'}`)).toHaveLength(2)
+    expect(findAllMocks(screen.baseElement, 'Switch')).toHaveLength(0)
 })
 
 it.each(['trade', 'claim'] as const)('preselects a reserved %s player opened from the roster', async (sourceKind) => {
@@ -417,10 +419,10 @@ it('shows reservation icons on read-only IR and Taxi rows', async () => {
         assetLocks: [{ assetKind: 'player' as const, assetId: 'reserve', sourceKind: 'trade' as const, sourceId: 'trade', reason: 'Locked by trade' }] }
     mocks.readView.mockImplementationOnce(async () => ({ ...mocks.lineup, ir: [player], taxi: [player] }))
     await mount()
-    expect(findAllByLabel(screen.root, 'IR Reserve Player')).toHaveLength(1)
-    expect(findAllByLabel(screen.root, 'Taxi Reserve Player')).toHaveLength(1)
-    expect(findAllByLabel(screen.root, 'Asset locked')).toHaveLength(0)
-    expect(findAllByLabel(screen.root, 'Locked by a pending trade')).toHaveLength(2)
+    expect(findAllByLabel(screen.baseElement, 'IR Reserve Player')).toHaveLength(1)
+    expect(findAllByLabel(screen.baseElement, 'Taxi Reserve Player')).toHaveLength(1)
+    expect(findAllByLabel(screen.baseElement, 'Asset locked')).toHaveLength(0)
+    expect(findAllByLabel(screen.baseElement, 'Locked by a pending trade')).toHaveLength(2)
 })
 
 it('reads pending asset locks from the cached roster view without a roster fetch', async () => {
@@ -428,7 +430,7 @@ it('reads pending asset locks from the cached roster view without a roster fetch
     mocks.context.membershipValidated = true
     mocks.rosterView = { lockedAssets: [{ assetKind: 'player', assetId: 'Cached Locked', sourceKind: 'trade', sourceId: 'trade', reason: 'Locked by trade' }] }
     await mount()
-    expect(findAllByLabel(screen.root, 'Locked by a pending trade')).toHaveLength(1)
+    expect(findAllByLabel(screen.baseElement, 'Locked by a pending trade')).toHaveLength(1)
 })
 
 it.each(['starter', 'bench'])('keeps game-time locks on a reserved %s', async (kind) => {
@@ -439,20 +441,20 @@ it.each(['starter', 'bench'])('keeps game-time locks on a reserved %s', async (k
     else mocks.lineup.bench = [player]
     mocks.startedTeams = new Set(['LAL'])
     await mount()
-    const row = findByLabel(screen.root, `${kind === 'starter' ? 'PG' : 'Bench'} Started Player`)
-    expect(row.props.disabled).toBe(true)
+    const row = findByLabel(screen.baseElement, `${kind === 'starter' ? 'PG' : 'Bench'} Started Player`)
+    expect((row as HTMLButtonElement).disabled).toBe(true)
     expect(a11yState(row).disabled).toBe(true)
-    expect(textHosts(screen.root).some(node => node.props.children === 'LOCK')).toBe(true)
-    expect(findAllByLabel(screen.root, 'Asset locked')).toHaveLength(0)
+    expect(textHosts(screen.baseElement).some(node => node.textContent === 'LOCK')).toBe(true)
+    expect(findAllByLabel(screen.baseElement, 'Asset locked')).toHaveLength(0)
 })
 
 it('uses the new day capacity after switching dates', async () => {
     await mount()
     mocks.lineup = { starters: [], bench: [], benchSlots: 2 }
-    await act(async () => screen.root.findByType('DaySelector' as React.ElementType).props.onSelect('2026-10-12'))
+    await act(async () => findMock(screen.baseElement, 'DaySelector').props.onSelect('2026-10-12'))
     expect(emptyRows()).toHaveLength(2)
     expect(mocks.readView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { date: '2026-10-12' } }))
-    expect(screen.root.findByType('DaySelector' as React.ElementType).props.selectedDate).toBe('2026-10-12')
+    expect(findMock(screen.baseElement, 'DaySelector').props.selectedDate).toBe('2026-10-12')
 })
 
 it('keeps a fresh lineup on focus and rechecks stale or failed reads', async () => {
@@ -478,7 +480,7 @@ it('revalidates fresh lineup capacity after league settings change', async () =>
     const reads = mocks.readView.mock.calls.length
     mocks.context.currentLeague = { id: 'league-a', roster_size: 21, ir_slots: 2, taxi_slots: 3 }
     mocks.lineup.benchSlots = 4
-    await act(async () => { screen.update(React.createElement(Component)) })
+    await act(async () => { screen.rerender(React.createElement(Component)) })
     expect(mocks.readView).toHaveBeenCalledTimes(reads + 1)
     expect(emptyRows()).toHaveLength(4)
 })
@@ -492,7 +494,7 @@ it('catches up missed lineup changes and ignores a disposed owner', async () => 
     expect(mocks.readView).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'lineup', leagueId: 'league-a', memberId: 'member-a' }))
     mocks.context.current = { id: 'member-b' }
     mocks.context.currentLeague = { id: 'league-b' }
-    await act(async () => { screen.update(React.createElement(Component)) })
+    await act(async () => { screen.rerender(React.createElement(Component)) })
     const previousReads = mocks.readView.mock.calls.length
     await act(async () => { reconnect(); await vi.advanceTimersByTimeAsync(200) })
     expect(mocks.readView).toHaveBeenCalledTimes(previousReads)
@@ -502,13 +504,13 @@ it('omits a bench section when the league has no bench places', async () => {
     mocks.lineup.benchSlots = 0
     await mount()
     expect(emptyRows()).toHaveLength(0)
-    expect(screen.root.findAll((node) => node.props['aria-label'] === 'Bench')).toHaveLength(0)
+    expect(elements(screen.baseElement).filter((node) => node.getAttribute('aria-label') === 'Bench')).toHaveLength(0)
 })
 
 it('omits starters when the league has no starter places', async () => {
     mocks.lineup.starters = []
     await mount()
-    expect(screen.root.findAll((node) => node.props['aria-label'] === 'Starters')).toHaveLength(0)
+    expect(elements(screen.baseElement).filter((node) => node.getAttribute('aria-label') === 'Starters')).toHaveLength(0)
 })
 
 
@@ -516,14 +518,14 @@ it('removes a player after a compact deletion hint and stops the old league obse
     mocks.lineup.bench = [{ playerId: 'player', rosterPlayerId: 'roster-player', displayName: 'Bench Player',
         position: 'PG', eligiblePositions: ['PG'], nbaTeam: null, nbaId: null, injuryStatus: null }]
     await mount()
-    expect(screen.root.findAll(node => node.props['aria-label'] === 'Bench Bench Player')).toHaveLength(1)
+    expect(elements(screen.baseElement).filter(node => node.getAttribute('aria-label') === 'Bench Bench Player')).toHaveLength(1)
     mocks.lineup = { starters: [], bench: [], benchSlots: 3 }
     await act(async () => { publishViewChange('league-a', { topic: 'lineup', scopes: [{ season_id: 'season-league-a', member_id: 'member-a', date: '2026-10-11' }] }); await vi.advanceTimersByTimeAsync(200) })
-    expect(screen.root.findAll(node => node.props['aria-label'] === 'Bench Bench Player')).toHaveLength(0)
+    expect(elements(screen.baseElement).filter(node => node.getAttribute('aria-label') === 'Bench Bench Player')).toHaveLength(0)
     expect(mocks.readView).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'lineup', leagueId: 'league-a', memberId: 'member-a' }))
     mocks.context.current = { id: 'member-b' }
     mocks.context.currentLeague = { id: 'league-b' }
-    await act(async () => { screen.update(React.createElement(Component)) })
+    await act(async () => { screen.rerender(React.createElement(Component)) })
     const previousReads = mocks.readView.mock.calls.length
     await act(async () => { publishViewChange('league-a', { topic: 'catchup', scopes: null }); await vi.advanceTimersByTimeAsync(200) })
     expect(mocks.readView).toHaveBeenCalledTimes(previousReads)
@@ -533,7 +535,7 @@ it('removes a player after a compact deletion hint and stops the old league obse
 it('does not repeat the read when an equal league context object arrives', async () => {
     await mount()
     mocks.context.currentLeague = { ...mocks.context.currentLeague }
-    await act(async () => screen.update(React.createElement(Component)))
+    await act(async () => screen.rerender(React.createElement(Component)))
     expect(mocks.readView).toHaveBeenCalledOnce()
 })
 
@@ -545,7 +547,7 @@ it('retries a failed view through the visible retry control', async () => {
         await vi.advanceTimersByTimeAsync(200)
     })
     mocks.lineup.benchSlots = 4
-    await act(async () => press(findByLabel(screen.root, 'Retry selected lineup day')))
+    await act(async () => await press(findByLabel(screen.baseElement, 'Retry selected lineup day')))
     expect(emptyRows()).toHaveLength(4)
     expect(mocks.readView).toHaveBeenCalledTimes(3)
 })
@@ -578,10 +580,10 @@ it('starts a fresh read after reconnecting instead of joining the read that goin
     mocks.readView.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
     await mount()
     mocks.context.online = false
-    await act(async () => screen.update(React.createElement(Component)))
+    await act(async () => screen.rerender(React.createElement(Component)))
     mocks.lineup = { starters: [], bench: [], benchSlots: 6 }
     mocks.context.online = true
-    await act(async () => screen.update(React.createElement(Component)))
+    await act(async () => screen.rerender(React.createElement(Component)))
     expect(mocks.readView).toHaveBeenCalledTimes(2)
     expect(emptyRows()).toHaveLength(6)
     await act(async () => { release({ starters: [], bench: [], benchSlots: 2 }) })
@@ -593,10 +595,10 @@ it('waits for league identity before deciding that the lineup is empty', async (
     mocks.context.current = null as unknown as typeof mocks.context.current
     mocks.context.currentLeague = null as unknown as typeof mocks.context.currentLeague
     await mount()
-    expect(JSON.stringify(screen.toJSON())).not.toContain('No active lineup yet.')
+    expect(screen.baseElement.textContent).not.toContain('No active lineup yet.')
     mocks.context.current = { id: 'member-a' }
     mocks.context.currentLeague = { id: 'league-a' }
-    await act(async () => screen.update(React.createElement(Component)))
+    await act(async () => screen.rerender(React.createElement(Component)))
     expect(emptyRows()).toHaveLength(3)
 })
 
@@ -606,15 +608,15 @@ it('shows a settled missing league without calling it an empty lineup', async ()
     mocks.context.currentLeague = null as unknown as typeof mocks.context.currentLeague
     mocks.context.membershipValidated = true
     await mount()
-    expect(JSON.stringify(screen.toJSON())).toContain('No active league.')
-    expect(JSON.stringify(screen.toJSON())).not.toContain('No active lineup yet.')
+    expect(screen.baseElement.textContent).toContain('No active league.')
+    expect(screen.baseElement.textContent).not.toContain('No active lineup yet.')
 })
 
 it('keeps a loaded lineup when membership validation alone changes', async () => {
     await mount()
     const reads = mocks.readView.mock.calls.length
     mocks.context.membershipValidated = true
-    await act(async () => screen.update(React.createElement(Component)))
+    await act(async () => screen.rerender(React.createElement(Component)))
     expect(mocks.readView).toHaveBeenCalledTimes(reads)
 })
 
@@ -633,18 +635,18 @@ it('keeps final-game players locked after their live label ends', async () => {
     mocks.startedTeams = new Set(['DEN'])
     mocks.games = [{ home_team: 'DEN', away_team: 'LAL', status: 'Final' }]
     await mount()
-    const row = findByLabel(screen.root, 'PG Locked Player')
-    expect(row.props.disabled).toBe(true)
-    expect(textHosts(screen.root).some(node => node.props.children === 'LOCK')).toBe(true)
+    const row = findByLabel(screen.baseElement, 'PG Locked Player')
+    expect((row as HTMLButtonElement).disabled).toBe(true)
+    expect(textHosts(screen.baseElement).some(node => node.textContent === 'LOCK')).toBe(true)
 })
 
 
 it('shows every configured empty starter, IR, and taxi place', async () => {
     mocks.context.currentLeague = { id: 'league-a', roster_size: 20, ir_slots: 2, taxi_slots: 3 }
     await mount()
-    expect(findAllByLabel(screen.root, 'Empty PG slot')).toHaveLength(1)
-    expect(findAllByLabel(screen.root, 'Empty ir slot')).toHaveLength(2)
-    expect(findAllByLabel(screen.root, 'Empty taxi slot')).toHaveLength(3)
+    expect(findAllByLabel(screen.baseElement, 'Empty PG slot')).toHaveLength(1)
+    expect(findAllByLabel(screen.baseElement, 'Empty ir slot')).toHaveLength(2)
+    expect(findAllByLabel(screen.baseElement, 'Empty taxi slot')).toHaveLength(3)
     expect(emptyRows()).toHaveLength(3)
 })
 

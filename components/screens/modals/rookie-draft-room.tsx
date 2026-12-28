@@ -14,7 +14,7 @@ import { type RookieSelection, type RookieSelectionOutcome } from '@/hooks/useRo
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { draftYearForSeason, leagueSeasonYear } from '@/lib/picks'
 import { breakpoints, colors, spacing } from '@/constants/tokens'
-import { MotionPressable } from '@/components/Motion'
+import { PressButton } from '@/components/Motion'
 import { Sheet } from '@/components/ui/Sheet'
 import { Button } from '@/components/ui/Button'
 import { showSuccess } from '@/lib/alert'
@@ -329,7 +329,7 @@ export default function RookieDraftRoomScreen() {
                         message={`Could not finish the roster check. ${completionError} Tap to retry.`}
                         onRetry={() => { void refresh() }} /> : null}
                     <div className={styles.tabs}>
-                        <MotionPressable
+                        <PressButton
                             className={cx(styles.tab, activeTab === 'prospects' && styles.tabActive)}
                             onClick={() => setActiveTab('prospects')}
                             aria-label="Show prospects"
@@ -337,8 +337,8 @@ export default function RookieDraftRoomScreen() {
                             <span className={cx(styles.tabText, activeTab === 'prospects' && styles.tabTextActive)}>
                                 Prospects
                             </span>
-                        </MotionPressable>
-                        <MotionPressable
+                        </PressButton>
+                        <PressButton
                             className={cx(styles.tab, activeTab === 'board' && styles.tabActive)}
                             onClick={() => setActiveTab('board')}
                             aria-label="Show pick board"
@@ -346,7 +346,7 @@ export default function RookieDraftRoomScreen() {
                             <span className={cx(styles.tabText, activeTab === 'board' && styles.tabTextActive)}>
                                 Pick Board
                             </span>
-                        </MotionPressable>
+                        </PressButton>
                     </div>
 
                     {activeTab === 'prospects' ? (
@@ -424,7 +424,7 @@ export default function RookieDraftRoomScreen() {
 function DropChoice({ player, disabled, onClick }: { player: RosterPlayer; disabled: boolean; onClick: () => void }) {
     const info = player.players
     return (
-        <MotionPressable
+        <PressButton
             aria-label={`Drop ${info?.display_name ?? 'Player'}`}
             className={styles.overflowDropRow}
             onClick={onClick}
@@ -433,7 +433,7 @@ function DropChoice({ player, disabled, onClick }: { player: RosterPlayer; disab
             <PlayerRowContent name={info?.display_name ?? 'Player'} nbaId={info?.nba_id} team={info?.nba_team}
                 positions={info?.position ? [info.position] : []}
                 birthdate={info?.birthdate} yearsExp={info?.years_exp} careerGames={info?.career_regular_season_games} injuryStatus={info?.injury_status} />
-        </MotionPressable>
+        </PressButton>
     )
 }
 
@@ -451,7 +451,7 @@ function ProspectRow({
     actionLabel?: string
 }) {
     return (
-        <MotionPressable
+        <PressButton
             className={styles.resultRow}
             onClick={!canPick || picking ? undefined : () => onPick(player)}
             disabled={!canPick || picking}
@@ -464,7 +464,7 @@ function ProspectRow({
             {canPick && (
                 <span className={styles.pickBtn}>{actionLabel}</span>
             )}
-        </MotionPressable>
+        </PressButton>
     )
 }
 
@@ -585,7 +585,7 @@ function RookieSelectionSheet({
                                 {dropList.map(row => {
                                     const chosen = selection.dropIds.includes(row.id)
                                     return (
-                                        <MotionPressable
+                                        <PressButton
                                             key={row.id}
                                             role="checkbox"
                                             aria-checked={chosen}
@@ -599,7 +599,7 @@ function RookieSelectionSheet({
                                                 positions={row.players?.position ? [row.players.position] : []}
                                                 birthdate={row.players?.birthdate} yearsExp={row.players?.years_exp} careerGames={row.players?.career_regular_season_games} injuryStatus={row.players?.injury_status} />
                                             <span className={cx(styles.dropMark, chosen && styles.dropMarkChosen)}>{chosen ? 'Dropping' : 'Drop'}</span>
-                                        </MotionPressable>
+                                        </PressButton>
                                     )
                                 })}
                             </div>

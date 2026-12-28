@@ -1,11 +1,12 @@
+// @vitest-environment happy-dom
 import './helpers/native-component-mocks'
 import React from 'react'
-import { act, create } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useTradeBlock } from '@/hooks/use-trade-block'
 import { TradeBlockListingRow } from '@/components/trades/TradeListRow'
 import type { TradeBlockItem } from '@/lib/trades'
-import { textHosts } from './helpers/host-tree'
+import { textHosts } from './helpers/dom-tree'
 
 const state = vi.hoisted(() => ({ data: {} as Record<string, unknown> }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ data: state.data, loaded: true, refresh: vi.fn() }) }))
@@ -37,10 +38,10 @@ it.each([
             blockBusyId: null, onRemove: vi.fn(), onSaveNote: vi.fn(),
         })
     }
-    let renderer!: ReturnType<typeof create>
+    let renderer!: RenderResult
     try {
-        await act(async () => { renderer = create(React.createElement(Probe)) })
-        const stats = textHosts(renderer.root).map(node => node.props.children)
+        await act(async () => { renderer = render(React.createElement(Probe)) })
+        const stats = textHosts(renderer.baseElement).map(node => node.textContent)
         expect(stats).toContain('37.3 FP · 24.7 mins')
     } finally {
         await act(async () => renderer?.unmount())

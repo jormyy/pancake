@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { AuthScaffold } from '@/components/auth/AuthScaffold'
 
@@ -11,7 +12,7 @@ vi.mock('@/components/auth/AuthBrandMark', () => ({ AuthBrandMark: 'auth-brand' 
 
 async function renderAtWidth(width: number) {
     viewport.width = width
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     const props = {
         eyebrow: 'Welcome',
         title: 'Sign in',
@@ -20,9 +21,9 @@ async function renderAtWidth(width: number) {
         children: React.createElement('input', { name: 'email' }),
     }
     await act(async () => {
-        renderer = create(React.createElement(AuthScaffold, props))
+        renderer = render(React.createElement(AuthScaffold, props))
     })
-    const tree = renderer.toJSON()
+    const tree = renderer.container.innerHTML
     await act(async () => { renderer.unmount() })
     return tree
 }

@@ -1,6 +1,9 @@
+// @vitest-environment happy-dom
 import React from 'react'
 import Module from 'node:module'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render as mount, type RenderResult } from '@testing-library/react'
+import { mockHost } from '@/tests/helpers/mock-host'
+import { elements } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WebAppShell } from '@/components/navigation/WebTabShell'
 
@@ -23,16 +26,15 @@ vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
 vi.mock('@/hooks/use-pending-trade-count', () => ({ usePendingTradeCount: () => 0 }))
 vi.mock('@/hooks/use-boot-shell-handoff', () => ({ useBootShellHandoff: vi.fn() }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: () => null }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-let screen: ReactTestRenderer
+let screen: RenderResult
 const render = async () => {
-    await act(async () => { screen = create(React.createElement(WebAppShell, {}, React.createElement('Content'))) })
+    await act(async () => { screen = mount(React.createElement(WebAppShell, {}, React.createElement(mockHost('Content')))) })
 }
-const pressables = (label: string) => screen.root.findAll(node => (node.type === ('button' as React.ElementType) || node.type === ('a' as React.ElementType)) && node.props['aria-label'] === label)
-const main = () => screen.root.find(node => node.type === ('div' as React.ElementType) && node.props.role === 'main')
+const pressables = (label: string) => elements(screen.baseElement).filter(node => (node.tagName === 'BUTTON' || node.tagName === 'A') && node.getAttribute('aria-label') === label)
+const main = () => elements(screen.baseElement).find(node => node.tagName === 'DIV' && node.getAttribute('role') === 'main')
 // contentCompact pads the content below the measured top bar: var(--pancake-mobile-topbar-height, calc(56px + the top inset)).
-const mainClasses = () => String(main().props.className).split(' ')
+const mainClasses = () => String(main()!.className).split(' ')
 
 beforeEach(() => {
     state.pathname = '/'
@@ -51,9 +53,9 @@ it.each([
     state.pathname = pathname
     await render()
     expect(pressables('Open menu')).toHaveLength(1)
-    expect(screen.root.findAll(node => (node.props['data-testid'] ?? node.props['data-testid']) === 'back-header-inset')).toHaveLength(0)
+    expect(elements(screen.baseElement).filter(node => node.getAttribute('data-testid') === 'back-header-inset')).toHaveLength(0)
     expect(mainClasses()).toContain('contentCompact')
-    expect(screen.root.findAll(node => node.props.role === 'link')).toHaveLength(5)
+    expect(elements(screen.baseElement).filter(node => node.getAttribute('role') === 'link')).toHaveLength(5)
 })
 
 it('keeps the top bar on a trade opened from Trades', async () => {
@@ -66,10 +68,10 @@ it('keeps the top bar on a trade opened from Trades', async () => {
 
 it('gives every route the same top padding for the top bar', async () => {
     await render()
-    const tabPadding = main().props.className
+    const tabPadding = main()!.className
     for (const pathname of ['/players', '/player/123', '/league', '/profile']) {
         state.pathname = pathname
-        await act(async () => { screen.update(React.createElement(WebAppShell, {}, React.createElement('Content'))) })
-        expect(main().props.className).toBe(tabPadding)
+        await act(async () => { screen.rerender(React.createElement(WebAppShell, {}, React.createElement(mockHost('Content')))) })
+        expect(main()!.className).toBe(tabPadding)
     }
 })

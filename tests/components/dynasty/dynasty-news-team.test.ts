@@ -1,9 +1,10 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DynastyHub } from '@/components/dynasty/DynastyHub'
 import type { DynastyNewsItem } from '@/lib/dynasty'
-import { findAllByLabel, labelOf, textHosts } from '../../helpers/host-tree'
+import { findAllByLabel, labelOf, textHosts, elements } from '../../helpers/dom-tree'
 
 const mocks = vi.hoisted(() => ({
     league: { id: 'league', scoring_settings: { points: 1 }, waiver_mode: 'faab', faab_starting_budget: 100 } as Record<string, unknown> | null,
@@ -58,7 +59,6 @@ vi.mock('@/lib/persistent-cache', () => ({ readPersistentCache: () => null, writ
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => true }))
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 function newsItem(id: string, playerId: string | null): DynastyNewsItem {
     return {
@@ -68,7 +68,7 @@ function newsItem(id: string, playerId: string | null): DynastyNewsItem {
     }
 }
 
-let renderer: ReactTestRenderer | undefined
+let renderer: RenderResult | undefined
 beforeEach(() => {
     mocks.league = { id: 'league', scoring_settings: { points: 1 }, waiver_mode: 'faab', faab_starting_budget: 100 }
     mocks.rosterIds = []
@@ -81,27 +81,27 @@ describe('dynasty all-news team relevance', () => {
     it('marks only rostered players while keeping every item in order', async () => {
         mocks.rosterIds = ['mine']
         mocks.news = [newsItem('a', 'other'), newsItem('b', 'mine'), newsItem('c', null), newsItem('d', 'other')]
-        await act(async () => { renderer = create(React.createElement(DynastyHub, { section: 'news' })) })
-        const rows = renderer!.root.findAll(node => typeof node.type === 'string' && String(labelOf(node) ?? '').startsWith('Story'))
+        await act(async () => { renderer = render(React.createElement(DynastyHub, { section: 'news' })) })
+        const rows = elements(renderer!.baseElement).filter(node => String(labelOf(node) ?? '').startsWith('Story'))
         expect(rows.map(row => labelOf(row))).toEqual(['Story a', 'Story b. Your team.', 'Story c', 'Story d'])
         expect(rows.filter(row => findAllByLabel(row, 'Your team').length > 0)).toHaveLength(1)
-        expect(rows.map(row => textHosts(row).map(node => node.props.children).find(children => typeof children === 'string' && children.startsWith('Story')))).toEqual(['Story a', 'Story b', 'Story c', 'Story d'])
+        expect(rows.map(row => textHosts(row).map(node => node.textContent).find(children => typeof children === 'string' && children.startsWith('Story')))).toEqual(['Story a', 'Story b', 'Story c', 'Story d'])
     })
 
     it('leaves every item unmarked when there is no league', async () => {
         mocks.league = null
         mocks.news = [newsItem('a', 'mine'), newsItem('b', null)]
-        await act(async () => { renderer = create(React.createElement(DynastyHub, { section: 'news' })) })
-        const rows = renderer!.root.findAll(node => typeof node.type === 'string' && String(labelOf(node) ?? '').startsWith('Story'))
+        await act(async () => { renderer = render(React.createElement(DynastyHub, { section: 'news' })) })
+        const rows = elements(renderer!.baseElement).filter(node => String(labelOf(node) ?? '').startsWith('Story'))
         expect(rows.map(row => labelOf(row))).toEqual(['Story a', 'Story b'])
-        expect(findAllByLabel(renderer!.root, 'Your team')).toHaveLength(0)
+        expect(findAllByLabel(renderer!.baseElement, 'Your team')).toHaveLength(0)
     })
 
     it('leaves every item unmarked when the roster lookup returns nothing', async () => {
         mocks.news = [newsItem('a', 'mine'), newsItem('b', 'other')]
-        await act(async () => { renderer = create(React.createElement(DynastyHub, { section: 'news' })) })
-        const rows = renderer!.root.findAll(node => typeof node.type === 'string' && String(labelOf(node) ?? '').startsWith('Story'))
+        await act(async () => { renderer = render(React.createElement(DynastyHub, { section: 'news' })) })
+        const rows = elements(renderer!.baseElement).filter(node => String(labelOf(node) ?? '').startsWith('Story'))
         expect(rows.map(row => labelOf(row))).toEqual(['Story a', 'Story b'])
-        expect(findAllByLabel(renderer!.root, 'Your team')).toHaveLength(0)
+        expect(findAllByLabel(renderer!.baseElement, 'Your team')).toHaveLength(0)
     })
 })

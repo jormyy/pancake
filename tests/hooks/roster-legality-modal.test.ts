@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
+import { findAllMocks } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useRosterLegality } from '@/hooks/use-roster-legality'
 import { IRResolutionModal } from '@/components/IRResolutionModal'
@@ -10,12 +12,11 @@ const state = vi.hoisted(() => ({ roster: vi.fn(), drop: vi.fn(), move: vi.fn(),
 vi.mock('@/lib/roster', () => ({ getRoster: state.roster, dropPlayer: state.drop, toggleIR: state.move }))
 vi.mock('@/lib/roster-add-flow', () => ({ resolveRosterAddIRConflict: state.activate, swapHealthyIrWithInjured: state.swap }))
 vi.mock('@/lib/alert', () => ({ showAlert: state.alert }))
-vi.mock('@/components/player/PlayerRowContent', () => ({ PlayerRowContent: 'PlayerRowContent' }))
-vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))
-vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ children, visible, ...props }: React.PropsWithChildren<{ visible: boolean }>) => visible ? React.createElement('Sheet', props, children) : null }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+vi.mock('@/components/player/PlayerRowContent', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PlayerRowContent: mockHost('PlayerRowContent') }) })
+vi.mock('@/components/ui/Button', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button') }) })
+vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: ({ children, visible, ...props }: React.PropsWithChildren<{ visible: boolean }>) => visible ? React.createElement(mockHost('Sheet'), props, children) : null }) })
 
-let screen: ReactTestRenderer
+let screen: RenderResult
 let latest: ReturnType<typeof useRosterLegality>
 
 const healthy = rosterPlayer({ id: 'healthy', is_on_ir: true })
@@ -28,19 +29,19 @@ const Probe = ({ limits }: { limits: RosterLimits | null }) => {
     return React.createElement(IRResolutionModal, latest.modalProps)
 }
 
-const labels = () => screen.root.findAllByType('Button' as React.ElementType).map(node => node.props['aria-label'])
+const labels = () => findAllMocks(screen.baseElement, 'Button').map(node => node.props['aria-label'])
 
 beforeEach(async () => {
     vi.resetAllMocks()
     state.roster.mockResolvedValue([healthy])
-    await act(async () => { screen = create(React.createElement(Probe, { limits: { rosterSize: 20, irSlots: 2, taxiSlots: 2 } })) })
+    await act(async () => { screen = render(React.createElement(Probe, { limits: { rosterSize: 20, irSlots: 2, taxiSlots: 2 } })) })
 })
 afterEach(async () => { await act(async () => screen?.unmount()) })
 
 it('keeps the capacity-independent Drop and hides capacity actions when limits disappear', async () => {
     await act(async () => { await latest.check() })
     expect(labels()).toEqual(expect.arrayContaining(['Activate Healthy', 'Drop Healthy']))
-    await act(async () => screen.update(React.createElement(Probe, { limits: null })))
+    await act(async () => screen.rerender(React.createElement(Probe, { limits: null })))
     expect(labels()).toContain('Drop Healthy')
     expect(labels()).not.toContain('Activate Healthy')
     expect(labels().some(label => label.startsWith('Swap '))).toBe(false)
@@ -49,9 +50,9 @@ it('keeps the capacity-independent Drop and hides capacity actions when limits d
 
 it('drops once and closes the sheet when limits are unknown', async () => {
     await act(async () => { await latest.check() })
-    await act(async () => screen.update(React.createElement(Probe, { limits: null })))
+    await act(async () => screen.rerender(React.createElement(Probe, { limits: null })))
     state.roster.mockResolvedValue([])
-    await act(async () => screen.root.findAllByProps({ 'aria-label': 'Drop Healthy' })[0].props.onClick())
+    await act(async () => fireEvent.click([...screen.baseElement.querySelectorAll<HTMLElement>('[aria-label="Drop Healthy"]')][0]))
     expect(state.drop).toHaveBeenCalledExactlyOnceWith('healthy')
     expect(latest.modalProps.visible).toBe(false)
     expect(state.changed).toHaveBeenCalledOnce()
@@ -60,18 +61,18 @@ it('drops once and closes the sheet when limits are unknown', async () => {
 it('does not list an eligible reserve row when limits are unknown', async () => {
     state.roster.mockResolvedValue([healthy, eligible])
     await act(async () => { await latest.check() })
-    await act(async () => screen.update(React.createElement(Probe, { limits: null })))
+    await act(async () => screen.rerender(React.createElement(Probe, { limits: null })))
     expect(labels()).toContain('Drop Healthy')
     expect(labels()).not.toContain('Drop Eligible')
 })
 
 it('alerts and closes when Activate is pressed after limits load from an unknown-limit sheet', async () => {
-    await act(async () => screen.update(React.createElement(Probe, { limits: null })))
+    await act(async () => screen.rerender(React.createElement(Probe, { limits: null })))
     await act(async () => { await latest.check() })
     expect(labels()).toContain('Drop Healthy')
-    await act(async () => screen.update(React.createElement(Probe, { limits: { rosterSize: 20, irSlots: 2, taxiSlots: 2 } })))
+    await act(async () => screen.rerender(React.createElement(Probe, { limits: { rosterSize: 20, irSlots: 2, taxiSlots: 2 } })))
     expect(labels()).toContain('Activate Healthy')
-    await act(async () => screen.root.findAllByProps({ 'aria-label': 'Activate Healthy' })[0].props.onClick())
+    await act(async () => fireEvent.click([...screen.baseElement.querySelectorAll<HTMLElement>('[aria-label="Activate Healthy"]')][0]))
     expect(state.activate).not.toHaveBeenCalled()
     expect(state.alert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
     expect(latest.modalProps.visible).toBe(false)

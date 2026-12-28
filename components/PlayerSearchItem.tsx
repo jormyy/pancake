@@ -13,7 +13,7 @@ import { colors, componentTokens, spacing, table } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import styles from './PlayerSearchItem.module.css'
 
-import { MotionPressable, MotionView } from '@/components/Motion'
+import { PressButton, MotionView } from '@/components/Motion'
 import { blockedActionProps } from '@/lib/a11y'
 import {
     formatProjectionGame,
@@ -116,7 +116,7 @@ function PlayerSearchItemImpl({
             </button>
             {onToggleSave ? (
                 <div className={styles.actionCol}>
-                    <MotionPressable
+                    <PressButton
                         className={styles.actionTarget}
                         onClick={() => onToggleSave(item)}
                         disabled={saveDisabled}
@@ -130,12 +130,12 @@ function PlayerSearchItemImpl({
                                 color={saved ? colors.primaryDark : colors.textSecondary}
                             />
                         </div>
-                    </MotionPressable>
+                    </PressButton>
                 </div>
             ) : null}
             <div className={styles.actionCol}>
                 {canAdd ? (
-                    <MotionPressable
+                    <PressButton
                         className={styles.actionTarget}
                         onClick={() => onAdd(item)}
                         disabled={isAdding || addDisabled}
@@ -147,7 +147,7 @@ function PlayerSearchItemImpl({
                                 {claimPending ? 'View' : isWaiver ? 'Claim' : 'Add'}
                             </span>
                         </div>
-                    </MotionPressable>
+                    </PressButton>
                 ) : null}
             </div>
         </>

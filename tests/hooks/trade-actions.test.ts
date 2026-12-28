@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useTradeActions } from '@/hooks/use-trade-actions'
 import type { Trade } from '@/lib/trades'
@@ -33,7 +34,6 @@ vi.mock('@/lib/alert', () => ({
     showAlert: mocks.showAlert,
 }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 beforeEach(() => {
     vi.clearAllMocks()
@@ -49,8 +49,8 @@ it('keeps an accepted trade successful when the following refresh fails', async 
         latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction })
         return null
     }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     await act(async () => { await latest.accept(trade('committed')) })
     expect(mocks.acceptTrade).toHaveBeenCalledOnce()
     expect(onAction).toHaveBeenCalledOnce()
@@ -107,8 +107,8 @@ describe('useTradeActions', () => {
             latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction, onRosterError })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         await act(async () => { await latest.accept(trade('trade-a')) })
         expect(onRosterError).toHaveBeenCalledExactlyOnceWith(failure)
         expect(mocks.showAlert).toHaveBeenCalledTimes(handled ? 0 : 1)
@@ -126,14 +126,14 @@ describe('useTradeActions', () => {
             latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', enabled, onAction })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { enabled: true })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { enabled: true })) })
         act(() => { latest.reject('pending') })
-        await act(async () => { renderer.update(React.createElement(Probe, { enabled: false })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { enabled: false })) })
         await act(async () => { await confirm(); await latest.accept(trade('pending')) })
         expect(mocks.rejectTrade).not.toHaveBeenCalled()
         expect(mocks.acceptTrade).not.toHaveBeenCalled()
-        await act(async () => { renderer.update(React.createElement(Probe, { enabled: true })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { enabled: true })) })
         expect(mocks.acceptTrade).not.toHaveBeenCalled()
         expect(onAction).not.toHaveBeenCalled()
         mocks.confirmAction.mockImplementation((_title, _message, onConfirm) => onConfirm())
@@ -151,8 +151,8 @@ describe('useTradeActions', () => {
             latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         await act(async () => { await latest.accept(trade('trade-a')) })
 
         expect(mocks.acceptTrade).toHaveBeenCalledWith('trade-a', 'member-a', { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [] })
@@ -170,11 +170,11 @@ describe('useTradeActions', () => {
             latest = useTradeActions({ memberId, leagueId, onAction })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { memberId: 'member-a', leagueId: 'league-a' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { memberId: 'member-a', leagueId: 'league-a' })) })
         let pending!: Promise<void>
         await act(async () => { pending = latest.accept(trade('trade-a')); await Promise.resolve() })
-        await act(async () => { renderer.update(React.createElement(Probe, { memberId: 'member-b', leagueId: 'league-b' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { memberId: 'member-b', leagueId: 'league-b' })) })
         await act(async () => { acceptance.resolve(); await pending })
 
         expect(onAction).not.toHaveBeenCalled()
@@ -191,8 +191,8 @@ describe('useTradeActions', () => {
             latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         let pending!: Promise<void>
         await act(async () => { pending = latest.accept(trade('trade-a')); await Promise.resolve() })
         await act(async () => { renderer.unmount() })
@@ -210,8 +210,8 @@ describe('useTradeActions', () => {
             latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         let pending!: Promise<void>
         await act(async () => {
             pending = latest.accept(trade('trade-a'))
@@ -234,13 +234,13 @@ describe('useTradeActions', () => {
             latest = useTradeActions({ memberId, leagueId, onAction: vi.fn() })
             return null
         }
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(Probe, { memberId: 'member-a', leagueId: 'league-a' }))
+            renderer = render(React.createElement(Probe, { memberId: 'member-a', leagueId: 'league-a' }))
         })
         await act(async () => { latest.reject('trade-a') })
         await act(async () => {
-            renderer.update(React.createElement(Probe, { memberId: 'member-b', leagueId: 'league-b' }))
+            renderer.rerender(React.createElement(Probe, { memberId: 'member-b', leagueId: 'league-b' }))
         })
         await act(async () => { await confirm() })
 
@@ -257,8 +257,8 @@ describe('useTradeActions', () => {
             latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction: vi.fn() })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         await act(async () => { latest.reject('trade-a') })
         await act(async () => { renderer.unmount() })
         await act(async () => { await confirm() })
@@ -279,8 +279,8 @@ it('updates only the saved trade from the roster-plan response', async () => {
         latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction, onRosterPlanSaved })
         return null
     }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     await act(async () => { void latest.setRosterPlan(trade('trade-a'), sent); await Promise.resolve() })
     expect(mocks.setTradeRosterPlan).toHaveBeenCalledWith('trade-a', 'member-a', sent)
     expect(onRosterPlanSaved).toHaveBeenCalledExactlyOnceWith('trade-a', saved)
@@ -298,12 +298,12 @@ it('ignores a saved roster plan after the member changes', async () => {
         latest = useTradeActions({ memberId, leagueId: 'league-a', onAction: vi.fn(), onRosterPlanSaved })
         return null
     }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe, { memberId: 'member-a' })) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe, { memberId: 'member-a' })) })
     let pending!: Promise<void>
     const plan = { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] }
     await act(async () => { pending = latest.setRosterPlan(trade('trade-a'), plan) })
-    await act(async () => { renderer.update(React.createElement(Probe, { memberId: 'member-b' })) })
+    await act(async () => { renderer.rerender(React.createElement(Probe, { memberId: 'member-b' })) })
     await act(async () => { saving.resolve(plan); await pending })
     expect(onRosterPlanSaved).not.toHaveBeenCalled()
     await act(async () => { renderer.unmount() })
@@ -318,8 +318,8 @@ it.each([
     let latest!: ReturnType<typeof useTradeActions>
     const onAction = vi.fn()
     const Probe = () => { latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', tradeVetoMode, tradeVetoWindowHours, onAction }); return null }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     const offer = trade('offer')
     offer.routedItems.push({ kind: 'pick', pickId: 'pick', round: 1, seasonYear: storedDraftYear(2027), originalTeamName: 'A', fromMemberId: 'member-a', toMemberId: 'other' },
         { kind: 'faab', amount: 5, fromMemberId: 'member-a', toMemberId: 'other' })
@@ -346,13 +346,13 @@ it.each(['owner', 'offline', 'unmount'])('cancels an open acceptance after %s ch
     const Probe = ({ member = 'member-a', enabled = true }: { member?: string; enabled?: boolean }) => {
         latest = useTradeActions({ memberId: member, leagueId: 'league-a', enabled, onAction: vi.fn() }); return null
     }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     await act(async () => { await latest.accept(trade('offer')) })
     expect(mocks.acceptTrade).not.toHaveBeenCalled()
     await act(async () => {
         if (change === 'unmount') renderer.unmount()
-        else renderer.update(React.createElement(Probe, { member: change === 'owner' ? 'member-b' : 'member-a', enabled: change !== 'offline' }))
+        else renderer.rerender(React.createElement(Probe, { member: change === 'owner' ? 'member-b' : 'member-a', enabled: change !== 'offline' }))
     })
     await act(async () => { await confirm() })
     expect(mocks.acceptTrade).not.toHaveBeenCalled()
@@ -364,8 +364,8 @@ it('does not promise immediate completion while another participant has not acce
     mocks.confirmAction.mockImplementation(() => {})
     let latest!: ReturnType<typeof useTradeActions>
     const Probe = () => { latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', tradeVetoMode: 'disabled', onAction: vi.fn() }); return null }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     const offer = trade('multi')
     offer.isMultiTeam = true
     offer.participants = [{ memberId: 'third', teamName: 'Third', sortOrder: 2, isInitiator: false, acceptedAt: null }]
@@ -380,8 +380,8 @@ it('opens roster resolution before confirming acceptance when the local gate fin
     const beforeAccept = vi.fn().mockResolvedValue(false)
     let latest!: ReturnType<typeof useTradeActions>
     const Probe = () => { latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', beforeAccept, onAction: vi.fn() }); return null }
-    let screen!: ReactTestRenderer
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    let screen!: RenderResult
+    await act(async () => { screen = render(React.createElement(Probe)) })
     await act(async () => latest.accept(trade('illegal')))
     expect(beforeAccept).toHaveBeenCalledOnce()
     expect(mocks.confirmAction).not.toHaveBeenCalled()
@@ -395,8 +395,8 @@ it('keeps acceptance timing conditional when a player game has started', async (
     mocks.confirmAction.mockImplementation(() => {})
     let latest!: ReturnType<typeof useTradeActions>
     const Probe = () => { latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', tradeVetoMode: 'disabled', onAction: vi.fn() }); return null }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     await act(async () => latest.accept(trade('game')))
     expect(mocks.confirmAction.mock.calls[0][1]).toContain('Completes after review.')
     expect(mocks.confirmAction.mock.calls[0][1]).not.toContain('immediately')
@@ -411,8 +411,8 @@ it('accepts when another participant has an invalid preview but the accepting te
     ])
     let latest!: ReturnType<typeof useTradeActions>
     const Probe = () => { latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction: vi.fn() }); return null }
-    let screen!: ReactTestRenderer
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    let screen!: RenderResult
+    await act(async () => { screen = render(React.createElement(Probe)) })
     await act(async () => latest.accept(trade('overflow')))
     expect(mocks.showAlert).not.toHaveBeenCalledWith('Complete the roster plan', expect.anything())
     expect(mocks.confirmAction).toHaveBeenCalled()
@@ -427,8 +427,8 @@ it('blocks acceptance when the accepting team has an invalid resulting roster', 
     ])
     let latest!: ReturnType<typeof useTradeActions>
     const Probe = () => { latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction: vi.fn() }); return null }
-    let screen!: ReactTestRenderer
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    let screen!: RenderResult
+    await act(async () => { screen = render(React.createElement(Probe)) })
     await act(async () => latest.accept(trade('overflow')))
     expect(mocks.confirmAction).not.toHaveBeenCalled()
     expect(mocks.acceptTrade).not.toHaveBeenCalled()
@@ -443,8 +443,8 @@ it('confirms named drops and submits the exact reviewed plan', async () => {
     mocks.confirmAction.mockImplementation((_title, _message, action) => { confirm = action })
     let latest!: ReturnType<typeof useTradeActions>
     const Probe = () => { latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction: vi.fn() }); return null }
-    let screen!: ReactTestRenderer
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    let screen!: RenderResult
+    await act(async () => { screen = render(React.createElement(Probe)) })
     await act(async () => latest.accept(trade('planned')))
     expect(mocks.confirmAction.mock.calls[0][1]).toContain('Drops: Drop Player')
     expect(mocks.acceptTrade).not.toHaveBeenCalled()

@@ -1,22 +1,23 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { findMock } from '@/tests/helpers/mock-host'
 import { describe, expect, it, vi } from 'vitest'
 import { ScreenErrorFallback } from '@/components/ScreenErrorFallback'
 
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
+vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 describe('screen error fallback', () => {
     it('renders the shared empty state whose Try again action invokes the route retry', async () => {
         vi.stubGlobal('__DEV__', false)
         const retry = vi.fn(async () => undefined)
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         try {
             await act(async () => {
-                renderer = create(React.createElement(ScreenErrorFallback, { error: new Error('boom'), retry }))
+                renderer = render(React.createElement(ScreenErrorFallback, { error: new Error('boom'), retry }))
             })
-            const state = renderer.root.findByType('EmptyState' as React.ElementType)
+            const state = findMock(renderer.baseElement, 'EmptyState')
 
             expect(state.props).toMatchObject({ message: 'Something went wrong', actionLabel: 'Try again' })
             expect(state.props.description).not.toContain('boom')

@@ -1,30 +1,31 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { findAllByLabel, findByLabel } from '@/tests/helpers/dom-tree'
+import { findMock } from '@/tests/helpers/mock-host'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PlayerAvatar } from '@/components/player/PlayerAvatar'
 import { playerDetailRoute, readPlayerHeader } from '@/components/player/navigation'
 import { playerRow } from '@/tests/helpers/fixtures'
 import { playerHeadshotUrl } from '@/lib/format'
-import { findAllByLabel, findByLabel } from '../../helpers/host-tree'
 
-vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: vi.fn((id: string) => `/players/headshot/${id}`) }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer | undefined
+let screen: RenderResult | undefined
 afterEach(async () => { await act(async () => screen?.unmount()); vi.clearAllMocks() })
 
 it.each([undefined, null, 'IOS223', '12', '12345678901', '../123'])('keeps initials without requesting an unusable NBA image: %s', async nbaId => {
-    await act(async () => { screen = create(React.createElement(PlayerAvatar, { name: 'Player A', nbaId })) })
+    await act(async () => { screen = render(React.createElement(PlayerAvatar, { name: 'Player A', nbaId })) })
     expect(playerHeadshotUrl).not.toHaveBeenCalled()
-    expect(screen!.root.findByType('Avatar' as React.ElementType).props.uri).toBeNull()
+    expect(findMock(screen!.baseElement, 'Avatar').props.uri).toBeNull()
 })
 
 it('keeps the same avatar mounted when its headshot becomes available', async () => {
     const props = { name: 'Player A', size: 40 }
-    await act(async () => { screen = create(React.createElement(PlayerAvatar, props)) })
-    const initial = screen!.root.findByType('Avatar' as React.ElementType)
-    await act(async () => screen!.update(React.createElement(PlayerAvatar, { ...props, nbaId: '1629029' })))
-    const updated = screen!.root.findByType('Avatar' as React.ElementType)
+    await act(async () => { screen = render(React.createElement(PlayerAvatar, props)) })
+    const initial = findMock(screen!.baseElement, 'Avatar')
+    await act(async () => screen!.rerender(React.createElement(PlayerAvatar, { ...props, nbaId: '1629029' })))
+    const updated = findMock(screen!.baseElement, 'Avatar')
     expect(updated).toBe(initial)
     expect(updated.props.uri).toBe('/players/headshot/1629029')
     expect(updated.props.size).toBe(props.size)
@@ -33,11 +34,11 @@ it('keeps the same avatar mounted when its headshot becomes available', async ()
 it('adds a birthday badge only on the Los Angeles birthday while keeping the picture', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-07T18:00:00Z'))
-    await act(async () => { screen = create(React.createElement(PlayerAvatar, { name: 'Player A', nbaId: '1629029', birthdate: '1999-12-07', size: 44 })) })
-    expect(screen!.root.findByType('Avatar' as React.ElementType).props.uri).toBe('/players/headshot/1629029')
-    expect(findByLabel(screen!.root, "Player A's birthday today")).toBeTruthy()
-    await act(async () => screen!.update(React.createElement(PlayerAvatar, { name: 'Player A', nbaId: '1629029', birthdate: '1999-12-08', size: 44 })))
-    expect(findAllByLabel(screen!.root, "Player A's birthday today")).toHaveLength(0)
+    await act(async () => { screen = render(React.createElement(PlayerAvatar, { name: 'Player A', nbaId: '1629029', birthdate: '1999-12-07', size: 44 })) })
+    expect(findMock(screen!.baseElement, 'Avatar').props.uri).toBe('/players/headshot/1629029')
+    expect(findByLabel(screen!.baseElement, "Player A's birthday today")).toBeTruthy()
+    await act(async () => screen!.rerender(React.createElement(PlayerAvatar, { name: 'Player A', nbaId: '1629029', birthdate: '1999-12-08', size: 44 })))
+    expect(findAllByLabel(screen!.baseElement, "Player A's birthday today")).toHaveLength(0)
     vi.useRealTimers()
 })
 

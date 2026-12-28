@@ -1,9 +1,9 @@
+// @vitest-environment happy-dom
 import { boundary, held } from '../helpers/screen-view-boundary'
 import { playerHarness, playerPayload } from '../helpers/player-view-fixture'
-import { act } from 'react-test-renderer'
+import { act } from '@testing-library/react'
 import { beforeEach, expect, it } from 'vitest'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const h = playerHarness()
 beforeEach(() => { boundary.read.mockImplementation(async scope => playerPayload(String(scope.params.playerId))) })
 it('restores the same owner snapshot after a generation change while rejecting old reads', async () => {

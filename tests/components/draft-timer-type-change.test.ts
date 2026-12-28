@@ -1,20 +1,25 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { DraftTimerControl } from '@/components/league/DraftChips'
-import { TextField } from '@/components/ui/TextField'
+import { instanceOf } from '@/tests/helpers/component-spy'
+vi.mock('@/components/ui/TextField', async importOriginal => {
+    const original = await importOriginal<typeof import('@/components/ui/TextField')>()
+    const { spyComponent } = await import('@/tests/helpers/component-spy')
+    return { ...original, TextField: spyComponent('TextField', original.TextField) }
+})
 
 vi.mock('@/lib/draft', () => ({ NOMINATION_ORDER_MODES: [], NOMINATION_ORDER_MODE_LABELS: {}, ROOKIE_TIMER_EXPIRY_BEHAVIORS: [], ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS: {} }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 it.each([false, true])('uses the right custom timer unit after switching from rookie=%s', async rookie => {
     const onSelect = vi.fn()
     const props = { selectedValue: 60, onSelect, groupLabel: 'Timer', rookie }
-    let screen!: ReactTestRenderer
+    let screen!: RenderResult
     try {
-        await act(async () => { screen = create(React.createElement(DraftTimerControl, props)) })
-        await act(async () => screen.update(React.createElement(DraftTimerControl, { ...props, rookie: !rookie })))
-        const input = screen.root.findByType(TextField)
+        await act(async () => { screen = render(React.createElement(DraftTimerControl, props)) })
+        await act(async () => screen.rerender(React.createElement(DraftTimerControl, { ...props, rookie: !rookie })))
+        const input = instanceOf('TextField')
         expect(input.props.placeholder).toBe(rookie ? 'sec' : 'min')
         await act(async () => input.props.onChange('90'))
         expect(onSelect).toHaveBeenLastCalledWith(rookie ? 90 : 5400)
@@ -26,12 +31,12 @@ it('keeps minutes while typing a custom duration after an auction-to-rookie swit
         const [value, setValue] = React.useState(60)
         return React.createElement(DraftTimerControl, { selectedValue: value, onSelect: setValue, groupLabel: 'Timer', rookie })
     }
-    let screen!: ReactTestRenderer
+    let screen!: RenderResult
     try {
-        await act(async () => { screen = create(React.createElement(Probe, { rookie: false })) })
-        await act(async () => screen.update(React.createElement(Probe, { rookie: true })))
-        await act(async () => screen.root.findByType(TextField).props.onChange('120'))
-        expect(screen.root.findByType(TextField).props.placeholder).toBe('min')
-        expect(screen.root.findByType(TextField).props.value).toBe('120')
+        await act(async () => { screen = render(React.createElement(Probe, { rookie: false })) })
+        await act(async () => screen.rerender(React.createElement(Probe, { rookie: true })))
+        await act(async () => instanceOf('TextField').props.onChange('120'))
+        expect(instanceOf('TextField').props.placeholder).toBe('min')
+        expect(instanceOf('TextField').props.value).toBe('120')
     } finally { await act(async () => screen.unmount()) }
 })

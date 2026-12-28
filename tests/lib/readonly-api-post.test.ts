@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LeagueInfo } from '@/types/app'
 
@@ -78,7 +78,6 @@ vi.mock('@/lib/alert', () => ({
     confirmAction: mocks.confirmAction,
 }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 function setOnline(online: boolean): void {
     Object.defineProperty(window.navigator, 'onLine', {
@@ -273,14 +272,17 @@ describe('read-only POST callers use apiReadPost', () => {
         }
 
         const tradesScope = scopes.find(s => s.screen === 'trades')!
-        let tradesRenderer!: ReactTestRenderer
+        let tradesRenderer!: RenderResult
         const TradesProbe = () => {
             rt.useScreenView(tradesScope)
             return null
         }
         await act(async () => {
-            tradesRenderer = create(React.createElement(TradesProbe))
+            tradesRenderer = render(React.createElement(TradesProbe))
         })
+        // The mounted Trades screen revalidates its cached view once in the background, after two frames and 100ms.
+        // Let that check finish before measuring, so a slow run cannot count it against the previews.
+        await vi.waitFor(() => expect(requests.some(url => url.includes('/version'))).toBe(true))
         await act(async () => {
             await flushAsync()
         })
@@ -313,9 +315,9 @@ describe('read-only POST callers use apiReadPost', () => {
                 return null
             }
 
-            let analysisRenderer!: ReactTestRenderer
+            let analysisRenderer!: RenderResult
             await act(async () => {
-                analysisRenderer = create(React.createElement(AnalysisProbe, { tradeId: TRADE_ID }))
+                analysisRenderer = render(React.createElement(AnalysisProbe, { tradeId: TRADE_ID }))
             })
             await act(async () => {
                 await flushAsync()
@@ -323,7 +325,7 @@ describe('read-only POST callers use apiReadPost', () => {
             expect(latestAnalysis!.analysis).not.toBeNull()
 
             await act(async () => {
-                analysisRenderer.update(React.createElement(AnalysisProbe, {}))
+                analysisRenderer.rerender(React.createElement(AnalysisProbe, {}))
             })
             await act(async () => {
                 await flushAsync()
@@ -399,9 +401,9 @@ describe('read-only POST callers use apiReadPost', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(SettingsProbe))
+            renderer = render(React.createElement(SettingsProbe))
         })
         await act(async () => {
             await flushAsync()
@@ -495,9 +497,9 @@ describe('read-only POST callers use apiReadPost', () => {
             })
             return null
         }
-        let analysisRenderer!: ReactTestRenderer
+        let analysisRenderer!: RenderResult
         await act(async () => {
-            analysisRenderer = create(React.createElement(AnalysisProbe, { tradeId: TRADE_ID }))
+            analysisRenderer = render(React.createElement(AnalysisProbe, { tradeId: TRADE_ID }))
         })
         await act(async () => {
             await flushAsync()
@@ -506,7 +508,7 @@ describe('read-only POST callers use apiReadPost', () => {
         expect(latestAnalysis!.analysis).not.toBeNull()
 
         await act(async () => {
-            analysisRenderer.update(React.createElement(AnalysisProbe, {}))
+            analysisRenderer.rerender(React.createElement(AnalysisProbe, {}))
         })
         await act(async () => {
             await flushAsync()
@@ -526,9 +528,9 @@ describe('read-only POST callers use apiReadPost', () => {
             })
             return null
         }
-        let settingsRenderer!: ReactTestRenderer
+        let settingsRenderer!: RenderResult
         await act(async () => {
-            settingsRenderer = create(React.createElement(SettingsProbe))
+            settingsRenderer = render(React.createElement(SettingsProbe))
         })
         await act(async () => {
             await flushAsync()

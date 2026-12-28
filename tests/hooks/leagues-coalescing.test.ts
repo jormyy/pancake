@@ -1,6 +1,8 @@
+// @vitest-environment happy-dom
 import { clearSessionCaches } from '@/lib/session-cache-registry'
 import React, { useEffect } from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LeagueProvider, useLeagueContext } from '@/contexts/league-context'
 import { useMatchupData } from '@/hooks/use-matchup-data'
@@ -41,7 +43,6 @@ vi.mock('@/lib/realtime', () => ({
     unsubscribeFromTableChanges: async () => {}, reportRealtimeCleanup: vi.fn(),
     debounceRealtimeRefresh: () => ({ trigger: vi.fn(), cancel: vi.fn() }), disposeTableChangeSubscription: async () => {},
 }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const rowsFor = (owner: string): LeagueMembership[] => [1, 2].map((index) => ({
     id: `${owner}-${index}`, team_name: `team-${owner}-${index}`, role: 'manager',
@@ -56,7 +57,7 @@ const selectionKey = (owner: string) => `pancake:selected-league:v1:${owner}`
 type Snapshot = { at: number; current: string | null; name: string | null; role: string | null; rows: LeagueMembership[] }
 let snapshots: Snapshot[]
 let latest: ReturnType<typeof useLeagueContext>
-let renderer: ReactTestRenderer | null
+let renderer: RenderResult | null
 let browser: EventTarget
 let page: EventTarget
 let start: number
@@ -87,7 +88,7 @@ const advance = async (ms: number) => {
     }
 }
 const mount = async () => {
-    await act(async () => { renderer = create(tree()) })
+    await act(async () => { renderer = renderDetached(tree()) })
     await advance(100)
     boundary.fetch.mockClear()
     boundary.matchup.mockClear()
@@ -209,7 +210,7 @@ it('defers hidden updates and merges online, focus and visible catch-up signals'
     await mount()
     boundary.visibility = 'hidden'
     boundary.online = false
-    await act(async () => { renderer!.update(tree()); page.dispatchEvent(new Event('visibilitychange')) })
+    await act(async () => { renderer!.rerender(tree()); page.dispatchEvent(new Event('visibilitychange')) })
     for (let index = 0; index < 20; index++) {
         changeTeam(index)
         await ownEvent()
@@ -223,7 +224,7 @@ it('defers hidden updates and merges online, focus and visible catch-up signals'
     boundary.online = true
     boundary.visibility = 'visible'
     await act(async () => {
-        renderer!.update(tree())
+        renderer!.rerender(tree())
         browser.dispatchEvent(new Event('online'))
         browser.dispatchEvent(new Event('focus'))
         page.dispatchEvent(new Event('visibilitychange'))
@@ -285,7 +286,7 @@ it('fences account switch, sign-out and retained callbacks while reads are pendi
     boundary.cache.clear()
     boundary.nextDelay = 500
     const switchedAt = Date.now()
-    await act(async () => { renderer!.update(tree()) })
+    await act(async () => { renderer!.rerender(tree()) })
     const firstOtherOwner = snapshots.at(-1)!
     await advance(50)
     await act(async () => { oldCallback(); oldCallback() })
@@ -299,7 +300,7 @@ it('fences account switch, sign-out and retained callbacks while reads are pendi
     await advance(50)
     boundary.owner = null
     boundary.cache.clear()
-    await act(async () => { renderer!.update(tree()); newCallback() })
+    await act(async () => { renderer!.rerender(tree()); newCallback() })
     await advance(600)
     report('account-switch/sign-out-pending', { ownerVisibleLatencyMs: newOwnerAt == null ? null : newOwnerAt - switchedAt })
     expect(newOwner).toBe('b-1')
@@ -338,7 +339,7 @@ it('cancels a queued timer and fences pending results on unmount', async () => {
 })
 
 it('restores after React replays effect setup and cleanup', async () => {
-    await act(async () => { renderer = create(React.createElement(React.StrictMode, null, tree())) })
+    await act(async () => { renderer = renderDetached(React.createElement(React.StrictMode, null, tree())) })
     await advance(500)
     expect(latest.current?.id).toBe('a-2')
     changeTeam(1)

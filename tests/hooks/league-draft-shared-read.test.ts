@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useLeagueDraftController } from '@/hooks/use-league-draft-controller'
 import { useDraftRoomLauncher } from '@/hooks/use-draft-room-launcher'
@@ -24,11 +26,10 @@ vi.mock('@/lib/navigation', async () => {
 })
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: boundary.member, leagues: { id: 'league' } } }) }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 type Response = { data: unknown; error: Error | null }
 let reads: { table: string; resolve: (response: Response) => void }[]
-let renderer: ReactTestRenderer | undefined
+let renderer: RenderResult | undefined
 let controller!: ReturnType<typeof useLeagueDraftController>
 let launcher!: ReturnType<typeof useDraftRoomLauncher>
 let visible: boolean
@@ -44,7 +45,7 @@ const view = (withController = true, authorized = true) => React.createElement(R
     withController && React.createElement(Controller, { key: 'controller', authorized }),
     React.createElement(Launcher, { key: 'launcher' }),
 )
-const mount = async (authorized = true) => { await act(async () => { renderer = create(view(true, authorized)) }) }
+const mount = async (authorized = true) => { await act(async () => { renderer = renderDetached(view(true, authorized)) }) }
 const resolveRead = async (index: number, data: unknown, error: Error | null = null) => {
     await act(async () => { reads[index].resolve({ data, error }) })
 }
@@ -138,9 +139,9 @@ it('stops the completed-rookie fallback after suspension during the season phase
 it('releases a former membership and does not revive it when that membership returns', async () => {
     await mount()
     await act(async () => { void launcher.openDraftRoom() })
-    await act(async () => { boundary.member = 'other'; renderer!.update(view()) })
+    await act(async () => { boundary.member = 'other'; renderer!.rerender(view()) })
     await act(async () => { void launcher.openDraftRoom() })
-    await act(async () => { boundary.member = 'member'; renderer!.update(view()) })
+    await act(async () => { boundary.member = 'member'; renderer!.rerender(view()) })
     await act(async () => { void launcher.openDraftRoom() })
     expect(tables()).toEqual(['drafts', 'drafts', 'drafts'])
     await resolveRead(0, null)
@@ -156,7 +157,7 @@ it('releases a former membership and does not revive it when that membership ret
 it('keeps the launcher fallback alive after only the controller unmounts', async () => {
     await mount()
     await act(async () => { void launcher.openDraftRoom() })
-    await act(async () => { renderer!.update(view(false)) })
+    await act(async () => { renderer!.rerender(view(false)) })
     await resolveRead(0, null)
     expect(tables()).toEqual(['drafts', 'league_seasons'])
     await resolveRead(1, { id: 'season' })
@@ -171,8 +172,8 @@ it('does not show a suspended join failure after the route returns', async () =>
     await resolveRead(0, row('displayed'))
     let join!: Promise<void>
     await act(async () => { join = controller.handleJoinDraftRoom() })
-    await act(async () => { boundary.focused = false; renderer!.update(view()) })
-    await act(async () => { boundary.focused = true; renderer!.update(view()) })
+    await act(async () => { boundary.focused = false; renderer!.rerender(view()) })
+    await act(async () => { boundary.focused = true; renderer!.rerender(view()) })
     await resolveRead(1, null, new Error('former join failed'))
     await act(async () => { await join })
     expect(boundary.alert).not.toHaveBeenCalled()

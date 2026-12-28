@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useQuickAdd } from '@/hooks/use-quick-add'
 import type { MemberTransactionState } from '@/lib/league'
@@ -25,7 +26,6 @@ vi.mock('@/lib/roster-add-flow', () => ({
     resolveRosterAddIRConflict: mocks.resolveIR,
 }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const player = playerRow()
 const ownRosterPlayer = rosterPlayer()
@@ -40,7 +40,7 @@ const usedUp = (overrides: Partial<MemberTransactionState> = {}) =>
     })
 
 type Latest = ReturnType<typeof useQuickAdd>
-let renderer: ReactTestRenderer | null = null
+let renderer: RenderResult | null = null
 
 async function mount(transactionState: MemberTransactionState | null, options: Partial<Parameters<typeof useQuickAdd>[0]> = {}) {
     const onChanged = vi.fn()
@@ -49,7 +49,7 @@ async function mount(transactionState: MemberTransactionState | null, options: P
         latest = useQuickAdd({ memberId: 'member-a', leagueId: 'league-a', onChanged, transactionState, onClaimInstead: mocks.claim, limits: { rosterSize: 20, irSlots: 2, taxiSlots: 0 }, ...options })
         return null
     }
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     return { get latest() { return latest }, onChanged }
 }
 

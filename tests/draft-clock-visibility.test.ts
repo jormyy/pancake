@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from './helpers/detached-render'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAuctionDraftRoomController } from '@/hooks/useAuctionDraftRoomController'
 import { useRookieDraftRoomController } from '@/hooks/useRookieDraftRoomController'
@@ -28,9 +30,8 @@ vi.mock('@/lib/rookieDraft', () => ({
 vi.mock('@/lib/roster', () => ({ dropPlayer: vi.fn(), getRoster: vi.fn(async () => []) }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 vi.mock('@/lib/realtime', () => ({ reportRealtimeCleanup: vi.fn() }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-let screen: ReactTestRenderer
+let screen: RenderResult
 let auction: ReturnType<typeof useAuctionDraftRoomController>
 let rookie: ReturnType<typeof useRookieDraftRoomController>
 let renders = 0
@@ -83,7 +84,7 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => screen?.unmount()); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 it('keeps countdown values and renders unchanged while the app is hidden, then catches up', async () => {
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = renderDetached(React.createElement(Probe)) })
     expect(auction.timeLeft).toBe(60)
     expect(rookie.secondsLeft).toBe(60)
     await transition('background')
@@ -99,7 +100,7 @@ it('keeps countdown values and renders unchanged while the app is hidden, then c
 
 it('uses one-second display ticks for both draft clocks', async () => {
     const intervals = vi.spyOn(globalThis, 'setInterval')
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = renderDetached(React.createElement(Probe)) })
     expect(intervals.mock.calls.filter(([, delay]) => Number(delay) < 1_000)).toHaveLength(0)
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
     expect(auction.timeLeft).toBe(59)

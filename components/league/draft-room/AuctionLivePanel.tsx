@@ -2,7 +2,7 @@ import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { TaxiAcquisitionChoice } from '@/components/TaxiAcquisitionChoice'
 
-import { MotionPressable } from '@/components/Motion'
+import { PressButton } from '@/components/Motion'
 import { TextField } from '@/components/ui/TextField'
 import { cx } from '@/lib/cx'
 import { draftEventTime } from '@/lib/draft-display'
@@ -80,37 +80,37 @@ export function AuctionLivePanel({
                     {leading && nomination.currentBidToTaxi ? <span className={styles.meta}>Winning destination: Taxi squad</span> : null}
                     {!leading && (budget?.remaining ?? 0) >= 1 && !paused ? <div className={styles.bidInputRow}>
                         <div className={styles.bidStepGroup}>
-                            <MotionPressable className={styles.bidStep}
+                            <PressButton className={styles.bidStep}
                                 onClick={() => controller.setBidText((value) => String(Math.max(minimumBid, (parseInt(value, 10) || minimumBid) - 1)))}
                                 disabled={!bidReady} aria-label="Decrease bid">
                                 <span className={styles.bidStepText}>−</span>
-                            </MotionPressable>
+                            </PressButton>
                             <TextField className={cx(styles.bidAmountInput, compact && styles.bidAmountInputCompact)}
                                 value={controller.bidText} onChange={(value) => controller.setBidText(value.replace(/[^0-9]/g, ''))}
                                 readOnly={!bidReady} inputMode="numeric" selectTextOnFocus aria-label="Bid amount" />
-                            <MotionPressable className={styles.bidStep}
+                            <PressButton className={styles.bidStep}
                                 onClick={() => controller.setBidText((value) => String(Math.min(
                                     remainingBudget, (parseInt(value, 10) || minimumBid - 1) + 1,
                                 )))} disabled={!bidReady} aria-label="Increase bid">
                                 <span className={styles.bidStepText}>+</span>
-                            </MotionPressable>
+                            </PressButton>
                         </div>
-                        <MotionPressable className={cx(styles.bidButton, compact && styles.bidButtonCompact,
+                        <PressButton className={cx(styles.bidButton, compact && styles.bidButtonCompact,
                             (controller.bidding || !bidValid) && styles.bidButtonDisabled)}
                             onClick={controller.handleBid}
                             aria-label={`Bid $${(bidValid ? bidValue : minimumBid).toLocaleString()}`}
                             aria-description="Bidding requires a live draft connection."
                             disabled={!bidReady || !bidValid || leading || controller.timeLeft === 0}>
                             <span className={styles.bidButtonText}>Bid ${(bidValid ? bidValue : minimumBid).toLocaleString()}</span>
-                        </MotionPressable>
+                        </PressButton>
                     </div> : null}
                 </div>
             </div>
             {nomination.nominatingMemberId === memberId && !paused && nomination.currentBidderId == null ?
-                <MotionPressable className={styles.withdrawButton} onClick={controller.handleWithdraw}
+                <PressButton className={styles.withdrawButton} onClick={controller.handleWithdraw}
                     disabled={controller.withdrawing || !controller.actionsReady} aria-label="Withdraw nomination">
                     <span className={styles.withdrawButtonText}>Withdraw nomination</span>
-                </MotionPressable> : null}
+                </PressButton> : null}
         </div>
         <div className={styles.historyPanel}>
             <div className={styles.historyHeader}>

@@ -34,7 +34,29 @@ for (const file of changed) {
 }
 console.log(`Base ${values.base}: ${changed.length} changed source files materialized`)
 
-const loadAllFonts = async () => { await Promise.all([...document.fonts].map(face => face.load().catch(() => {}))); await document.fonts.ready }
+/**
+ * Loads the font every text element renders with and waits until the text stops changing and every font is ready and
+ * painted. Portal content and dialogs opened from a timer mount after the page reports ready, and a face starts
+ * loading only once text uses it.
+ */
+const settleFonts = async () => {
+    const texts = () => [...document.querySelectorAll('body *')]
+        .filter(node => [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && child.textContent.trim()))
+    const fontOf = node => { const style = getComputedStyle(node); return `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}` }
+    const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve()))
+    let previous = ''
+    for (let attempt = 0; attempt < 50; attempt++) {
+        const nodes = texts()
+        const fonts = [...new Set(nodes.map(fontOf))]
+        await Promise.all(fonts.map(font => document.fonts.load(font).catch(() => [])))
+        await document.fonts.ready
+        await frame(); await frame()
+        const signature = `${nodes.length}|${fonts.join(';')}`
+        if (signature === previous && fonts.every(font => document.fonts.check(font))) return
+        previous = signature
+        await new Promise(resolve => setTimeout(resolve, 200))
+    }
+}
 
 const server = await createServer({ configFile: path.join(root, 'tools/parity/vite.config.mjs'), logLevel: 'error' })
 await server.listen()
@@ -52,8 +74,7 @@ try {
     await page.evaluate(() => document.fonts.ready)
     // Remote images (team logos) finish loading before any screenshot.
     await page.waitForLoadState('networkidle')
-    await page.evaluate(loadAllFonts)
-    await page.waitForTimeout(300)
+    await page.evaluate(settleFonts)
     await mkdir(out, { recursive: true })
     const cases = await page.$$eval('[data-side="before"]', nodes => nodes.map(node => ({ name: node.getAttribute('data-case'), portal: node.getAttribute('data-portal') })))
     const suiteUrl = page.url()
@@ -67,17 +88,14 @@ try {
                 sidePage.on('pageerror', error => errors.push(`${name} ${side}: ${error.message}`))
                 await sidePage.goto(`${suiteUrl}&case=${encodeURIComponent(name)}&side=${side}`)
                 await sidePage.waitForSelector('[data-parity-ready]', { state: 'attached', timeout: 60000 })
-                await sidePage.evaluate(() => document.fonts.ready)
                 await sidePage.waitForLoadState('networkidle')
-                // A web font starts loading only once text uses it, and the first page may register faces late, so load
-                // every declared face, let the network settle, and load again before the screenshot.
-                await sidePage.evaluate(loadAllFonts)
-                await sidePage.waitForLoadState('networkidle')
-                await sidePage.evaluate(loadAllFonts)
-                await sidePage.waitForTimeout(150)
+                await sidePage.evaluate(settleFonts)
                 shots[side] = PNG.sync.read(await sidePage.screenshot({ path: file, animations: 'disabled' }))
                 await sidePage.close()
             } else {
+                // Both sides share this page and only one element can hold focus, so an autofocused field would show its
+                // focus ring on one side only.
+                await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() })
                 const element = page.locator(`[data-case="${name}"][data-side="${side}"]`)
                 shots[side] = PNG.sync.read(await element.screenshot({ path: file, animations: 'disabled' }))
             }

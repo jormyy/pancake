@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TradeActionButtons, tradeCardModel } from '@/components/trades/TradeCard'
 import { RosterHoldWarning } from '@/components/roster/RosterHoldWarning'
@@ -8,7 +9,7 @@ import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
 import { useTradeActions } from '@/hooks/use-trade-actions'
 import { RequestError } from '@/lib/shared/errors'
 import { trade } from './helpers/fixtures'
-import { labelOf, press, pressables } from './helpers/host-tree'
+import { labelOf, press, pressables } from './helpers/dom-tree'
 
 const mocks = vi.hoisted(() => ({ apiPost: vi.fn(), apiReadPost: vi.fn(), confirm: vi.fn(), alert: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn(), back: vi.fn(), replace: vi.fn(), canGoBack: () => false }) }))
@@ -17,14 +18,14 @@ vi.mock('@/lib/supabase', () => ({ supabase: { from: vi.fn() } }))
 vi.mock('@/lib/shared/api', () => ({ apiPost: mocks.apiPost, apiReadPost: mocks.apiReadPost }))
 vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirm, showAlert: mocks.alert, showSuccess: vi.fn() }))
 vi.mock('@/components/Motion', () => ({
-    MotionPressable: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('button', props, children),
+    PressButton: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('button', props, children),
     MotionView: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('div', props, children),
 }))
-vi.mock('@/components/Avatar', () => ({ Avatar: (props: Record<string, unknown>) => React.createElement('Avatar', props) }))
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: (props: Record<string, unknown>) => React.createElement(mockHost('Avatar'), props) }) })
 vi.mock('@/components/trades/MultiTeamTradeOverview', () => ({ MultiTeamTradeOverview: () => null }))
 vi.mock('@/components/trades/SavedTradeEstimate', () => ({ SavedTradeEstimate: () => null }))
 
-const labelsOf = (renderer: ReactTestRenderer) => pressables(renderer.root).map(labelOf)
+const labelsOf = (renderer: RenderResult) => pressables(renderer.baseElement).map(labelOf)
 const flush = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) }) }
 
 const offerFor = (acceptedMember: string, waitingMember: string) => trade({
@@ -68,7 +69,7 @@ function ClaimProbe({ memberId }: { memberId: string }) {
         undoingTradeId: hold.undoingTradeId, notice: hold.undoNotice })
 }
 
-let renderer: ReactTestRenderer | undefined
+let renderer: RenderResult | undefined
 beforeEach(() => {
     vi.clearAllMocks()
     mocks.confirm.mockImplementation((_title, _message, onConfirm) => onConfirm())
@@ -81,13 +82,13 @@ describe('old backend without the roster-hold endpoints', () => {
         mocks.apiReadPost.mockRejectedValue(new RequestError('Not found', { code: 'not_found' }))
         const offer = offerFor('old-a', 'old-b')
 
-        await act(async () => { renderer = create(React.createElement(TradeProbe, { offer, memberId: 'old-a' })) })
+        await act(async () => { renderer = render(React.createElement(TradeProbe, { offer, memberId: 'old-a' })) })
         await flush()
         expect(labelsOf(renderer!)).not.toContain('Undo your acceptance of the trade with 3-team trade')
         await act(async () => { renderer!.unmount() })
         renderer = undefined
 
-        await act(async () => { renderer = create(React.createElement(TradeProbe, { offer, memberId: 'old-b' })) })
+        await act(async () => { renderer = render(React.createElement(TradeProbe, { offer, memberId: 'old-b' })) })
         await flush()
         expect(labelsOf(renderer!)).toContain('Accept trade with 3-team trade')
         expect(labelsOf(renderer!)).toContain('Reject trade with 3-team trade')
@@ -95,9 +96,9 @@ describe('old backend without the roster-hold endpoints', () => {
         await act(async () => { renderer!.unmount() })
         renderer = undefined
 
-        await act(async () => { renderer = create(React.createElement(ClaimProbe, { memberId: 'old-a' })) })
+        await act(async () => { renderer = render(React.createElement(ClaimProbe, { memberId: 'old-a' })) })
         await flush()
-        expect(JSON.stringify(renderer!.toJSON())).not.toContain(conflict.message)
+        expect(renderer!.baseElement.textContent).not.toContain(conflict.message)
         expect(labelsOf(renderer!)).not.toContain('Undo acceptance of the trade with Team B')
         expect(mocks.apiPost).not.toHaveBeenCalled()
     })
@@ -111,20 +112,19 @@ describe('ready backend with the roster-hold endpoints', () => {
         })
         const offer = offerFor('ready-a', 'ready-b')
 
-        await act(async () => { renderer = create(React.createElement(TradeProbe, { offer, memberId: 'ready-a' })) })
+        await act(async () => { renderer = render(React.createElement(TradeProbe, { offer, memberId: 'ready-a' })) })
         await flush()
         expect(labelsOf(renderer!)).toContain('Undo your acceptance of the trade with 3-team trade')
         await act(async () => {
-            pressables(renderer!.root)
-                .find(node => labelOf(node) === 'Undo your acceptance of the trade with 3-team trade')!
-                .props.onClick()
+            fireEvent.click(pressables(renderer!.baseElement)
+                .find(node => labelOf(node) === 'Undo your acceptance of the trade with 3-team trade')!)
         })
         await flush()
         expect(mocks.apiPost).toHaveBeenCalledWith('/trades/trade-1/retract-acceptance', { memberId: 'ready-a', version: 1 })
         await act(async () => { renderer!.unmount() })
         renderer = undefined
 
-        await act(async () => { renderer = create(React.createElement(TradeProbe, { offer, memberId: 'ready-b' })) })
+        await act(async () => { renderer = render(React.createElement(TradeProbe, { offer, memberId: 'ready-b' })) })
         await flush()
         expect(labelsOf(renderer!)).toContain('Accept trade with 3-team trade')
         expect(labelsOf(renderer!)).toContain('Reject trade with 3-team trade')
@@ -132,12 +132,12 @@ describe('ready backend with the roster-hold endpoints', () => {
         await act(async () => { renderer!.unmount() })
         renderer = undefined
 
-        await act(async () => { renderer = create(React.createElement(ClaimProbe, { memberId: 'ready-a' })) })
+        await act(async () => { renderer = render(React.createElement(ClaimProbe, { memberId: 'ready-a' })) })
         await flush()
-        expect(JSON.stringify(renderer!.toJSON())).toContain(conflict.message)
+        expect(renderer!.baseElement.textContent).toContain(conflict.message)
         expect(labelsOf(renderer!)).toContain('Undo acceptance of the trade with Team B')
         await act(async () => {
-            press(pressables(renderer!.root)
+            press(pressables(renderer!.baseElement)
                 .find(node => labelOf(node) === 'Undo acceptance of the trade with Team B')!)
         })
         await flush()

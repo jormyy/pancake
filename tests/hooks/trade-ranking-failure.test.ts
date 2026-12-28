@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { useMultiTeamTradeComposer } from '@/hooks/use-multi-team-trade-composer'
 vi.mock('@/components/league/draft-room/useDraftActivity', () => { const gate = { epoch: 0, canRead: () => true, capture: () => 0, isCurrent: () => true }; return { useDraftActivity: () => gate } })
@@ -45,7 +46,6 @@ vi.mock('@/lib/roster-stats', () => ({
 }))
 vi.mock('@/lib/alert', () => ({ getErrorMessage: (error: unknown) => String(error) }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 beforeEach(() => {
     vi.clearAllMocks()
@@ -67,8 +67,8 @@ it('keeps canonical roster assets available if ranking enrichment fails', async 
         React.useEffect(() => setParticipants(['me', 'other']), [setParticipants])
         return null
     }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     await act(async () => renderer.unmount())
     silence.mockRestore()
     expect(latest.rosterError).toBe(null)

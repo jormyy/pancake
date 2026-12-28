@@ -1,6 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
 import { setSessionOwner } from '@/lib/session-cache-registry'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAuctionDraftRoomController } from '@/hooks/useAuctionDraftRoomController'
 import type { DraftState } from '@/lib/draft'
@@ -21,8 +22,7 @@ vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 vi.mock('@/lib/realtime', () => ({ reportRealtimeCleanup: vi.fn() }))
 setSessionOwner('draft-test-user')
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let renderer: ReactTestRenderer | undefined
+let renderer: RenderResult | undefined
 beforeEach(() => { vi.useFakeTimers(); mocks.state.mockReset().mockResolvedValue(draftState()) })
 afterEach(() => { act(() => renderer?.unmount()); renderer = undefined; vi.useRealTimers() })
 function draftState(): DraftState {
@@ -63,7 +63,7 @@ function Probe() {
 
 
 it('coalesces a burst and refreshes at the first event deadline', async () => {
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     mocks.state.mockClear()
     for (let index = 0; index < 10; index++) mocks.change!()
     expect(mocks.state).not.toHaveBeenCalled()
@@ -72,7 +72,7 @@ it('coalesces a burst and refreshes at the first event deadline', async () => {
 })
 
 it('cancels an admitted burst on teardown', async () => {
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     mocks.state.mockClear()
     mocks.change!()
     act(() => renderer!.unmount())

@@ -1,6 +1,8 @@
+// @vitest-environment happy-dom
 import '../setup-expo'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthApiError } from '@supabase/supabase-js'
 import { authSession, fixtureProject } from '../helpers/auth-session'
@@ -73,7 +75,7 @@ const pending = <T,>() => {
     return { promise, resolve }
 }
 let snapshots: { route: string; loading: boolean; user: string | null; league: string | null; status: string }[]
-let renderer: ReactTestRenderer | undefined
+let renderer: RenderResult | undefined
 
 function RouteProbe() {
     const { user, loading, restorationStatus } = useAuth()
@@ -91,9 +93,9 @@ function seedCache(key: string, value: unknown, age = 0) {
     window.localStorage.setItem(key, JSON.stringify({ version: 1, savedAt: Date.now() - age, value }))
 }
 async function mount() {
-    await act(async () => { renderer = create(React.createElement(RootLayout)) })
+    await act(async () => { renderer = renderDetached(React.createElement(RootLayout)) })
 }
-function notice() { return JSON.stringify(renderer?.toJSON()).includes('Your session expired') }
+function notice() { return Boolean(renderer?.baseElement.textContent?.includes('Your session expired')) }
 
 beforeEach(() => {
     vi.clearAllMocks()
@@ -309,7 +311,7 @@ describe('installed PWA restoration', () => {
             return null
         }
         const { AuthProvider } = await import('@/hooks/use-auth')
-        await act(async () => { renderer = create(React.createElement(AuthProvider, null, React.createElement(IdentityProbe))) })
+        await act(async () => { renderer = renderDetached(React.createElement(AuthProvider, null, React.createElement(IdentityProbe))) })
         for (const event of ['focus', 'pageshow', 'online']) {
             await act(async () => { window.dispatchEvent(new Event(event)) })
         }

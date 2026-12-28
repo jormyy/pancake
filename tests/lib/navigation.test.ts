@@ -1,12 +1,12 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { findDismissDelta, resolveHref, RouteBoundary, useLocalSearchParams, useRouter, type Router } from '@/lib/navigation'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-let screen: ReactTestRenderer | undefined
+let screen: RenderResult | undefined
 afterEach(async () => { await act(async () => screen?.unmount()); screen = undefined })
 
 describe('resolveHref', () => {
@@ -50,7 +50,7 @@ describe('router hooks', () => {
             return null
         }
         const router = createMemoryRouter([{ path: '*', element: React.createElement(Probe) }, { path: '/player/:id', element: React.createElement(Probe) }], { initialEntries: [path] })
-        await act(async () => { screen = create(React.createElement(RouterProvider, { router })) })
+        await act(async () => { screen = render(React.createElement(RouterProvider, { router })) })
         return { captured, router }
     }
 
@@ -75,21 +75,21 @@ describe('RouteBoundary', () => {
         let fail = true
         const Screen = () => {
             if (fail) throw new Error('boom')
-            return React.createElement('Screen')
+            return React.createElement('span', null, 'Screen')
         }
         let retry!: () => Promise<void>
         const fallback = ({ error, retry: next }: { error: Error; retry: () => Promise<void> }) => {
             retry = next
-            return React.createElement('Fallback', { message: error.message })
+            return React.createElement('span', { role: 'alert' }, error.message)
         }
         const router = createMemoryRouter([{ path: '/', element: React.createElement(RouteBoundary, { fallback }, React.createElement(Screen)) }])
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
         try {
-            await act(async () => { screen = create(React.createElement(RouterProvider, { router })) })
-            expect(screen!.root.findByType('Fallback' as React.ElementType).props.message).toBe('boom')
+            await act(async () => { screen = render(React.createElement(RouterProvider, { router })) })
+            expect(screen!.baseElement.querySelector('[role="alert"]')!.textContent).toBe('boom')
             fail = false
             await act(async () => retry())
-            expect(screen!.root.findAllByType('Screen' as React.ElementType)).toHaveLength(1)
+            expect(screen!.baseElement.textContent).toContain('Screen')
         } finally { consoleError.mockRestore() }
     })
 })

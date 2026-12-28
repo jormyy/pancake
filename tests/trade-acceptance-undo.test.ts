@@ -1,6 +1,7 @@
+// @vitest-environment happy-dom
 import './helpers/native-component-mocks'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TradeActionButtons, tradeCardModel } from '@/components/trades/TradeCard'
 import { canUndoAcceptance } from '@/lib/trade-perspective'
@@ -18,10 +19,10 @@ vi.mock('@/lib/trades', () => ({
     withdrawTrade: mocks.withdrawTrade,
 }))
 vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirmAction, showAlert: mocks.showAlert }))
-vi.mock('@/lib/trade-perspective', async (importOriginal) => ({
+vi.mock('@/lib/trade-perspective', async (importOriginal) => { return ({
     ...await importOriginal<typeof import('@/lib/trade-perspective')>(),
     tradeDisplayPerspective: () => ({ receives: [], gives: [], receiveLabel: 'You receive', giveLabel: 'You give' }),
-}))
+}) })
 
 const mocks = vi.hoisted(() => ({
     acceptTrade: vi.fn(),
@@ -52,8 +53,7 @@ const multi = (accepted: (string | null)[]) => trade({
         acceptedAt,
     })),
 })
-const type = (value: string) => value as React.ElementType
-const labels = (renderer: ReactTestRenderer) => renderer.root.findAllByType(type('button')).map(node => node.props['aria-label'])
+const labels = (renderer: RenderResult) => [...renderer.baseElement.querySelectorAll<HTMLElement>('button')].map(node => node.getAttribute('aria-label'))
 
 describe('canUndoAcceptance', () => {
     it('allows an accepted team to undo while another team is still deciding', () => {
@@ -90,17 +90,17 @@ describe('TradeActionButtons', () => {
         const onUndoAcceptance = vi.fn()
         const offer = multi(['2026-08-27T00:00:00Z', '2026-08-27T01:00:00Z', null])
         const model = tradeCardModel({ trade: offer, myMemberId: 'member-a', tab: 'offers', holdReady: true })
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(TradeActionButtons, {
+            renderer = render(React.createElement(TradeActionButtons, {
                 trade: offer, model, actions: {
                     acting: false, onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(),
                     onWithdraw: vi.fn(), onUndoAcceptance,
                 },
             }))
         })
-        const button = renderer.root.findByProps({ 'aria-label': 'Undo your acceptance of the trade with 3-team trade' })
-        await act(async () => { button.props.onClick() })
+        const button = renderer.baseElement.querySelector<HTMLElement>('[aria-label="Undo your acceptance of the trade with 3-team trade"]')!
+        await act(async () => { fireEvent.click(button) })
         expect(onUndoAcceptance).toHaveBeenCalledOnce()
         await act(async () => { renderer.unmount() })
     })
@@ -108,16 +108,16 @@ describe('TradeActionButtons', () => {
     it('hides Undo acceptance once the trade is unanimous', async () => {
         const offer = multi(['2026-08-27T00:00:00Z', '2026-08-27T01:00:00Z', '2026-08-27T01:00:00Z'])
         const model = tradeCardModel({ trade: offer, myMemberId: 'member-a', tab: 'offers', holdReady: true })
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(TradeActionButtons, {
+            renderer = render(React.createElement(TradeActionButtons, {
                 trade: offer, model, actions: {
                     acting: false, onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(),
                     onWithdraw: vi.fn(), onUndoAcceptance: vi.fn(),
                 },
             }))
         })
-        expect(renderer.root.findAllByProps({ 'aria-label': 'Undo your acceptance of the trade with 3-team trade' })).toHaveLength(0)
+        expect([...renderer.baseElement.querySelectorAll<HTMLElement>('[aria-label="Undo your acceptance of the trade with 3-team trade"]')]).toHaveLength(0)
         await act(async () => { renderer.unmount() })
     })
 
@@ -126,9 +126,9 @@ describe('TradeActionButtons', () => {
         const model = tradeCardModel({ trade: offer, myMemberId: 'member-a', tab: 'offers', holdReady: true })
         expect(model.canRespond).toBe(true)
         expect(model.isProposer).toBe(true)
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(TradeActionButtons, {
+            renderer = render(React.createElement(TradeActionButtons, {
                 trade: offer, model, actions: {
                     acting: false, onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(),
                     onWithdraw: vi.fn(), onUndoAcceptance: vi.fn(),
@@ -147,9 +147,9 @@ describe('TradeActionButtons', () => {
         const model = tradeCardModel({ trade: offer, myMemberId: 'member-1', tab: 'offers', holdReady: true })
         expect(model.canRespond).toBe(true)
         expect(model.isProposer).toBe(false)
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(TradeActionButtons, {
+            renderer = render(React.createElement(TradeActionButtons, {
                 trade: offer, model, actions: {
                     acting: false, onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(),
                     onWithdraw: vi.fn(), onUndoAcceptance: vi.fn(),
@@ -169,8 +169,8 @@ describe('useTradeActions undoAcceptance', () => {
             latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction, onAcceptanceUndone })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         return { latest: () => latest, unmount: async () => { await act(async () => { renderer.unmount() }) } }
     }
 

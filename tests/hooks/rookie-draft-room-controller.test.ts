@@ -1,6 +1,8 @@
+// @vitest-environment happy-dom
 import React from 'react'
 import { setSessionOwner } from '@/lib/session-cache-registry'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRookieDraftRoomController } from '@/hooks/useRookieDraftRoomController'
 import type { RookieDraftState } from '@/lib/rookieDraft'
@@ -45,7 +47,6 @@ vi.mock('@/lib/alert', () => ({ getErrorMessage: (error: unknown) => error insta
 
 setSessionOwner('draft-test-user')
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const draftState = (id: string, status = 'in_progress'): RookieDraftState => ({
     draft: {
@@ -94,10 +95,10 @@ describe('useRookieDraftRoomController', () => {
             snapshots.push({ draftId, room: value.loadError, pool: value.prospectsLoadError })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Harness, { draftId: 'a' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Harness, { draftId: 'a' })) })
         expect(snapshots.at(-1)).toMatchObject({ room: 'Old room failure', pool: 'Old pool failure' })
-        await act(async () => renderer.update(React.createElement(Harness, { draftId: 'b' })))
+        await act(async () => renderer.rerender(React.createElement(Harness, { draftId: 'b' })))
         expect(snapshots.filter((value) => value.draftId === 'b').every((value) => value.room === null && value.pool === null)).toBe(true)
         await act(async () => { nextRoom.resolve(draftState('b')); nextPool.resolve([]) })
         await act(async () => renderer.unmount())
@@ -107,8 +108,8 @@ describe('useRookieDraftRoomController', () => {
         mocks.getState.mockResolvedValue(draftState('draft'))
         mocks.getPlayers.mockRejectedValueOnce(new Error('Prospects read unavailable'))
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(() => {
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(() => {
             latest = useRookieDraftRoomController({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 1 })
             return null
         })) })
@@ -124,8 +125,8 @@ describe('useRookieDraftRoomController', () => {
         mocks.getState.mockRejectedValueOnce(new Error('Draft read unavailable'))
         mocks.getState.mockResolvedValue(draftState('draft'))
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(() => {
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(() => {
             latest = useRookieDraftRoomController({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 1 })
             return null
         })) })
@@ -150,8 +151,8 @@ describe('useRookieDraftRoomController', () => {
         mocks.getRoster.mockResolvedValue([{ id: 'current-veteran', is_on_ir: false, is_on_taxi: false },
             { id: 'current-rookie', is_on_ir: false, is_on_taxi: false }])
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(() => {
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(() => {
             latest = useRookieDraftRoomController({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 1 })
             return null
         })) })
@@ -174,8 +175,8 @@ describe('useRookieDraftRoomController', () => {
         mocks.getRoster.mockResolvedValue([{ id: 'veteran', is_on_ir: false, is_on_taxi: false },
             { id: 'rookie', is_on_ir: false, is_on_taxi: false }])
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(() => {
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(() => {
             latest = useRookieDraftRoomController({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 1 })
             return null
         })) })
@@ -198,8 +199,8 @@ describe('useRookieDraftRoomController', () => {
         mocks.getState.mockImplementation(() => Promise.resolve(draftState('draft', status)))
         mocks.getRoster.mockReturnValue(roster.promise)
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(() => {
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(() => {
             latest = useRookieDraftRoomController({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 1 })
             return null
         })) })
@@ -218,8 +219,8 @@ describe('useRookieDraftRoomController', () => {
         } }))
         mocks.getRoster.mockReturnValue(pending.promise)
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(() => {
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(() => {
             latest = useRookieDraftRoomController({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 1 })
             return null
         })) })
@@ -238,8 +239,8 @@ describe('useRookieDraftRoomController', () => {
         mocks.getState.mockImplementation(() => Promise.resolve(draftState('draft', 'completed')))
         mocks.getRoster.mockResolvedValueOnce(roster).mockResolvedValueOnce(roster).mockRejectedValue(new Error('read failed'))
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(() => {
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(() => {
             latest = useRookieDraftRoomController({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 2 })
             return null
         })) })
@@ -272,8 +273,8 @@ describe('useRookieDraftRoomController', () => {
             throw new Error('Reply lost after commit')
         })
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(() => {
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(() => {
             latest = useRookieDraftRoomController({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 1 })
             return null
         })) })
@@ -297,9 +298,9 @@ describe('useRookieDraftRoomController', () => {
         mocks.getState.mockImplementation(async () => ({ ...board }))
         mocks.getPlayers.mockResolvedValue(players)
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         try {
-            await act(async () => { renderer = create(React.createElement(() => {
+            await act(async () => { renderer = renderDetached(React.createElement(() => {
                 latest = useRookieDraftRoomController({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 1 })
                 return null
             })) })
@@ -334,9 +335,9 @@ describe('useRookieDraftRoomController', () => {
         const board = draftState('draft')
         mocks.getState.mockImplementation(async () => structuredClone(board))
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         try {
-            await act(async () => { renderer = create(React.createElement(() => {
+            await act(async () => { renderer = renderDetached(React.createElement(() => {
                 latest = useRookieDraftRoomController({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 1 })
                 return null
             })) })
@@ -360,8 +361,8 @@ describe('useRookieDraftRoomController', () => {
         mocks.getState.mockImplementation(() => Promise.resolve(draftState('draft', 'completed')))
         mocks.getRoster.mockResolvedValue([{ id: 'other-roster', is_on_ir: false, is_on_taxi: false }])
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(() => {
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(() => {
             latest = useRookieDraftRoomController({ draftId: 'draft', memberId: 'other-member', leagueId: 'other-league', rosterSize: 0 })
             return null
         })) })
@@ -377,9 +378,9 @@ describe('useRookieDraftRoomController', () => {
         mocks.getState.mockResolvedValue(completed)
         mocks.getRoster.mockResolvedValue([{ id: 'real-player', is_on_ir: false, is_on_taxi: false }])
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(() => {
+            renderer = renderDetached(React.createElement(() => {
                 latest = useRookieDraftRoomController({ draftId: 'mock', memberId: 'member', leagueId: 'league', rosterSize: 0 })
                 return null
             }))
@@ -398,9 +399,9 @@ describe('useRookieDraftRoomController', () => {
         mocks.getState.mockImplementation(() => Promise.resolve(draftState('a', 'completed')))
         mocks.getRoster.mockRejectedValueOnce(new Error('roster unavailable')).mockResolvedValue([])
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(() => {
+            renderer = renderDetached(React.createElement(() => {
                 latest = useRookieDraftRoomController({ draftId: 'a', memberId: 'member', leagueId: 'league', rosterSize: 20 })
                 return null
             }))
@@ -421,11 +422,11 @@ describe('useRookieDraftRoomController', () => {
             snapshots.push({ requested: draftId, stateId: latest.state?.draft.id, loading: latest.loading })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { draftId: 'a' })); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe, { draftId: 'a' })); await Promise.resolve() })
         expect(latest.state?.draft.id).toBe('a')
 
-        await act(async () => { renderer.update(React.createElement(Probe, { draftId: 'b' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { draftId: 'b' })) })
 
         expect(snapshots.find((snapshot) => snapshot.requested === 'b')).toEqual({
             requested: 'b', stateId: undefined, loading: true,
@@ -442,11 +443,11 @@ describe('useRookieDraftRoomController', () => {
             latest = useRookieDraftRoomController({ draftId, memberId: 'member', leagueId: 'league', rosterSize: 20 })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { draftId: 'a' })); await Promise.resolve(); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe, { draftId: 'a' })); await Promise.resolve(); await Promise.resolve() })
         expect(mocks.activate).toHaveBeenCalledWith('a')
 
-        await act(async () => { renderer.update(React.createElement(Probe, { draftId: 'b' })); await Promise.resolve(); await Promise.resolve() })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { draftId: 'b' })); await Promise.resolve(); await Promise.resolve() })
 
         expect(mocks.activate).toHaveBeenCalledWith('b')
         expect(mocks.activate).toHaveBeenCalledTimes(2)
@@ -463,8 +464,8 @@ describe('useRookieDraftRoomController', () => {
             latest = useRookieDraftRoomController({ draftId, memberId: 'member', leagueId: 'league', rosterSize: 20 })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { draftId: 'a' })); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe, { draftId: 'a' })); await Promise.resolve() })
         let pending!: Promise<void>
         await act(async () => {
             pending = latest.handlePick({
@@ -472,7 +473,7 @@ describe('useRookieDraftRoomController', () => {
             })
             await Promise.resolve()
         })
-        await act(async () => { renderer.update(React.createElement(Probe, { draftId: 'b' })); await Promise.resolve() })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { draftId: 'b' })); await Promise.resolve() })
         await act(async () => { pick.resolve({ rosterOverflow: true, taxiSlotsAvailable: true }); await pending })
 
         expect(latest.state?.draft.id).toBe('b')
@@ -499,9 +500,9 @@ describe('annual draft overflow completion', () => {
             return { rosterOverflow: true, taxiSlotsAvailable: false }
         })
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(() => {
+            renderer = renderDetached(React.createElement(() => {
                 latest = useRookieDraftRoomController({ draftId: 'annual', memberId: 'member', leagueId: 'league', rosterSize: 1 })
                 return null
             }))
@@ -535,14 +536,14 @@ describe('annual draft late roster lookup', () => {
             latest = useRookieDraftRoomController({ draftId, memberId: 'member', leagueId: 'league', rosterSize: 1 })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { draftId: 'old' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe, { draftId: 'old' })) })
         let pending!: Promise<void>
         await act(async () => {
             pending = latest.handlePick({ id: 'rookie', display_name: 'Rookie', nba_team: null, position: 'PG', nba_id: null, nba_draft_number: 1 })
         })
         expect(mocks.getRoster).toHaveBeenCalled()
-        await act(async () => { renderer.update(React.createElement(Probe, { draftId: 'new' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { draftId: 'new' })) })
         await act(async () => { roster.reject(new Error('Old roster failed')); await pending })
         expect(latest.state?.draft.id).toBe('new')
         expect(latest.rosterOverflow).toBeNull()
@@ -560,9 +561,9 @@ describe('annual draft roster read recovery', () => {
         mocks.makePick.mockResolvedValue({ rosterOverflow: true, taxiSlotsAvailable: false })
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(() => {
+            renderer = renderDetached(React.createElement(() => {
                 latest = useRookieDraftRoomController({ draftId: 'annual', memberId: 'member', leagueId: 'league', rosterSize: 1 })
                 return null
             }))
@@ -582,8 +583,8 @@ it('restarts a completion check discarded while the app is hidden', async () => 
     const first = deferred<any[]>()
     mocks.getState.mockImplementation(() => Promise.resolve(draftState('draft', 'completed')))
     mocks.getRoster.mockReturnValueOnce(first.promise).mockResolvedValue([])
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(() => {
+    let renderer!: RenderResult
+    await act(async () => { renderer = renderDetached(React.createElement(() => {
         useRookieDraftRoomController({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 2 })
         return null
     })) })
@@ -608,13 +609,13 @@ it('paints a saved rookie room and prospect pool throughout remount revalidation
         frames.push(latest.state?.draft.id)
         return null
     }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     await act(async () => renderer.unmount())
     mocks.getState.mockReturnValue(new Promise(() => {}))
     mocks.getPlayers.mockReturnValue(new Promise(() => {}))
     frames.length = 0
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     expect(frames.length).toBeGreaterThan(0)
     expect(frames.every(value => value === 'saved')).toBe(true)
     expect(latest.prospects.map(player => player.id)).toEqual(['prospect'])
@@ -644,9 +645,9 @@ it('lets an ordinary manager trim a completed rookie roster and activate the lea
         latest = useRookieDraftRoomController({ draftId: 'completed', memberId: 'ordinary-manager', leagueId: 'league', rosterSize: 1 })
         return null
     }
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     try {
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         expect(latest.trimOverflow?.excess).toBe(1)
         expect(leagueStatus).toBe('drafting')
         await act(async () => { await latest.handleTrimDrop('drop') })
@@ -665,9 +666,9 @@ it('reloads the room after an overflow drop without repeating server activation'
     mocks.getRoster.mockResolvedValue([{ id: 'drop', is_on_ir: false, is_on_taxi: false }])
     mocks.makePick.mockResolvedValue({ rosterOverflow: true, taxiSlotsAvailable: false })
     let latest!: ReturnType<typeof useRookieDraftRoomController>
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     try {
-        await act(async () => { renderer = create(React.createElement(() => {
+        await act(async () => { renderer = renderDetached(React.createElement(() => {
             latest = useRookieDraftRoomController({ draftId: 'overflow', memberId: 'member', leagueId: 'league', rosterSize: 0 })
             return null
         })) })
@@ -697,18 +698,18 @@ describe('rookie countdown deadlines', () => {
             pickedAt: null, skippedAt: null, skipReason: null, timerExpiresAt: deadline, player: null }
         mocks.getState.mockResolvedValue(board)
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         const Probe = () => {
             latest = useRookieDraftRoomController({ draftId: 'timer-draft', memberId: 'member', leagueId: 'league', rosterSize: 1 })
             return null
         }
         try {
-            await act(async () => { renderer = create(React.createElement(Probe)) })
+            await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
             expect(latest.secondsLeft).toBe(expected)
             await act(async () => { await vi.advanceTimersByTimeAsync(1250) })
             expect(latest.secondsLeft).toBe(expected - 1)
             await act(async () => { renderer.unmount() })
-            await act(async () => { renderer = create(React.createElement(Probe)) })
+            await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
             expect(latest.secondsLeft).toBe(expected - 1)
         } finally { await act(async () => { renderer?.unmount() }); vi.useRealTimers() }
     })
@@ -730,8 +731,8 @@ describe('annual draft trim while roster settings load', () => {
             latest = useRookieDraftRoomController({ draftId: 'annual', memberId: 'member', leagueId: 'league', rosterSize })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { rosterSize: 1 })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe, { rosterSize: 1 })) })
         expect(latest.trimOverflow?.excess).toBe(2)
         return { renderer, Probe, get latest() { return latest } }
     }
@@ -746,14 +747,14 @@ describe('annual draft trim while roster settings load', () => {
         })
         let pending!: Promise<void>
         await act(async () => { pending = view.latest.handleTrimDrop('synthetic-old') })
-        await act(async () => view.renderer.update(React.createElement(view.Probe, { rosterSize: null })))
+        await act(async () => view.renderer.rerender(React.createElement(view.Probe, { rosterSize: null })))
         await act(async () => { dropReply.resolve(undefined); await pending })
         expect(mocks.drop).toHaveBeenCalledExactlyOnceWith('synthetic-old', 'draft-season', 'annual')
         expect(view.latest.trimOverflow).toBeNull()
         expect(view.latest.completionError).toBeNull()
         expect(view.latest.trimAwaitingLimits).toBe(true)
         const reads = mocks.getRoster.mock.calls.length
-        await act(async () => view.renderer.update(React.createElement(view.Probe, { rosterSize: 1 })))
+        await act(async () => view.renderer.rerender(React.createElement(view.Probe, { rosterSize: 1 })))
         expect(mocks.getRoster.mock.calls.length).toBe(reads + 1)
         expect(view.latest.trimAwaitingLimits).toBe(false)
         expect(view.latest.trimOverflow).toMatchObject({ excess: 2, rosterSize: 1 })
@@ -771,11 +772,11 @@ describe('annual draft trim while roster settings load', () => {
         })
         let pending!: Promise<void>
         await act(async () => { pending = view.latest.handleTrimDrop('synthetic-old') })
-        await act(async () => view.renderer.update(React.createElement(view.Probe, { rosterSize: null })))
+        await act(async () => view.renderer.rerender(React.createElement(view.Probe, { rosterSize: null })))
         await act(async () => { dropReply.resolve(undefined); await pending })
         expect(view.latest.trimAwaitingLimits).toBe(true)
         expect(view.latest.trimOverflow).toBeNull()
-        await act(async () => view.renderer.update(React.createElement(view.Probe, { rosterSize: 3 })))
+        await act(async () => view.renderer.rerender(React.createElement(view.Probe, { rosterSize: 3 })))
         expect(view.latest.trimAwaitingLimits).toBe(false)
         expect(view.latest.trimOverflow).toBeNull()
         expect(mocks.drop).toHaveBeenCalledTimes(1)
@@ -806,10 +807,10 @@ describe('annual draft completion when roster settings change during the roster 
             latest = useRookieDraftRoomController({ draftId: 'annual', memberId: 'member', leagueId: 'league', rosterSize })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { rosterSize: before })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe, { rosterSize: before })) })
         expect(mocks.getRoster).toHaveBeenCalledTimes(1)
-        await act(async () => renderer.update(React.createElement(Probe, { rosterSize: after })))
+        await act(async () => renderer.rerender(React.createElement(Probe, { rosterSize: after })))
         await act(async () => { firstRead.resolve([...syntheticRoster]) })
         return { renderer, Probe, get latest() { return latest } }
     }
@@ -818,7 +819,7 @@ describe('annual draft completion when roster settings change during the roster 
         const view = await run(2, null)
         expect(mocks.activate).not.toHaveBeenCalled()
         expect(view.latest.trimOverflow).toBeNull()
-        await act(async () => view.renderer.update(React.createElement(view.Probe, { rosterSize: 2 })))
+        await act(async () => view.renderer.rerender(React.createElement(view.Probe, { rosterSize: 2 })))
         expect(mocks.getRoster).toHaveBeenCalledTimes(2)
         expect(mocks.activate).toHaveBeenCalledExactlyOnceWith('annual')
         await act(async () => view.renderer.unmount())
@@ -861,11 +862,11 @@ describe('annual draft trim prompt after roster settings change', () => {
             latest = useRookieDraftRoomController({ draftId: 'annual', memberId: 'member', leagueId: 'league', rosterSize })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { rosterSize })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe, { rosterSize })) })
         expect(latest.trimOverflow?.excess).toBe(1)
         const prompt = latest
-        const resize = (size: number | null) => act(async () => renderer.update(React.createElement(Probe, { rosterSize: size })))
+        const resize = (size: number | null) => act(async () => renderer.rerender(React.createElement(Probe, { rosterSize: size })))
         return { roster, prompt, resize, renderer, get latest() { return latest } }
     }
 
@@ -943,8 +944,8 @@ describe('annual draft trim prompt after roster settings change', () => {
         mocks.getRoster.mockResolvedValue([{ id: 'synthetic-drop', is_on_ir: false, is_on_taxi: false }])
         mocks.makePick.mockResolvedValue({ rosterOverflow: true, taxiSlotsAvailable: false })
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(() => {
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(() => {
             latest = useRookieDraftRoomController({ draftId: 'overflow', memberId: 'member', leagueId: 'league', rosterSize: null })
             return null
         })) })
@@ -967,8 +968,8 @@ describe('rookie selection', () => {
     const veteran = { id: 'veteran-row', is_on_ir: false, is_on_taxi: false, acquired_via: 'draft', players: { id: 'veteran', display_name: 'Veteran' } }
     async function mount() {
         let latest!: ReturnType<typeof useRookieDraftRoomController>
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(() => {
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(() => {
             latest = useRookieDraftRoomController({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 1 })
             return null
         })) })

@@ -1,6 +1,7 @@
+// @vitest-environment happy-dom
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useDynastyTradeAnalysis } from '@/hooks/use-dynasty-trade-analysis'
 
@@ -14,7 +15,6 @@ vi.mock('@/contexts/panel-activity', () => ({ usePanelActivity: () => true }))
 vi.mock('@/lib/league-changes', () => ({ deferLeagueRefresh: () => ({ trigger: vi.fn(), cancel: vi.fn() }), listenForLeagueChanges: () => () => {} }))
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: vi.fn() } }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const row = {
     player_id: 'player-1', display_name: 'Player One', age: 24, five_year_rank: 8,
@@ -47,7 +47,7 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers() })
 
 it('coalesces rapid player changes into one forecast request after 300 ms', async () => {
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     let latest!: ReturnType<typeof useDynastyTradeAnalysis>
     const Probe = ({ playerId }: { playerId: string }) => {
         latest = useDynastyTradeAnalysis({ ...baseInput, debounceMs: 300,
@@ -55,9 +55,9 @@ it('coalesces rapid player changes into one forecast request after 300 ms', asyn
         } as unknown as Parameters<typeof useDynastyTradeAnalysis>[0])
         return null
     }
-    await act(async () => { renderer = create(React.createElement(Probe, { playerId: 'player-1' })) })
+    await act(async () => { renderer = render(React.createElement(Probe, { playerId: 'player-1' })) })
     await act(async () => { await vi.advanceTimersByTimeAsync(100) })
-    await act(async () => { renderer.update(React.createElement(Probe, { playerId: 'player-2' })) })
+    await act(async () => { renderer.rerender(React.createElement(Probe, { playerId: 'player-2' })) })
     await act(async () => { await vi.advanceTimersByTimeAsync(299) })
     expect(mocks.requestTradeEstimate).not.toHaveBeenCalled()
     expect(latest.analysis).toBeNull()
@@ -68,9 +68,9 @@ it('coalesces rapid player changes into one forecast request after 300 ms', asyn
 })
 
 it('cancels a delayed forecast when the analyzer closes', async () => {
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     const Probe = () => { useDynastyTradeAnalysis({ ...baseInput, debounceMs: 300 } as unknown as Parameters<typeof useDynastyTradeAnalysis>[0]); return null }
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     await act(async () => { renderer.unmount() })
     await act(async () => { await vi.advanceTimersByTimeAsync(300) })
     expect(mocks.requestTradeEstimate).not.toHaveBeenCalled()

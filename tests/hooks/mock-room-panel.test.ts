@@ -1,15 +1,16 @@
+// @vitest-environment happy-dom
 import '@/tests/helpers/native-component-mocks'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
+import { findByLabel, labelOf, press, pressables, textHosts, buttonsNamed } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MockRoomsPanel } from '@/components/league/MockRoomsPanel'
 import type { MockDraftRoom } from '@/lib/mockDraftRooms'
-import { findByLabel, labelOf, press, pressables, textHosts } from '@/tests/helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'div' }))
 vi.mock('@/hooks/use-web-viewport', () => ({ useWebViewport: () => ({ viewportHeight: 900 }) }))
-vi.mock('@/components/ui', () => ({ Button: 'Button', usePageMetrics: () => ({ padX: 16 }) }))
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button'), usePageMetrics: () => ({ padX: 16 }) }) })
 const noop = () => {}
 const room = (id: string, offset: number): MockDraftRoom => ({
     id, leagueId: 'league', draftType: 'auction', status: 'pending', roomStatus: 'scheduled',
@@ -27,13 +28,13 @@ const props = (rooms: MockDraftRoom[]) => ({
     rookieTimerExpiryBehavior: 'auto_pick' as const, onRookieTimerExpiryBehaviorChange: noop,
     onCreateRoom: async () => undefined, onOpenRoom: noop, onJoinRoom: noop, onLeaveRoom: noop, onStartRoom: noop, onDeleteRoom: noop,
 })
-let renderer: ReactTestRenderer | undefined
-const starts = () => pressables(renderer!.root).map(labelOf).filter(label => /^Start /.test(String(label ?? '')))
+let renderer: RenderResult | undefined
+const starts = () => pressables(renderer!.baseElement).map(labelOf).filter(label => /^Start /.test(String(label ?? '')))
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-24T12:00:00Z')) })
 afterEach(async () => { await act(async () => renderer?.unmount()); renderer = undefined; vi.useRealTimers() })
 
 it('shows Start when each scheduled room reaches its time without another fetch', async () => {
-    await act(async () => { renderer = create(React.createElement(MockRoomsPanel, props([room('First', 1000), room('Second', 2000)]))) })
+    await act(async () => { renderer = render(React.createElement(MockRoomsPanel, props([room('First', 1000), room('Second', 2000)]))) })
     expect(starts()).toHaveLength(0)
     expect(vi.getTimerCount()).toBe(1)
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
@@ -45,17 +46,17 @@ it('shows Start when each scheduled room reaches its time without another fetch'
 })
 
 it('shows the creator and joined count without listing every team', async () => {
-    await act(async () => { renderer = create(React.createElement(MockRoomsPanel, props([room('Mock', -1000)]))) })
-    const text = textHosts(renderer!.root)
-        .map(node => node.children.join('')).find(value => value.startsWith('Creator:'))
+    await act(async () => { renderer = render(React.createElement(MockRoomsPanel, props([room('Mock', -1000)]))) })
+    const text = textHosts(renderer!.baseElement)
+        .map(node => node.textContent ?? '').find(value => value.startsWith('Creator:'))
     expect(text).toBe('Creator: Creator Team · 10 joined')
-    const card = renderer!.root.findAllByProps({ role: 'listitem' })[0]
+    const card = [...renderer!.baseElement.querySelectorAll<HTMLElement>('[role="listitem"]')][0]
     expect(labelOf(card)).toContain('10 joined')
     expect(labelOf(card)).not.toContain('Team 0')
 })
 
 it('clears the scheduled start timeout when the panel closes', async () => {
-    await act(async () => { renderer = create(React.createElement(MockRoomsPanel, props([room('Later', 1000)]))) })
+    await act(async () => { renderer = render(React.createElement(MockRoomsPanel, props([room('Later', 1000)]))) })
     expect(vi.getTimerCount()).toBe(1)
     await act(async () => renderer!.unmount())
     renderer = undefined
@@ -68,7 +69,7 @@ it('catches a start time that passes between rendering and scheduling the timeou
         React.useLayoutEffect(() => { vi.setSystemTime(Date.now() + 1000) }, [])
         return React.createElement(MockRoomsPanel, props(rooms))
     }
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(starts()).toEqual(['Start Due'])
     expect(vi.getTimerCount()).toBe(0)
@@ -81,16 +82,16 @@ it('retains failed creation input and releases the completed composer', async ()
     const onCreateRoom = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(true)
     const initial = { ...props([]), onCreateRoom }
     try {
-        await act(async () => { renderer = create(React.createElement(MockRoomsPanel, initial)) })
-        await act(async () => renderer!.root.findByProps({ title: 'New mock room' }).props.onClick())
+        await act(async () => { renderer = render(React.createElement(MockRoomsPanel, initial)) })
+        await act(async () => fireEvent.click(buttonsNamed(renderer!.baseElement, 'New mock room')[0]))
         expect(isPwaUpdateHeld()).toBe(false)
-        await act(async () => renderer!.update(React.createElement(MockRoomsPanel, { ...initial, roomName: '  exact room  ' })))
+        await act(async () => renderer!.rerender(React.createElement(MockRoomsPanel, { ...initial, roomName: '  exact room  ' })))
         expect(isPwaUpdateHeld()).toBe(true)
-        await act(async () => press(findByLabel(renderer!.root, 'Create mock draft room')))
-        expect(renderer!.root.findByProps({ 'aria-label': 'Mock room name' }).props.value).toBe('  exact room  ')
+        await act(async () => await press(findByLabel(renderer!.baseElement, 'Create mock draft room')))
+        expect((renderer!.baseElement.querySelector<HTMLElement>('[aria-label="Mock room name"]')! as HTMLInputElement).value).toBe('  exact room  ')
         expect(isPwaUpdateHeld()).toBe(true)
-        await act(async () => press(findByLabel(renderer!.root, 'Create mock draft room')))
-        expect(renderer!.root.findAllByProps({ 'aria-label': 'Mock room name' })).toHaveLength(0)
+        await act(async () => await press(findByLabel(renderer!.baseElement, 'Create mock draft room')))
+        expect([...renderer!.baseElement.querySelectorAll<HTMLElement>('[aria-label="Mock room name"]')]).toHaveLength(0)
         expect(isPwaUpdateHeld()).toBe(false)
     } finally {
         await act(async () => renderer?.unmount())

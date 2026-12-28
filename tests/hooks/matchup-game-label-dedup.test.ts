@@ -1,6 +1,7 @@
+// @vitest-environment happy-dom
 import { boundary } from '../helpers/screen-view-boundary'
 import React from 'react'
-import { act, create } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { useMatchupData } from '@/hooks/use-matchup-data'
 import type { LiveSnapshot } from '@pancake/core'
@@ -19,7 +20,6 @@ vi.mock('@/hooks/use-public-live-snapshot', () => ({
     }),
 }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 beforeEach(() => { liveSource.snapshot = null; liveSource.active = true })
 
 const player = (playerId: string, nbaTeam: string) => ({ rosterPlayerId: playerId, playerId, displayName: playerId, position: 'PG', eligiblePositions: ['PG'], nbaTeam, injuryStatus: null, nbaId: null })
@@ -38,8 +38,8 @@ it('formats each shared game clock once for every player on both sides', async (
     clock.calls.length = 0
     let latest: ReturnType<typeof useMatchupData> | null = null
     const Probe = () => { latest = useMatchupData({ id: 'member' }, { id: 'account' }, { id: 'league' }); return null }
-    let screen!: ReturnType<typeof create>
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    let screen!: RenderResult
+    await act(async () => { screen = render(React.createElement(Probe)) })
     expect(boundary.read).toHaveBeenCalledTimes(1)
     const perGame = new Map<string, number>()
     for (const call of clock.calls) perGame.set(call.statusText ?? '', (perGame.get(call.statusText ?? '') ?? 0) + 1)
@@ -73,12 +73,12 @@ it('suppresses in-progress clocks while offline and keeps final and tip times', 
     boundary.read.mockResolvedValue(statusPayload())
     let latest: ReturnType<typeof useMatchupData> | null = null
     const Probe = () => { latest = useMatchupData({ id: 'member' }, { id: 'account' }, { id: 'league' }); return null }
-    let screen!: ReturnType<typeof create>
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    let screen!: RenderResult
+    await act(async () => { screen = render(React.createElement(Probe)) })
     expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusLabel).toBe('Q1 8:42')
     await act(async () => screen.unmount())
     boundary.online = false
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = render(React.createElement(Probe)) })
     expect(latest!.liveSnapshot.freshness).toBe('offline')
     expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusLabel).toBeNull()
     expect(latest!.liveSnapshot.teamMatchups.get('NYK')?.statusLabel).toBeNull()
@@ -91,12 +91,12 @@ it('restores the live clock after a stale feed recovers with an unchanged status
     boundary.read.mockResolvedValue(statusPayload())
     let latest: ReturnType<typeof useMatchupData> | null = null
     const Probe = () => { latest = useMatchupData({ id: 'member' }, { id: 'account' }, { id: 'league' }); return null }
-    let screen!: ReturnType<typeof create>
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    let screen!: RenderResult
+    await act(async () => { screen = render(React.createElement(Probe)) })
     await act(async () => screen.unmount())
 
     boundary.online = false
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = render(React.createElement(Probe)) })
     expect(latest!.liveSnapshot.freshness).toBe('offline')
     expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusText).toBe('Q1 8:42')
     expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusLabel).toBeNull()
@@ -122,8 +122,8 @@ it('suppresses in-progress clocks when the live feed is delayed', async () => {
     }))
     let latest: ReturnType<typeof useMatchupData> | null = null
     const Probe = () => { latest = useMatchupData({ id: 'member' }, { id: 'account' }, { id: 'league' }); return null }
-    let screen!: ReturnType<typeof create>
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    let screen!: RenderResult
+    await act(async () => { screen = render(React.createElement(Probe)) })
     expect(latest!.liveSnapshot.freshness).toBe('failed')
     expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusLabel).toBeNull()
     expect(latest!.liveSnapshot.teamMatchups.get('NYK')?.statusLabel).toBeNull()
@@ -153,8 +153,8 @@ async function mountMatchupData(payload: unknown) {
     boundary.read.mockResolvedValue(payload)
     let latest: ReturnType<typeof useMatchupData> | null = null
     const Probe = () => { latest = useMatchupData({ id: 'member' }, { id: 'account' }, { id: 'league' }); return null }
-    let screen!: ReturnType<typeof create>
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    let screen!: RenderResult
+    await act(async () => { screen = render(React.createElement(Probe)) })
     return { get latest() { return latest! }, screen }
 }
 
@@ -232,8 +232,8 @@ async function mountLive(payload: unknown, startOnline = true) {
     let latest: ReturnType<typeof useMatchupData> | null = null
     let leagueId = 'league'
     const Probe = () => { latest = useMatchupData({ id: 'member' }, { id: 'account' }, { id: leagueId }); return null }
-    let screen!: ReturnType<typeof create>
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    let screen!: RenderResult
+    await act(async () => { screen = render(React.createElement(Probe)) })
     const settle = async () => { await act(async () => { await new Promise<void>(resolve => setImmediate(resolve)) }) }
     return {
         get latest() { return latest! },
@@ -241,7 +241,7 @@ async function mountLive(payload: unknown, startOnline = true) {
         async offline() { boundary.online = false; await act(async () => { window.dispatchEvent(new Event('offline')) }) },
         async online(next?: unknown) { if (next) boundary.read.mockResolvedValue(next); boundary.online = true; await act(async () => { window.dispatchEvent(new Event('online')) }); await settle() },
         async refreshWith(next: unknown) { boundary.read.mockResolvedValue(next); await act(async () => { await latest!.refresh() }) },
-        async setLeague(id: string, next: unknown) { leagueId = id; boundary.read.mockResolvedValue(next); await act(async () => { screen.update(React.createElement(Probe)) }); await settle() },
+        async setLeague(id: string, next: unknown) { leagueId = id; boundary.read.mockResolvedValue(next); await act(async () => { screen.rerender(React.createElement(Probe)) }); await settle() },
         async setDate(date: string) { await act(async () => { latest!.setSelectedDate(date) }); await settle() },
     }
 }
@@ -316,8 +316,8 @@ it('clears verified periods when the selected date changes', async () => {
     boundary.read.mockImplementation(async scope => payloadFor(String(scope.params.date)))
     let latest: ReturnType<typeof useMatchupData> | null = null
     const Probe = () => { latest = useMatchupData({ id: 'member' }, { id: 'account' }, { id: 'league' }, true, null, undefined, undefined, '2026-10-27'); return null }
-    let screen!: ReturnType<typeof create>
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    let screen!: RenderResult
+    await act(async () => { screen = render(React.createElement(Probe)) })
     const bos = () => latest!.liveSnapshot.teamMatchups.get('BOS')
     expect(bos()).toMatchObject({ statusLabel: 'Q1 8:42' })
     await act(async () => { latest!.setSelectedDate('2026-10-28') })

@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useLineupActions } from '@/hooks/use-lineup-actions'
 
@@ -8,11 +9,10 @@ vi.mock('@/lib/lineup', async () => ({ planLineupMove: (await import('@/lib/line
 vi.mock('@/lib/roster', () => ({ activateRosterPlayerWithLineup: mocks.activate, toggleIR: vi.fn() }))
 vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirm, showAlert: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('@/lib/shared/dates', () => ({ todayET: () => '2026-10-24' }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const player = (id: string) => ({ rosterPlayerId: id, playerId: `player-${id}`, displayName: id,
     position: 'PG', eligiblePositions: ['PG'], nbaTeam: null, injuryStatus: 'Out', nbaId: null })
-let screen: ReactTestRenderer
+let screen: RenderResult
 let actions: ReturnType<typeof useLineupActions>
 const LIMITS = { roster_size: 1, ir_slots: 2, taxi_slots: 1 }
 const Probe = ({ source = 'taxi', full = false, date = '2026-10-24', league = LIMITS }: { source?: 'ir' | 'taxi'; full?: boolean; date?: string; league?: { roster_size?: number; ir_slots?: number; taxi_slots?: number } | null }) => {
@@ -31,7 +31,7 @@ const chooseActivation = async (source: 'ir' | 'taxi') => {
 }
 
 it('asks before a taxi activation and writes only after confirmation', async () => {
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = render(React.createElement(Probe)) })
     await chooseActivation('taxi')
     expect(mocks.activate).not.toHaveBeenCalled()
     expect(mocks.move).not.toHaveBeenCalled()
@@ -41,7 +41,7 @@ it('asks before a taxi activation and writes only after confirmation', async () 
 })
 
 it.each(['ir', 'taxi'] as const)('asks before dropping for a full %s activation', async source => {
-    await act(async () => { screen = create(React.createElement(Probe, { source, full: true })) })
+    await act(async () => { screen = render(React.createElement(Probe, { source, full: true })) })
     await chooseActivation(source)
     expect(actions.activationOverflowPending).toEqual({ rosterPlayerId: 'Reserve', source, slotType: 'PG', limits: { rosterSize: 1, irSlots: 2, taxiSlots: 1 } })
     await act(async () => { await actions.handleOverflowDrop('Active') })
@@ -56,11 +56,11 @@ it.each(['ir', 'taxi'] as const)('asks before dropping for a full %s activation'
 })
 
 it.each([false, true])('ignores a confirmation after the lineup date changes with overflow %s', async full => {
-    await act(async () => { screen = create(React.createElement(Probe, { full })) })
+    await act(async () => { screen = render(React.createElement(Probe, { full })) })
     await chooseActivation('taxi')
     if (full) await act(async () => { await actions.handleOverflowDrop('Active') })
     expect(mocks.confirm).toHaveBeenCalledOnce()
-    await act(async () => screen.update(React.createElement(Probe, { full, date: '2026-10-25' })))
+    await act(async () => screen.rerender(React.createElement(Probe, { full, date: '2026-10-25' })))
     await act(async () => mocks.confirm.mock.calls[0][2]())
     expect(mocks.activate).not.toHaveBeenCalled()
 })
@@ -70,9 +70,9 @@ const staleLimits = [['changed', { roster_size: 2, ir_slots: 2, taxi_slots: 1 },
 
 it.each(staleLimits)(`${synthetic}drops a confirmed taxi activation when limits are %s before the write`, async (_label, league, title) => {
     const { showAlert } = await import('@/lib/alert')
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = render(React.createElement(Probe)) })
     await chooseActivation('taxi')
-    await act(async () => screen.update(React.createElement(Probe, { league })))
+    await act(async () => screen.rerender(React.createElement(Probe, { league })))
     await act(async () => mocks.confirm.mock.calls[0][2]())
     expect(mocks.activate).not.toHaveBeenCalled()
     expect(showAlert).toHaveBeenCalledWith(title, expect.any(String))
@@ -81,9 +81,9 @@ it.each(staleLimits)(`${synthetic}drops a confirmed taxi activation when limits 
 it.each(staleLimits.flatMap(([label, league, title]) => (['ir', 'taxi'] as const).map(source => [source, label, league, title] as const)))(
     `${synthetic}clears a full %s activation choice when limits are %s`, async (source, _label, league, title) => {
         const { showAlert } = await import('@/lib/alert')
-        await act(async () => { screen = create(React.createElement(Probe, { source, full: true })) })
+        await act(async () => { screen = render(React.createElement(Probe, { source, full: true })) })
         await chooseActivation(source)
-        await act(async () => screen.update(React.createElement(Probe, { source, full: true, league })))
+        await act(async () => screen.rerender(React.createElement(Probe, { source, full: true, league })))
         await act(async () => { await actions.handleOverflowDrop('Active') })
         expect(mocks.confirm).not.toHaveBeenCalled()
         expect(actions.activationOverflowPending).toBeNull()
@@ -93,10 +93,10 @@ it.each(staleLimits.flatMap(([label, league, title]) => (['ir', 'taxi'] as const
 it.each(staleLimits.flatMap(([label, league, title]) => (['ir', 'taxi'] as const).map(source => [source, label, league, title] as const)))(
     `${synthetic}writes nothing when %s limits are %s inside the drop confirmation`, async (source, _label, league, title) => {
         const { showAlert } = await import('@/lib/alert')
-        await act(async () => { screen = create(React.createElement(Probe, { source, full: true })) })
+        await act(async () => { screen = render(React.createElement(Probe, { source, full: true })) })
         await chooseActivation(source)
         await act(async () => { await actions.handleOverflowDrop('Active') })
-        await act(async () => screen.update(React.createElement(Probe, { source, full: true, league })))
+        await act(async () => screen.rerender(React.createElement(Probe, { source, full: true, league })))
         await act(async () => mocks.confirm.mock.calls[0][2]())
         expect(mocks.activate).not.toHaveBeenCalled()
         expect(actions.activationOverflowPending).toBeNull()
@@ -104,10 +104,10 @@ it.each(staleLimits.flatMap(([label, league, title]) => (['ir', 'taxi'] as const
     })
 
 it(`${synthetic}still writes a confirmed full activation once when limits are unchanged`, async () => {
-    await act(async () => { screen = create(React.createElement(Probe, { full: true })) })
+    await act(async () => { screen = render(React.createElement(Probe, { full: true })) })
     await chooseActivation('taxi')
     await act(async () => { await actions.handleOverflowDrop('Active') })
-    await act(async () => screen.update(React.createElement(Probe, { full: true, league: { ...LIMITS } })))
+    await act(async () => screen.rerender(React.createElement(Probe, { full: true, league: { ...LIMITS } })))
     await act(async () => mocks.confirm.mock.calls[0][2]())
     expect(mocks.activate).toHaveBeenCalledOnce()
 })
