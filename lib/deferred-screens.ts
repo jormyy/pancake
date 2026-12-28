@@ -1,3 +1,4 @@
+import { onLifecycle, readsAllowed } from '@/lib/lifecycle'
 import { createDeferredScreen } from '@/lib/deferred-screen'
 
 export const deferredProposeTrade = createDeferredScreen(() => import('@/components/screens/modals/propose-trade'))
@@ -119,11 +120,20 @@ export function preloadAuthenticatedScreens(priorityPathname?: string): () => vo
         }
     }
 
+    let stopResume: (() => void) | undefined
     const run = () => {
-        if (cancelled) return
+        if (cancelled || index >= queue.length) return
+        if (!readsAllowed()) {
+            stopResume = onLifecycle(['visible', 'online'], () => {
+                if (!readsAllowed()) return
+                stopResume?.()
+                stopResume = undefined
+                schedule(run)
+            })
+            return
+        }
         const screen = queue[index]
         index += 1
-        if (!screen) return
         void screen.preload()
             .catch(() => undefined)
             .then(() => schedule(run))
@@ -139,6 +149,7 @@ export function preloadAuthenticatedScreens(priorityPathname?: string): () => vo
 
     return () => {
         cancelled = true
+        stopResume?.()
         if (handle !== null && typeof target.cancelIdleCallback === 'function') target.cancelIdleCallback(handle)
         if (timer !== null) clearTimeout(timer)
     }

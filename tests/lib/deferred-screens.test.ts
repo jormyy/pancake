@@ -165,6 +165,37 @@ describe('preloadAuthenticatedScreens', () => {
         expect(spies.get(deferredLeague)!.mock.calls).toHaveLength(1)
     })
 
+    it('pauses speculative route downloads while hidden or offline, then resumes once', async () => {
+        installIdle()
+        const window = new EventTarget()
+        const document = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+        const network = { onLine: true }
+        vi.stubGlobal('document', document)
+        vi.stubGlobal('window', window)
+        vi.stubGlobal('navigator', network)
+        const spies = spyOnScreens()
+        const cancel = preloadAuthenticatedScreens('/')
+        try {
+            document.visibilityState = 'hidden'
+            idleCallbacks.shift()!()
+            expect(spies.get(deferredLeague)).not.toHaveBeenCalled()
+            network.onLine = false
+            document.visibilityState = 'visible'
+            document.dispatchEvent(new Event('visibilitychange'))
+            expect(idleCallbacks).toHaveLength(0)
+            network.onLine = true
+            window.dispatchEvent(new Event('online'))
+            window.dispatchEvent(new Event('online'))
+            expect(idleCallbacks).toHaveLength(1)
+            idleCallbacks.shift()!()
+            await flush()
+            expect(spies.get(deferredLeague)).toHaveBeenCalledOnce()
+        } finally {
+            cancel()
+            vi.unstubAllGlobals()
+        }
+    })
+
     it('stops scheduling after cleanup', async () => {
         installIdle()
         spyOnScreens()
