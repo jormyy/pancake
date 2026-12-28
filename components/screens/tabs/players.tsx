@@ -466,7 +466,8 @@ function PlayerSearchSection({
                                     ? <EmptyState message="No free agents right now." description="Every player is on a roster or on waivers." actionLabel="Show all players" onAction={() => search.availabilityFilter.setValue('all')} fullScreen={false} />
                                   : <EmptyState message="No players found." fullScreen={false} />
                         }
-                        onEndReached={hasNoSavedPlayers ? undefined : search.results.loadMore}
+                        endReachedKey={search.results.nextPageKey}
+                        onEndReached={hasNoSavedPlayers || search.results.loadingMore ? undefined : search.results.loadMore}
                         onEndReachedThreshold={0.3}
                         ListFooterComponent={
                             <div className={styles.pageProgress}>

@@ -58,6 +58,29 @@ it('asks for more once per page when the end comes within the threshold', () => 
     expect(onEndReached).toHaveBeenCalledTimes(2)
 })
 
+it('deduplicates a retained list by active page even when the visible count stays the same', () => {
+    const onEndReached = vi.fn()
+    const view = (page: string | null) => <VirtualList data-testid="list" data={rows(20)} keyExtractor={item => item.id}
+        renderItem={({ item }) => <span>{item.label}</span>} onEndReached={onEndReached} endReachedKey={page} />
+    const { rerender } = render(view('A:20'))
+    const list = screen.getByTestId('list')
+    geometry(list, { scrollTop: 1200, scrollHeight: 2000, clientHeight: 800 })
+    fireEvent.scroll(list)
+    rerender(view('A:20'))
+    expect(onEndReached).toHaveBeenCalledOnce()
+    rerender(view('B:20'))
+    fireEvent.scroll(list)
+    expect(onEndReached).toHaveBeenCalledTimes(2)
+    rerender(view('B:40'))
+    expect(onEndReached).toHaveBeenCalledTimes(3)
+    rerender(view(null))
+    fireEvent.scroll(list)
+    expect(onEndReached).toHaveBeenCalledTimes(3)
+    rerender(view('B:40'))
+    expect(onEndReached).toHaveBeenCalledTimes(4)
+    expect(screen.getByTestId('list')).toBe(list)
+})
+
 it('passes touches through for pull to refresh', () => {
     const touches: number[] = []
     const onTouchStart = vi.fn((event: React.TouchEvent) => { touches.push(event.touches[0].pageY) })

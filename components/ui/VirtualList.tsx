@@ -1,4 +1,4 @@
-import { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useRef, type ComponentType, type ReactElement, type ReactNode, type TouchEventHandler, type UIEvent, type CSSProperties } from 'react'
+import { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, type ComponentType, type ReactElement, type ReactNode, type TouchEventHandler, type UIEvent, type CSSProperties } from 'react'
 import { cx } from '@/lib/cx'
 import styles from './VirtualList.module.css'
 
@@ -26,8 +26,10 @@ type Props<T> = {
     numColumns?: number
     /** Items that take a whole row of a multi-column list. */
     fullSpan?: (item: T) => boolean
-    /** Called once per data length when the end comes within `onEndReachedThreshold` viewports. */
+    /** Called once per page when the end comes within `onEndReachedThreshold` viewports. */
     onEndReached?: () => void
+    /** Defaults to row count. A retained search can supply its scope and cursor, or null to suspend and rearm paging. */
+    endReachedKey?: string | null
     onEndReachedThreshold?: number
     onScroll?: (metrics: ScrollMetrics) => void
     /** The scroller's visible height, whenever it changes. */
@@ -72,13 +74,16 @@ function lastRowStart<T>(data: readonly T[], columns: number, fullSpan?: (item: 
  */
 function VirtualListInner<T>({
     data, renderItem, keyExtractor, ItemSeparatorComponent, ListHeaderComponent, ListFooterComponent, ListEmptyComponent, numColumns = 1, fullSpan,
-    onEndReached, onEndReachedThreshold = 0.5, onScroll, onViewportResize, onContentResize,
+    onEndReached, endReachedKey, onEndReachedThreshold = 0.5, onScroll, onViewportResize, onContentResize,
     onTouchStart, onTouchMove, onTouchEnd, onTouchCancel,
     className, contentClassName, style, contentContainerStyle, 'data-testid': testId,
 }: Props<T>, ref: React.ForwardedRef<VirtualListRef>) {
     const scroller = useRef<HTMLDivElement>(null)
     const content = useRef<HTMLDivElement>(null)
-    const endReachedFor = useRef(-1)
+    const endReachedFor = useRef<number | string | null>(null)
+    useLayoutEffect(() => {
+        if (endReachedKey !== undefined && endReachedKey !== endReachedFor.current) endReachedFor.current = null
+    }, [endReachedKey])
 
     useImperativeHandle(ref, () => ({
         scrollToOffset: ({ offset }) => { if (scroller.current) scroller.current.scrollTop = offset },
@@ -87,13 +92,14 @@ function VirtualListInner<T>({
 
     const checkEnd = useCallback(() => {
         const node = scroller.current
+        const page = endReachedKey === undefined ? data.length : endReachedKey
         // A list with no height is hidden (an inactive panel) and must not page.
-        if (!node || !onEndReached || data.length === 0 || node.clientHeight === 0 || endReachedFor.current === data.length) return
+        if (!node || !onEndReached || data.length === 0 || node.clientHeight === 0 || page === null || endReachedFor.current === page) return
         const remaining = node.scrollHeight - node.scrollTop - node.clientHeight
         if (remaining > onEndReachedThreshold * node.clientHeight) return
-        endReachedFor.current = data.length
+        endReachedFor.current = page
         onEndReached()
-    }, [data.length, onEndReached, onEndReachedThreshold])
+    }, [data.length, endReachedKey, onEndReached, onEndReachedThreshold])
 
     useEffect(() => {
         const node = scroller.current
