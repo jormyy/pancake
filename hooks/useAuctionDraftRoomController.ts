@@ -76,8 +76,8 @@ export function useAuctionDraftRoomController({
 
     const loadSeqRef = useRef(0)
     const searchSeqRef = useRef(0)
-    const pendingRefreshRef = useRef(true)
-    const inFlightRef = useRef<{ epoch: number; identity: string; promise: Promise<boolean> } | null>(null)
+    const pendingRefreshRef = useRef(false)
+    const inFlightRef = useRef<{ epoch: number; identity: string; promise: Promise<boolean>; followUp?: () => void } | null>(null)
 
     useEffect(() => { bidTextRef.current = bidText }, [bidText])
 
@@ -120,10 +120,10 @@ export function useAuctionDraftRoomController({
 
     const load = useCallback(async (options?: { force: true }) => {
         if (!draftId) return false
-        pendingRefreshRef.current = true
-        if (!canRead()) return false
+        if (!canRead()) { pendingRefreshRef.current = true; return false }
         const readEpoch = capture()
         if (inFlightRef.current?.identity === identity && inFlightRef.current.epoch === readEpoch) return inFlightRef.current.promise
+        const force = pendingRefreshRef.current || options?.force || !serverClockKnown()
         pendingRefreshRef.current = false
         const requestedDraftId = draftId
         if (activeDraftIdRef.current !== requestedDraftId) return false
@@ -133,7 +133,7 @@ export function useAuctionDraftRoomController({
             try {
                 // A saved room carries no server time, so until a response has set the server clock the room is read
                 // from the server rather than its saved copy.
-                const payload = viewLeagueId && memberId ? await readScreenView<DraftState>(screenScope('draft-room', viewLeagueId, memberId, { draftId: requestedDraftId }), serverClockKnown() ? options : { force: true }) : null
+                const payload = viewLeagueId && memberId ? await readScreenView<DraftState>(screenScope('draft-room', viewLeagueId, memberId, { draftId: requestedDraftId }), force ? { force: true } : undefined) : null
                 const s = payload?.draft ? payload : null
                 if (!isCurrent(readEpoch) || seq !== loadSeqRef.current || activeDraftIdRef.current !== requestedDraftId) return false
                 writePersistentCache(cacheKey, { state: s })
@@ -168,7 +168,7 @@ export function useAuctionDraftRoomController({
                     setNominating(false)
                     lastNomIdRef.current = null
                 }
-                markReady(readEpoch)
+                if (!pendingRefreshRef.current) markReady(readEpoch)
                 return true
             } catch (e) {
                 if (isCurrent(readEpoch) && seq === loadSeqRef.current && activeDraftIdRef.current === requestedDraftId) {
@@ -183,7 +183,13 @@ export function useAuctionDraftRoomController({
         const request = { epoch: readEpoch, identity, promise: task }
         inFlightRef.current = request
         try { return await task }
-        finally { if (inFlightRef.current === request) inFlightRef.current = null }
+        finally {
+            if (inFlightRef.current === request) {
+                const { followUp } = inFlightRef.current
+                inFlightRef.current = null
+                followUp?.()
+            }
+        }
     }, [draftId, identity, capture, canRead, isCurrent, markReady, cacheKey, viewLeagueId, memberId])
 
     useEffect(() => {
@@ -199,33 +205,20 @@ export function useAuctionDraftRoomController({
         let active = true
 
         let refreshTimer: ReturnType<typeof setTimeout> | null = null
-        let refreshing = false
-        let pending = false
-        const refresh = {
-            trigger: () => {
-                if (!active) return
-                pending = true
-                pendingRefreshRef.current = true
-                if (!canRead()) return
-                if (refreshing || refreshTimer) return
-                refreshTimer = setTimeout(async () => {
-                    refreshTimer = null
-                    refreshing = true
-                    pending = false
-                    try { await load() }
-                    finally {
-                        refreshing = false
-                        if (pending && active) refresh.trigger()
-                    }
-                }, 250)
-            },
-            cancel: () => {
-                if (refreshTimer) clearTimeout(refreshTimer)
+        const trigger = () => {
+            if (!active) return
+            blockActions()
+            pendingRefreshRef.current = true
+            if (!canRead()) return
+            const pending = inFlightRef.current
+            // Never consume a newer bid by joining the read it supersedes.
+            if (pending?.identity === identity && pending.epoch === capture()) pending.followUp = trigger
+            else refreshTimer ??= setTimeout(() => {
                 refreshTimer = null
-                pending = false
-            },
+                if (pendingRefreshRef.current) void load()
+            }, 250)
         }
-        const channel = subscribeToDraft(draftId, null, refresh.trigger, (status) => {
+        const channel = subscribeToDraft(draftId, null, trigger, (status) => {
             if (!active) return
             if (status !== 'SUBSCRIBED') blockActions()
             setRealtimeStatus(status)
@@ -239,19 +232,18 @@ export function useAuctionDraftRoomController({
             }
             return active && load({ force: true })
         })
+        const stopVersion = viewLeagueId && subscribeLeagueVersion(viewLeagueId, snapshot => {
+            if (!snapshot.changes.some(change => change.topic === 'draft' || change.topic === 'catchup' || Array.isArray(change.scope.topics) && change.scope.topics.includes('draft'))) return
+            if (inFlightRef.current) trigger()
+            else void load()
+        })
         return () => {
             active = false
-            refresh.cancel()
+            if (refreshTimer) clearTimeout(refreshTimer)
+            if (stopVersion) stopVersion()
             reportRealtimeCleanup('auction draft', unsubscribeFromDraft(channel))
         }
-    }, [draftId, memberId, identity, load, canRead, blockActions])
-
-    useEffect(() => {
-        if (!viewLeagueId) return
-        return subscribeLeagueVersion(viewLeagueId, snapshot => {
-            if (snapshot.changes.some(change => change.topic === 'draft' || change.topic === 'catchup' || Array.isArray(change.scope.topics) && change.scope.topics.includes('draft'))) void load()
-        })
-    }, [viewLeagueId, load])
+    }, [draftId, memberId, identity, viewLeagueId, load, canRead, capture, blockActions])
 
     // The nomination deadline is server time, so the countdown and the close request run on the server's clock
     // as read from its responses.

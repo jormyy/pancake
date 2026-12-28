@@ -26,32 +26,39 @@ onSessionCachesCleared(() => {
 })
 
 // The SDK snapshots its token at subscribe(), before its asynchronous socket authentication finishes.
-async function joinPrivate(channel: RealtimeChannel, current: () => boolean, report: (status: RealtimeSubscriptionStatus) => void) {
+function joinPrivate(channel: RealtimeChannel, current: () => boolean, report: (status: RealtimeSubscriptionStatus) => void) {
     const owner = sessionOwner()
-    try {
-        let { session } = readStoredAuthState()
-        if (!session && owner) {
-            await supabase.auth.getSession()
-            if (!current()) return
-            session = readStoredAuthState().session
-        }
-        if (!session || session.user.id !== owner) return report('CHANNEL_ERROR')
-        if (session.access_token !== supabase.realtime.accessTokenValue) {
-            await supabase.realtime.setAuth(session.access_token)
-            if (!current()) return
-            const latest = readStoredAuthState().session
-            if (!latest || latest.user.id !== owner || latest.access_token !== supabase.realtime.accessTokenValue) return report('CHANNEL_ERROR')
-        }
-        channel.subscribe(report)
-    } catch {
+    const failed = () => {
         if (current()) report('CHANNEL_ERROR')
+        return false
     }
+    const retry = retryWhenOnline(async () => {
+        try {
+            let { session } = readStoredAuthState()
+            if (!session && owner) {
+                await supabase.auth.getSession()
+                if (!current()) return
+                session = readStoredAuthState().session
+            }
+            if (!session || session.user.id !== owner) return failed()
+            if (session.access_token !== supabase.realtime.accessTokenValue) {
+                await supabase.realtime.setAuth(session.access_token)
+                if (!current()) return
+                const latest = readStoredAuthState().session
+                if (!latest || latest.user.id !== owner || latest.access_token !== supabase.realtime.accessTokenValue) return failed()
+            }
+            channel.subscribe(report)
+            retry.cancel()
+        } catch { return failed() }
+    }, () => current() && owner === sessionOwner())
+    retry.start()
+    return retry.cancel
 }
 
 type ChangePayload = Parameters<TableChangeWatch['onChange']>[0]
 type HintBatch = { hints: { event?: ChangePayload['eventType']; row?: Record<string, unknown>; payload?: ChangePayload }[] }
 type BroadcastListener = { receive: (payload: ChangePayload) => void; status: (status: RealtimeSubscriptionStatus) => void }
-type BroadcastConnection = { channel: RealtimeChannel; listeners: Set<BroadcastListener>; status?: RealtimeSubscriptionStatus; started: boolean; rebuild: ReturnType<typeof setTimeout> | null }
+type BroadcastConnection = { channel: RealtimeChannel; listeners: Set<BroadcastListener>; status?: RealtimeSubscriptionStatus; stopJoin?: () => void; rebuild: ReturnType<typeof setTimeout> | null }
 const broadcasts = new Map<string, BroadcastConnection>()
 const retiringBroadcasts = new Map<string, { channel: RealtimeChannel; pending: Promise<unknown> }>()
 const leagueBroadcastTables = new Set([
@@ -81,14 +88,13 @@ function acquireBroadcast(topic: string, listener: BroadcastListener): Broadcast
     const retiring = retiringBroadcasts.get(topic)
     const connection: BroadcastConnection = {
         channel: retiring?.channel ?? supabase.channel(topic, { config: { private: true } }),
-        listeners: new Set([listener]), started: false, rebuild: null,
+        listeners: new Set([listener]), rebuild: null,
     }
     broadcasts.set(topic, connection)
     const current = () => broadcasts.get(topic) === connection && connection.listeners.size > 0
     const rejoined = rejoinTracker()
     const open = () => {
         const channel = connection.channel
-        connection.started = true
         channel.on('broadcast', { event: 'change' }, ({ payload }: { payload: ChangePayload | HintBatch }) => {
             if (!payload || typeof payload !== 'object') return
             const changes: ChangePayload[] = 'hints' in payload ? Array.isArray(payload.hints) ? payload.hints.flatMap(hint => {
@@ -105,7 +111,7 @@ function acquireBroadcast(topic: string, listener: BroadcastListener): Broadcast
                 for (const receiver of connection.listeners) receiver.receive(change)
             }
         })
-        void joinPrivate(channel, current, status => {
+        connection.stopJoin = joinPrivate(channel, current, status => {
             if (!current() || connection.channel !== channel) return
             connection.status = status
             rejoined(status)
@@ -138,7 +144,8 @@ async function releaseBroadcast(topic: string, connection: BroadcastConnection, 
     if (broadcasts.get(topic) === connection) broadcasts.delete(topic)
     if (connection.rebuild) clearTimeout(connection.rebuild)
     connection.rebuild = null
-    if (!connection.started) return
+    if (!connection.stopJoin) return
+    connection.stopJoin()
     const retiring = { channel: connection.channel, pending: supabase.removeChannel(connection.channel).catch(() => supabase.removeChannel(connection.channel)) }
     retiringBroadcasts.set(topic, retiring)
     try { await retiring.pending }
@@ -184,14 +191,29 @@ function subscribeToBroadcasts(subscription: SubscriptionWithStatus, topics: str
 }
 
 function reconnectRecovery(reload: NonNullable<SubscriptionWithStatus['onReconnect']>, catchUpOnJoin = false) {
-    let disposed = false
     let joined = false
     let disconnected = catchUpOnJoin
+    const recovery = retryWhenOnline(reload, () => joined)
+    return {
+        onStatus: (status: RealtimeSubscriptionStatus) => {
+            joined = status === 'SUBSCRIBED'
+            if (!joined) disconnected = true
+            else if (disconnected) {
+                disconnected = false
+                recovery.start()
+            }
+        },
+        cancel: recovery.cancel,
+    }
+}
+
+function retryWhenOnline(reload: NonNullable<SubscriptionWithStatus['onReconnect']>, current: () => boolean) {
+    let disposed = false
     let pending = false
     let inFlight = false
     let attempts = 0
     let retry: ReturnType<typeof setTimeout> | null = null
-    const canRead = () => !disposed && joined && readsAllowed()
+    const canRead = () => !disposed && current() && readsAllowed()
     const run = async () => {
         if (!pending || inFlight || attempts >= 3 || !canRead()) return
         if (retry) clearTimeout(retry)
@@ -218,19 +240,9 @@ function reconnectRecovery(reload: NonNullable<SubscriptionWithStatus['onReconne
     }
     const stop = onLifecycle(['online', 'visible'], resume)
     return {
-        onStatus: (status: RealtimeSubscriptionStatus) => {
-            if (disposed) return
-            if (status !== 'SUBSCRIBED') {
-                joined = false
-                disconnected = true
-                return
-            }
-            joined = true
-            if (disconnected) {
-                disconnected = false
-                pending = true
-                attempts = 0
-            }
+        start: () => {
+            pending = true
+            attempts = 0
             void run()
         },
         cancel: () => {
@@ -258,6 +270,7 @@ function subscribeToPostgres(channelName: string, subscription: SubscriptionWith
     const rejoined = rejoinTracker()
     let disposed = false
     let rebuild: ReturnType<typeof setTimeout> | null = null
+    let stopJoin: () => void
     let channel!: RealtimeChannel
     const open = () => {
         const opened = supabase.channel(`${channelName}:${++channelNonce}`, { config: { private: true } })
@@ -280,7 +293,7 @@ function subscribeToPostgres(channelName: string, subscription: SubscriptionWith
         } else {
             for (const watch of subscription.watches) register(watch, subscription.onChange)
         }
-        void joinPrivate(opened, current, status => {
+        stopJoin = joinPrivate(opened, current, status => {
             if (!current()) return
             rejoined(status)
             subscription.onStatus?.(status)
@@ -296,6 +309,7 @@ function subscribeToPostgres(channelName: string, subscription: SubscriptionWith
     return async () => {
         disposed = true
         if (rebuild) clearTimeout(rebuild)
+        stopJoin()
         recovery?.cancel()
         await supabase.removeChannel(channel)
     }

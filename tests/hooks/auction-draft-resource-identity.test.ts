@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { setSessionOwner } from '@/lib/session-cache-registry'
+import * as serverClock from '@/lib/server-clock'
 import { act, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,12 +18,13 @@ const mocks = vi.hoisted(() => ({
     placeBid: vi.fn(),
     closeExpiredNominations: vi.fn(),
     visibility: 'visible',
+    change: vi.fn<() => void>(),
     reconnectCallback: null as null | (() => Promise<boolean>),
     statusCallback: null as ((status: 'SUBSCRIBED' | 'TIMED_OUT' | 'CLOSED' | 'CHANNEL_ERROR') => void) | null,
     unsubscribeFromDraft: vi.fn(async () => undefined),
 }))
 
-vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: (scope: { params: { draftId: string } }) => mocks.getDraftState(scope.params.draftId) }))
+vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: (scope: { params: { draftId: string } }, options?: { force: boolean }) => mocks.getDraftState(scope.params.draftId, options) }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league' } }) }))
@@ -42,6 +44,7 @@ vi.mock('@/lib/draft', () => ({
         onStatus: typeof mocks.statusCallback,
         onReconnect: () => Promise<boolean>,
     ) => {
+        mocks.change.mockImplementation(_onChange)
         mocks.reconnectCallback = onReconnect
         mocks.statusCallback = onStatus
         return { topic: 'draft' }
@@ -139,28 +142,43 @@ describe('auction draft resource identity', () => {
         } finally { await act(async () => renderer?.unmount()) }
     })
 
-    it('catches up bids placed between the saved room read and its private join', async () => {
-        const first = Promise.withResolvers<DraftState>()
+    it.each(['before join', 'during catch-up', 'leaving the room'])('handles a missed 25-dollar bid %s', async phase => {
+        vi.useFakeTimers()
+        const clock = vi.spyOn(serverClock, 'serverClockKnown').mockReturnValue(true)
+        const held = Promise.withResolvers<DraftState>()
         const live = liveState('draft-a')
         live.openNomination!.currentBidAmount = 25
-        mocks.getDraftState.mockReturnValueOnce(first.promise).mockResolvedValue(live)
+        if (phase !== 'before join') mocks.getDraftState.mockResolvedValueOnce(liveState('draft-a'))
+        mocks.getDraftState.mockReturnValueOnce(held.promise).mockResolvedValue(live)
         let latest!: ReturnType<typeof useAuctionDraftRoomController>
-        const Probe = () => {
-            latest = useAuctionDraftRoomController({ draftId: 'draft-a', memberId: 'member' })
+        const Probe = ({ id }: { id: string }) => {
+            latest = useAuctionDraftRoomController({ draftId: id, memberId: 'member' })
             return null
         }
         let renderer!: RenderResult
-        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
+        await act(async () => { renderer = renderDetached(React.createElement(Probe, { id: 'draft-a' })) })
         try {
             await act(async () => {
                 mocks.statusCallback?.('SUBSCRIBED')
-                const recovery = mocks.reconnectCallback?.()
-                first.resolve(liveState('draft-a'))
-                await recovery
+                void mocks.reconnectCallback?.()
+                if (phase !== 'before join') mocks.change()
+                await vi.advanceTimersByTimeAsync(300)
             })
-            expect(latest.bidText).toBe('26')
-            expect(latest.realtimeConnected).toBe(true)
-        } finally { await act(async () => renderer.unmount()) }
+            if (phase === 'leaving the room') {
+                mocks.getDraftState.mockResolvedValue(liveState('draft-b'))
+                await act(async () => renderer.rerender(React.createElement(Probe, { id: 'draft-b' })))
+            }
+            const reads = mocks.getDraftState.mock.calls.length
+            await act(async () => { held.resolve(liveState('draft-a')) })
+            expect(latest.realtimeConnected && latest.bidText === '2').toBe(false)
+            await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+            const left = phase === 'leaving the room'
+            expect(mocks.getDraftState).toHaveBeenCalledTimes(reads + (left ? 0 : 1))
+            if (!left) expect(mocks.getDraftState).toHaveBeenLastCalledWith('draft-a', { force: true })
+            expect(latest.state?.draft.id).toBe(left ? 'draft-b' : 'draft-a')
+            expect(latest.bidText).toBe(left ? '2' : '26')
+            expect(latest.realtimeConnected).toBe(!left)
+        } finally { clock.mockRestore(); await act(async () => renderer.unmount()) }
     })
 
     it('fails closed until subscription and authoritative recovery both finish', async () => {

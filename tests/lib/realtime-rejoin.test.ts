@@ -6,7 +6,7 @@ const socket = vi.hoisted(() => {
     const joined = vi.fn()
     const channels: { topic: string; report: (status: Status) => void }[] = []
     return {
-        channels, joined,
+        channels, joined, getSession: vi.fn(),
         channel: (topic: string) => {
             const entry = { topic, report: (_status: Status) => {} }
             const channel = {
@@ -26,9 +26,10 @@ const socket = vi.hoisted(() => {
 
 vi.mock('@/lib/supabase', async () => {
     const { realtime, readStoredAuthState } = await import('../helpers/realtime-session')
-    return { readStoredAuthState, supabase: { realtime, channel: socket.channel, removeChannel: socket.removeChannel } }
+    return { readStoredAuthState: vi.fn(readStoredAuthState), supabase: { realtime, auth: { getSession: socket.getSession }, channel: socket.channel, removeChannel: socket.removeChannel } }
 })
 
+import { readStoredAuthState } from '@/lib/supabase'
 import { session, realtime } from '../helpers/realtime-session'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 
@@ -114,5 +115,32 @@ it.each(['restore', 'switch', 'leave'])('holds a cold private join through %s', 
         resolve()
         await unsubscribeFromTableChanges(handle)
         await authenticate(session.access_token)
+    }
+})
+
+// Until subscribe runs, the SDK cannot retry the join on its own.
+it.each(['restore', 'switch', 'leave', 'unavailable'])('bounds pre-join recovery through %s', async action => {
+    const read = vi.mocked(readStoredAuthState)
+    const unavailable = { status: 'unavailable', session: null } as const
+    if (action === 'unavailable') read.mockReturnValue(unavailable)
+    else read.mockReturnValueOnce(unavailable)
+    socket.getSession.mockReset().mockRejectedValue(new Error('Network unavailable'))
+    const status = vi.fn()
+    const handle = subscribeToTableChanges('saved', {
+        mode: 'fallback', watches: rooms['auction room']('saved'), onChange: vi.fn(), onStatus: status,
+    })
+    try {
+        await vi.advanceTimersByTimeAsync(0)
+        expect(status).toHaveBeenCalledWith('CHANNEL_ERROR')
+        read.mockClear()
+        if (action === 'switch') setSessionOwner('other-manager')
+        if (action === 'leave') await unsubscribeFromTableChanges(handle)
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(socket.joined).toHaveBeenCalledTimes(action === 'restore' ? 1 : 0)
+        if (action === 'switch' || action === 'leave') expect(read).not.toHaveBeenCalled()
+        expect(socket.getSession).toHaveBeenCalledTimes(action === 'unavailable' ? 3 : 1)
+    } finally {
+        read.mockReset()
+        await unsubscribeFromTableChanges(handle)
     }
 })
