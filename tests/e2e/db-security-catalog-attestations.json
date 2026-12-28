@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115070000",
+  "candidateVersion": "20270115080000",
   "common": {
     "functions": [
       {
@@ -3036,6 +3036,10 @@
     {
       "filename": "20270115070000_trade_attention_notifs_and_league_id.sql",
       "sha256": "f4b3895c6c5ab165c59981ad1856b46a0ab8ba1e7ac82ab3c9ada7f8dc80199c"
+    },
+    {
+      "filename": "20270115080000_trade_settlement_ownership.sql",
+      "sha256": "91bfc283caa4015ef06303363eda2cec97184de0c83b8bb7352b96297f35e5d1"
     }
   ],
   "preMigration": {

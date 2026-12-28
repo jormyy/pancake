@@ -4138,6 +4138,13 @@
       "statementCount": 14,
       "statementsSha256": "9b3fc086f7dcaef8ee806f2f8c1299b1bc39ed8a71d2f7c9d79ac2cd1e17cdec",
       "sha256": "f4b3895c6c5ab165c59981ad1856b46a0ab8ba1e7ac82ab3c9ada7f8dc80199c"
+    },
+    {
+      "name": "trade_settlement_ownership",
+      "version": "20270115080000",
+      "statementCount": 7,
+      "statementsSha256": "0dec319b6ef23f0640a2f331753c0414e51808841c3f6b5d6e432a0bcb157b05",
+      "sha256": "91bfc283caa4015ef06303363eda2cec97184de0c83b8bb7352b96297f35e5d1"
     }
   ]
 }
