@@ -27,6 +27,22 @@ it('loads fixed pages using the last visible row without downloading earlier pag
     expect(boundary.read).toHaveBeenCalledTimes(count)
 })
 
+it('reopens the first game page with more available after switching seasons and back', async () => {
+    await h.render()
+    await act(async () => h.latest.toggleSection('games'))
+    const { selectedSeason, gameLog: firstPage } = h.latest
+    await act(async () => h.latest.loadMoreGames())
+    await act(async () => h.latest.loadMoreGames())
+    expect(h.latest.hasMoreGames).toBe(false)
+
+    await act(async () => h.latest.handleSeasonSelect(selectedSeason - 1))
+    expect(h.latest.selectedSeason).toBe(selectedSeason - 1)
+    await act(async () => h.latest.handleSeasonSelect(selectedSeason))
+    expect(h.latest.selectedSeason).toBe(selectedSeason)
+    expect(h.latest.hasMoreGames).toBe(true)
+    expect(h.latest.gameLog).toEqual(firstPage)
+})
+
 it('keeps prior rows through a failed next page and retries the same cursor', async () => {
     await h.render()
     await act(async () => h.latest.toggleSection('games'))
