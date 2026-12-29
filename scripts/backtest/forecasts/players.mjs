@@ -7,7 +7,7 @@ const columns = Object.keys(SCORING)
 const stats = ['points', 'rebounds', 'assists', 'steals', 'blocks', 'turnovers', 'three_pointers_made',
     'field_goals_made', 'field_goals_attempted', 'free_throws_made', 'free_throws_attempted']
 const weights = Object.fromEntries(stats.map((key, i) => [key, SCORING[columns[i]]]))
-const box = (dir, year) => fs.readFileSync(path.join(dir, `box_${year}.jsonl`), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+export const box = (dir, year) => fs.readFileSync(path.join(dir, `box_${year}.jsonl`), 'utf8').trim().split('\n').map(line => JSON.parse(line))
 
 // Match the season view's one decimal for points, rebounds and assists. The
 // internal four-week fallback rounds each stat to two places before scoring.

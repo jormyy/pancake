@@ -1,5 +1,7 @@
 # Forecast audit
 
+For probabilities **during games**, see the [timed NBA replay and held-out results](live.md). The matchup audit below observes teams before the day's games start.
+
 ## Run locally or on an isolated runner
 
 Use Node 26, `npm ci` and an empty directory outside the checkout. Only collection needs the network. The audit runs the real model functions in memory. It needs no account, private league or database. The optional final argument is the **trusted source file** of a reference worker in a second checkout, with its adjacent shared modules intact. Omit it to score the current worker and reconstruct the unscaled normal probabilities instead of timing the old worker.

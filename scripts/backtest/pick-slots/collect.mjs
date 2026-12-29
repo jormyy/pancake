@@ -2,6 +2,7 @@
 // --sleeper adds just the games covered by the dated projection fixtures, not a new pick season.
 import fs from 'node:fs'
 import path from 'node:path'
+import { gzipSync } from 'node:zlib'
 
 const SEASONS = [2021, 2022, 2023, 2024, 2025, 2026]
 const dir = path.resolve(process.argv[2] ?? '')
@@ -27,9 +28,21 @@ async function pool(items, width, work) {
 const day = date => date.toISOString().slice(0, 10).replace(/-/g, '')
 
 const sleeper = process.argv.includes('--sleeper')
+const plays = process.argv.includes('--plays')
+if (plays) fs.mkdirSync(path.join(dir, 'plays'), { recursive: true })
 for (const season of sleeper ? [...SEASONS, 2027] : SEASONS) {
     const file = path.join(dir, `box_${season}.jsonl`)
-    if (fs.existsSync(file)) { console.error(`${season}: already collected`); continue }
+    const savePlays = plays && season >= 2022 && season <= 2026
+    if (fs.existsSync(file)) {
+        if (savePlays) {
+            const ids = new Set(fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line).g))
+            if ([...ids].some(id => !fs.existsSync(path.join(dir, 'plays', `${id}.json.gz`)))) {
+                throw new Error('Missing plays for existing boxes. Collect with --plays in a fresh directory.')
+            }
+        }
+        console.error(`${season}: already collected`)
+        continue
+    }
     const events = new Map()
     const days = []
     const start = season === 2027 ? Date.UTC(2026, 9, 20) : Date.UTC(season - 1, 9, 1)
@@ -44,6 +57,7 @@ for (const season of sleeper ? [...SEASONS, 2027] : SEASONS) {
     await pool([...events], 12, async ([id, date]) => {
         const summary = await get(`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${id}`)
         if (!summary) return
+        if (savePlays) fs.writeFileSync(path.join(dir, 'plays', `${id}.json.gz`), gzipSync(JSON.stringify(summary.plays ?? [])))
         const tipoff = summary.header?.competitions?.[0]?.date ?? date
         for (const team of summary.boxscore?.players ?? []) {
             const table = team.statistics?.[0]

@@ -66,7 +66,7 @@ export class Measurements {
             const gap = bins.reduce((sum, b) => sum + Math.abs(b.predicted - b.observed), 0)
             scores[name] = { n, brier: round(row.squares / n), logLoss: round(row.log / n),
                 ece: round(gap / (classes === 2 ? n : n * classes)) }
-            if (['reference', 'matchup', 'variance ×1'].includes(name)) scores[name].bins = bins.map(b => b.count ? [b.count, round(b.predicted / b.count), round(b.observed / b.count)] : null)
+            if (['reference', 'matchup', 'candidate', 'variance ×1'].includes(name)) scores[name].bins = bins.map(b => b.count ? [b.count, round(b.predicted / b.count), round(b.observed / b.count)] : null)
         }
         for (const [name, times] of this.#times) {
             times.sort((a, b) => a - b)

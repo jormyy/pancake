@@ -9,7 +9,7 @@ const templates = [...new Set(SLOTS)].map(slot_type => ({ slot_type, slot_count:
 
 // The roster and injury proxy freeze on Monday. Manual managers also lock starts
 // then; automatic managers fill them each morning from production so far.
-function lineup(year, ids, memberId, dates, inputs, automatic) {
+export function lineup(year, ids, memberId, dates, inputs, automatic) {
     const start = dates[0], values = inputs.byDate.get(start)
     const roster = [], lineups = []
     for (const id of ids) {
@@ -35,7 +35,7 @@ function lineup(year, ids, memberId, dates, inputs, automatic) {
     return { roster, lineups }
 }
 
-function priorScores(world, season, id, date) {
+export function priorScores(world, season, id, date) {
     const scores = []
     for (const year of [season - 1, season]) {
         for (const line of world.seasons[year].players.get(id)?.lines ?? []) {
