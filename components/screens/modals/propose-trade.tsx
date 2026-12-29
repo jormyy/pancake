@@ -115,17 +115,12 @@ export default function ProposeTradeScreen() {
     const [submitting, setSubmitting] = useState(false)
     const [reviewing, setReviewing] = useState(false)
     const [valueDetailsOpen, setValueDetailsOpen] = useState(false)
-    const { scrollRef, leadRef } = useScrollAnchor()
+    const { scrollRef, leadRef, scroller, restore } = useScrollAnchor()
     const ownerIdentity = user?.id && myMemberId && leagueId ? `${user.id}:${leagueId}:${myMemberId}` : null
     const { view, remember } = useTradePlayerReturn(JSON.stringify([ownerIdentity, visit]))
     const [picker, setPicker] = useState<TradePicker>()
     const reviewTop = useRef(0)
-    const editor = useRef<HTMLDivElement | null>(null)
     const pendingTop = useRef(0)
-    const editorRef = useCallback((node: HTMLDivElement | null) => {
-        editor.current = node
-        scrollRef(node)
-    }, [scrollRef])
     const contextCacheKey = ownerIdentity ? `pancake:trade-editor-context:v1:${ownerIdentity}` : null
     const { canRead, capture, isCurrent, canAct, markReady, blockActions, epoch, ready } = useModalActivity(ownerIdentity)
     const [draftSeason, setDraftSeason] = useState<{ owner: string; id: string | null } | null>(null)
@@ -716,12 +711,10 @@ export default function ProposeTradeScreen() {
 
     // Restore against the complete lead, then re-anchor it so its first resize cannot undo the return.
     useLayoutEffect(() => {
-        const node = editor.current
-        if (!node || !pendingTop.current || !composer.displayReady || tradeAnalysis.loading || loading) return
-        node.scrollTop = pendingTop.current
+        if (!scroller.current || !pendingTop.current || !composer.displayReady || tradeAnalysis.loading || loading) return
+        restore(pendingTop.current)
         pendingTop.current = 0
-        scrollRef(node)
-    }, [composer.displayReady, tradeAnalysis.loading, loading, scrollRef])
+    }, [composer.displayReady, tradeAnalysis.loading, loading, restore, scroller])
 
     if (!current) {
         return (
@@ -802,11 +795,11 @@ export default function ProposeTradeScreen() {
             />
             <DeferredContent ready={editorReady} key={ownerIdentity} style={SCROLL_REGION}>
             <BeforeTradePlayer.Provider value={sheet => {
-                remember({ details: valueDetailsOpen, scrollTop: editor.current?.scrollTop })
+                remember({ details: valueDetailsOpen, scrollTop: scroller.current?.scrollTop })
                 // Picker state belongs to this trip, not to the submission identity or every scroll event.
                 if (draftToKeep && draftSeasonId && !missingRequest && sheet?.picker) recoveryReady.current = saveTradeComposerDraft(JSON.stringify({ ...proposal, picker: sheet.picker }))
             }}>
-            <ScrollArea key="editor" ref={editorRef} style={FILL} contentClassName={styles.scrollContent} contentStyle={{ paddingInline: padX }}>
+            <ScrollArea key="editor" ref={scrollRef} style={FILL} contentClassName={styles.scrollContent} contentStyle={{ paddingInline: padX }}>
                 <div ref={leadRef} className={styles.lead}>
                     {tradingClosed ? (
                         <div className={styles.lockBanner}>

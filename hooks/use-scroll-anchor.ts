@@ -4,7 +4,7 @@ export function useScrollAnchor() {
     const scroller = useRef<HTMLElement | null>(null)
     const lead = useRef<HTMLElement | null>(null)
     const stop = useRef<(() => void) | null>(null)
-    const connect = useCallback(() => {
+    const connect = useCallback((offset = 0) => {
         stop.current?.()
         stop.current = null
         const scrollNode = scroller.current
@@ -17,6 +17,12 @@ export function useScrollAnchor() {
         const setSpacer = (next: number) => {
             spacer = Math.max(0, Math.round(next))
             if (content) content.style.paddingBottom = spacer ? `${basePadding + spacer}px` : ''
+        }
+        // The previous layout can include space the anchor added below a short proposal.
+        // Recreate only what the saved position needs, then trim it as the user scrolls up.
+        if (offset > 0 && content) {
+            setSpacer(offset + scrollNode.clientHeight - content.offsetHeight)
+            scrollNode.scrollTop = offset
         }
         const trimSpacer = () => {
             if (spacer) setSpacer(spacer - (scrollNode.scrollHeight - scrollNode.clientHeight - scrollNode.scrollTop))
@@ -58,5 +64,5 @@ export function useScrollAnchor() {
         lead.current = node
         connect()
     }, [connect])
-    return { scrollRef, leadRef }
+    return { scrollRef, leadRef, scroller, restore: connect }
 }
