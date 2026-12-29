@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { availableParallelism, homedir, tmpdir } from 'node:os'
@@ -131,8 +131,34 @@ async function ensureJar(jar, tlc, install) {
         fail(`${jar} has sha256 ${digest}; expected TLC ${tlc.version} ${tlc.sha256}.`)
 }
 
+function fileSet(files) {
+    const hash = createHash('sha256')
+    for (const file of [...files].sort()) {
+        const full = path.join(repo, file)
+        if (!existsSync(full))
+            fail(`Covered file ${file} is missing. Recheck the model and coverage.json.`)
+        const digest = createHash('sha256').update(readFileSync(full)).digest('hex')
+        hash.update(`${file}\0${digest}\n`)
+    }
+    return hash.digest('hex')
+}
+
 async function main() {
-    const coverage = JSON.parse(readFileSync(path.join(here, 'coverage.json'), 'utf8'))
+    const coveragePath = path.join(here, 'coverage.json')
+    const coverage = JSON.parse(readFileSync(coveragePath, 'utf8'))
+    const filesSha256 = fileSet(coverage.files)
+    if (process.argv.includes('--record-files')) {
+        if (process.argv.length !== 3) fail('Run --record-files separately from model checks.')
+        writeFileSync(coveragePath, `${JSON.stringify({ ...coverage, filesSha256 }, null, 2)}\n`)
+        console.log(`Recorded ${coverage.files.length} covered files (${filesSha256}).`)
+        return
+    }
+    if (filesSha256 !== coverage.filesSha256) {
+        fail(
+            'Covered queue files differ from filesSha256 in tools/formal/work-queue/coverage.json. Review WorkQueue.tla and extract.mjs against the listed files, then run with --record-files and check again.',
+        )
+    }
+
     const tlc = coverage.tlc
     const jar =
         process.env.TLA2TOOLS ??
@@ -269,23 +295,6 @@ async function main() {
         rmSync(scratch, { recursive: true, force: true })
     }
 
-    if (
-        spawnSync('git', ['cat-file', '-e', `${coverage.syncCommit}^{commit}`], { cwd: repo })
-            .status !== 0
-    ) {
-        fail(`This clone lacks syncCommit ${coverage.syncCommit}. Fetch it with git fetch --unshallow.`)
-    }
-    const changed = execFileSync(
-        'git',
-        ['diff', '--name-only', coverage.syncCommit, '--', ...coverage.files],
-        { cwd: repo, encoding: 'utf8' },
-    ).trim()
-    if (changed) {
-        failed = true
-        console.log(
-            `FAIL covered claim code changed since ${coverage.syncCommit}:\n${changed}\nThe current run above reads the new rules. Check that WorkQueue.tla and extract.mjs still describe them, then set syncCommit in tools/formal/work-queue/coverage.json to the new commit.`,
-        )
-    }
     process.exit(failed ? 1 : 0)
 }
 
