@@ -37,14 +37,14 @@ export const meetsLimit = (limit, result) =>
 const CHECKPOINTS = [0, 4, 8, 12]
 const TEAMS = 10, WEEKS = 16, ROUNDS = 3, ACTIVE = 20, TAXI = 3, TAXI_SEASONS = 2, TAXI_GAMES = 65, STARTUP_ROUNDS = 23
 const FIRST_SEASON = 2022, LAST_SEASON = 2026
-const SLOTS = ['PG', 'SG', 'SF', 'PF', 'C', 'G', 'F', 'UTIL', 'UTIL', 'UTIL']
+export const SLOTS = ['PG', 'SG', 'SF', 'PF', 'C', 'G', 'F', 'UTIL', 'UTIL', 'UTIL']
 const ELIGIBLE = { PG: ['PG', 'G'], SG: ['SG', 'G'], SF: ['SF', 'F'], PF: ['PF', 'F'], C: ['C', 'F'], G: ['PG', 'SG', 'G'], F: ['SF', 'PF', 'F'] }
-const SCORING = { pts: 1, reb: 1, ast: 2, stl: 4, blk: 4, to: -2, tpm: 1, fgm: 2, fga: -1, ftm: 1, fta: -1 }
+export const SCORING = { pts: 1, reb: 1, ast: 2, stl: 4, blk: 4, to: -2, tpm: 1, fgm: 2, fga: -1, ftm: 1, fta: -1 }
 
 const addDays = (date, days) => new Date(Date.parse(date) + days * 86400e3).toISOString().slice(0, 10)
 // Box score times are UTC; six hours back puts every evening tipoff on its US calendar day.
 export const gameDay = iso => new Date(Date.parse(iso) - 6 * 3600e3).toISOString().slice(0, 10)
-const fantasyPoints = line => Object.entries(SCORING).reduce((sum, [stat, weight]) => sum + weight * (line[stat] || 0), 0)
+export const fantasyPoints = line => Object.entries(SCORING).reduce((sum, [stat, weight]) => sum + weight * (line[stat] || 0), 0)
 function random(seed) {
     let a = seed >>> 0 || 1, b = 0x9e3779b9
     return () => { a ^= a << 13; a ^= a >>> 17; a ^= a << 5; b = (b + 0x6d2b79f5) | 0; return ((a ^ b) >>> 0) / 4294967296 }
@@ -136,7 +136,7 @@ function preseasonValue(world, id, season) {
     return 10
 }
 
-export function runLeague(world, league, observe) {
+export function runLeague(world, league, observe, audit = {}) {
     const next = random(league * 7919 + 17)
     const { athletes, seasons } = world
     // Each team's taxi maps a player to the season his taxi time started.
@@ -241,6 +241,8 @@ export function runLeague(world, league, observe) {
         for (let w = 0; w < WEEKS; w++) {
             const today = year.weeks[w][0]
             if (CHECKPOINTS.includes(w)) observe(league, season, w, snapshotOn(world, year, season, w, today, teams, rostered, record, schedule, prior, seasonSoFar, teamOn), rostered)
+            // The forecast replay must select starters before it sees even who played.
+            audit.week?.(season, w, teams.map(team => [...team.active]), schedule[w])
             // Each team plays its daily lineup: players who played that day, best value first, into open slots.
             const total = new Array(TEAMS).fill(0)
             const values = new Map()
@@ -286,6 +288,7 @@ export function runLeague(world, league, observe) {
                 }
             }
         }
+        audit.finish?.(season, record)
         // Real slots: worse win rate first, ties to the higher points per game, as Pancake's draft order rule.
         const games = t => record.wins[t] + record.losses[t] + record.ties[t]
         const finish = Array.from({ length: TEAMS }, (_, i) => i).sort((a, b) =>

@@ -1,12 +1,11 @@
-// Downloads the box scores the pick slot backtest replays: every completed regular-season NBA game from
-// 2020-21 through 2025-26 as one JSON line per player and game, plus each player's birth date and NBA draft slot.
-// Usage: node scripts/backtest/pick-slots/collect.mjs <data directory outside the repository>
+// The pick replay uses October through April, even for the shortened 2020-21 season.
+// --sleeper adds just the games covered by the dated projection fixtures, not a new pick season.
 import fs from 'node:fs'
 import path from 'node:path'
 
 const SEASONS = [2021, 2022, 2023, 2024, 2025, 2026]
 const dir = path.resolve(process.argv[2] ?? '')
-if (!process.argv[2]) throw new Error('Pass the data directory, for example node scripts/backtest/pick-slots/collect.mjs /tmp/pick-slot-data')
+if (!process.argv[2] || process.argv[2].startsWith('--')) throw new Error('Pass the data directory, for example node scripts/backtest/pick-slots/collect.mjs /tmp/pick-slot-data')
 fs.mkdirSync(dir, { recursive: true })
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -27,12 +26,15 @@ async function pool(items, width, work) {
 }
 const day = date => date.toISOString().slice(0, 10).replace(/-/g, '')
 
-for (const season of SEASONS) {
+const sleeper = process.argv.includes('--sleeper')
+for (const season of sleeper ? [...SEASONS, 2027] : SEASONS) {
     const file = path.join(dir, `box_${season}.jsonl`)
     if (fs.existsSync(file)) { console.error(`${season}: already collected`); continue }
     const events = new Map()
     const days = []
-    for (let date = new Date(Date.UTC(season - 1, 9, 1)); date < new Date(Date.UTC(season, 4, 1)); date = new Date(date.getTime() + 86400000)) days.push(day(date))
+    const start = season === 2027 ? Date.UTC(2026, 9, 20) : Date.UTC(season - 1, 9, 1)
+    const end = season === 2027 ? Date.UTC(2026, 10, 2) : Date.UTC(season, 4, 1)
+    for (let date = start; date < end; date += 86400000) days.push(day(new Date(date)))
     await pool(days, 8, async date => {
         const board = await get(`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${date}`)
         // Season type 2 is the regular season; preseason, play-in and playoff games are left out.
