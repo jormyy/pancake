@@ -41,9 +41,15 @@ export function Page({
     )
 }
 
-export function BackButton({ onClick, label = 'Back', icon = 'arrow-back', ref }: { ref?: Ref<HTMLButtonElement>; onClick: () => void; label?: string; icon?: 'arrow-back' | 'close' }) {
+export function BackButton({ onClick, label = 'Back', icon = 'arrow-back', ref, describedBy }: {
+    onClick: () => void
+    label?: string
+    icon?: 'arrow-back' | 'close'
+    ref?: Ref<HTMLButtonElement>
+    describedBy?: string
+}) {
     return (
-        <button ref={ref} type="button" className={styles.back} onClick={onClick} aria-label={label}>
+        <button ref={ref} type="button" className={styles.back} onClick={onClick} aria-label={label} aria-describedby={describedBy}>
             <MaterialIcons name={icon} size={controlSize.icon.lg} color={colors.textPrimary} />
         </button>
     )
@@ -58,6 +64,7 @@ export function PageHeader({
     onBack,
     backLabel,
     backRef,
+    backDescribedBy,
     titleIsPageHeading = false,
     showTitle = false,
     divider = true,
@@ -72,7 +79,7 @@ export function PageHeader({
     onBack?: () => void
     backLabel?: string
     backRef?: Ref<HTMLButtonElement>
-
+    backDescribedBy?: string
     titleIsPageHeading?: boolean
     showTitle?: boolean
     divider?: boolean
@@ -88,7 +95,11 @@ export function PageHeader({
             className={cx(styles.header, small ? styles.compact : styles.standard, !divider && styles.borderless)}
             style={{ paddingLeft: padX, paddingRight: padX }}>
             {hideTitle && titleIsPageHeading ? <span className={styles.heading} {...headingProps}>{title}</span> : null}
-            {onBack ? <div className={styles.backSlot}><BackButton ref={backRef} onClick={onBack} label={backLabel} icon={hideTitle ? 'close' : 'arrow-back'} /></div> : null}
+            {onBack ? (
+                <div className={styles.backSlot}>
+                    <BackButton ref={backRef} onClick={onBack} label={backLabel} describedBy={backDescribedBy} icon={hideTitle ? 'close' : 'arrow-back'} />
+                </div>
+            ) : null}
             <div className={styles.main}>
                 {tabs ?? (title && !hideTitle ? (
                     <>

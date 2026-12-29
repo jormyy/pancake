@@ -74,6 +74,8 @@ function LeaguePage({ owner, screen, locks }: {
     const activePanelId = `league-panel-${screen.tab}`
     const activeTabId = `league-tab-${screen.tab}`
     const activeTabLabel = LEAGUE_TAB_LABELS[screen.tab]
+    // Moving focus to Back can interrupt a live announcement before the section name is spoken.
+    const announcementId = phone ? 'league-section-announcement' : undefined
 
     useLayoutEffect(() => {
         if (!phone) return
@@ -215,6 +217,7 @@ function LeaguePage({ owner, screen, locks }: {
                 showTitle={!primary}
                 onBack={primary ? undefined : backToStandings}
                 backRef={back}
+                backDescribedBy={announcementId}
                 backLabel="League sections"
                 tabs={primary ? (
                     <SegmentedControl
@@ -230,7 +233,7 @@ function LeaguePage({ owner, screen, locks }: {
                     />
                 ) : undefined}
             />
-            {phone ? <span className={styles.announcement} role="status">{`${activeTabLabel} league section`}</span> : null}
+            {phone ? <span id={announcementId} className={styles.announcement} role="status">{`${activeTabLabel} league section`}</span> : null}
             <div
                 id={activePanelId}
                 className={styles.panel}

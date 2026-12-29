@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { webkit } from 'playwright'
+import { expect } from 'playwright/test'
 import { requireLocal } from './run.mjs'
 
 const tools = ['Picks', 'Draft', 'History', 'Activity', 'Settings']
@@ -31,7 +32,11 @@ export async function openLeagueTool({ page, touch, width }, name) {
   } else if (touch) await target.tap()
   else await target.click()
   await control(page, `${name} league section`, 'tabpanel').waitFor()
-  if (phone) assert.ok(await control(page, 'League sections').evaluate(button => button === document.activeElement), `${name} did not focus Back`)
+  if (phone) {
+    const back = control(page, 'League sections')
+    await expect(back).toBeFocused()
+    await expect(back).toHaveAccessibleDescription(`${name} league section`)
+  }
 }
 
 async function checkPhone(page) {
