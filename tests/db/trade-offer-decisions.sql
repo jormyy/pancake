@@ -152,14 +152,29 @@ END;
 $$;
 -- The second league in the browser fixture has an open veto window without participant rows.
 DO $$
-DECLARE f record; deal uuid; listed jsonb; linked jsonb;
+DECLARE f record; deal uuid; listed jsonb; linked jsonb; viewer int;
+  before_counts jsonb[] := ARRAY(SELECT pg_temp.offers(i)->'offerCounts' FROM generate_series(1,6) i ORDER BY i);
 BEGIN
   SELECT * INTO f FROM inbox;
   INSERT INTO trades(league_id,league_season_id,proposer_member_id,recipient_member_id,status,accepted_at,veto_window_expires_at)
     VALUES(f.league_id,f.season_id,f.member_ids[5],f.member_ids[6],'accepted',now(),now()+interval '1 day') RETURNING id INTO deal;
+  FOREACH viewer IN ARRAY ARRAY[3,5,6] LOOP
+    PERFORM pg_temp.check_rules(pg_temp.offers(viewer)->'offerCounts'=before_counts[viewer]
+      AND pg_temp.offers(viewer,jsonb_build_object('offerId',deal))->'trades'='[]'
+      AND pg_temp.offers(viewer,'{"tab":"history"}')->'trades' @> jsonb_build_array(jsonb_build_object('id',deal)),
+      format('a trade without participants or terms is History only for member %s',viewer));
+  END LOOP;
+  INSERT INTO trade_items(trade_id,side,from_member_id,to_member_id,faab_amount)
+    VALUES(deal,'proposer',f.member_ids[5],f.member_ids[6],5);
+  FOREACH viewer IN ARRAY ARRAY[5,6] LOOP
+    PERFORM pg_temp.check_rules(pg_temp.offers(viewer)->'offerCounts'=before_counts[viewer]
+      AND pg_temp.offers(viewer,jsonb_build_object('offerId',deal))->'trades'='[]',
+      format('routed member %s cannot veto their own trade without participant rows',viewer));
+  END LOOP;
   SELECT card INTO listed FROM jsonb_array_elements(pg_temp.offers(3)->'trades') card WHERE card->>'id'=deal::text;
   linked := pg_temp.offers(3,jsonb_build_object('offerId',deal))#>'{trades,0}';
-  PERFORM pg_temp.check_rules(listed->'participants'='[]' AND linked=listed,
+  PERFORM pg_temp.check_rules(listed->'participants'='[]' AND linked=listed
+    AND (pg_temp.offers(3)#>>'{offerCounts,vetoes}')::int=(before_counts[3]->>'vetoes')::int+1,
     'list and linked veto cards preserve an empty participant array');
 END;
 $$;

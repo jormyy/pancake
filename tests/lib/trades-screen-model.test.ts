@@ -94,9 +94,16 @@ describe('trade screen read model', () => {
     })
 
     it('keeps recorded, disabled and unknown veto permissions in review until the exact closing instant', () => {
-        const window = trade({ status: 'accepted', vetoWindowExpiresAt: '2026-07-09T13:00:00Z' })
+        // Before activation the server can still return an incomplete window that belongs only in History.
+        const incomplete = trade({ id: 'incomplete', status: 'accepted', vetoWindowExpiresAt: '2026-07-09T13:00:00Z' })
+        const window = trade({ ...incomplete, id: 'trade-1', routedItems: [
+            { kind: 'faab', amount: 5, fromMemberId: 'proposer', toMemberId: 'recipient' },
+        ] })
+        const thirdParty = trade({ ...window, id: 'three-team', isMultiTeam: true, routedItems: [
+            ...window.routedItems, { kind: 'faab', amount: 2, fromMemberId: 'recipient', toMemberId: 'observer' },
+        ] })
         const select = (tradeVetoMode?: 'member_vote' | 'commissioner' | 'disabled', isCommissioner = false, now = NOW) =>
-            selectTradeScreenSections([window, { ...window, id: 'recorded', myVetoed: true }], [], 'observer',
+            selectTradeScreenSections([incomplete, thirdParty, window, { ...window, id: 'recorded', myVetoed: true }], [], 'observer',
                 { tradeVetoMode, isCommissioner, now })
         expect(select('member_vote').vetoableTrades).toEqual([window])
         expect(select('commissioner', true).vetoableTrades).toEqual([window])

@@ -96,8 +96,12 @@ BEGIN
       LEFT JOIN public.trade_participants party ON party.trade_id=t.id AND party.member_id=p_member_id
       WHERE t.league_id=p_league_id AND t.replaced_by_trade_id IS NULL AND (
         (t.status='pending' AND party.member_id IS NOT NULL AND (t.expires_at IS NULL OR t.expires_at>now()))
-        OR (t.status='accepted' AND ((party.member_id IS NOT NULL AND t.legality_issues<>'[]'::jsonb)
-          OR (party.member_id IS NULL AND t.veto_window_expires_at>now()))))
+        OR (t.status='accepted' AND party.member_id IS NOT NULL AND t.legality_issues<>'[]'::jsonb)
+        OR (t.status='accepted' AND party.member_id IS NULL AND t.veto_window_expires_at>now()
+          -- Display names cannot establish who participated. An unverifiable window stays in History.
+          AND (EXISTS (SELECT FROM public.trade_participants p WHERE p.trade_id=t.id)
+            OR EXISTS (SELECT FROM public.trade_items i WHERE i.trade_id=t.id AND i.from_member_id IS NOT NULL AND i.to_member_id IS NOT NULL))
+          AND NOT EXISTS (SELECT FROM public.trade_items i WHERE i.trade_id=t.id AND p_member_id IN (i.from_member_id,i.to_member_id))))
     ), fixes AS (
       -- Save requires the entire personal plan to be legal, not just the issue shown on the card.
       SELECT id, (array_agg(jsonb_build_object('rule',reason->'rule','count',reason->'count',

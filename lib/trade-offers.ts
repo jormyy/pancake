@@ -25,6 +25,9 @@ export function offerSection(trade: Trade, memberId: string, rules: OfferRules =
     if (trade.status !== 'accepted') return null
     if (participant) return trade.rosterFix ? 'fixTrades' : null
     if (!trade.vetoWindowExpiresAt || !(Date.parse(trade.vetoWindowExpiresAt) > now)) return null
+    // Legacy pages may contain windows without participant records. Only routed terms can establish the parties then.
+    if (!trade.participants.length && !trade.routedItems.some(item => item.fromMemberId && item.toMemberId)) return null
+    if (trade.routedItems.some(item => memberId === item.fromMemberId || memberId === item.toMemberId)) return null
     const allowed = rules.tradeVetoMode === 'member_vote' || (rules.tradeVetoMode === 'commissioner' && rules.isCommissioner)
     return allowed && !trade.myVetoed ? 'vetoableTrades' : 'reviewTrades'
 }
