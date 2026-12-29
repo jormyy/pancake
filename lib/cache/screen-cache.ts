@@ -292,14 +292,25 @@ function publish(key: string): void {
     for (const listener of listeners.get(key) ?? []) listener()
 }
 
-// A pause between keystrokes can save another History page. Reclaim those searches before offline screens,
-// using the canonical request keys so disk-only entries need no payload read or hydration.
-function historySearch(key: string): boolean {
-    return key.includes('"screen":"trades"') && key.includes('"tab":"history"') && /"search":"[^"]/.test(key)
+// A query may contain quotes. Match the encoded string so disk-only pages need no payload hydration.
+function historySearch(key: string): string | undefined {
+    if (!key.includes('"screen":"trades"') || !key.includes('"tab":"history"')) return
+    return /"search":("(?:[^"\\]|\\.)+")/.exec(key)?.[1]
 }
 
-function evictionOrder(a: string, b: string, ageOrder: number): number {
-    return Number(historySearch(b)) - Number(historySearch(a)) || ageOrder
+function evictionOrder<Item>(items: Item[], key: (item: Item) => string, age: (item: Item) => number): Item[] {
+    const oldest = items.sort((a, b) => age(a) - age(b))
+    // The latest search is on screen or behind Back. Every page of it ages like any other screen.
+    const searches = oldest.map(item => historySearch(key(item)))
+    const latest = searches.findLast(Boolean)
+    const superseded: Item[] = []
+    const regular: Item[] = []
+    oldest.forEach((item, index) => {
+        const search = searches[index]
+        if (search !== undefined && search !== latest) superseded.push(item)
+        else regular.push(item)
+    })
+    return superseded.concat(regular)
 }
 
 function extractSavedAt(raw: string): number {
@@ -454,7 +465,7 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
     } catch {}
     if (fullyRestored || !local) {
         if (entries.size > maxEntries || totalBytes > maxBytes) {
-            for (const [oldKey] of [...entries].sort((a, b) => evictionOrder(a[0], b[0], a[1].savedAt - b[1].savedAt))) {
+            for (const [oldKey] of evictionOrder([...entries], item => item[0], item => item[1].savedAt)) {
                 if (entries.size <= maxEntries && totalBytes <= maxBytes) break
                 const oldScopeKey = scopeKeyByLookup.get(oldKey) ?? screenCacheKey(entries.get(oldKey)!.scope)
                 deleteEntry(oldKey)
@@ -480,11 +491,11 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
                 items.push({ k, savedAt: extractSavedAt(raw), bytes })
             }
             if (items.length > maxEntries || totalDiskBytes > maxBytes) {
-                items.sort((a, b) => evictionOrder(a.k, b.k, a.savedAt - b.savedAt))
+                const order = evictionOrder(items, item => item.k, item => item.savedAt)
                 let count = items.length
                 for (let i = 0; i < items.length; i++) {
                     if (count <= maxEntries && totalDiskBytes <= maxBytes) break
-                    const victim = items[i]
+                    const victim = order[i]
                     const lookup = lookupByScopeKey.get(victim.k)
                     if (lookup) deleteEntry(lookup)
                     try { local.removeItem(victim.k) } catch {}
