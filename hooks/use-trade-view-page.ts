@@ -42,17 +42,20 @@ export function useTradeViewPage(memberId: string, leagueId: string, tab: 'offer
     const loadMore = useCallback(async () => {
         const previous = selectedRef.current
         if (!scope || !enabled || pending.current || !previous.hasMore || !previous.cursor) return
-        const ticket = scopeOwner.latest(() => selectedRef.current === previous)
+        // Local edits invalidate the page result, but its request still owns the loading flag.
+        const ticket = scopeOwner.latest()
         pending.current = true
         setLoadingMore(true)
         try {
             const next = await readScreenView<TradesView>({ ...scope, params: { ...scope.params, cursor: previous.cursor.token } })
+            if (selectedRef.current !== previous) return
             const known = new Set(previous.trades.map(trade => trade.id))
             ticket.commit(() => {
                 setPage({ ...previous, trades: [...previous.trades, ...next.trades.filter(trade => !known.has(trade.id))], cursor: next.nextCursor, hasMore: next.hasMore })
                 setLoadMoreError(null)
             })
         } catch (cause) {
+            if (selectedRef.current !== previous) return
             ticket.commit(() => setLoadMoreError(cause instanceof Error ? cause.message : 'Could not load more trades.'))
         } finally { ticket.commit(() => { pending.current = false; setLoadingMore(false) }) }
     }, [scopeOwner, scope, enabled])
