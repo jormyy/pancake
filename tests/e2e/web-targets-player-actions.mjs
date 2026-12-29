@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { setupTradeGameplayFixture, createFixtureResourceOwner } from './trade-fixture.mjs'
 
-export async function auditWebPlayerActions({ check, env, season, target, page, press, button, open, signIn, db, wait, inspect }) {
+export async function auditWebPlayerActions({ check, env, season, target, page, press, button, open, signIn, db, wait, inspect, capture }) {
   await check('player-game-and-history-pages', async () => {
     const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })
     const resources = createFixtureResourceOwner(fixture.admin)
@@ -37,31 +37,47 @@ export async function auditWebPlayerActions({ check, env, season, target, page, 
     }))))
     await signIn(fixture)
     await open(`/player/${fixture.proposerPlayer.id}`)
-    const log = page.getByRole('heading', { name: 'Recent games', exact: true }).locator('..')
+    const log = page.getByTestId('recent-games-table')
     const rows = () => log.getByText('NYK @ BOS', { exact: true }).count()
-    await wait(async () => await rows() === 15)
-    const moreGames = async count => {
-      if (target.mobile) {
-        assert.equal(await button('Load more games').count(), 0, 'Compact game logs must page on scroll')
-        await page.getByTestId('game-log-end').scrollIntoViewIfNeeded()
-      } else await press(button('Load more games'))
-      await wait(async () => await rows() === count)
+    const more = button('Load more games')
+    const end = page.getByText('All games shown.', { exact: true })
+    const sections = []
+    const exerciseSection = async (name, checkOpen) => {
+      const toggle = button(name)
+      const expanded = () => toggle.getAttribute('aria-expanded')
+      assert.equal(await expanded(), 'false', `${name} must start collapsed`)
+      await press(toggle)
+      assert.equal(await expanded(), 'true', `${name} must expand`)
+      await checkOpen()
+      await press(toggle)
+      assert.equal(await expanded(), 'false', `${name} must collapse again`)
+      sections.push(name)
     }
-    await moreGames(30)
-    await moreGames(31)
-    assert.equal(await button('Load more games').count(), 0)
-    const historyToggle = button('League history')
-    assert.equal(await historyToggle.getAttribute('aria-expanded'), 'false')
-    await press(historyToggle)
-    assert.equal(await historyToggle.getAttribute('aria-expanded'), 'true')
-    const history = historyToggle.locator('..')
-    const transactions = () => history.getByText(fixture.proposer.team_name, { exact: true }).count()
-    await wait(async () => await transactions() === 20)
-    await press(history.getByText('Load More', { exact: true }))
-    await wait(async () => await transactions() === 40)
-    await press(history.getByText('Load More', { exact: true }))
-    await wait(async () => await transactions() === 41)
-    assert.equal(await history.getByText('Load More', { exact: true }).count(), 0)
+    const checkPage = async (count) => {
+      await wait(async () => await rows() === count)
+      if (count < 31) {
+        await more.waitFor()
+        assert.equal(await end.count(), 0, `Game log ended after only ${count} games`)
+      } else {
+        await end.waitFor()
+        assert.equal(await more.count(), 0)
+      }
+    }
+    const loadSeason = async (returning = false) => {
+      await checkPage(15)
+      if (returning) await capture('season-return')
+      await press(more)
+      await checkPage(30)
+      await press(more)
+      await checkPage(31)
+      return [15, 30, 31]
+    }
+    await wait(async () => await rows() === 5)
+    assert.equal(await end.count(), 0)
+    await exerciseSection('Game log', () => checkPage(15))
+    await wait(async () => await rows() === 5)
+    await press(button('Show all games'))
+    const gamePages = await loadSeason()
     const seasonSelect = page.getByRole('combobox', { name: 'Season', exact: true })
     await seasonSelect.waitFor()
     assert.equal(await seasonSelect.count(), 1, 'The fixture must render exactly one Season select')
@@ -70,10 +86,25 @@ export async function auditWebPlayerActions({ check, env, season, target, page, 
     assert.ok(selects[0].font >= 16, `${selects[0].label}: ${selects[0].font}px select can cause iPhone focus zoom`)
     await seasonSelect.selectOption(String(year - 1))
     await wait(async () => await seasonSelect.inputValue() === String(year - 1) && await rows() === 1)
+    await end.waitFor()
     await seasonSelect.selectOption(String(year))
-    await wait(async () => await seasonSelect.inputValue() === String(year) && await rows() === 31)
+    await wait(async () => await seasonSelect.inputValue() === String(year))
+    const returnPages = await loadSeason(true)
+    const emptyNews = page.getByText('No recent news.', { exact: true })
+    await exerciseSection('News', () => emptyNews.waitFor())
+    await emptyNews.waitFor({ state: 'hidden' })
+    const transactions = page.getByText('Added', { exact: true }).locator('..').getByText(fixture.proposer.team_name, { exact: true })
+    await exerciseSection('League history', async () => {
+      await wait(async () => await transactions.count() === 20)
+      for (const count of [40, 41]) {
+        await press(button('Load More'))
+        await wait(async () => await transactions.count() === count)
+      }
+      assert.equal(await button('Load More').count(), 0)
+    })
+    assert.equal(await transactions.count(), 0)
     await inspect()
-    return { leagueId: fixture.league.id, gamePages: [15, 30, 31], transactionPages: [20, 40, 41], exhausted: true, selects, seasonChanges: [year - 1, year] }
+    return { leagueId: fixture.league.id, gamePages: [5, ...gamePages], transactionPages: [20, 40, 41], exhausted: true, selects, seasonChanges: [year - 1, year], returnPages, sections }
   })
   if (!target.mobile) await check('player-stat-columns', async () => {
     const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })
@@ -118,18 +149,17 @@ export async function auditWebPlayerActions({ check, env, season, target, page, 
     await signIn(fixture)
     await open('/players')
     await page.getByRole('textbox', { name: 'Search players', exact: true }).fill(fixture.proposerPlayer.display_name)
-    if (target.mobile) {
-      const filters = page.getByRole('dialog', { name: 'Filters', exact: true })
-      await press(button('Show filters'))
-      assert.equal(await filters.isVisible(), true, 'One tap must leave the filter sheet open')
-      await press(filters.getByRole('button', { name: 'Close', exact: true }))
-      await filters.waitFor({ state: 'hidden' })
-      await press(button('Show filters'))
-      assert.equal(await filters.isVisible(), true, 'The filter sheet must also stay open when reopened')
-    }
+    const filters = page.getByRole('dialog', { name: 'Filters', exact: true })
+    const close = filters.locator('[id^="sheet-"][tabindex="-1"]').getByRole('button', { name: 'Close', exact: true })
+    await press(button('Show filters'))
+    assert.equal(await filters.isVisible(), true, 'One tap must leave the filter sheet open')
+    await press(close)
+    await filters.waitFor({ state: 'hidden' })
+    await press(button('Show filters'))
+    assert.equal(await filters.isVisible(), true, 'The filter sheet must also stay open when reopened')
     const selected = []
-    for (const label of ['Availability', 'Position', 'Health', 'Game today', 'Experience', 'Season', ...(target.mobile ? ['Sort'] : [])]) {
-      const trigger = page.getByRole('button', { name: new RegExp(`^${label}:`) }).last()
+    for (const label of ['Availability', 'Position', 'Health', 'Game today', 'Experience', 'Season', 'Sort']) {
+      const trigger = filters.getByRole('button', { name: new RegExp(`^${label}:`) })
       await press(trigger)
       const dialog = page.getByRole('dialog', { name: label, exact: true })
       await wait(async () => await dialog.getByRole('button').count() > 2)
@@ -142,14 +172,14 @@ export async function auditWebPlayerActions({ check, env, season, target, page, 
       assert.ok(choices.length > 1, `${label} must expose choices`)
       await press(dialog.getByRole('button', { name: choices[1], exact: true }))
       await inspect()
-      await press(page.getByRole('button', { name: new RegExp(`^${label}:`) }).last())
+      await press(trigger)
       const reopened = page.getByRole('dialog', { name: label, exact: true })
       await wait(async () => await reopened.getByRole('button', { name: choices[1], exact: true }).getAttribute('aria-pressed') === 'true')
       assert.equal(await reopened.getByRole('button', { name: choices[0], exact: true }).getAttribute('aria-pressed'), 'false')
       await press(reopened.getByRole('button', { name: choices[0], exact: true }))
       selected.push({ label, selected: choices[1], reset: choices[0] })
     }
-    await press(page.getByRole('button', { name: /^Team:/ }).last())
+    await press(filters.getByRole('button', { name: /^Team:/ }))
     const teams = page.getByRole('dialog', { name: 'Team', exact: true })
     const first = teams.getByRole('checkbox').first()
     await press(first)
@@ -157,18 +187,16 @@ export async function auditWebPlayerActions({ check, env, season, target, page, 
     await press(button('Clear teams'))
     await wait(async () => !await first.isChecked())
     await press(teams.getByRole('button', { name: 'Done', exact: true }))
-    await press(page.getByRole('button', { name: /^Position:/ }).last())
+    await press(filters.getByRole('button', { name: /^Position:/ }))
     await press(page.getByRole('dialog', { name: 'Position', exact: true }).getByRole('button', { name: selected.find((filter) => filter.label === 'Position').selected, exact: true }))
-    if (target.mobile) {
-      await press(page.getByRole('dialog', { name: 'Filters', exact: true }).getByRole('button', { name: /Highest first|Lowest first/ }))
-      await press(button('Clear all filters'))
-      await press(page.getByRole('dialog', { name: 'Filters', exact: true }).getByRole('button', { name: 'Close', exact: true }))
-      await page.getByRole('dialog', { name: 'Filters', exact: true }).waitFor({ state: 'hidden' })
-    } else {
+    await press(filters.getByRole('button', { name: /Highest first|Lowest first/ }))
+    await press(filters.getByRole('button', { name: 'Clear all filters', exact: true }))
+    await press(close)
+    await filters.waitFor({ state: 'hidden' })
+    if (!target.mobile) {
       const sort = page.getByRole('button', { name: /^Sort by / }).first()
       await press(sort)
       await press(sort)
-      await press(button('Clear all filters'))
     }
     const search = page.getByRole('textbox', { name: 'Search players', exact: true })
     await wait(async () => await search.inputValue() === '')

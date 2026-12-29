@@ -149,32 +149,44 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
           }
         })
         await check('waiver-edit-reorder-cancel', async () => {
-          await db(fixture.admin.from('leagues').update({ waiver_mode: 'faab', faab_starting_budget: 100, roster_size: 1 }).eq('id', fixture.league.id))
+          await db(fixture.admin.from('leagues').update({ waiver_mode: 'faab', faab_starting_budget: 100, roster_size: 2 }).eq('id', fixture.league.id))
           const balances = await db(fixture.admin.from('faab_balances').select('id').eq('member_id', fixture.proposer.id).eq('league_season_id', fixture.currentSeason.id))
           if (balances.length) await db(fixture.admin.from('faab_balances').update({ balance: 100 }).eq('id', balances[0].id))
           else await db(fixture.admin.from('faab_balances').insert({ league_id: fixture.league.id, league_season_id: fixture.currentSeason.id, member_id: fixture.proposer.id, balance: 100 }))
-          const players = await findAvailablePlayers(fixture.admin, fixture.league.id, fixture.currentSeason.id, 2, fixture.registerCreatedPlayer, { createOnly: true })
+          const [spare, ...players] = await findAvailablePlayers(fixture.admin, fixture.league.id, fixture.currentSeason.id, 3, fixture.registerCreatedPlayer, { createOnly: true })
+          await db(fixture.admin.from('roster_players').insert({ league_id: fixture.league.id, league_season_id: fixture.currentSeason.id, member_id: fixture.proposer.id, player_id: spare.id, acquired_via: 'draft' }))
+          const drops = [fixture.proposerPlayer, spare]
           await db(fixture.admin.from('waiver_wire_log').insert(players.map((player) => ({ league_id: fixture.league.id, league_season_id: fixture.currentSeason.id, player_id: player.id, clears_at: new Date(Date.now() + 172800000).toISOString() }))))
           const claims = () => db(fixture.admin.from('waiver_claims').select('id,player_id,status,bid_amount,claim_order,drop_player_id,process_date').eq('league_id', fixture.league.id).eq('member_id', fixture.proposer.id).order('claim_order').order('submitted_at').order('id'))
           const roster = () => db(fixture.admin.from('roster_players').select('id,player_id').eq('league_id', fixture.league.id).eq('member_id', fixture.proposer.id).order('id'))
           const beforeRoster = await roster()
+          const claimOrder = (rows) => rows.map(({ player_id, drop_player_id, claim_order, bid_amount }) => ({
+            player: players.findIndex(player => player.id === player_id) + 1,
+            drop: drops.findIndex(player => player.id === drop_player_id) + 1,
+            order: claim_order, bid: bid_amount,
+          }))
           const balance = async () => (await db(fixture.admin.from('faab_balances').select('balance').eq('member_id', fixture.proposer.id).eq('league_season_id', fixture.currentSeason.id).single())).balance
           for (const [index, player] of players.entries()) {
             await open(`/claim-player?playerId=${player.id}`)
             await page.getByRole('textbox', { name: 'FAAB bid amount', exact: true }).fill(String(index + 2))
-            assert.equal(await button('Submit waiver claim').isDisabled(), true)
-            await press(button(`Select ${fixture.proposerPlayer.display_name} to drop`))
+            await page.getByText('Your active roster is full. Without a drop, this claim goes through only if a spot opens before it processes.', { exact: true }).waitFor()
+            await wait(() => button('Submit waiver claim').isEnabled())
+            if (index === 1) assert.equal(await button(`Select ${drops[0].display_name} to drop`).isDisabled(), true, 'A player promised to the first claim is locked')
+            await press(button(`Select ${drops[index].display_name} to drop`))
             await press(button('Submit waiver claim'))
             await wait(async () => (await claims()).filter((row) => row.status === 'pending').length === index + 1)
           }
           assert.deepEqual(await roster(), beforeRoster, 'Submitting a claim cannot transfer or drop a player')
           assert.equal(await balance(), 100)
           const submitted = await claims()
-          assert.ok(submitted.every(row => row.drop_player_id === fixture.proposerPlayer.id && row.process_date))
+          assert.ok(submitted.every(row => row.status === 'pending' && row.process_date))
+          assert.deepEqual(claimOrder(submitted), [
+            { player: 1, drop: 1, order: 1, bid: 2 }, { player: 2, drop: 2, order: 2, bid: 3 },
+          ])
           await open('/players')
           await press(page.getByRole('tab', { name: 'Waivers', exact: true }))
           await page.getByText('Pending claims (2)', { exact: true }).waitFor()
-          await page.getByText('Available FAAB $100', { exact: false }).waitFor()
+          await page.getByText('Available FAAB', { exact: true }).locator('..').getByText('$100', { exact: true }).waitFor()
           await press(button(`Edit claim and drop for ${players[0].display_name}`))
           await page.getByRole('textbox', { name: 'FAAB bid amount', exact: true }).fill('101')
           await press(button('Save waiver claim'))
@@ -188,13 +200,19 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
           await page.getByRole('textbox', { name: `Bid for ${players[1].display_name}`, exact: true }).fill('9')
           await press(button(`Save bid for ${players[1].display_name}`))
           await wait(async () => (await claims()).find((row) => row.player_id === players[1].id)?.bid_amount === 9)
+          const beforeMove = claimOrder(await claims())
+          assert.deepEqual(beforeMove, claimOrder(submitted).map(row => ({ ...row, bid: 9 })))
+          await page.screenshot({ path: path.join(dir, 'waiver-before-move.png') })
           await press(button(`Move ${players[1].display_name} claim up`))
           await wait(async () => (await claims()).filter((row) => row.status === 'pending')[0]?.player_id === players[1].id)
+          const afterMove = claimOrder(await claims())
+          assert.deepEqual(afterMove, [{ player: 2, drop: 2, order: 1, bid: 9 }, { player: 1, drop: 1, order: 2, bid: 9 }])
+          await page.screenshot({ path: path.join(dir, 'waiver-after-move.png') })
           for (const player of players) { await press(button(`Cancel claim for ${player.display_name}`)); await wait(async () => (await claims()).find((row) => row.player_id === player.id)?.status === 'cancelled') }
           await page.getByText('Pending claims (0)', { exact: true }).waitFor()
           assert.deepEqual(await roster(), beforeRoster, 'Edits and cancellations cannot transfer or drop a player')
           assert.equal(await balance(), 100, 'Cancelled claims cannot spend FAAB')
-          return { entry: 'Players → Waivers', submitted: submitted.length, editedThroughClaimForm: true, invalidBidRejected: true, inlineBidSaved: true, equalBidsReordered: true, cancelled: 2, rosterUnchanged: true, balance: 100 }
+          return { entry: 'Players → Waivers', submitted: submitted.length, editedThroughClaimForm: true, invalidBidRejected: true, inlineBidSaved: true, equalBidsReordered: true, beforeMove, afterMove, cancelled: 2, rosterUnchanged: true, balance: 100 }
         })
         await check('roster-claim-cancellation-pending', async () => {
           const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })
@@ -248,7 +266,8 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
         })
         await auditWebDraftActions({ check, env, season, page, press, button, open, signIn, db, wait, inspect })
         await auditWebCommissionerActions({ check, env, season, page, press, button, open, signIn, db, wait, inspect })
-        await auditWebPlayerActions({ check, env, season, target, page, press, button, open, signIn, db, wait, inspect })
+        await auditWebPlayerActions({ check, env, season, target, page, press, button, open, signIn, db, wait, inspect,
+          capture: (name) => page.screenshot({ path: path.join(dir, `${name}.png`), scale: 'css' }) })
         await auditWebPanelActions({ check, env, season, target, page, press, button, open, signIn, db, wait, inspect })
         await auditWebInviteActions({ check, env, season, page, press, button, open, signIn, db, wait })
         await auditWebMockActions({ check, env, season, page, press, button, open, signIn, db, wait, inspect })

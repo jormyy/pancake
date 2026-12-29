@@ -8,9 +8,9 @@ export const pressWebControl = (target, locator) => target.mobile ? locator.tap(
 export async function waitForWebLineupReady(page) {
   await page.waitForFunction(() => {
     if (!document.querySelector('[aria-current="date"]')) return false
-    const slots = [...document.querySelectorAll('[role="button"][aria-label]')]
+    const slots = [...document.querySelectorAll('button[aria-label], [role="button"][aria-label]')]
       .filter((node) => /^(?:Empty .+ slot|Bench .+|(?:PG|SG|SF|PF|C|G|F|UTIL) .+)$/.test(node.getAttribute('aria-label') ?? ''))
-    return slots.length === 0 || slots.some((node) => node.getAttribute('aria-disabled') !== 'true')
+    return slots.length === 0 || slots.some((node) => !node.matches(':disabled, [aria-disabled="true"]'))
   })
 }
 
@@ -135,6 +135,18 @@ export async function openWebTarget(target, artifactDir, contextOptions = {}) {
     })
     const replaceInsets = (css) => css.replace(/env\(safe-area-inset-(top|bottom|left|right)(?:\s*,[^)]*)?\)/g,
       (_, edge) => `${insets[edge] ?? 0}px`)
+    // Patch parsed rules, not the response: the service worker verifies and caches the release bytes.
+    const patchRules = (rules) => {
+      for (const rule of rules) {
+        if (rule.style?.cssText.includes('env(safe-area-inset-')) rule.style.cssText = replaceInsets(rule.style.cssText)
+        if (rule.cssRules) patchRules(rule.cssRules)
+      }
+    }
+    document.addEventListener('load', ({ target }) => {
+      if (target instanceof HTMLLinkElement && target.sheet && new URL(target.href).origin === location.origin) {
+        patchRules(target.sheet.cssRules)
+      }
+    }, true)
     const insertRule = CSSStyleSheet.prototype.insertRule
     CSSStyleSheet.prototype.insertRule = function (rule, index) {
       return insertRule.call(this, replaceInsets(rule), index)

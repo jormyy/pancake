@@ -344,7 +344,7 @@ export const runWebTargets = ({ season = 0 } = {}) => runWithScenarioResourceOwn
         const panel = page.locator('[id^="sheet-"][tabindex="-1"]')
         await panel.waitFor()
         const padding = await panel.evaluate((node) => parseFloat(getComputedStyle(node).paddingBottom))
-        assert.ok(padding >= target.insets.bottom, 'The sheet must retain its home-indicator padding')
+        assert.equal(padding, target.insets.bottom, 'The sheet must apply the home-indicator inset once')
         await page.getByLabel('Close', { exact: true }).first().tap({ position: { x: 8, y: 8 } })
         await panel.waitFor({ state: 'hidden' })
         return { bottomPadding: padding }
@@ -377,15 +377,28 @@ export const runWebTargets = ({ season = 0 } = {}) => runWithScenarioResourceOwn
           }
         })
         const teamName = page.getByRole('textbox', { name: 'Team name', exact: true })
-        await teamName.press('Enter')
-        await teamName.focus()
-        await teamName.press('Enter')
-        const saved = page.getByText('Saved', { exact: true }).first()
-        await saved.waitFor()
-        assert.equal(await page.evaluate(() => Reflect.get(window, '__webProfileSubmits')), 1)
-        const box = await saved.boundingBox()
-        assert.ok(box.y >= target.insets.top, 'Toast must clear the top safe area')
-        await pressWebControl(target, page.getByRole('button', { name: 'Dismiss', exact: true }))
+        const userId = state.users[0].id
+        const storedName = async () => (await admin.from('profiles').select('display_name').eq('id', userId).single().throwOnError()).data.display_name
+        const previousName = await storedName()
+        const nextName = `Web proof ${Date.now()}`
+        let toastY
+        try {
+          await page.getByRole('textbox', { name: 'Display name', exact: true }).fill(nextName)
+          // The first Return unmounts the fields before the delayed write finishes.
+          await teamName.focus()
+          await page.keyboard.press('Enter')
+          await page.keyboard.press('Enter')
+          const saved = page.getByText('Saved', { exact: true }).first()
+          await saved.waitFor()
+          assert.equal(await page.evaluate(() => Reflect.get(window, '__webProfileSubmits')), 1)
+          assert.equal(await teamName.count(), 0, 'Saving closes the editor')
+          assert.equal(await storedName(), nextName)
+          toastY = (await saved.boundingBox()).y
+          assert.ok(toastY >= target.insets.top, 'Toast must clear the top safe area')
+          await pressWebControl(target, page.getByRole('button', { name: 'Dismiss', exact: true }))
+        } finally {
+          await admin.from('profiles').update({ display_name: previousName }).eq('id', userId).throwOnError()
+        }
         for (const [label, theme] of [['Dark', 'dark'], ['Match device', 'system'], ['Light', 'light']]) {
           await pressWebControl(target, page.getByRole('tab', { name: label, exact: true }))
           assert.equal(await page.locator('html').getAttribute('data-theme'), theme)
@@ -393,7 +406,7 @@ export const runWebTargets = ({ season = 0 } = {}) => runWithScenarioResourceOwn
           await ready(page)
           assert.equal(await page.locator('html').getAttribute('data-theme'), theme)
         }
-        return { inputs: inspected, toastY: box.y, themesPersist: true }
+        return { inputs: inspected, toastY, returnsPressed: 2, writes: 1, storedNameMatches: true, themesPersist: true }
       })
       await check('empty-lineup-places', async () => {
         await navigateWebTarget(page, url('/lineup'))
@@ -402,7 +415,7 @@ export const runWebTargets = ({ season = 0 } = {}) => runWithScenarioResourceOwn
         if (templates.error) throw templates.error
         const bench = templates.data.find((slot) => slot.slot_type === 'BE')?.slot_count ?? 0
         await waitForWebLineupReady(page)
-        const occupied = await page.locator('[role="button"][aria-label^="Bench "]').count()
+        const occupied = await page.getByRole('button', { name: /^Bench / }).count()
         const empty = await page.getByRole('button', { name: 'Empty bench slot', exact: true }).count()
         assert.equal(empty, Math.max(0, bench - occupied), 'Each unfilled bench place needs its own row')
         return { configuredBench: bench, occupiedBench: occupied, emptyBench: empty, memberId: me.id }

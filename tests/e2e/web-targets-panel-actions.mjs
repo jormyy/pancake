@@ -3,11 +3,14 @@ import assert from 'node:assert/strict'
 import { confirmTradeAcceptance } from './confirm-trade-acceptance.mjs'
 import { setupTradeGameplayFixture, createFixtureResourceOwner, findAvailablePlayers } from './trade-fixture.mjs'
 
+const easternOffset = (day) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'longOffset' })
+  .formatToParts(new Date(`${day}T12:00:00Z`)).find((part) => part.type === 'timeZoneName').value.replace('GMT', '')
+
 export async function auditWebPanelActions({ check, env, season, target, page, press, button, open, signIn, db, wait, inspect }) {
   await check('scoreboard-scheduled-live-final', async () => {
     const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })
     const resources = createFixtureResourceOwner(fixture.admin)
-    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })
     const year = fixture.currentSeason.season_year - 1
     const weeks = await db(fixture.admin.from('season_weeks').select('week_number,week_start,week_end').eq('season_year', year))
     let week = weeks.find((row) => row.week_start <= today && row.week_end >= today)
@@ -25,31 +28,39 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
       week_number: week.week_number, home_member_id: fixture.proposer.id, away_member_id: fixture.recipient.id }))
     const game = await db(fixture.admin.from('nba_games').insert({ nba_game_id: `002${String(year - 1).slice(-2)}${Math.floor(Math.random() * 80000 + 10000)}`,
       season_year: year, game_date: today, week_number: week.week_number, home_team: 'BOS', away_team: 'NYK',
-      status: 'Scheduled', game_status_text: 'Audit scheduled', home_score: 0, away_score: 0 }).select('id').single())
+      game_time: `${today}T22:30:00${easternOffset(today)}`, status: 'Scheduled', game_status_text: '10:30 pm ET', home_score: 0, away_score: 0 }).select('id').single())
     resources.registerCleanup('scoreboard owned game', async () => {
       await db(fixture.admin.from('player_game_stats').delete().eq('game_id', game.id))
       await db(fixture.admin.from('nba_games').delete().eq('id', game.id))
     })
+    await db(fixture.admin.from('players').update({ nba_team: 'BOS' }).eq('id', fixture.proposerPlayer.id))
+    await db(fixture.admin.from('players').update({ nba_team: 'NYK' }).eq('id', fixture.recipientPlayer.id))
+    await db(fixture.admin.from('weekly_lineups').insert([[fixture.proposer, fixture.proposerPlayer], [fixture.recipient, fixture.recipientPlayer]].map(([member, player]) => ({
+      league_id: fixture.league.id, league_season_id: fixture.currentSeason.id, member_id: member.id, player_id: player.id, week_number: week.week_number, game_date: today, slot_type: 'PG' }))))
     await signIn(fixture)
     await open('/')
-    await page.getByText('Audit scheduled', { exact: true }).waitFor()
-    await page.getByText('Audit scheduled', { exact: true }).scrollIntoViewIfNeeded()
-    await db(fixture.admin.from('nba_games').update({ status: 'InProgress', game_status_text: 'Audit live Q3', home_score: 65, away_score: 61 }).eq('id', game.id))
+    const seen = []
+    const player = fixture.proposerPlayer.display_name
+    const line = button(`Open ${player} player profile`).getByTestId('matchup-game-line')
+    const points = button(`Score breakdown for ${player}`)
+    const read = async (state, expectedLine, expectedPoints) => {
+      await line.waitFor()
+      await wait(async () => await line.getAttribute('aria-label') === expectedLine && (await points.innerText()).trim() === expectedPoints)
+      await line.scrollIntoViewIfNeeded()
+      seen.push({ state, line: await line.getAttribute('aria-label'), points: (await points.innerText()).trim() })
+    }
+    await read('Scheduled', 'BOS vs NYK 7:30 PM', '-')
+    await db(fixture.admin.from('nba_games').update({ status: 'InProgress', game_status_text: 'Q3 5:12', home_score: 65, away_score: 61 }).eq('id', game.id))
+    await db(fixture.admin.from('player_game_stats').insert({ game_id: game.id, game_date: today, player_id: fixture.proposerPlayer.id, season_year: year,
+      minutes_played: 20, points: 20, rebounds: 0, assists: 0, steals: 0, blocks: 0, turnovers: 0 }))
     await reloadWebTarget(page)
-    const live = page.getByText('Audit live Q3', { exact: true })
-    await live.waitFor()
-    await live.scrollIntoViewIfNeeded()
-    const card = live.locator('../..')
-    await card.getByText('65', { exact: true }).waitFor()
-    await card.getByText('61', { exact: true }).waitFor()
-    await db(fixture.admin.from('nba_games').update({ status: 'Final', game_status_text: 'Audit final', home_score: 99, away_score: 96 }).eq('id', game.id))
+    // No live source reports this made-up game, so Home must say the time is unavailable instead of trusting the stored text.
+    await read('InProgress', 'BOS vs NYK, game time unavailable', '20')
+    await db(fixture.admin.from('nba_games').update({ status: 'Final', game_status_text: 'Final', home_score: 99, away_score: 96 }).eq('id', game.id))
+    await db(fixture.admin.from('player_game_stats').update({ minutes_played: 34, points: 31 }).eq('game_id', game.id).eq('player_id', fixture.proposerPlayer.id))
     await reloadWebTarget(page)
-    const final = page.getByText('Audit final', { exact: true })
-    await final.waitFor()
-    await final.scrollIntoViewIfNeeded()
-    await final.locator('../..').getByText('99', { exact: true }).waitFor()
-    await final.locator('../..').getByText('96', { exact: true }).waitFor()
-    return { leagueId: fixture.league.id, gameId: game.id, states: ['Scheduled', 'InProgress', 'Final'], scores: [[65, 61], [99, 96]], fixture: 'Owned synthetic game and league season; real clock, API, and database' }
+    await read('Final', 'BOS vs NYK Final', '31')
+    return { leagueId: fixture.league.id, gameId: game.id, seen, fixture: 'Owned synthetic game and league season; real clock, API, and database' }
   })
   await check('resolve-recovered-ir-and-full-roster-add', async () => {
     const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })
@@ -67,7 +78,7 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
     await press(button(`Claim ${incoming.display_name}`))
     const resolution = page.getByRole('dialog', { name: 'Resolve roster', exact: true })
     await resolution.waitFor()
-    await press(resolution.getByRole('button', { name: 'Close', exact: true }))
+    await press(resolution.locator('[id^="sheet-"][tabindex="-1"]').getByRole('button', { name: 'Close', exact: true }))
     await resolution.waitFor({ state: 'hidden' })
     assert.deepEqual(await roster(), beforeCancel)
     await press(button(`Claim ${incoming.display_name}`))
@@ -93,8 +104,7 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
     assert.equal(claim.status, 'pending')
     assert.equal(claim.bid_amount, 7)
     assert.equal(claim.drop_player_id, recovered.id)
-    const runOffset = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'longOffset' })
-      .formatToParts(new Date(`${claim.process_date}T12:00:00Z`)).find((part) => part.type === 'timeZoneName').value.replace('GMT', '')
+    const runOffset = easternOffset(claim.process_date)
     assert.ok(Date.parse(`${claim.process_date}T03:00:00${runOffset}`) > Date.now())
     assert.deepEqual(await roster(), beforeRoster)
     assert.deepEqual(await balance(), beforeBalance)
@@ -365,12 +375,26 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
   })
   await check('home-breakdown-and-auto-set-controls', async () => {
     const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })
+    // The database closes yesterday's lineup at midnight Eastern, regardless of the league's display zone.
+    const timeZone = 'America/New_York'
+    await db(fixture.admin.from('leagues').update({ timezone: timeZone, roster_size: 2 }).eq('id', fixture.league.id))
+    // Bench is a preference, not a veto: two eligible guards must compete for one open starting slot.
+    const [guard] = await findAvailablePlayers(fixture.admin, fixture.league.id, fixture.currentSeason.id, 1, fixture.registerCreatedPlayer, { createOnly: true })
+    await db(fixture.admin.from('lineup_slot_templates').delete().eq('league_id', fixture.league.id))
+    await db(fixture.admin.from('lineup_slot_templates').insert(['PG', 'BE'].map(slot_type => ({ league_id: fixture.league.id, slot_type, slot_count: 1 }))))
+    await db(fixture.admin.from('players').update({ nba_team: 'ZZZ' }).in('id', [fixture.proposerPlayer.id, guard.id]))
+    await db(fixture.admin.from('roster_players').insert({ league_id: fixture.league.id, league_season_id: fixture.currentSeason.id,
+      member_id: fixture.proposer.id, player_id: guard.id, acquired_via: 'draft' }))
     await signIn(fixture)
-    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+    const today = new Date().toLocaleDateString('en-CA', { timeZone })
     const week = await db(fixture.admin.from('season_weeks').select('week_number').eq('season_year', fixture.currentSeason.season_year)
       .lte('week_start', today).gte('week_end', today).single())
     await db(fixture.admin.from('matchups').insert({ league_id: fixture.league.id, league_season_id: fixture.currentSeason.id,
       week_number: week.week_number, home_member_id: fixture.proposer.id, away_member_id: fixture.recipient.id }))
+    const game = await db(fixture.admin.from('nba_games').insert({ nba_game_id: `pin-${fixture.runId}`, season_year: fixture.currentSeason.season_year,
+      game_date: today, week_number: week.week_number, home_team: 'ZZZ', away_team: 'ZZY', status: 'Scheduled',
+      game_time: `${today}T23:59:59${easternOffset(today)}` }).select('id').single())
+    createFixtureResourceOwner(fixture.admin).registerCleanup('lineup pin game', () => db(fixture.admin.from('nba_games').delete().eq('id', game.id)))
     await db(fixture.admin.from('weekly_lineups').insert({ league_id: fixture.league.id, league_season_id: fixture.currentSeason.id,
       member_id: fixture.proposer.id, player_id: fixture.proposerPlayer.id, week_number: week.week_number, game_date: today, slot_type: 'PG' }))
     await open('/')
@@ -380,30 +404,45 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
     await breakdown.getByText('Points', { exact: true }).waitFor()
     assert.equal(await breakdown.getByRole('table', { name: 'Points by stat', exact: true }).count(), 0)
     await inspect()
-    await press(breakdown.getByRole('button', { name: 'Close', exact: true }))
-    await press(button('Open auto-set lineup options'))
-    await press(page.getByRole('dialog', { name: 'Auto-set lineup', exact: true }).getByRole('button', { name: 'Close', exact: true }).last())
-    await page.getByRole('dialog', { name: 'Auto-set lineup', exact: true }).waitFor({ state: 'hidden' })
+    await press(breakdown.locator('[id^="sheet-"][tabindex="-1"]').getByRole('button', { name: 'Close', exact: true }))
+    await breakdown.waitFor({ state: 'hidden' })
     await open('/roster')
-    await press(button('Set lineup automatically'))
-    await press(button('Edit lineup manually'))
+    await press(button('Edit lineup and pins'))
     await page.waitForURL((url) => url.pathname === '/lineup')
-    const toggle = page.getByRole('switch', { name: 'Auto-set daily', exact: true })
-    await wait(async () => await toggle.isEnabled())
-    const saved = () => db(fixture.admin.from('lineup_optimizer_settings').select('enabled').eq('member_id', fixture.proposer.id).eq('league_season_id', fixture.currentSeason.id).maybeSingle())
-    assert.equal(await toggle.isChecked(), true)
-    await press(toggle)
-    await wait(async () => (await saved())?.enabled === false)
-    await press(toggle)
-    await wait(async () => (await saved())?.enabled === true)
-    await reloadWebTarget(page)
-    await wait(async () => await toggle.isEnabled() && await toggle.isChecked())
-    await press(toggle)
-    await wait(async () => (await saved())?.enabled === false)
-    await reloadWebTarget(page)
-    await wait(async () => await toggle.isEnabled())
-    assert.equal(await toggle.isChecked(), false)
-    return { leagueId: fixture.league.id, breakdown: 'rules shown before any stats exist', cancelled: true, manualNavigation: true, dailyEnabledAndDisabled: true }
+    const name = guard.display_name
+    const forPlayer = (query) => db(query.eq('league_season_id', fixture.currentSeason.id).eq('member_id', fixture.proposer.id)
+      .eq('player_id', guard.id).eq('game_date', today).maybeSingle())
+    const saved = async () => (await forPlayer(fixture.admin.from('lineup_player_pins').select('pin')))?.pin ?? null
+    const option = (pin) => page.getByRole('radio', { name: pin ? `Pin ${name} to ${pin}` : `Set ${name} to Auto`, exact: true })
+    const trigger = (label) => button(`Lineup pin for ${name}: ${label}`)
+    const stored = []
+    await button(`Bench ${name}`).waitFor()
+    assert.equal(await saved(), null)
+    let previous = 'Auto'
+    for (const label of ['Start', 'Auto', 'Bench', 'Auto']) {
+      const pin = label === 'Auto' ? null : label.toLowerCase()
+      if (target.mobile) await press(trigger(previous))
+      // A saved preference alone does not mean it is safe to interrupt the subsequent lineup update.
+      const [update] = await Promise.all([
+        page.waitForResponse(response => response.url().endsWith('/league/lineup/auto-set-season') && response.request().method() === 'POST'),
+        press(option(pin)),
+      ])
+      assert.equal(update.status(), 200)
+      assert.deepEqual(update.request().postDataJSON().dates, [today])
+      assert.deepEqual((await update.json()).results, [{ date: today, status: 'optimized' }])
+      assert.equal(await saved(), pin)
+      await reloadWebTarget(page)
+      if (target.mobile) await trigger(label).waitFor()
+      else await wait(async () => await option(pin).isChecked())
+      const slot = (await forPlayer(fixture.admin.from('weekly_lineups').select('slot_type')))?.slot_type ?? null
+      if (pin === 'start') assert.equal(slot, 'PG', 'Start must move the bench guard into the starting slot')
+      if (pin === 'bench') assert.ok(!slot || slot === 'BE', 'Bench must yield the starting slot to the other guard')
+      await button(`${slot === 'PG' ? 'PG' : 'Bench'} ${name}`).waitFor()
+      assert.equal(await saved(), pin)
+      stored.push({ chosen: label, pin, slot, shownAfterReload: true })
+      previous = label
+    }
+    return { leagueId: fixture.league.id, breakdown: 'rules shown before any stats exist', breakdownClosed: true, manualNavigation: true, stored }
   })
   await check('league-activity-paging-and-copy', async () => {
     const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })
@@ -411,31 +450,39 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
       league_id: fixture.league.id, league_season_id: fixture.currentSeason.id, member_id: fixture.proposer.id,
       player_id: fixture.proposerPlayer.id, transaction_type: 'fa_add', occurred_at: new Date(Date.now() - index * 1000).toISOString(),
     }))))
+    const stored = await db(fixture.admin.from('roster_transactions').select('id').eq('league_id', fixture.league.id))
+    assert.equal(stored.length, 61)
     const pages = []
-    const capture = async (response) => {
-      if (!response.url().endsWith('/rpc/get_league_activity_feed') || response.request().postDataJSON()?.p_league_id !== fixture.league.id) return
-      const rows = await response.json()
-      pages.push({ offset: response.request().postDataJSON().p_offset, count: rows.length })
+    const received = []
+    await signIn(fixture)
+    const moves = page.getByText(`${fixture.proposer.team_name} (you)`, { exact: true })
+    const more = button('Load more league activity')
+    for (const offset of [0, 20, 40, 60]) {
+      const [response] = await Promise.all([
+        page.waitForResponse((response) => {
+          if (!response.url().endsWith('/rpc/view_league') || response.request().method() !== 'POST') return false
+          const sent = response.request().postDataJSON()
+          return sent?.p_league_id === fixture.league.id && sent.p_params?.tab === 'history' && (sent.p_params.offset ?? 0) === offset
+        }),
+        offset ? press(more) : open('/league?tab=history'),
+      ])
+      const { rows } = await response.json()
+      assert.equal(rows.length, Math.min(20, stored.length - offset))
+      received.push(...rows.map(row => row.id))
+      pages.push({ offset, count: rows.length })
+      await wait(async () => await moves.count() === received.length)
     }
-    page.on('response', capture)
-    try {
-      await signIn(fixture)
-      await open('/league?tab=history')
-      const more = button('Load more league activity')
-      await more.waitFor()
-      await press(more)
-      await wait(async () => pages.some((entry) => entry.offset === 50 && entry.count > 0 && entry.count < 50))
-      await more.waitFor({ state: 'hidden' })
-      await page.addInitScript(() => {
-        Reflect.set(window, '__auditClipboard', [])
-        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => Reflect.get(window, '__auditClipboard').push(text) } })
-      })
-      await open('/league?tab=settings')
-      await press(button('Copy invite code'))
-      await page.getByText('Copied', { exact: true }).waitFor()
-      assert.deepEqual(await page.evaluate(() => Reflect.get(window, '__auditClipboard')), [fixture.league.invite_code])
-      return { leagueId: fixture.league.id, pages, copiedCode: true, clipboard: 'Simulated clipboard permission and storage; actual copied text is asserted' }
-    } finally { page.off('response', capture) }
+    await more.waitFor({ state: 'hidden' })
+    assert.deepEqual(received.sort(), stored.map(row => row.id).sort(), 'Each stored move must arrive once')
+    await page.addInitScript(() => {
+      Reflect.set(window, '__auditClipboard', [])
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => Reflect.get(window, '__auditClipboard').push(text) } })
+    })
+    await open('/league?tab=settings')
+    await press(button('Copy invite code'))
+    await page.getByText('Copied', { exact: true }).waitFor()
+    assert.deepEqual(await page.evaluate(() => Reflect.get(window, '__auditClipboard')), [fixture.league.invite_code])
+    return { leagueId: fixture.league.id, pages, storedMoves: stored.length, rowsShown: received.length, copiedCode: true, clipboard: 'Simulated clipboard permission and storage; actual copied text is asserted' }
   })
   await check('dynasty-source-retry-and-news-link', async () => {
     const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })
