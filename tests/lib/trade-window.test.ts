@@ -44,3 +44,21 @@ it('gets auction trade status in the existing membership query without another r
     expect(state.selection).toContain('drafts!drafts_league_id_fkey (draft_type, is_mock, status, league_seasons (is_current))')
     expect(isTradingClosed(memberships[0].leagues)).toBe(true)
 })
+
+it.each([
+    ['Europe/London', '2027-02-11', '2027-02-12T04:59:59.999Z'],
+    ['America/Los_Angeles', '2027-02-11', '2027-02-12T04:59:59.999Z'],
+    ['America/Los_Angeles', '2027-07-11', '2027-07-12T03:59:59.999Z'],
+])('gives %s the full Eastern deadline day on %s', (timezone, trade_deadline, lastOpen) => {
+    vi.useFakeTimers({ now: Date.parse(lastOpen) })
+    try {
+        const league = { status: 'active' as const, timezone, trade_deadline }
+        expect(isTradingClosed(league)).toBe(false)
+        vi.advanceTimersByTime(1)
+        expect(isTradingClosed(league)).toBe(true)
+        expect(isTradingClosed({ ...league, status: 'playoffs' })).toBe(true)
+        expect(isTradingClosed({ ...league, status: 'offseason' })).toBe(false)
+        expect(isTradingClosed({ ...league, status: 'drafting' })).toBe(false)
+        expect(isTradingClosed({ ...league, status: 'drafting', hasStartupAuction: true })).toBe(true)
+    } finally { vi.useRealTimers() }
+})

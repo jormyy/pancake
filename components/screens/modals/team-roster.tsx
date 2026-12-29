@@ -8,7 +8,7 @@ import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useEffect, useMemo, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
 import { countLabel } from '@/lib/format'
-import { isTradingClosed } from '@/lib/league'
+import { useTradeWindow } from '@/hooks/use-trade-window'
 import { leaguePickSlotsChanged, leagueResourceAffects, listenForLeagueChanges } from '@/lib/league-changes'
 import { pickSlotNumber } from '@/lib/picks'
 import { RosterPlayer } from '@/lib/roster'
@@ -83,7 +83,8 @@ export default function TeamRosterScreen() {
     const picks = ownsRoster ? resource.picks : null
     const { avgMap, avgStatsMap } = ownsRoster ? resource.stats : { avgMap: EMPTY_AVG_MAP, avgStatsMap: EMPTY_STATS_MAP }
     const loadError = failure?.scope === scope ? failure.message : null
-    const canProposeTrade = !!scope && memberId !== current?.id && !isTradingClosed(currentLeague)
+    const { tradingClosed } = useTradeWindow(currentLeague, canRead() ? current?.id : undefined)
+    const canProposeTrade = !!scope && memberId !== current?.id && !tradingClosed
     const viewedTeamName = teamName ?? (memberId === current?.id ? current?.team_name : undefined) ?? ''
 
     useEffect(() => {

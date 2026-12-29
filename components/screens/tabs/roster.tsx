@@ -51,7 +51,7 @@ import { ActivationOverflowModal } from '@/components/ActivationOverflowModal'
 import { IRSwapModal } from '@/components/IRSwapModal'
 
 import { arrangeActiveRoster, compareRosterBySlot } from '@/lib/roster-slots'
-import { isTradingClosed } from '@/lib/league'
+import { useTradeWindow } from '@/hooks/use-trade-window'
 import { useDraftRoomLauncher } from '@/hooks/use-draft-room-launcher'
 import { partitionRoster, rosterLimits, rosterLocation, sameRosterLimits, staleRosterLimitsNotice, type RosterLimits } from '@/lib/roster-capacity'
 
@@ -596,6 +596,7 @@ export default function RosterScreen() {
         setSheetPlayer(item)
     }, [])
 
+    const { tradingClosed } = useTradeWindow(currentLeague, sheetPlayer ? current?.id : undefined)
     const sheetActions = useMemo<RosterSheetAction[]>(() => {
         if (!sheetPlayer) return []
         const item = sheetPlayer
@@ -633,7 +634,7 @@ export default function RosterScreen() {
                 })
             }
         }
-        if (!isTradingClosed(currentLeague)) {
+        if (!tradingClosed) {
             actions.push({ key: 'trade', label: 'Propose a trade', icon: 'swap-horiz', onClick: run(() => push('/(modals)/propose-trade')) })
         }
         actions.push({
@@ -646,7 +647,7 @@ export default function RosterScreen() {
             onClick: run(() => handleDropPrompt(item)),
         })
         return actions
-    }, [sheetPlayer, push, rosterOverflow, currentLeague, handleToggleIR, handleToggleTaxi, handleDropPrompt])
+    }, [sheetPlayer, push, rosterOverflow, currentLeague, tradingClosed, handleToggleIR, handleToggleTaxi, handleDropPrompt])
 
     const renderRosterContent = useCallback((item: RosterListItem) => {
         if (item._isHeader) {

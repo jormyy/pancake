@@ -8,13 +8,13 @@ import { PendingTradeRosterPlan } from '@/components/trades/PendingTradeRosterPl
 import { trade } from '../../helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
 
-const reads = vi.hoisted(() => ({ roster: vi.fn(), preview: vi.fn(), accept: vi.fn(), focused: true }))
+const reads = vi.hoisted(() => ({ roster: vi.fn(), preview: vi.fn(), accept: vi.fn(), focused: true, league: { id: 'league', status: 'active', ir_slots: 2, taxi_slots: 3, trade_deadline: null as string | null } }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => reads.focused }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/roster', () => ({ getRoster: reads.roster }))
 vi.mock('@/lib/trade-legality', () => ({ previewTradeLegality: reads.preview }))
 vi.mock('@/lib/trades', async importOriginal => ({ ...await importOriginal<object>(), acceptTrade: reads.accept }))
-vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league', ir_slots: 2, taxi_slots: 3 } }) }))
+vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: reads.league }) }))
 vi.mock('@/components/ui/ModalLayer', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return { ModalLayer: mockHost('ModalLayer') } })
 vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button'), ErrorBanner: mockHost('ErrorBanner'), PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement('div', null, actions) }) })
 vi.mock('@/components/trades/TradeCard', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ TradeCard: mockHost('TradeCard') }) })
@@ -25,7 +25,7 @@ const text = () => textHosts(screen.baseElement).map(node => React.Children.toAr
 const confirmDisabled = () => (findByTestId(screen.baseElement, 'trade-confirm-accept') as HTMLButtonElement).disabled
 const render = (value = trade()) => React.createElement(PendingTradeRosterPlan, { trade: value, memberId: 'member', onCancel: vi.fn(), onConfirmed: vi.fn() })
 const settle = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(150) }) }
-beforeEach(() => { vi.useFakeTimers(); reads.focused = true; reads.roster.mockReset().mockResolvedValue([]); reads.preview.mockReset().mockResolvedValue(teams) })
+beforeEach(() => { vi.useFakeTimers(); reads.league.trade_deadline = null; reads.accept.mockReset(); reads.focused = true; reads.roster.mockReset().mockResolvedValue([]); reads.preview.mockReset().mockResolvedValue(teams) })
 afterEach(async () => { await act(async () => screen?.unmount()); vi.useRealTimers() })
 
 it('blocks acceptance during replacement reads and a failed refresh', async () => {
@@ -121,4 +121,35 @@ it('shows that the acceptance is being sent while the request is open', async ()
     expect(text()).toContain('Accepting…')
     await act(async () => finish())
     expect(findByTestId(screen.baseElement, 'trade-confirm-accept').getAttribute('aria-busy')).toBe('false')
+})
+
+it('locks only the final acceptance at Eastern midnight and leaves a partial response available', async () => {
+    vi.setSystemTime(new Date('2027-02-11T20:59:59-08:00'))
+    reads.league.trade_deadline = '2027-02-11'
+    const offer = trade({ status: 'pending', recipientMemberId: 'member' })
+    await act(async () => { screen = mount(render(offer)) })
+    await settle()
+    expect(confirmDisabled()).toBe(false)
+    await act(async () => { await vi.advanceTimersByTimeAsync(850) })
+    expect(confirmDisabled()).toBe(true)
+    expect(text()).toContain('Trading is closed in this league.')
+    await act(async () => fireEvent.click(findByTestId(screen.baseElement, 'trade-confirm-accept')))
+    expect(reads.accept).not.toHaveBeenCalled()
+
+    const participants = ['member-a', 'member', 'member-c'].map((memberId, sortOrder) => ({
+        memberId, teamName: memberId, sortOrder, isInitiator: sortOrder === 0, acceptedAt: sortOrder === 0 ? offer.proposedAt : null,
+    }))
+    const multi = { ...offer, isMultiTeam: true, participants }
+    await act(async () => screen.rerender(render(multi)))
+    await settle()
+    expect(confirmDisabled()).toBe(false)
+    await act(async () => fireEvent.click(findByTestId(screen.baseElement, 'trade-confirm-accept')))
+    expect(reads.accept).toHaveBeenCalledOnce()
+    await act(async () => screen.rerender(render({ ...multi, participants: participants.map(row =>
+        row.memberId === 'member-c' ? { ...row, acceptedAt: offer.proposedAt } : row) })))
+    await settle()
+    expect(confirmDisabled()).toBe(true)
+    await act(async () => screen.rerender(render({ ...offer, status: 'accepted' })))
+    await settle()
+    expect(confirmDisabled()).toBe(false)
 })

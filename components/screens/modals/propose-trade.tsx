@@ -24,7 +24,7 @@ import styles from './propose-trade.module.css'
 import { PageHeader, usePageMetrics } from '@/components/ui/Page'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useAuth } from '@/hooks/use-auth'
-import { useLeagueDay } from '@/hooks/use-league-day'
+import { useTradeWindow } from '@/hooks/use-trade-window'
 import { useMultiTeamTradeComposer } from '@/hooks/use-multi-team-trade-composer'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { useDynastyTradeAnalysis } from '@/hooks/use-dynasty-trade-analysis'
@@ -33,8 +33,7 @@ import { isMultiTeamTradeSubmittable } from '@/lib/multi-team-trade-state'
 import type { TradeComposerMember } from '@/lib/trade-ui-model'
 import { confirmAction, showAlert, showSuccess } from '@/lib/alert'
 import { getErrorMessage, RequestError } from '@/lib/shared/errors'
-import { getLeagueMembers, isTradingClosed } from '@/lib/league'
-import { leagueTimezone } from '@/lib/league-timezones'
+import { getLeagueMembers } from '@/lib/league'
 import { rosterLimits } from '@/lib/roster-capacity'
 import {
     buildTradeComposerPayload,
@@ -433,17 +432,17 @@ export default function ProposeTradeScreen() {
     const valueUpdating = tradeAnalysis.loading && valueAnalysis !== null
     const notesError = validateTradeNotes(notes).error
     const expirationError = validateTradeExpirationDays(expirationDays).error
+    const { tradingClosed, tradeDeadline } = useTradeWindow(currentLeague, canRead() ? myMemberId : undefined)
+    const closedRef = useRef(tradingClosed)
+    closedRef.current = tradingClosed
     const twoTeamDraft = selectedRecipientId
         ? buildTwoTeamTradeComposerPayload(items, myMemberId, selectedRecipientId, {
             notes,
             expirationDaysInput: expirationDays,
             leagueStatus: currentLeague?.status,
-            tradeDeadline: currentLeague?.trade_deadline,
+            tradeDeadline,
         })
         : null
-    // The deadline can pass while Review is open without a league update or a focus change.
-    useLeagueDay(currentLeague?.timezone ?? leagueTimezone(leagueId))
-    const tradingClosed = isTradingClosed(currentLeague)
     const withinItemLimit = items.length <= MAX_TRADE_ITEMS
     const itemLimitMessage = items.length > MAX_TRADE_ITEMS
         ? `This trade has ${items.length} items. Remove ${items.length - MAX_TRADE_ITEMS} to meet the ${MAX_TRADE_ITEMS}-item limit.`
@@ -466,8 +465,8 @@ export default function ProposeTradeScreen() {
     const draftToKeep = draftReady && draftOwnerRef.current === ownerIdentity && !submitting && !retainedAttempt ? intent : null
     useEffect(() => {
         recoveryReady.current = false
-        if (!draftReady) return
-        if (!draftSeasonId || submitting || retainedAttempt) { clearTradeComposerDraft(); return }
+        if (!draftReady || submitting) return
+        if (!draftSeasonId || retainedAttempt) { clearTradeComposerDraft(); return }
         if (draftToKeep) recoveryReady.current = saveTradeComposerDraft(draftToKeep)
         else {
             clearTradeComposerDraft()
@@ -513,6 +512,7 @@ export default function ProposeTradeScreen() {
             let attempt = retainedAttemptRef.current
             if (attempt?.ownerIdentity !== ownerIdentity || attempt.intent !== intent) attempt = null
             if (!attempt) {
+                if (closedRef.current) return
                 const requestId = crypto.randomUUID()
                 let seasonId: string | null = null
                 const resolvedSeason = async () => {
@@ -521,6 +521,12 @@ export default function ProposeTradeScreen() {
                 }
                 const guarded = <Args extends unknown[], Result>(write: (...args: Args) => Promise<Result>) => async (...args: Args) => {
                     if (!isCurrent(writeEpoch.current) || !canAct()) throw new Error('Return to this trade and try again.')
+                    if (!retainedAttemptRef.current) {
+                        if (closedRef.current) throw new Error('Trading is closed in this league.')
+                        // Validation and season reads cannot create an offer. Only a write can lose its reply.
+                        retainedAttemptRef.current = attempt
+                        clearTradeComposerDraft()
+                    }
                     return write(...args)
                 }
                 let send: () => Promise<void>
@@ -541,7 +547,7 @@ export default function ProposeTradeScreen() {
                         notes,
                         expirationDays,
                         leagueStatus: currentLeague?.status,
-                        tradeDeadline: currentLeague?.trade_deadline,
+                        tradeDeadline,
                     }
                     send = () => submitMultiTeamTradeComposer(input,
                         { getCurrentSeasonId: resolvedSeason, proposeMultiTeamTrade: guarded(proposeMultiTeamTrade), counterMultiTeamTrade: guarded(counterMultiTeamTrade), editMultiTeamTrade: guarded(editMultiTeamTrade) })
@@ -563,7 +569,6 @@ export default function ProposeTradeScreen() {
                         { getCurrentSeasonId: resolvedSeason, proposeTrade: guarded(proposeTrade), counterTrade: guarded(counterTrade), editTrade: guarded(editTrade) })
                 }
                 attempt = { ownerIdentity, intent, send }
-                retainedAttemptRef.current = attempt
             }
             await attempt.send()
             if (!ownsOwner(ownerIdentity) || submissionRef.current !== submission) return
@@ -577,6 +582,7 @@ export default function ProposeTradeScreen() {
                 const rejected = error instanceof RequestError && (error.code === 'P0001' || error.code === 'PT001' || error.code === 'PA010' ||
                     (error.code === '22023' && error.message !== 'This request key already belongs to different trade terms.'))
                 if (rejected) {
+                    if (retainedAttemptRef.current) recoveryReady.current = saveTradeComposerDraft(intent)
                     retainedAttemptRef.current = null
                     invalidateSeasonCache(leagueId)
                 }
@@ -596,7 +602,7 @@ export default function ProposeTradeScreen() {
         canSubmit,
         counterTradeId,
         currentLeague?.status,
-        currentLeague?.trade_deadline,
+        tradeDeadline,
         editTradeId,
         expirationDays,
         items,
@@ -624,7 +630,7 @@ export default function ProposeTradeScreen() {
         expirationDays,
         expirationError,
         leagueStatus: currentLeague?.status,
-        tradeDeadline: currentLeague?.trade_deadline,
+        tradeDeadline,
         rosterError: composer.rosterError,
         rosterLoading: !composer.displayReady && !composer.rosterError,
         avgMap: composer.avgMap,
@@ -658,7 +664,7 @@ export default function ProposeTradeScreen() {
         participantName: composer.participantName, notes,
         expiresAt: buildTradeComposerPayload({ offerPlayerIds: [], requestPlayerIds: [], offerPickIds: [], requestPickIds: [],
             notes, offerFaabInput: '0', requestFaabInput: '0', expirationDaysInput: expirationDays,
-            leagueStatus: currentLeague?.status, tradeDeadline: currentLeague?.trade_deadline }).payload.expiresAt ?? null,
+            leagueStatus: currentLeague?.status, tradeDeadline }).payload.expiresAt ?? null,
         avgMap: composer.avgMap, avgStatsMap: composer.avgStatsMap })
     const valueCard = (details: boolean) => (
         <TradeValueCard

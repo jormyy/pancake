@@ -1,6 +1,6 @@
 import { fetchAllPages } from '@pancake/core'
-import { rememberLeagueTimezone, leagueTimezone } from '@/lib/league-timezones'
-import { todayLeague } from '@/lib/timezone'
+import { rememberLeagueTimezone } from '@/lib/league-timezones'
+import { tradeCutoffAt } from '@/lib/trade-cutoff'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { notifyLeagueChange } from '@/lib/league-changes'
 import { withPwaMutation } from '@/lib/shared/pwa-mutation'
@@ -202,7 +202,20 @@ export function isTradingClosed(
     if (league.hasStartupAuction) return true
     if (league.status !== 'active' && league.status !== 'playoffs') return false
     if (!league.trade_deadline) return false
-    return league.trade_deadline < todayLeague(league.timezone ?? leagueTimezone(league.id))
+    return Date.now() >= tradeCutoffAt(league.trade_deadline)
+}
+
+export async function hasCurrentChampion(leagueId: string): Promise<boolean> {
+    const { data, error } = await supabase.from('matchups')
+        .select('league_seasons!inner(is_current)')
+        .eq('league_id', leagueId)
+        .eq('league_seasons.is_current', true)
+        .eq('matchup_type', 'playoff_final')
+        .eq('is_finalized', true)
+        .not('winner_member_id', 'is', null)
+        .limit(1)
+    if (error) throw error
+    return data.length > 0
 }
 
 export async function getLeagueMembers(leagueId: string) {

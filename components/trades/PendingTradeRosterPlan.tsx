@@ -1,4 +1,5 @@
 import { useIsFocused } from '@/lib/navigation'
+import { useTradeWindow } from '@/hooks/use-trade-window'
 import { tradeRosterPlanKey } from '@/lib/trade-roster-preview'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ModalLayer } from '@/components/ui/ModalLayer'
@@ -25,6 +26,11 @@ export function PendingTradeRosterPlan({ trade, memberId, onCancel, onConfirmed 
     const { currentLeague } = useLeagueContext()
     const leagueId = currentLeague?.id
     const limits = rosterLimits(currentLeague)
+    // Only the last response changes the trade from pending to accepted.
+    const finalResponse = trade.status === 'pending' && !trade.participants.some(other =>
+        other.memberId !== memberId && other.acceptedAt == null)
+    const { tradingClosed } = useTradeWindow(currentLeague, focused && finalResponse ? memberId : undefined)
+    const acceptanceLocked = finalResponse && tradingClosed
     const [plan, setPlan] = useState<TradeRosterPlan>(() => prefillTradeRosterPlan(trade, memberId))
     const owner = JSON.stringify([leagueId, memberId, trade.id])
     const [result, setResult] = useState<{ owner: string; key: string; teams: TradeRosterPreview[] } | null>(null)
@@ -69,7 +75,7 @@ export function PendingTradeRosterPlan({ trade, memberId, onCancel, onConfirmed 
     const own = preview.find(team => team.memberId === memberId)
     const legal = isTradeRosterLegal(own)
     const confirm = async () => {
-        if (saving || loading || error || !legal || !leagueId) return
+        if (acceptanceLocked || saving || loading || error || !legal || !leagueId) return
         setSaving(true)
         try {
             if (trade.status === 'accepted') await setTradeRosterPlan(trade.id, memberId, plan)
@@ -84,7 +90,7 @@ export function PendingTradeRosterPlan({ trade, memberId, onCancel, onConfirmed 
     return <ModalLayer visible={focused} animationType="slide" onRequestClose={onCancel}>
         <div className={styles.root}>
             <TradeLegalityScreen scrollPosition={scrollPosition} trade={trade} memberId={memberId} teams={preview} loading={loading} saving={saving}
-                error={error} onRetry={() => { setSubmitError(null); setAttempt(value => value + 1) }} onClose={onCancel} onSubmit={confirm} mode="accept"
+                sendBlock={acceptanceLocked ? 'closed' : undefined} error={error} onRetry={() => { setSubmitError(null); setAttempt(value => value + 1) }} onClose={onCancel} onSubmit={confirm} mode="accept"
                 editor={{ incoming, avgMap: stats?.avgMap, avgStatsMap: stats?.avgStatsMap, roster: roster.filter(row => !offered.has(row.players.id)), value: plan, onChange: next => { setSubmitError(null); setPlan(next) },
                     allowIR: limits ? limits.irSlots > 0 : false, allowTaxi: limits ? limits.taxiSlots > 0 : false,
                     unavailableMoves: own?.unavailableMoves, unavailableDestinations: own?.unavailableDestinations }} />

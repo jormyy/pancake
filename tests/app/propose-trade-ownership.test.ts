@@ -50,6 +50,8 @@ const mocks = vi.hoisted(() => ({
     prefillFromItems: vi.fn(),
     showAlert: vi.fn(),
     showSuccess: vi.fn(),
+    hasCurrentChampion: vi.fn(),
+    write: vi.fn(),
     submitMultiTeamTradeComposer: vi.fn(),
     submitTradeComposer: vi.fn(),
     setParticipantIds: vi.fn(),
@@ -150,14 +152,14 @@ vi.mock('@/lib/trade-composer', async importOriginal => { return ({
 }) })
 vi.mock('@/lib/shared/season', () => ({ invalidateSeasonCache: mocks.invalidateSeasonCache }))
 vi.mock('@/lib/trades', () => ({
-    counterMultiTeamTrade: vi.fn(),
-    counterTrade: vi.fn(),
-    editMultiTeamTrade: vi.fn(),
-    editTrade: vi.fn(),
+    counterMultiTeamTrade: mocks.write,
+    counterTrade: mocks.write,
+    editMultiTeamTrade: mocks.write,
+    editTrade: mocks.write,
     getCurrentSeasonId: mocks.getCurrentSeasonId,
     getTradeById: mocks.getTradeById,
-    proposeMultiTeamTrade: vi.fn(),
-    proposeTrade: vi.fn(),
+    proposeMultiTeamTrade: mocks.write,
+    proposeTrade: mocks.write,
 }))
 vi.mock('@/lib/alert', () => ({
     getErrorMessage: (error: unknown) => error instanceof Error ? error.message : String(error),
@@ -168,6 +170,7 @@ vi.mock('@/lib/alert', () => ({
 vi.mock('@/lib/league', async importOriginal => ({
     ...await importOriginal<typeof import('@/lib/league')>(),
     getLeagueMembers: mocks.getLeagueMembers,
+    hasCurrentChampion: mocks.hasCurrentChampion,
 }))
 vi.mock('@/components/trades/TradeRosterPlanEditor', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ TradeRosterPlanEditor: mockHost('TradeRosterPlanEditor') }) })
 vi.mock('@/components/trades/MultiTeamTradeBuilder', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ MultiTeamTradeBuilder: mockHost('MultiTeamTradeBuilder') }) })
@@ -185,7 +188,7 @@ const deferred = <Value,>() => {
     return { promise, resolve, reject }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
     mocks.preview.mockResolvedValue([{ memberId: 'member-a', legal: true, reasons: [], error: null }])
     mocks.roster = []
     mocks.assetsLoaded = true
@@ -214,8 +217,11 @@ beforeEach(() => {
     mocks.getLeagueMembers.mockImplementation(async () => [{ id: mocks.context.current.id, user_id: mocks.userId, team_name: 'My team' }, { id: 'member-b', team_name: 'Team B' }])
     mocks.getTradeById.mockResolvedValue(null)
     mocks.participantIds = ['member-a', 'member-b']
-    mocks.submitMultiTeamTradeComposer.mockResolvedValue(undefined)
-    mocks.submitTradeComposer.mockResolvedValue(undefined)
+    const composer = await vi.importActual<typeof import('@/lib/trade-composer')>('@/lib/trade-composer')
+    mocks.submitMultiTeamTradeComposer.mockImplementation(composer.submitMultiTeamTradeComposer)
+    mocks.submitTradeComposer.mockImplementation(composer.submitTradeComposer)
+    mocks.write.mockReset().mockResolvedValue('offer')
+    mocks.hasCurrentChampion.mockReset().mockResolvedValue(false)
     mocks.tradeItems = [
         { kind: 'player', fromMemberId: 'member-a', toMemberId: 'member-b', playerId: 'player-a' },
         { kind: 'player', fromMemberId: 'member-b', toMemberId: 'member-a', playerId: 'player-b' },
@@ -245,8 +251,8 @@ describe('propose trade async ownership', () => {
                 { kind: 'player', fromMemberId: 'member-c', toMemberId: 'member-a', playerId: 'player-c' },
             ]
         }
-        send.mockImplementation(async (_input, deps) => {
-            if (await deps.getCurrentSeasonId() === 'season-a') {
+        mocks.write.mockImplementation(async (_memberId, _leagueId, seasonId) => {
+            if (seasonId === 'season-a') {
                 throw new RequestError('No active season found.', { code })
             }
         })
@@ -274,7 +280,7 @@ describe('propose trade async ownership', () => {
             mocks.participantIds = ['member-a', 'member-b', 'member-c']
             mocks.tradeItems.push({ kind: 'player', fromMemberId: 'member-c', toMemberId: 'member-a', playerId: 'player-c' })
         }
-        send.mockRejectedValueOnce(new Error('Connection lost before response'))
+        mocks.write.mockRejectedValueOnce(new Error('Connection lost before response'))
             .mockRejectedValueOnce(new RequestError('Trade expiration must be in the future.', { code: '22023' }))
             .mockResolvedValue(undefined)
         let renderer!: RenderResult
@@ -304,7 +310,7 @@ describe('propose trade async ownership', () => {
     })
 
     it('retains a conflicting receipt instead of silently creating a second request', async () => {
-        mocks.submitTradeComposer.mockRejectedValue(new RequestError('This request key already belongs to different trade terms.', { code: '22023' }))
+        mocks.write.mockRejectedValue(new RequestError('This request key already belongs to different trade terms.', { code: '22023' }))
         let renderer!: RenderResult
         await act(async () => { renderer = render(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
         await act(async () => { await press(findByTestId(renderer.baseElement, 'trade-submit')) })
@@ -318,7 +324,7 @@ describe('propose trade async ownership', () => {
     })
 
     it('retains a request even when immediate failure batches away the busy render', async () => {
-        mocks.submitTradeComposer.mockRejectedValueOnce(new Error('Lost reply')).mockResolvedValue(undefined)
+        mocks.write.mockRejectedValueOnce(new Error('Lost reply')).mockResolvedValue(undefined)
         let renderer!: RenderResult
         await act(async () => { renderer = render(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
         await act(async () => { await press(findByTestId(renderer.baseElement, 'trade-submit')) })
@@ -332,10 +338,7 @@ describe('propose trade async ownership', () => {
 
     it('retries the same request and frozen terms after a lost reply, even when assets or trading change', async () => {
         const clock = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
-        mocks.submitTradeComposer.mockImplementation(async (_input, deps) => {
-            await deps.getCurrentSeasonId()
-            if (mocks.submitTradeComposer.mock.calls.length === 1) throw new Error('Reply lost')
-        })
+        mocks.write.mockRejectedValueOnce(new Error('Reply lost'))
         let renderer!: RenderResult
         try {
             await act(async () => { renderer = render(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
@@ -362,7 +365,7 @@ describe('propose trade async ownership', () => {
     })
 
     it('gives changed trade terms a new request after a failed send', async () => {
-        mocks.submitTradeComposer.mockRejectedValue(new Error('Reply lost'))
+        mocks.write.mockRejectedValue(new Error('Reply lost'))
         let renderer!: RenderResult
         await act(async () => { renderer = render(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
         await act(async () => { await press(findByTestId(renderer.baseElement, 'trade-submit')) })
@@ -378,7 +381,7 @@ describe('propose trade async ownership', () => {
     })
 
     it('does not replay a failed attempt under a different signed-in user', async () => {
-        mocks.submitTradeComposer.mockRejectedValue(new Error('Reply lost'))
+        mocks.write.mockRejectedValue(new Error('Reply lost'))
         let renderer!: RenderResult
         await act(async () => { renderer = render(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
         await act(async () => { await press(findByTestId(renderer.baseElement, 'trade-submit')) })
@@ -400,7 +403,7 @@ describe('propose trade async ownership', () => {
             { kind: 'player', fromMemberId: 'member-b', toMemberId: 'member-c', playerId: 'player-b' },
             { kind: 'player', fromMemberId: 'member-c', toMemberId: 'member-a', playerId: 'player-c' },
         ]
-        mocks.submitMultiTeamTradeComposer.mockRejectedValueOnce(new Error('Reply lost')).mockResolvedValue(undefined)
+        mocks.write.mockRejectedValueOnce(new Error('Reply lost')).mockResolvedValue(undefined)
         let renderer!: RenderResult
         try {
             await act(async () => { renderer = render(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
@@ -581,7 +584,7 @@ describe('propose trade async ownership', () => {
 
     it('does not show success or navigate after submission outlives the modal', async () => {
         const submission = deferred<void>()
-        mocks.submitTradeComposer.mockReturnValue(submission.promise)
+        mocks.write.mockReturnValue(submission.promise)
         let renderer!: RenderResult
         await act(async () => { renderer = render(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
         const submit = findByTestId(renderer.baseElement, 'trade-submit')
@@ -598,7 +601,7 @@ describe('propose trade async ownership', () => {
 
     it('does not complete a prior owner submission after league identity changes', async () => {
         const submission = deferred<void>()
-        mocks.submitTradeComposer.mockReturnValue(submission.promise)
+        mocks.write.mockReturnValue(submission.promise)
         let renderer!: RenderResult
         await act(async () => { renderer = render(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
         const submit = findByTestId(renderer.baseElement, 'trade-submit')
@@ -746,7 +749,7 @@ describe('unsent trade across a page reload', () => {
 
     it('stops keeping a copy once Send starts and while the outcome is unknown', async () => {
         const submission = deferred<void>()
-        mocks.submitTradeComposer.mockReturnValueOnce(submission.promise).mockResolvedValue(undefined)
+        mocks.write.mockReturnValueOnce(submission.promise).mockResolvedValue(undefined)
         const renderer = await mount()
         expect(stored.has(draftKey)).toBe(true)
         await act(async () => { await press(findByTestId(renderer.baseElement, 'trade-submit')) })
@@ -764,8 +767,52 @@ describe('unsent trade across a page reload', () => {
         expect(stored.has(draftKey)).toBe(false)
     })
 
+    it('recovers all three routes when the deadline passes during Send checks before any write', async () => {
+        vi.useFakeTimers({ now: new Date('2027-02-11T20:59:59-08:00') })
+        onTestFinished(() => { vi.useRealTimers() })
+        Object.assign(mocks.context.currentLeague, { trade_deadline: '2027-02-11', timezone: 'America/Los_Angeles' })
+        mocks.participantIds = ['member-a', 'member-b', 'member-c']
+        mocks.tradeItems[1].toMemberId = 'member-c'
+        mocks.tradeItems.push({ kind: 'player', fromMemberId: 'member-c', toMemberId: 'member-a', playerId: 'player-c' })
+        const first = await mount()
+        await act(async () => builder(first).props.onNotesChange('Three-way swap'))
+        await act(async () => press(findByTestId(first.baseElement, 'trade-submit')))
+        await afterLegalityCheck()
+        const before = stored.get(draftKey)
+        expect(JSON.parse(before!)).toMatchObject({ items: mocks.tradeItems, notes: 'Three-way swap', expirationDays: '3' })
+        const check = deferred<unknown[]>()
+        mocks.preview.mockReturnValueOnce(check.promise)
+        await act(async () => { fireEvent.click(findByTestId(first.baseElement, 'trade-confirm-submit')) })
+        await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+        await act(async () => check.resolve([{ memberId: 'member-a', legal: true }]))
+        expect(mocks.write).not.toHaveBeenCalled()
+        expect(stored.get(draftKey)).toBe(before)
+        expect((findByTestId(first.baseElement, 'trade-confirm-submit') as HTMLButtonElement).disabled).toBe(true)
+        const second = await reload(first)
+        expect(mocks.prefillFromItems).toHaveBeenCalledWith(mocks.participantIds, mocks.tradeItems)
+        expect(builder(second).props.notes).toBe('Three-way swap')
+        expect(builder(second).props.expirationDays).toBe('3')
+        await act(async () => second.unmount())
+    })
+
+    it('keeps an unsent draft if the season read fails instead of retrying a frozen request', async () => {
+        const renderer = await mount()
+        await act(async () => press(findByTestId(renderer.baseElement, 'trade-submit')))
+        await afterLegalityCheck()
+        const before = stored.get(draftKey)
+        mocks.getCurrentSeasonId.mockRejectedValueOnce(new Error('Season unavailable'))
+        await act(async () => press(findByTestId(renderer.baseElement, 'trade-confirm-submit')))
+        expect(mocks.write).not.toHaveBeenCalled()
+        expect(stored.get(draftKey)).toBe(before)
+        await afterLegalityCheck()
+        await act(async () => press(findByTestId(renderer.baseElement, 'trade-confirm-submit')))
+        expect(mocks.write).toHaveBeenCalledOnce()
+        expect(mocks.submitTradeComposer.mock.calls[1][0].requestId).not.toBe(mocks.submitTradeComposer.mock.calls[0][0].requestId)
+        await act(async () => renderer.unmount())
+    })
+
     it('keeps the copy again after a definite rejection', async () => {
-        mocks.submitTradeComposer.mockRejectedValueOnce(new RequestError('No active season found.', { code: 'P0001' }))
+        mocks.write.mockRejectedValueOnce(new RequestError('No active season found.', { code: 'P0001' }))
         const renderer = await mount()
         await act(async () => { await press(findByTestId(renderer.baseElement, 'trade-submit')) })
         await afterLegalityCheck()
@@ -876,8 +923,8 @@ it('explains why Send is disabled offline and restores the same proposal on reco
     expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
 })
 
-it('locks Send and explains the trade deadline at league midnight without leaving Review', async () => {
-    Object.assign(mocks.context.currentLeague, { trade_deadline: '2026-12-17', timezone: 'America/New_York' })
+it.each(['America/New_York', 'America/Los_Angeles', 'Europe/London'])('locks Send at Eastern midnight without leaving Review in %s', async timezone => {
+    Object.assign(mocks.context.currentLeague, { trade_deadline: '2026-12-17', timezone })
     const review = await openReview()
     expect(review.status()).toEqual(['Valid roster'])
     expect((review.send() as HTMLButtonElement).disabled).toBe(false)
@@ -888,9 +935,29 @@ it('locks Send and explains the trade deadline at league midnight without leavin
     expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
 })
 
+it('reopens Review after the current final and sends a three-day offer without the old cap', async () => {
+    Object.assign(mocks.context.currentLeague, { status: 'playoffs', trade_deadline: '2026-12-17', timezone: 'America/New_York' })
+    mocks.participantIds = ['member-a', 'member-b', 'member-c']
+    mocks.tradeItems[1].toMemberId = 'member-c'
+    mocks.tradeItems.push({ kind: 'player', fromMemberId: 'member-c', toMemberId: 'member-a', playerId: 'player-c' })
+    const review = await openReview()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(review.status()).toEqual(['Trading is closed in this league.'])
+    mocks.hasCurrentChampion.mockResolvedValue(true)
+    await act(async () => {
+        window.dispatchEvent(new Event('focus'))
+        await vi.advanceTimersByTimeAsync(250)
+    })
+    expect(review.status()).toEqual(['Valid roster'])
+    const expiresAt = new Date(Date.now() + 3 * 86_400_000).toISOString()
+    expect(findMock(review.screen.baseElement, 'TradeCard').props.trade.expiresAt).toBe(expiresAt)
+    await act(async () => press(review.send()))
+    expect(mocks.write).toHaveBeenCalledWith('member-a', 'league-a', 'season-a', expect.objectContaining({ expiresAt }))
+})
+
 it('holds a lost-reply retry offline but lets it reuse the request after trading closes', async () => {
     const review = await openReview()
-    mocks.submitTradeComposer.mockRejectedValueOnce(new Error('Lost reply'))
+    mocks.write.mockRejectedValueOnce(new Error('Lost reply'))
     await act(async () => { await press(review.send()) })
     const first = mocks.submitTradeComposer.mock.calls[0][0]
     mocks.context.online = false

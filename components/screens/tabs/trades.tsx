@@ -8,7 +8,7 @@ import { useLocalSearchParams, useRouter , useIsFocused } from '@/lib/navigation
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
 import { NoLeagueState } from '@/components/NoLeagueState'
-import { isTradingClosed } from '@/lib/league'
+import { useTradeWindow } from '@/hooks/use-trade-window'
 import { type Trade } from '@/lib/trades'
 import { spacing } from '@/constants/tokens'
 import styles from './trades.module.css'
@@ -78,7 +78,7 @@ function TradesScreen() {
     const myMemberId = current?.id ?? ''
     const leagueId = currentLeague?.id ?? ''
     const myTeamName = current?.team_name ?? ''
-    const tradingClosed = isTradingClosed(currentLeague)
+    const { tradingClosed } = useTradeWindow(currentLeague, focused && online ? myMemberId : undefined)
     const { padX, usableWidth } = usePageMetrics()
     const tab = normalizeTradeTab(params.tab ?? readScreenSection(user?.id, myMemberId, 'trades'))
     const { visit, filters, change, open, fromList, revalue } = useTradeHistoryVisit(tab === 'history', user?.id, leagueId, myMemberId)
