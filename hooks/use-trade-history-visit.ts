@@ -1,5 +1,6 @@
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
+import { use, useCallback, useLayoutEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { TabEntryContext } from '@/contexts/kept-tab'
 import { onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
 import { openingHistory, type HistoryFilters } from '@/lib/trade-history'
 import type { TradePage } from '@/hooks/use-trade-view-page'
@@ -10,10 +11,11 @@ let saved: Visit | undefined
 onSessionCachesCleared(() => { saved = undefined })
 
 export function useTradeHistoryVisit(active: boolean, account: string | undefined, league: string, member: string) {
-    const location = useLocation()
+    const state = useLocation().state as { historyEntry?: string; revalue?: boolean } | null
     const navigate = useNavigate()
-    const state = location.state as { historyEntry?: string; revalue?: boolean } | null
-    const entry = state?.historyEntry ?? location.key
+    // Read only while History shows, so a return to another Trades section has nothing to render again.
+    const shownAt = active ? use(TabEntryContext) : ''
+    const entry = state?.historyEntry ?? shownAt
     const key = JSON.stringify([sessionGeneration(), account, league, member, entry])
     const visit = useMemo<Visit>(() => saved?.key === key ? saved : { key, filters: openingHistory, offset: 0 }, [key])
     const [edit, setEdit] = useState<{ visit: Visit; filters: HistoryFilters }>()

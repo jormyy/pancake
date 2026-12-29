@@ -2,6 +2,9 @@ import { createContext, useContext, useLayoutEffect } from 'react'
 
 export const TabHoldsContext = createContext<Set<object> | null>(null)
 
+/** The key of the history entry that a kept tab was last shown at. */
+export const TabEntryContext = createContext('')
+
 /**
  * While `active`, the tab around the caller is not kept when the person leaves it, so their next visit starts over.
  * For state that a pause would break: an action in progress whose result a background tab ignores, or an open dialog.

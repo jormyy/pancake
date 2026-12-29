@@ -69,7 +69,7 @@ beforeEach(() => {
     ], { initialEntries: ['/roster'] })
     render(<RouterProvider router={router} useTransitions={false} />)
 })
-afterEach(() => { cleanup(); router.dispose() })
+afterEach(() => { vi.useRealTimers(); cleanup(); router.dispose() })
 
 it('returns to the same page, as the person left it', async () => {
     await press('Count 0')
@@ -101,6 +101,31 @@ it('keeps a background page laid out, and shows it again when its link is presse
     await waitFor(() => expect(tab('/roster')!.style.visibility).toBe('hidden'))
     expect((tab('/roster')!.firstElementChild as HTMLElement).style.display).toBe('')
     prepareTab('/roster')
+    expect(tab('/roster')!.style.visibility).toBe('')
+})
+
+// A tab link can be pressed before the tab it leaves has had its first frame.
+it('shows the opened tab for good when its link was pressed before the first frame', async () => {
+    await go('/players')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+    await go('/roster')
+    prepareTab('/players')
+    vi.advanceTimersByTime(20)
+    await go('/players')
+    vi.advanceTimersByTime(5000)
+    expect(tab('/players')!.style.visibility).toBe('')
+    expect(tab('/roster')!.style.visibility).toBe('hidden')
+})
+
+it('keeps a pressed tab ready for a second, then hides it again if the press is cancelled', async () => {
+    await go('/players')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+    await go('/roster')
+    prepareTab('/players')
+    vi.advanceTimersByTime(900)
+    expect(tab('/players')!.style.visibility).toBe('')
+    vi.advanceTimersByTime(200)
+    expect(tab('/players')!.style.visibility).toBe('hidden')
     expect(tab('/roster')!.style.visibility).toBe('')
 })
 

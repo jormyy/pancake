@@ -1,6 +1,6 @@
 import { Activity, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { UNSAFE_LocationContext as LocationContext, useLocation, useOutlet, type Location } from 'react-router'
-import { onPrepareTab, TabHoldsContext } from '@/contexts/kept-tab'
+import { onPrepareTab, TabEntryContext, TabHoldsContext } from '@/contexts/kept-tab'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useAuth } from '@/hooks/use-auth'
 import styles from './KeptTabs.module.css'
@@ -63,12 +63,14 @@ function TabVisibility({ host, pathname }: { host: RefObject<HTMLDivElement | nu
         const hideOthers = () => {
             for (const tab of keptTabs(host)) if (tab.dataset.tab !== pathname) tab.style.visibility = 'hidden'
         }
+        const frame = requestAnimationFrame(() => { timer = setTimeout(hideOthers) })
         const stop = onPrepareTab(next => {
             show(host, next)
+            // A frame still to come would replace this timer's handle, and the timer would later hide the opened tab.
+            cancelAnimationFrame(frame)
             clearTimeout(timer)
             timer = setTimeout(hideOthers, 1000)
         })
-        const frame = requestAnimationFrame(() => { timer = setTimeout(hideOthers) })
         return () => {
             stop()
             cancelAnimationFrame(frame)
@@ -89,7 +91,14 @@ const plain = (location: Location) => !location.search && !location.hash && !loc
 function TabLocation({ active, children }: { active: boolean; children: ReactNode }) {
     const live = useContext(LocationContext)
     const [seen, setSeen] = useState(live)
+    const [entry, setEntry] = useState(live.location.key)
     // Returning by a plain tab link keeps the same value, so the page has nothing to render again.
+    // That value's `key` is then an earlier entry's. A page that needs the current one reads TabEntryContext.
     if (active && seen !== live && !(plain(seen.location) && plain(live.location))) setSeen(live)
-    return <LocationContext.Provider value={seen}>{children}</LocationContext.Provider>
+    if (active && entry !== live.location.key) setEntry(live.location.key)
+    return (
+        <TabEntryContext.Provider value={entry}>
+            <LocationContext.Provider value={seen}>{children}</LocationContext.Provider>
+        </TabEntryContext.Provider>
+    )
 }
