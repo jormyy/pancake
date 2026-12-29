@@ -11,9 +11,10 @@ import { useScope } from '@/hooks/use-scope'
 export type TradePage = { identity: string; base?: TradesView; trades: Trade[]; cursor: TradesView['nextCursor']; hasMore: boolean }
 
 export function useTradeViewPage(memberId: string, leagueId: string, tab: 'offers' | 'history', enabled: boolean, autoLoad = true, accountId = sessionOwner(),
-    history?: { filters: HistoryFilters; visit?: { page?: TradePage } }) {
-    const identity = JSON.stringify([accountId, memberId, leagueId, tab, history?.filters])
-    const scope = accountId && memberId && leagueId ? screenScope('trades', leagueId, memberId, { tab, limit: 10, ...history?.filters }, accountId) : null
+    options?: { filters?: HistoryFilters; visit?: { page?: TradePage } }) {
+    const visit = options?.visit
+    const identity = JSON.stringify([accountId, memberId, leagueId, tab, options?.filters])
+    const scope = accountId && memberId && leagueId ? screenScope('trades', leagueId, memberId, { tab, limit: 10, ...options?.filters }, accountId) : null
     const view = useScreenView<TradesView>(scope, enabled, { autoLoad })
     const unavailable = !enabled || !view.loaded || view.offline || Boolean(view.error)
     const validation = useRef({ identity, data: view.data, refreshing: view.refreshing, pending: unavailable || view.refreshing })
@@ -26,7 +27,6 @@ export function useTradeViewPage(memberId: string, leagueId: string, tab: 'offer
     }
     const isSnapshot = validation.current.pending
     const refreshView = view.refresh
-    const visit = history?.visit
     const [page, setPage] = useState<TradePage | undefined>(visit?.page)
     const [loadingMore, setLoadingMore] = useState(false)
     const [loadMoreError, setLoadMoreError] = useState<string | null>(null)

@@ -2,7 +2,10 @@ import { isMultiTeamTradeItemPayload } from '@/lib/multi-team-trade-state'
 import { onSessionCachesCleared } from '@/lib/session-cache-registry'
 import type { MultiTeamTradeItemPayload, TradeRosterPlan } from '@/lib/trades'
 
+export type TradePicker = { memberId: string; query: string; scrollTop: number }
+
 type TradeComposerDraft = {
+    picker?: TradePicker
     ownerIdentity: string
     visit?: string
     seasonId?: string
@@ -46,6 +49,9 @@ function parseDraft(raw: string): TradeComposerDraft | null {
         const moves = (plan as Record<string, unknown>).rosterMoves
         if (moves !== undefined && (!Array.isArray(moves) || !moves.every(move => move && typeof move === 'object'
             && typeof move.playerId === 'string' && (move.destination === 'active' || move.destination === 'ir' || move.destination === 'taxi')))) return null
+        const picker = draft.picker as Partial<TradePicker> | undefined
+        if (!picker || typeof picker.memberId !== 'string' || !draft.participantIds.includes(picker.memberId) || typeof picker.query !== 'string' ||
+            typeof picker.scrollTop !== 'number' || !Number.isFinite(picker.scrollTop) || picker.scrollTop < 0) delete draft.picker
         return { ...draft, rosterPlan: plan } as TradeComposerDraft
     } catch {
         return null

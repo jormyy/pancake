@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
-import { act } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import { boundary, held } from '../helpers/screen-view-boundary'
 import { trade } from '../helpers/fixtures'
 import { tradeHarness, tradePayload } from '../helpers/trade-view-fixture'
+import { useTradesFeed } from '@/hooks/use-trades-feed'
+import type { TradePage } from '@/hooks/use-trade-view-page'
 
 const feed = tradeHarness()
 
@@ -35,4 +37,20 @@ it.each(['success', 'failure'])('can page again after undoing acceptance during 
     await act(async () => { await feed.offers.loadMore() })
     expect(feed.offers.trades.map(row => row.id)).toEqual([offer.id, 'older'])
     expect(feed.offers.trades[0].participants[2].acceptedAt).toBeNull()
+})
+
+it('keeps the paged sent offer on a profile round trip, but not under another member', async () => {
+    const visit: { page?: TradePage } = {}
+    boundary.read.mockImplementation(async ({ params }) => params?.cursor ? tradePayload(['sent']) : tradePayload(['new'], 'more'))
+    const open = (member: string) => renderHook(() => useTradesFeed(member, 'league', true, { accountId: 'account', visit }))
+    const first = open('member')
+    await waitFor(() => expect(first.result.current.hasMore).toBe(true))
+    await act(async () => { await first.result.current.loadMore() })
+    first.unmount()
+    const back = open('member')
+    expect(back.result.current.trades.map(row => row.id)).toEqual(['new', 'sent'])
+    back.unmount()
+    const other = open('other')
+    expect(other.result.current.trades.some(row => row.id === 'sent')).toBe(false)
+    other.unmount()
 })

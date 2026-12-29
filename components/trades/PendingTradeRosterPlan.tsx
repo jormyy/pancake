@@ -1,7 +1,8 @@
 import { useIsFocused } from '@/lib/navigation'
 import { useTradeWindow } from '@/hooks/use-trade-window'
 import { tradeRosterPlanKey } from '@/lib/trade-roster-preview'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { BeforeTradePlayer } from '@/hooks/use-trade-player-return'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ModalLayer } from '@/components/ui/ModalLayer'
 import { getRosterStatsMaps, type RosterStatsMaps } from '@/lib/roster-stats'
 import { getRoster, type RosterPlayer } from '@/lib/roster'
@@ -15,14 +16,16 @@ import { useLeagueContext } from '@/contexts/league-context'
 import { rosterLimits } from '@/lib/roster-capacity'
 import styles from './PendingTradeRosterPlan.module.css'
 
-export function PendingTradeRosterPlan({ trade, memberId, onCancel, onConfirmed }: {
+export function PendingTradeRosterPlan({ trade, memberId, onCancel, onConfirmed, initial }: {
+    initial?: { plan: TradeRosterPlan; scrollTop: number }
     trade: Trade
     memberId: string
     onCancel: () => void
     onConfirmed: () => void
 }) {
     const focused = useIsFocused()
-    const scrollPosition = useRef(0)
+    const remember = useContext(BeforeTradePlayer)
+    const scrollPosition = useRef(initial?.scrollTop ?? 0)
     const { currentLeague } = useLeagueContext()
     const leagueId = currentLeague?.id
     const limits = rosterLimits(currentLeague)
@@ -31,7 +34,7 @@ export function PendingTradeRosterPlan({ trade, memberId, onCancel, onConfirmed 
         other.memberId !== memberId && other.acceptedAt == null)
     const { tradingClosed } = useTradeWindow(currentLeague, focused && finalResponse ? memberId : undefined)
     const acceptanceLocked = finalResponse && tradingClosed
-    const [plan, setPlan] = useState<TradeRosterPlan>(() => prefillTradeRosterPlan(trade, memberId))
+    const [plan, setPlan] = useState<TradeRosterPlan>(() => initial?.plan ?? prefillTradeRosterPlan(trade, memberId))
     const owner = JSON.stringify([leagueId, memberId, trade.id])
     const [result, setResult] = useState<{ owner: string; key: string; teams: TradeRosterPreview[] } | null>(null)
     const preview = result?.owner === owner ? result.teams : []
@@ -89,11 +92,15 @@ export function PendingTradeRosterPlan({ trade, memberId, onCancel, onConfirmed 
     }
     return <ModalLayer visible={focused} animationType="slide" onRequestClose={onCancel}>
         <div className={styles.root}>
+            <BeforeTradePlayer.Provider value={() => remember({ acceptance: saving ? undefined : {
+                tradeKey: tradeRosterPlanKey(trade), plan, scrollTop: scrollPosition.current,
+            } })}>
             <TradeLegalityScreen scrollPosition={scrollPosition} trade={trade} memberId={memberId} teams={preview} loading={loading} saving={saving}
                 sendBlock={acceptanceLocked ? 'closed' : undefined} error={error} onRetry={() => { setSubmitError(null); setAttempt(value => value + 1) }} onClose={onCancel} onSubmit={confirm} mode="accept"
                 editor={{ incoming, avgMap: stats?.avgMap, avgStatsMap: stats?.avgStatsMap, roster: roster.filter(row => !offered.has(row.players.id)), value: plan, onChange: next => { setSubmitError(null); setPlan(next) },
                     allowIR: limits ? limits.irSlots > 0 : false, allowTaxi: limits ? limits.taxiSlots > 0 : false,
                     unavailableMoves: own?.unavailableMoves, unavailableDestinations: own?.unavailableDestinations }} />
+            </BeforeTradePlayer.Provider>
         </div>
     </ModalLayer>
 }

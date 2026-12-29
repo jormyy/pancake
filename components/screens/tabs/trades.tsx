@@ -3,9 +3,11 @@ import { useRosterLegality } from '@/hooks/use-roster-legality'
 import { IRResolutionModal } from '@/components/IRResolutionModal'
 import { ScreenStatusScrollView as ScrollView, ScreenStatusOverlay, ScreenStatusProvider, useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
 import { DeferredContent } from '@/components/ui/DeferredContent'
-import { VirtualList } from '@/components/ui/VirtualList'
+import { BeforeTradePlayer, ReturningAcceptance, useTradePlayerReturn } from '@/hooks/use-trade-player-return'
+import { TabEntryContext } from '@/contexts/kept-tab'
+import { VirtualList, type VirtualListRef } from '@/components/ui/VirtualList'
 import { useLocalSearchParams, useRouter , useIsFocused } from '@/lib/navigation'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
 import { NoLeagueState } from '@/components/NoLeagueState'
 import { useTradeWindow } from '@/hooks/use-trade-window'
@@ -83,6 +85,12 @@ function TradesScreen() {
     const tab = normalizeTradeTab(params.tab ?? readScreenSection(user?.id, myMemberId, 'trades'))
     const { visit, filters, change, open, fromList, revalue } = useTradeHistoryVisit(tab === 'history', user?.id, leagueId, myMemberId)
     const openTradeId = Array.isArray(params.tradeId) ? params.tradeId[0] : params.tradeId
+    const entry = useContext(TabEntryContext)
+    const { view, remember, track, restore } = useTradePlayerReturn(JSON.stringify([user?.id, leagueId, myMemberId, entry, tab, openTradeId]))
+    const offersVisit = useMemo(() => ({ page: view?.page }), [view])
+    const restoreList = useCallback((list: VirtualListRef | null) => {
+        if (list && view?.scrollTop) list.scrollToOffset({ offset: view.scrollTop })
+    }, [view])
     const setOpenTradeId = useCallback((tradeId: string | null) => setParams({ tradeId: tradeId ?? undefined }), [setParams])
     const closeTrade = useCallback(() => fromList ? back() : setOpenTradeId(null), [back, fromList, setOpenTradeId])
     const [analyzerTrade, setAnalyzerTrade] = useState<{
@@ -90,18 +98,17 @@ function TradesScreen() {
         userId: string | undefined
         memberId: string
         leagueId: string
-    } | null>(null)
+    } | null>()
     const openAnalyzer = useCallback((trade: Trade) => {
         if (tab === 'history' && (!openTradeId || fromList)) return open(trade.id, true)
         setAnalyzerTrade({ trade, userId: user?.id, memberId: myMemberId, leagueId })
     }, [leagueId, myMemberId, user?.id, tab, openTradeId, fromList, open])
-    useEffect(() => { setAnalyzerTrade(null) }, [leagueId, myMemberId, user?.id])
     useEffect(() => {
         const next = normalizeTradeTab(params.tab ?? readScreenSection(user?.id, myMemberId, 'trades'))
         saveScreenSection(user?.id, myMemberId, 'trades', next)
-        setAnalyzerTrade(null)
+        setAnalyzerTrade(current => current === undefined ? undefined : null)
         if (params.tab && params.tab !== next) setParams({ tab: next })
-    }, [params.tab, setParams, user?.id, myMemberId])
+    }, [params.tab, setParams, user?.id, myMemberId, leagueId])
     const localAnalyzerTrade = analyzerTrade?.userId === user?.id &&
         analyzerTrade?.memberId === myMemberId && analyzerTrade?.leagueId === leagueId
         ? analyzerTrade.trade : null
@@ -118,7 +125,7 @@ function TradesScreen() {
         loadMore: loadMoreOffers,
         updateRosterPlan,
         clearMyAcceptance,
-    } = useTradesFeed(myMemberId, leagueId, online && tab === 'offers' && focused, { autoLoad: true, accountId: user?.id ?? null })
+    } = useTradesFeed(myMemberId, leagueId, online && tab === 'offers' && focused, { autoLoad: true, accountId: user?.id ?? null, visit: offersVisit })
     const {
         trades: historyTrades,
         managers,
@@ -208,7 +215,8 @@ function TradesScreen() {
         ? screenScope('trade-details', leagueId, myMemberId, { tradeId: openTradeId, cardOnly: true }, user.id) : null, Boolean(link))
     const linked = detail.data?.trade
     const openTrade = listed ?? (linked && linked.status !== 'pending' ? linked : null)
-    const ownedAnalyzerTrade = revalue ? openTrade : localAnalyzerTrade
+    const ownedAnalyzerTrade = revalue ? openTrade : analyzerTrade === undefined && view?.analyzerId
+        ? trades.find(trade => trade.id === view.analyzerId) : localAnalyzerTrade
     const openTradeDetails = useCallback((trade: Trade) => tab === 'history' ? open(trade.id) : setOpenTradeId(trade.id), [open, setOpenTradeId, tab])
     const cardEdges = useMemo(() => tradeCardEdges(listData), [listData])
     const renderRow = useCallback((item: TradeListItem) => {
@@ -332,7 +340,7 @@ function TradesScreen() {
         onUndoAcceptance: () => tradeActions.undoAcceptance(openTrade),
     } : null
     const list = (
-        <VirtualList onScroll={statusScroll.onScroll} data={listData} keyExtractor={tradeListKey}
+        <VirtualList ref={restoreList} onScroll={event => { statusScroll.onScroll(event); track(event) }} data={listData} keyExtractor={tradeListKey}
             key={`${tab}:${gridColumns}`}
             numColumns={gridColumns}
             ListHeaderComponent={needsHeader ?? undefined}
@@ -356,17 +364,21 @@ function TradesScreen() {
 
     if (tradeContext && detailActions && !ownedAnalyzerTrade) return <Page title="Trade details">
         <PageHeader title={tradeCardModel(tradeContext).opponentName} showTitle onBack={closeTrade} backLabel="Back to trades" />
-        <ScrollView contentContainerStyle={TRADE_DETAILS}>
+        <BeforeTradePlayer.Provider value={() => remember({ page: offersVisit.page })}>
+        <ScrollView ref={restore} onScroll={track} contentContainerStyle={TRADE_DETAILS}>
             <TradeDetailsPanel context={tradeContext} actions={detailActions} analysisDisabled={tradeActions.busyTradeId !== null} showHeader={false}
                 onAnalyze={() => { if (!fromList) setOpenTradeId(null); openAnalyzer(tradeContext.trade) }} />
         </ScrollView>
+        </BeforeTradePlayer.Provider>
         {resourceStatus}
         {rosterLegality.modalProps.visible ? <IRResolutionModal {...rosterLegality.modalProps} /> : null}
     </Page>
 
     if (ownedAnalyzerTrade) return <Page title="Trade value">
         <PageHeader title="Trade value" showTitle onBack={revalue ? closeTrade : () => setAnalyzerTrade(null)} backLabel="Back to trades" />
+        <BeforeTradePlayer.Provider value={() => remember({ analyzerId: ownedAnalyzerTrade.id, page: offersVisit.page })}>
         <TradeAnalyzer key={`${user?.id}:${leagueId}:${myMemberId}:${ownedAnalyzerTrade.id}`} prefillTrade={ownedAnalyzerTrade} />
+        </BeforeTradePlayer.Provider>
         {resourceStatus}
     </Page>
 
@@ -378,17 +390,21 @@ function TradesScreen() {
             count={count} rows={listData} renderItem={renderItem} loading={activeTabLoading || detail.loading} offline={!online}
             failed={Boolean(activeError)} loadingMore={historyLoadingMore}
             loadMore={historyHasMore && online && !activeError ? loadMoreHistory : undefined} /> :
+        <BeforeTradePlayer.Provider value={sheet => remember({ acceptance: sheet?.acceptance, page: offersVisit.page })}>
+        <ReturningAcceptance.Provider value={view?.acceptance}>
         <DeferredContent ready={!activeTabLoading}>
         {activeTabLoading ? <div className={styles.loading} aria-busy />
                     : gridColumns === 1 && (staticTradeList || tab === 'block' || listData.every((item) => item._type === 'empty')) ? (
-                        <ScrollView contentContainerStyle={{ paddingInline: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] }}>
+                        <ScrollView ref={restore} onScroll={track} contentContainerStyle={{ paddingInline: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] }}>
                             {needsHeader}
                             {(offersEmpty ? [] : listData).map((item, index) => <div key={tradeListKey(item, index)} className={styles.staticRow}>
                                 {renderItem({ item, index })}
                             </div>)}
                         </ScrollView>
                     ) : list}
-        </DeferredContent>}
+        </DeferredContent>
+        </ReturningAcceptance.Provider>
+        </BeforeTradePlayer.Provider>}
         {resourceStatus}
         {rosterLegality.modalProps.visible ? <IRResolutionModal {...rosterLegality.modalProps} /> : null}
     </Page>

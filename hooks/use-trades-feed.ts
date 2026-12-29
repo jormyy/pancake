@@ -1,9 +1,9 @@
 import { useCallback } from 'react'
-import { useTradeViewPage } from '@/hooks/use-trade-view-page'
+import { useTradeViewPage, type TradePage } from '@/hooks/use-trade-view-page'
 import type { TradeRosterPlan } from '@/lib/trades'
 
-export function useTradesFeed(memberId: string, leagueId: string, online = true, options: { autoLoad?: boolean; accountId?: string | null } = {}) {
-    const feed = useTradeViewPage(memberId, leagueId, 'offers', online, options.autoLoad !== false, options.accountId)
+export function useTradesFeed(memberId: string, leagueId: string, online = true, options: { autoLoad?: boolean; accountId?: string | null; visit?: { page?: TradePage } } = {}) {
+    const feed = useTradeViewPage(memberId, leagueId, 'offers', online, options.autoLoad !== false, options.accountId, { visit: options.visit })
     const updateTrades = feed.updateTrades
     const updateRosterPlan = useCallback((tradeId: string, plan: TradeRosterPlan) => {
         updateTrades(trades => trades.map(trade => trade.id !== tradeId ? trade : { ...trade,

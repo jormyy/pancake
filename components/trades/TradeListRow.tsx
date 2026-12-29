@@ -2,7 +2,9 @@ import { SectionBand } from '@/components/ui/SectionBand'
 import { pickLabel, pickSlot, pickSpokenLabel } from '@/lib/picks'
 import { pickSlotText } from '@/components/PickSlotText'
 import { TradePlayerLink } from '@/components/trades/TradePlayerLink'
-import { memo, useState, type ReactNode } from 'react'
+import { memo, useContext, useState, type ReactNode } from 'react'
+import { ReturningAcceptance } from '@/hooks/use-trade-player-return'
+import { tradeRosterPlanKey } from '@/lib/trade-roster-preview'
 import { PendingTradeRosterPlan } from './PendingTradeRosterPlan'
 import { useRouter } from '@/lib/navigation'
 
@@ -238,7 +240,9 @@ export const TradeOfferRow = memo(function TradeOfferRow({
     managerMatch?: string
     onOpen?: (trade: Trade) => void
 }) {
-    const [accepting, setAccepting] = useState(false)
+    const returning = useContext(ReturningAcceptance)
+    const [accepting, setAccepting] = useState<boolean>()
+    const initial = accepting === undefined && returning && returning.tradeKey === tradeRosterPlanKey(item.trade) ? returning : undefined
     return <><TradeCard managerMatch={managerMatch} trade={item.trade} myMemberId={myMemberId}
         tab={tab} tradeVetoMode={tradeVetoMode} isCommissioner={isCommissioner} holdReady={holdReady}
         acting={acting} decisionsDisabled={decisionsDisabled} selected={selected} brief={brief} onAccept={() => setAccepting(true)}
@@ -247,6 +251,6 @@ export const TradeOfferRow = memo(function TradeOfferRow({
         onWithdraw={() => onWithdraw(item.trade.id)} onUndoAcceptance={onUndoAcceptance ? () => onUndoAcceptance(item.trade) : undefined}
         onAnalyze={() => onAnalyze(item.trade)}
         onOpen={onOpen ? () => onOpen(item.trade) : undefined} />
-        {accepting ? <PendingTradeRosterPlan trade={item.trade} memberId={myMemberId} onCancel={() => setAccepting(false)}
+        {accepting || initial ? <PendingTradeRosterPlan initial={initial} trade={item.trade} memberId={myMemberId} onCancel={() => setAccepting(false)}
             onConfirmed={() => { setAccepting(false); onAccept(item.trade) }} /> : null}</>
 })

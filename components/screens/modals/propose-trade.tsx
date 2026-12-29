@@ -7,7 +7,7 @@ import { TradeLegalityScreen } from '@/components/trades/TradeLegalityScreen'
 import { tradeDraft } from '@/lib/trade-draft'
 import { isTradeRosterLegal } from '@/lib/trade-legality-step'
 import { invalidateSeasonCache } from '@/lib/shared/season'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { useLocalSearchParams } from '@/lib/navigation'
 
@@ -29,6 +29,7 @@ import { useTradeWindow } from '@/hooks/use-trade-window'
 import { useMultiTeamTradeComposer } from '@/hooks/use-multi-team-trade-composer'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { useDynastyTradeAnalysis } from '@/hooks/use-dynasty-trade-analysis'
+import { BeforeTradePlayer, ReturningPicker, useTradePlayerReturn } from '@/hooks/use-trade-player-return'
 import { useScrollAnchor } from '@/hooks/use-scroll-anchor'
 import { isMultiTeamTradeSubmittable } from '@/lib/multi-team-trade-state'
 import type { TradeComposerMember } from '@/lib/trade-ui-model'
@@ -63,7 +64,7 @@ import {
     proposeTrade,
 } from '@/lib/trades'
 import { takeTradeAnalyzerDraft } from '@/lib/trade-analyzer-session'
-import { clearTradeComposerDraft, readTradeComposerDraft, saveTradeComposerDraft } from '@/lib/trade-composer-draft'
+import { type TradePicker, clearTradeComposerDraft, readTradeComposerDraft, saveTradeComposerDraft } from '@/lib/trade-composer-draft'
 import { useGoBack } from '@/components/ui/useGoBack'
 
 function PageFrame({ children }: { children: ReactNode }) {
@@ -114,8 +115,17 @@ export default function ProposeTradeScreen() {
     const [submitting, setSubmitting] = useState(false)
     const [reviewing, setReviewing] = useState(false)
     const [valueDetailsOpen, setValueDetailsOpen] = useState(false)
-    const builderAnchor = useScrollAnchor()
+    const { scrollRef, leadRef } = useScrollAnchor()
     const ownerIdentity = user?.id && myMemberId && leagueId ? `${user.id}:${leagueId}:${myMemberId}` : null
+    const { view, remember } = useTradePlayerReturn(JSON.stringify([ownerIdentity, visit]))
+    const [picker, setPicker] = useState<TradePicker>()
+    const reviewTop = useRef(0)
+    const editor = useRef<HTMLDivElement | null>(null)
+    const pendingTop = useRef(0)
+    const editorRef = useCallback((node: HTMLDivElement | null) => {
+        editor.current = node
+        scrollRef(node)
+    }, [scrollRef])
     const contextCacheKey = ownerIdentity ? `pancake:trade-editor-context:v1:${ownerIdentity}` : null
     const { canRead, capture, isCurrent, canAct, markReady, blockActions, epoch, ready } = useModalActivity(ownerIdentity)
     const [draftSeason, setDraftSeason] = useState<{ owner: string; id: string | null } | null>(null)
@@ -191,6 +201,8 @@ export default function ProposeTradeScreen() {
             setRosterPlan({ taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] })
             setSourceMultiTeam(false)
             setValueDetailsOpen(false)
+            setPicker(undefined)
+            pendingTop.current = 0
             setMembers([])
             setMembersError(null)
             restoredSeasonRef.current = null
@@ -289,12 +301,17 @@ export default function ProposeTradeScreen() {
             setExpirationDays(draft.expirationDays)
             setRosterPlan(draft.rosterPlan)
             setOtherPlans(draft.rosterPlans ?? {})
+            pendingTop.current = view?.review === undefined ? view?.scrollTop ?? 0 : 0
+            setPicker(draft.picker)
+            setValueDetailsOpen(Boolean(view?.details))
+            reviewTop.current = view?.review ?? 0
+            setReviewing(view?.review !== undefined)
             prefillFromItems(draft.participantIds, draft.items)
 
             routePrefillKeyRef.current = `${draft.selectedRecipientId}:${params.requestPlayerId ?? ''}:${params.requestPickId ?? ''}`
         }
         setDraftReady(true)
-    }, [mode, ownerIdentity, params.requestPickId, params.requestPlayerId, prefillFromItems, sourceTradeId, draftSeasonId, visit])
+    }, [mode, ownerIdentity, params.requestPickId, params.requestPlayerId, prefillFromItems, sourceTradeId, draftSeasonId, visit, view])
 
     // Opening a player also unmounts this screen, so only a sent or discarded trade drops its draft here.
     const finishedRef = useRef(false)
@@ -376,6 +393,7 @@ export default function ProposeTradeScreen() {
 
     const removePartner = useCallback((memberId: string) => {
         if (!canEditPartners) return
+        setPicker(undefined)
         const remaining = partnerIds.filter((partnerId) => partnerId !== memberId)
         setSelectedRecipientId(remaining.length === 1 ? remaining[0] : null)
         setParticipantIds([myMemberId, ...remaining])
@@ -465,8 +483,9 @@ export default function ProposeTradeScreen() {
             ? `This trade has ${participantIds.length} teams. Remove ${participantIds.length - MAX_TRADE_PARTICIPANTS} to meet the ${MAX_TRADE_PARTICIPANTS}-team limit.`
             : 'Trade team limit reached. Remove a team before selecting another.'
         : null
-    const intent = JSON.stringify({ ownerIdentity, visit, seasonId: draftSeasonId, mode, sourceTradeId, multiTeamMode, selectedRecipientId,
-        participantIds, items, notes, expirationDays, rosterPlan, rosterPlans: otherPlans })
+    const proposal = { ownerIdentity, visit, seasonId: draftSeasonId, mode, sourceTradeId, multiTeamMode, selectedRecipientId,
+        participantIds, items, notes, expirationDays, rosterPlan, rosterPlans: otherPlans }
+    const intent = JSON.stringify(proposal)
     const retainedAttempt = retainedAttemptRef.current?.ownerIdentity === ownerIdentity &&
         retainedAttemptRef.current.intent === intent ? retainedAttemptRef.current : null
     useEffect(() => {
@@ -695,6 +714,15 @@ export default function ProposeTradeScreen() {
         onExpirationDaysChange: setExpirationDays,
     }
 
+    // Restore against the complete lead, then re-anchor it so its first resize cannot undo the return.
+    useLayoutEffect(() => {
+        const node = editor.current
+        if (!node || !pendingTop.current || !composer.displayReady || tradeAnalysis.loading || loading) return
+        node.scrollTop = pendingTop.current
+        pendingTop.current = 0
+        scrollRef(node)
+    }, [composer.displayReady, tradeAnalysis.loading, loading, scrollRef])
+
     if (!current) {
         return (
             <PageFrame>
@@ -739,8 +767,10 @@ export default function ProposeTradeScreen() {
         />
     )
     if (reviewing && !missingRequest && !seasonError) {
+        const reviewReady = editorReady && !tradeAnalysis.loading && (rosterPreviews.length > 0 || sendBlock || legalityError)
         return <PageFrame>
-            <TradeLegalityScreen trade={draft} memberId={myMemberId} teams={rosterPreviews}
+            <BeforeTradePlayer.Provider value={() => remember({ review: reviewTop.current, details: valueDetailsOpen })}>
+            <TradeLegalityScreen scrollPosition={reviewReady ? reviewTop : undefined} trade={draft} memberId={myMemberId} teams={rosterPreviews}
                 loading={!sendBlock && (!canSubmit || rosterPreviews.length === 0)} sendBlock={sendBlock}
                 saving={submitting} error={checkError ?? composer.rosterError ?? legalityError}
                 onRetry={checkError ? () => setCheckAttempt(n => n + 1) : composer.rosterError ? composer.retry : () => setLegalityAttempt(value => value + 1)}
@@ -749,6 +779,7 @@ export default function ProposeTradeScreen() {
                 editor={{ incoming, roster, value: rosterPlan, onChange: setRosterPlan, avgMap: composer.avgMap, avgStatsMap: composer.avgStatsMap,
                     unavailableMoves: ownRosterPreview?.unavailableMoves, unavailableDestinations: ownRosterPreview?.unavailableDestinations,
                     allowIR: limits ? limits.irSlots > 0 : false, allowTaxi: limits ? limits.taxiSlots > 0 : false }} />
+            </BeforeTradePlayer.Provider>
         </PageFrame>
     }
 
@@ -760,13 +791,23 @@ export default function ProposeTradeScreen() {
                 onBack={leave}
                 backLabel="Cancel trade proposal"
                 actions={(
-                    <HeaderAction title="Review" disabled={!canSubmit} onClick={() => { setVerification('checking'); setReviewing(true) }}
+                    <HeaderAction title="Review" disabled={!canSubmit} onClick={() => {
+                        reviewTop.current = 0
+                        setPicker(undefined)
+                        setVerification('checking')
+                        setReviewing(true)
+                    }}
                         aria-label="Review trade proposal" targetId="trade-submit" />
                 )}
             />
             <DeferredContent ready={editorReady} key={ownerIdentity} style={SCROLL_REGION}>
-            <ScrollArea key="editor" ref={builderAnchor.scrollRef} style={FILL} contentClassName={styles.scrollContent} contentStyle={{ paddingInline: padX }}>
-                <div ref={builderAnchor.leadRef} className={styles.lead}>
+            <BeforeTradePlayer.Provider value={sheet => {
+                remember({ details: valueDetailsOpen, scrollTop: editor.current?.scrollTop })
+                // Picker state belongs to this trip, not to the submission identity or every scroll event.
+                if (draftToKeep && draftSeasonId && !missingRequest && sheet?.picker) recoveryReady.current = saveTradeComposerDraft(JSON.stringify({ ...proposal, picker: sheet.picker }))
+            }}>
+            <ScrollArea key="editor" ref={editorRef} style={FILL} contentClassName={styles.scrollContent} contentStyle={{ paddingInline: padX }}>
+                <div ref={leadRef} className={styles.lead}>
                     {tradingClosed ? (
                         <div className={styles.lockBanner}>
                             <span className={styles.lockBannerText}>Trades are locked only from the trade deadline until the champion is finalized.</span>
@@ -817,9 +858,12 @@ export default function ProposeTradeScreen() {
                     )}
                 </div>
                 {!editorError && !missingRequest && composer.participantViews.length >= 2 ? (
-                    <MultiTeamTradeBuilder {...multiTeamBuilderProps} />
+                    <ReturningPicker.Provider value={picker}>
+                        <MultiTeamTradeBuilder {...multiTeamBuilderProps} />
+                    </ReturningPicker.Provider>
                 ) : null}
             </ScrollArea>
+            </BeforeTradePlayer.Provider>
             </DeferredContent>
         </PageFrame>
     )
