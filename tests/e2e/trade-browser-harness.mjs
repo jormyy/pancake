@@ -139,19 +139,18 @@ export const clickTestId = async (session, testID, label) => {
       return result
     }
   }
-  const result = parseEvalJson(await browser(session, ['eval', `(() => {
+  // A saved offer can render before the live read enables Edit. Clicking a disabled button silently does nothing.
+  return waitForEval(session, `(() => {
     const target = document.querySelector(${JSON.stringify(`[data-testid="${testID}"]`)})
       || document.querySelector(${JSON.stringify(`[testid="${testID}"]`)})
       || document.getElementById(${JSON.stringify(testID)});
-    if (!target) return JSON.stringify({ ok: false, body: (document.body?.innerText || '').slice(0, 1200) });
+    if (!target?.getClientRects().length || target.disabled || target.ariaDisabled === 'true') {
+      return JSON.stringify({ ok: false, body: (document.body?.innerText || '').slice(0, 1200) });
+    }
     target.scrollIntoView({ block: 'center', inline: 'center' });
     target.click();
     return JSON.stringify({ ok: true });
-  })()`]))
-  if (!result || typeof result !== 'object' || Reflect.get(result, 'ok') !== true) {
-    throw new Error(`${label}: testID not found: ${testID}. Body: ${String(result && typeof result === 'object' ? Reflect.get(result, 'body') : '')}`)
-  }
-  return result
+  })()`, `${label}: ${testID} did not become ready`)
 }
 
 /** @param {string} session @param {string} script @param {string} label @param {number} [timeoutMs] */
