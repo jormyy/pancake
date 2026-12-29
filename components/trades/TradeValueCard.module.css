@@ -1,4 +1,34 @@
-.body { composes: view from '../ui/base.module.css'; padding: var(--pancake-section-band-padding-horizontal); gap: var(--pancake-space-sm); }
+.body { composes: view from '../ui/base.module.css'; padding: var(--pancake-section-band-padding-horizontal); }
+.estimate { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-sm); }
+
+.headline {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--pancake-space-xs) var(--pancake-space-md);
+}
+
+.label { composes: rowTitle from '../ui/text.module.css'; max-width: 100%; overflow-wrap: anywhere; }
+.margin {
+    composes: rowTitle from '../ui/text.module.css';
+    font-size: var(--pancake-type-headline-size);
+    line-height: var(--pancake-type-headline-line);
+    font-weight: var(--pancake-weight-bold);
+    font-variant: tabular-nums;
+}
+
+.note { composes: meta from '../ui/text.module.css'; color: var(--pancake-text-secondary); max-width: 100%; overflow-wrap: anywhere; }
+.plan {
+    composes: headline;
+    margin-top: var(--pancake-space-md);
+    padding-top: var(--pancake-space-md);
+    border-top: var(--pancake-border-thin) solid var(--pancake-border-light);
+    align-items: baseline;
+}
+
+.moves { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-xs); max-width: 100%; }
 
 .detailsButton {
     composes: button from '../ui/base.module.css';
@@ -78,3 +108,9 @@
 }
 
 .negative { color: var(--pancake-danger-dark); }
+
+.proposal :is(.sideName, .teamName, .placeholder, .verdict) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-line-clamp: unset;
+}

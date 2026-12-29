@@ -104,7 +104,7 @@ export default function ProposeTradeScreen() {
     const [rosterPlanDraft, setRosterPlan] = useState<TradeRosterPlan>({ taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] })
     const [fullRoster, setFullRoster] = useState<{ owner: string; rows: RosterPlayer[] } | null>(null)
     const [otherPlans, setOtherPlans] = useState<Record<string, TradeRosterPlan>>({})
-    const [rosterPreviews, setRosterPreviews] = useState<TradeRosterPreview[]>([])
+    const [{ teams: rosterPreviews, input: previewInput }, setRosterPreviews] = useState<{ teams: TradeRosterPreview[]; input: string }>({ teams: [], input: '' })
     const [legalityAttempt, setLegalityAttempt] = useState(0)
     const [legalityError, setLegalityError] = useState<string | null>(null)
     const [submitting, setSubmitting] = useState(false)
@@ -401,10 +401,10 @@ export default function ProposeTradeScreen() {
     useEffect(() => {
         let cancelled = false
         if (!leagueId || items.length === 0 || !composer.assetsReady) return
-        setRosterPreviews([])
+        setRosterPreviews({ teams: [], input: legalityInput })
         const timer = setTimeout(() => {
             void previewTradeLegality(JSON.parse(legalityInput)).then(teams => {
-                if (!cancelled) { setRosterPreviews(teams); setLegalityError(null) }
+                if (!cancelled) { setRosterPreviews({ teams, input: legalityInput }); setLegalityError(null) }
             }).catch(error => { if (!cancelled) setLegalityError(getErrorMessage(error)) })
         }, 200)
         return () => { cancelled = true; clearTimeout(timer) }
@@ -426,9 +426,11 @@ export default function ProposeTradeScreen() {
         participants: composer.participantViews,
         items,
     })
-    const [heldAnalysis, setHeldAnalysis] = useState(tradeAnalysis.analysis)
-    if (tradeAnalysis.analysis && tradeAnalysis.analysis !== heldAnalysis) setHeldAnalysis(tradeAnalysis.analysis)
-    const valueAnalysis = items.length === 0 ? null : tradeAnalysis.analysis ?? (tradeAnalysis.loading ? heldAnalysis : null)
+    const [held, setHeld] = useState({ ownerIdentity, analysis: tradeAnalysis.analysis })
+    if (held.ownerIdentity !== ownerIdentity || tradeAnalysis.analysis && tradeAnalysis.analysis !== held.analysis) {
+        setHeld({ ownerIdentity, analysis: tradeAnalysis.analysis })
+    }
+    const valueAnalysis = items.length === 0 ? null : tradeAnalysis.analysis ?? (tradeAnalysis.loading ? held.analysis : null)
     const valueUpdating = tradeAnalysis.loading && valueAnalysis !== null
     const notesError = validateTradeNotes(notes).error
     const expirationError = validateTradeExpirationDays(expirationDays).error
@@ -504,7 +506,7 @@ export default function ProposeTradeScreen() {
             if (!retainedAttemptRef.current) {
                 const teams = await previewTradeLegality(JSON.parse(legalityInput))
                 if (!isCurrent(generation) || !ownsOwner(ownerIdentity)) return
-                setRosterPreviews(teams)
+                setRosterPreviews({ teams, input: legalityInput })
                 if (!isTradeRosterLegal(teams.find(team => team.memberId === myMemberId))) return
             }
             if (!isCurrent(generation) || !ownsOwner(ownerIdentity)) return
@@ -666,8 +668,15 @@ export default function ProposeTradeScreen() {
             notes, offerFaabInput: '0', requestFaabInput: '0', expirationDaysInput: expirationDays,
             leagueStatus: currentLeague?.status, tradeDeadline }).payload.expiresAt ?? null,
         avgMap: composer.avgMap, avgStatsMap: composer.avgStatsMap })
+    const incoming = draft.routedItems.filter(item => item.toMemberId === myMemberId)
+    const roster = ownPlanRoster.filter(row => !items.some(item => item.kind === 'player' && item.playerId === row.players.id))
+    // A render can precede the effect that clears the last roster check after an edit.
+    const planPreview = online && composer.assetsReady && previewInput === legalityInput ? ownRosterPreview : undefined
+    const ownDraft = ownerIdentity && draftOwnerRef.current === ownerIdentity && formOwnerRef.current === ownerIdentity && visit === key + search
     const valueCard = (details: boolean) => (
         <TradeValueCard
+            proposal={{ roster, incoming, preview: planPreview, plan: ownDraft ? rosterPlan : null,
+                checking: online && composer.assetsReady && !legalityError && !planPreview }}
             analysis={valueAnalysis}
             offline={!online}
             loading={tradeAnalysis.loading && !valueUpdating}
@@ -689,9 +698,7 @@ export default function ProposeTradeScreen() {
                 saving={submitting} error={composer.rosterError ?? legalityError}
                 onRetry={composer.rosterError ? composer.retry : () => setLegalityAttempt(value => value + 1)} onClose={() => setReviewing(false)} onSubmit={handleSubmit} mode="propose" retrying={Boolean(retainedAttempt)}
                 value={valueCard(false)}
-                editor={{ incoming: draft.routedItems.filter(item => item.toMemberId === myMemberId),
-                    roster: ownPlanRoster.filter(row => !items.some(item => item.kind === 'player' && item.playerId === row.players.id)),
-                    value: rosterPlan, onChange: setRosterPlan, avgMap: composer.avgMap, avgStatsMap: composer.avgStatsMap,
+                editor={{ incoming, roster, value: rosterPlan, onChange: setRosterPlan, avgMap: composer.avgMap, avgStatsMap: composer.avgStatsMap,
                     unavailableMoves: ownRosterPreview?.unavailableMoves, unavailableDestinations: ownRosterPreview?.unavailableDestinations,
                     allowIR: limits ? limits.irSlots > 0 : false, allowTaxi: limits ? limits.taxiSlots > 0 : false }} />
         </PageFrame>
@@ -739,7 +746,7 @@ export default function ProposeTradeScreen() {
                             {draft.routedItems.length > 0 ? <TradeRouteOverview trade={draft} myMemberId={myMemberId} /> : null}
                             {valueCard(true)}
                             {valueDetailsOpen && items.length > 0 ? (
-                                <TradeAnalysisSummary players={Object.values(composer.participantRosters).flat()} analysis={valueAnalysis}
+                                <TradeAnalysisSummary proposal updating={valueUpdating} players={Object.values(composer.participantRosters).flat()} analysis={valueAnalysis}
                                     calculatedAt={tradeAnalysis.quote?.createdAt} participantName={composer.participantName}
                                     loading={tradeAnalysis.loading && !valueUpdating} inset={false} />
                             ) : null}
