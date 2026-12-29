@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115090900",
+  "candidateVersion": "20270115091000",
   "common": {
     "functions": [
       {
@@ -3060,6 +3060,10 @@
     {
       "filename": "20270115090900_trade_offer_decisions.sql",
       "sha256": "a59c6fcd3c5959a4bd8b4c8e4ac11d321a0e70f4a1bfccba0989c734a672b09d"
+    },
+    {
+      "filename": "20270115091000_rookie_draft_preparation.sql",
+      "sha256": "a8b22c0d4a15c435d91972d521d998ed9280f6c8d6418be04b0ade8ededbaf50"
     }
   ],
   "preMigration": {

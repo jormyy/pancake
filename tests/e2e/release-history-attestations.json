@@ -4180,6 +4180,13 @@
       "statementCount": 5,
       "statementsSha256": "5707fd5ab824cfb25ea43d1cec3793458e290ce617339b2754fa650fa7e823c9",
       "sha256": "a59c6fcd3c5959a4bd8b4c8e4ac11d321a0e70f4a1bfccba0989c734a672b09d"
+    },
+    {
+      "name": "rookie_draft_preparation",
+      "version": "20270115091000",
+      "statementCount": 3,
+      "statementsSha256": "398796ef15028b0993727bf3b44f71a252d2a7cb0205467484b06e5905c943d2",
+      "sha256": "a8b22c0d4a15c435d91972d521d998ed9280f6c8d6418be04b0ade8ededbaf50"
     }
   ]
 }

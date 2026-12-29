@@ -194,6 +194,16 @@ Before applying anything, compare production with `main` at this group's base, u
 
 After deploying `matchup-forecast`, a matchup whose inputs have not changed keeps its earlier odds until its next calculation. The release passes once `public.matchup_forecasts` has a row with `calculated_at` after the deploy and `forecast->>'modelVersion' = 'season-variance-v2'`. Only a matchup with a game still to start, projected from a season average with scoring history, can report that version. Wait for a natural calculation and report the check as open until then. Do not force one or edit rows.
 
+### Rookie draft preparation
+
+`20270115091000_rookie_draft_preparation.sql` is a separate, backward-compatible database-only release. It replaces `public.view_draft_room(uuid, uuid, jsonb)` in place, with `EXECUTE` still limited to `authenticated` among the client and service roles. It changes no stored data. After separate merge approval and merge, follow [Single migration after merge](#single-migration-after-merge) with this migration alone, the merged commit and no Edge functions. Do not include it in the earlier five-migration rollout.
+
+Send `{"mode":"rookiePreparation"}` without a draft ID. An optional `seasonId` must match the current season. During the offseason `preparation` contains the league, member and season IDs, season year, unfiltered `prospects` and `classStatus` with the draft year, state and counts. Once a real rookie room exists, `preparation` is null and `draft` identifies the room to read by ID. A response without `preparation` does not establish availability. Calls without this mode keep their existing behavior.
+
+Check `tests/db/rookie-draft-preparation.sql` on a private stack. Verify the deployed function remains stable, uses definer rights with an empty search path and matches the reviewed definition. To roll back, restore `public.view_draft_room` from `20261231180000_perf_views_and_redundant_indexes.sql` in a forward migration.
+
+### Earlier league roster policy release
+
 The numbered steps below belong to the earlier league roster policy release, not to this group.
 
 1. **Migrations.** Apply all five through the guarded dry run and push. They change no roster, lineup, dispatch, or notice. `floor_activated_at` and `ir_activated_at` stay NULL, so the floor defers and the league-wide Auto IR admission stays off. The shared `pre-tipoff` fingerprint keeps its old body, so applying the migrations reopens no open window. After activation, the official league and the other leagues never reopen each other's completed windows.
