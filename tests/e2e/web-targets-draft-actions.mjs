@@ -1,5 +1,5 @@
 import { reloadWebTarget } from './web-targets-browser.mjs'
-import { ensureWebActionCalendar } from './web-targets-action-calendar.mjs'
+import { ensureWebActionCalendar, webRookieClass } from './web-targets-action-calendar.mjs'
 import assert from 'node:assert/strict'
 import { setupTradeGameplayFixture, findAvailablePlayers } from './trade-fixture.mjs'
 
@@ -134,8 +134,9 @@ export async function auditWebDraftActions({ check, env, season, page, press, bu
     return { draftId, pauseRequests, nominated: true, withdrew: true, bidAmount: 5, reset: true, stopped: true }
   })
   await run('rookie-pick-taxi-admin', async (fixture) => {
-    const rookies = await db(fixture.admin.from('players').insert(Array.from({ length: 3 }, (_, index) => ({
-      first_name: 'Web Rookie', last_name: `${fixture.runId} ${index}`, years_exp: 0, nba_draft_number: index + 1,
+    const picksToSeed = await webRookieClass(fixture, db, 3)
+    const rookies = await db(fixture.admin.from('players').insert(picksToSeed.map((pick, index) => ({
+      ...pick, first_name: 'Web Rookie', last_name: `${fixture.runId} ${index}`,
       nba_team: 'FA', position: 'PG', eligible_positions: ['PG'], status: 'Active',
     }))).select('id,display_name'))
     rookies.forEach((rookie) => fixture.registerCreatedPlayer(rookie.id))
@@ -158,11 +159,14 @@ export async function auditWebDraftActions({ check, env, season, page, press, bu
     const first = (await picks())[0]
     const index = fixture.users.findIndex((user) => user.id === [fixture.proposer, fixture.recipient].find((member) => member.id === first.member_id).user_id)
     if (index !== 0) { await signIn(fixture, index); await open(room) }
-    const taxi = page.getByRole('switch', { name: 'Draft this pick directly into taxi', exact: true })
-    await press(taxi)
     await page.getByRole('textbox', { name: 'Search prospects', exact: true }).fill(rookies[0].display_name)
     await inspect()
-    await press(button(`Pick ${rookies[0].display_name}`))
+    await press(button(`Select ${rookies[0].display_name}`))
+    const placement = page.getByRole('dialog', { name: `Draft ${rookies[0].display_name}`, exact: true })
+    await press(placement.getByRole('tab', { name: 'Taxi', exact: true }))
+    await placement.getByText('Taxi 1 of 2', { exact: true }).waitFor()
+    assert.equal((await picks())[0].player_id, null)
+    await press(button(`Confirm drafting ${rookies[0].display_name}`))
     const roster = () => db(fixture.admin.from('roster_players').select('id,is_on_taxi').eq('league_id', fixture.league.id).eq('player_id', rookies[0].id))
     await wait(async () => (await roster())[0]?.is_on_taxi === true)
     if (index !== 0) { await signIn(fixture); await open(room) }

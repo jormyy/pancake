@@ -21,17 +21,25 @@ export async function auditWebNotificationActions({ check, env, season, target, 
     const key = Buffer.alloc(65, 1).toString('base64url')
     const calls = []
     let generation = 0
+    let subscription = null
     const pattern = '**/api/profile/web-push/*'
     await page.context().route(pattern, async (route) => {
       const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS' }
       if (route.request().method() === 'OPTIONS') { await route.fulfill({ status: 204, headers }); return }
       const action = new URL(route.request().url()).pathname.split('/').pop()
       calls.push(action)
-      const response = action === 'config' ? { publicKey: key } : action === 'test' ? { sent: 0, pruned: 0, failed: 0 }
+      const body = route.request().postDataJSON()
+      if (action === 'subscribe') subscription = body
+      if (action === 'unsubscribe' && subscription?.endpoint === body.endpoint) subscription = null
+      const response = action === 'config' ? { publicKey: key }
+        : action === 'status' ? { registered: ['endpoint', 'p256dh', 'auth'].every(field => subscription?.[field] === body[field]) }
+        : action === 'test' ? { sent: 0, pruned: 0, failed: 0 }
         : { applied: true, generation: ++generation, revocationCredential: 'a'.repeat(43) }
       await route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify(response) })
     })
-    await page.addInitScript(() => {
+    await page.addInitScript((mobile) => {
+      // iOS exposes the permission flow only after installation, not in a browser tab.
+      if (mobile) Object.defineProperty(navigator, 'standalone', { configurable: true, value: true })
       const state = { permission: 'default', response: 'default', prompts: 0, subscription: null, sequence: 0 }
       Reflect.set(window, '__webPushSimulation', state)
       class SimulatedNotification {
@@ -51,7 +59,7 @@ export async function auditWebNotificationActions({ check, env, season, target, 
       } }
       Object.defineProperty(navigator.serviceWorker, 'getRegistration', { configurable: true, value: async () => worker })
       Object.defineProperty(navigator.serviceWorker, 'ready', { configurable: true, value: Promise.resolve(worker) })
-    })
+    }, target.mobile)
     try {
       await signIn(fixture)
       await open('/profile')
@@ -62,7 +70,7 @@ export async function auditWebNotificationActions({ check, env, season, target, 
       assert.equal(await page.evaluate(() => Reflect.get(window, '__webPushSimulation').prompts), 1)
       await page.evaluate(() => { Reflect.get(window, '__webPushSimulation').response = 'denied' })
       await press(button('Turn on'))
-      await page.getByText(/Notifications are blocked/).waitFor()
+      await page.getByText(target.mobile ? /Notifications are off for Pancake/ : /Notifications are blocked/).waitFor()
       await reloadWebTarget(page)
       await button('Turn on').waitFor()
       await page.evaluate(() => { Reflect.get(window, '__webPushSimulation').response = 'granted' })
@@ -84,8 +92,9 @@ export async function auditWebNotificationActions({ check, env, season, target, 
       await press(button('Turn off'))
       await button('Turn on').waitFor()
       assert.equal(await page.getByRole('switch', { name: 'All trades notifications', exact: true }).isChecked(), true)
-      for (const action of ['config', 'subscribe', 'test', 'unsubscribe']) assert.ok(calls.includes(action), action)
-      return { simulated: ['permission default', 'permission denied', 'permission granted', 'subscription', 'empty test delivery', 'unsubscribe'],
+      assert.equal(subscription, null)
+      for (const action of ['config', 'subscribe', 'status', 'test', 'unsubscribe']) assert.ok(calls.includes(action), action)
+      return { simulatedStandalone: target.mobile, simulated: ['permission default', 'permission denied', 'permission granted', 'subscription', 'empty test delivery', 'unsubscribe'],
         actualDatabaseWrites: 'Eight notification categories off and on; preferences remain enabled after device unsubscribe', realDeviceRequired: ['Home Screen installation', 'iOS permission prompt', 'push delivery', 'background notification tap'] }
     } finally { await page.context().unroute(pattern) }
   })

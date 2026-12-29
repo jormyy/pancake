@@ -21,10 +21,10 @@ export async function auditWebPlayerActions({ check, env, season, target, page, 
       await db(fixture.admin.from('nba_games').delete().in('id', games.map((game) => game.id)))
       await db(fixture.admin.rpc('refresh_player_search_caches'))
     })
-    await db(fixture.admin.from('player_game_stats').insert(games.map((game, index) => ({
+    const stored = await db(fixture.admin.from('player_game_stats').insert(games.map((game, index) => ({
       game_id: game.id, game_date: game.game_date, player_id: fixture.proposerPlayer.id, season_year: game.season_year,
       week_number: 1, points: index + 100, minutes_played: 30, rebounds: 5, assists: 5, did_not_play: false,
-    }))))
+    }))).select('season_year,game_date,points'))
     await wait(async () => {
       await db(fixture.admin.rpc('refresh_player_search_caches'))
       const seasons = await db(fixture.admin.from('mv_player_season_averages').select('season_year')
@@ -39,6 +39,20 @@ export async function auditWebPlayerActions({ check, env, season, target, page, 
     await open(`/player/${fixture.proposerPlayer.id}`)
     const log = page.getByTestId('recent-games-table')
     const rows = () => log.getByText('NYK @ BOS', { exact: true }).count()
+    const readSeason = async (seasonYear) => {
+      const rendered = await log.locator('[data-testid^="game-log-row-"]').evaluateAll(nodes => nodes.map(node => ({
+        text: node.innerText.replace(/\s+/g, ' ').trim(),
+        date: node.firstElementChild.textContent.trim(),
+        // Fantasy points are optional; the PTS cell always follows MIN.
+        points: node.querySelector('[data-testid^="game-minutes-"] + span').textContent.trim(),
+      })))
+      const expected = stored.filter(row => row.season_year === seasonYear).sort((a, b) => b.game_date.localeCompare(a.game_date))
+        .map(row => ({ date: new Date(`${row.game_date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }), points: String(row.points) }))
+      const text = rendered.map(row => row.text)
+      assert.equal(new Set(text).size, text.length, `Duplicate game in ${seasonYear}`)
+      assert.deepEqual(rendered.map(({ date, points }) => ({ date, points })), expected, `Stored dates and points for ${seasonYear}`)
+      return { seasonYear, stored: expected, text }
+    }
     const more = button('Load more games')
     const end = page.getByText('All games shown.', { exact: true })
     const sections = []
@@ -78,6 +92,7 @@ export async function auditWebPlayerActions({ check, env, season, target, page, 
     await wait(async () => await rows() === 5)
     await press(button('Show all games'))
     const gamePages = await loadSeason()
+    const before = await readSeason(year)
     const seasonSelect = page.getByRole('combobox', { name: 'Season', exact: true })
     await seasonSelect.waitFor()
     assert.equal(await seasonSelect.count(), 1, 'The fixture must render exactly one Season select')
@@ -87,9 +102,12 @@ export async function auditWebPlayerActions({ check, env, season, target, page, 
     await seasonSelect.selectOption(String(year - 1))
     await wait(async () => await seasonSelect.inputValue() === String(year - 1) && await rows() === 1)
     await end.waitFor()
+    const previous = await readSeason(year - 1)
     await seasonSelect.selectOption(String(year))
     await wait(async () => await seasonSelect.inputValue() === String(year))
     const returnPages = await loadSeason(true)
+    const after = await readSeason(year)
+    assert.deepEqual(after.text, before.text, 'Returning to the season must restore each full game row in its original order')
     const emptyNews = page.getByText('No recent news.', { exact: true })
     await exerciseSection('News', () => emptyNews.waitFor())
     await emptyNews.waitFor({ state: 'hidden' })
@@ -104,7 +122,8 @@ export async function auditWebPlayerActions({ check, env, season, target, page, 
     })
     assert.equal(await transactions.count(), 0)
     await inspect()
-    return { leagueId: fixture.league.id, gamePages: [5, ...gamePages], transactionPages: [20, 40, 41], exhausted: true, selects, seasonChanges: [year - 1, year], returnPages, sections }
+    return { leagueId: fixture.league.id, gamePages: [5, ...gamePages], transactionPages: [20, 40, 41], exhausted: true, selects,
+      seasonChanges: [year - 1, year], returnPages, sections, before, previous, returnedRows: after.text }
   })
   if (!target.mobile) await check('player-stat-columns', async () => {
     const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })

@@ -1,3 +1,4 @@
+import { webRookieClass } from './web-targets-action-calendar.mjs'
 import { reloadWebTarget } from './web-targets-browser.mjs'
 import assert from 'node:assert/strict'
 import { confirmTradeAcceptance } from './confirm-trade-acceptance.mjs'
@@ -151,6 +152,8 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
         await db(fixture.admin.from('roster_players').insert({ league_id: fixture.league.id, league_season_id: fixture.currentSeason.id,
           member_id: fixture.proposer.id, player_id: incoming.id, acquired_via: 'draft', is_on_ir: true }))
       } else {
+        const [pick] = await webRookieClass(fixture, db, 1)
+        await db(fixture.admin.from('players').update(pick).eq('id', incoming.id))
         await db(fixture.admin.from('leagues').update({ status: 'offseason' }).eq('id', fixture.league.id))
         await db(fixture.admin.from('draft_picks').insert([fixture.proposer, fixture.recipient].map((member) => ({ league_id: fixture.league.id,
           season_year: fixture.currentSeason.season_year - 1, round: 1, original_owner_id: member.id, current_owner_id: fixture.proposer.id }))))
@@ -186,7 +189,8 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
   await check('trade-block-player-pick-and-note', async () => {
     const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true })
     const [taxiPlayer] = await findAvailablePlayers(fixture.admin, fixture.league.id, fixture.currentSeason.id, 1, fixture.registerCreatedPlayer, { createOnly: true })
-    await db(fixture.admin.from('players').update({ injury_status: 'Out', years_exp: 0, nba_draft_number: 1 }).eq('id', taxiPlayer.id))
+    const [rookie] = await webRookieClass(fixture, db, 1)
+    await db(fixture.admin.from('players').update({ ...rookie, injury_status: 'Out' }).eq('id', taxiPlayer.id))
     await db(fixture.admin.from('leagues').update({ status: 'offseason', taxi_slots: 1, allow_inactive_trades: true }).eq('id', fixture.league.id))
     await db(fixture.admin.from('draft_picks').insert([fixture.proposer, fixture.recipient].map((member) => ({ league_id: fixture.league.id,
       season_year: fixture.currentSeason.season_year - 1, round: 1, original_owner_id: member.id, current_owner_id: fixture.proposer.id }))))
@@ -355,23 +359,29 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
     await signIn(fixture, 1)
     await open('/trades')
     await press(page.getByTestId(`trade-details-${trade.id}`))
-    const choice = page.getByRole('radio', { name: `${fixture.proposerPlayer.display_name}: taxi`, exact: true }).first()
-    await choice.waitFor()
+    await press(button(`Accept trade with ${fixture.proposer.team_name}`).last())
+    const review = page.getByTestId('trade-legality-screen')
+    const choice = review.getByRole('radio', { name: `${fixture.proposerPlayer.display_name}: taxi`, exact: true })
     await press(choice)
-    await wait(async () => (await db(fixture.admin.from('trade_items').select('to_taxi').eq('trade_id', trade.id).eq('player_id', fixture.proposerPlayer.id).single())).to_taxi === true)
+    await wait(async () => await choice.isChecked() && await review.getByTestId('trade-confirm-accept').isEnabled())
+    await review.getByText('Valid roster', { exact: true }).waitFor()
+    const destination = async () => (await db(fixture.admin.from('trade_items').select('to_taxi').eq('trade_id', trade.id)
+      .eq('player_id', fixture.proposerPlayer.id).single())).to_taxi
+    assert.equal(await destination(), false, 'The unconfirmed roster plan must remain a draft')
+    assert.equal((await db(fixture.admin.from('trades').select('status').eq('id', trade.id).single())).status, 'pending')
     const before = await db(fixture.admin.from('roster_players').select('member_id,is_on_taxi').eq('league_id', fixture.league.id).eq('player_id', fixture.proposerPlayer.id).single())
     assert.equal(before.member_id, fixture.proposer.id)
     assert.equal(before.is_on_taxi, false)
-    await press(button(`Accept trade with ${fixture.proposer.team_name}`).last())
     await confirmTradeAcceptance({ page, press })
     await wait(async () => (await db(fixture.admin.from('trades').select('status').eq('id', trade.id).single())).status === 'completed')
+    assert.equal(await destination(), true, 'Acceptance must persist the selected taxi destination')
     const after = await db(fixture.admin.from('roster_players').select('member_id,is_on_taxi').eq('league_id', fixture.league.id).eq('player_id', fixture.proposerPlayer.id).single())
     assert.equal(after.member_id, fixture.recipient.id)
     assert.equal(after.is_on_taxi, true)
     const sent = await db(fixture.admin.from('roster_players').select('member_id,is_on_taxi').eq('league_id', fixture.league.id).eq('player_id', fixture.recipientPlayer.id).single())
     assert.equal(sent.member_id, fixture.proposer.id)
     assert.equal(sent.is_on_taxi, false)
-    return { leagueId: fixture.league.id, destinationSavedBeforeAcceptance: true, noEarlyOwnershipMove: true, receivedIntoTaxi: true, outgoingSettled: true }
+    return { leagueId: fixture.league.id, destinationSavedOnAcceptance: true, noEarlyOwnershipMove: true, receivedIntoTaxi: true, outgoingSettled: true }
   })
   await check('home-breakdown-and-auto-set-controls', async () => {
     const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })
@@ -493,18 +503,30 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
       player_id: fixture.proposerPlayer.id, published_at: new Date(Date.now() + 60000).toISOString() }).select('id').single())
     resources.registerCleanup('owned news', () => db(fixture.admin.from('dynasty_news').delete().eq('id', news.id)))
     const pattern = '**/rpc/get_dynasty_forecast_inputs'
-    await page.route(pattern, (route) => {
-      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS' }
-      return route.request().method() === 'OPTIONS'
-        ? route.fulfill({ status: 204, headers })
-        : route.fulfill({ status: 503, headers, json: { message: 'Local audit source failure' } })
-    })
     await signIn(fixture)
-    await open('/players?section=rankings')
-    await page.getByText('Rankings could not load', { exact: true }).waitFor()
-    await page.unroute(pattern)
-    await press(button('Retry rankings'))
-    await page.getByText('Rankings could not load', { exact: true }).waitFor({ state: 'hidden' })
+    await page.route(pattern, async (route) => {
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS' }
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+      if (await page.evaluate(() => Reflect.get(window, '__rankingsRetried'))) return route.continue()
+      return route.fulfill({ status: 503, headers, json: { message: 'Local audit source failure' } })
+    })
+    try {
+      await open('/players?section=rankings')
+      const failure = page.getByText('Rankings could not load', { exact: true })
+      await failure.waitFor()
+      // Keep automatic refreshes failing until the user actually presses Retry.
+      await page.evaluate(() => document.addEventListener('click', event => {
+        if (event.isTrusted && event.target instanceof Element && event.target.closest('[aria-label="Retry rankings"]')) {
+          Reflect.set(window, '__rankingsRetried', true)
+        }
+      }, true))
+      const [response] = await Promise.all([
+        page.waitForResponse(response => response.url().endsWith('/rpc/get_dynasty_forecast_inputs') && response.request().method() === 'POST' && response.ok()),
+        press(button('Retry rankings')),
+      ])
+      assert.ok((await response.json()).length > 0)
+      await failure.waitFor({ state: 'hidden' })
+    } finally { await page.unroute(pattern) }
     for (const name of ['3-Year Points', 'Rookies & Picks', '5-Year Points']) await press(page.getByRole('tab', { name, exact: true }))
     const query = page.getByRole('textbox', { name: 'Search dynasty rankings', exact: true })
     await query.fill('No such dynasty audit player')

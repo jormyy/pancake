@@ -47,7 +47,7 @@ it('seeds two averaged seasons and requires Season dropdown interaction', async 
             games.push(...rows)
             return rows
         }
-        if (value.operation === 'insert' && value.table === 'player_game_stats') stats.push(...value.rows)
+        if (value.operation === 'insert' && value.table === 'player_game_stats') { stats.push(...value.rows); return value.rows }
         if (value.table === 'mv_player_season_averages') {
             return refreshed ? [...new Set(stats.map(row => row.season_year))].map(season_year => ({ season_year })) : []
         }
@@ -68,7 +68,17 @@ it('seeds two averaged seasons and requires Season dropdown interaction', async 
         selectOption: async (value: string) => { selected.push(value); selectedYear = value; gamePage = 0 },
     }
     const gameCount = () => selectedYear === String(year) ? [5, 15, 30, 31][gamePage + 1] : 1
-    const log = { getByText: (label: string) => ({ count: async () => label === 'NYK @ BOS' ? gameCount() : 0 }) }
+    const rowReads: number[] = []
+    const log = {
+        getByText: (label: string) => ({ count: async () => label === 'NYK @ BOS' ? gameCount() : 0 }),
+        locator: () => ({ evaluateAll: async () => {
+            rowReads.push(gameCount())
+            return stats.filter(row => String(row.season_year) === selectedYear).reverse().slice(0, gameCount()).map(row => {
+                const date = new Date(`${row.game_date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+                return { date, points: String(row.points), text: `${date} NYK @ BOS ${row.points}` }
+            })
+        } }),
+    }
     const finished = () => [1, 31].includes(gameCount())
     const end = { count: async () => Number(finished()), waitFor: async () => { expect(finished()).toBe(true) } }
     const added = { locator: () => ({ getByText: () => ({ count: async () => expanded.has('League history') ? [20, 40, 41][historyPage] : 0 }) }) }
@@ -114,6 +124,7 @@ it('seeds two averaged seasons and requires Season dropdown interaction', async 
     expect(admin.rpc).toHaveBeenCalledWith('refresh_player_search_caches')
     expect(selected).toEqual([String(year - 1), String(year)])
     expect(await seasonSelect.count()).toBe(1)
+    expect(rowReads).toEqual([31, 1, 31])
     expect(gameLoads).toBe(4)
     expect(historyPage).toBe(2)
     expect(toggles).toEqual(['Game log', 'Game log', 'News', 'News', 'League history', 'League history'])
