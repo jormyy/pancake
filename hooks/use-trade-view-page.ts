@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useScreenView } from '@/hooks/use-screen-view'
-import { readScreenView } from '@/lib/cache/screen-cache'
+import { cachedScreenView, readScreenView, saveScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
 import type { TradesView } from '@/lib/cache/view-types'
 import type { HistoryFilters } from '@/lib/trade-history'
@@ -63,7 +63,29 @@ export function useTradeViewPage(memberId: string, leagueId: string, tab: 'offer
             ticket.commit(() => setLoadMoreError(cause instanceof Error ? cause.message : 'Could not load more trades.'))
         } finally { ticket.commit(() => { pending.current = false; setLoadingMore(false) }) }
     }, [scopeOwner, scope, enabled, tab, refresh])
-    const updateTrades = useCallback((update: (trades: Trade[]) => Trade[]) => { const previous = selectedRef.current; setPage({ ...previous, trades: update(previous.trades) }) }, [])
+    const updateTrades = useCallback((update: (trades: Trade[]) => Trade[], undoneId?: string) => {
+        const previous = selectedRef.current
+        const trades = update(previous.trades)
+        const undone = undoneId && previous.trades.find(trade => trade.id === undoneId && trade.status === 'pending' &&
+            trade.participants.some(party => party.memberId === memberId && party.acceptedAt != null))
+        const base = previous.base
+        if (!undone || !base?.context || !scope) {
+            setPage({ ...previous, trades })
+            return
+        }
+        // A confirmed Undo restores exactly one reply. Publish the row and shared badge together even if refreshing fails.
+        const cached = cachedScreenView<TradesView>(scope)
+        if (cached?.value !== base) return
+        const counts = base.offerCounts
+        const incoming = (counts?.incoming ?? base.pendingIncomingCount ?? base.context.pendingIncomingCount ?? 0) + 1
+        const expiries = base.context.pendingIncomingExpiries ?? []
+        const restored: TradesView = { ...base, trades: update(base.trades), pendingIncomingCount: incoming,
+            offerCounts: counts && { ...counts, incoming, waiting: counts.waiting - 1 },
+            context: { ...base.context, pendingIncomingCount: incoming,
+                pendingIncomingExpiries: undone.expiresAt ? [...expiries, undone.expiresAt] : expiries } }
+        saveScreenView(scope, restored, cached.version)
+        setPage({ ...previous, base: restored, trades })
+    }, [scope, memberId])
     return { offerCounts: view.data?.offerCounts, context: view.data?.context, cursor: selected.cursor,
         count: view.data?.historyCount, managers: view.data?.historyManagers, trades: selected.trades, hasData: view.loaded, loading: view.loading, refreshing: view.refreshing, loadingMore, hasMore: selected.hasMore, error: view.error?.message ?? null, isSnapshot, loadMoreError, refresh, loadMore, updateTrades }
 }

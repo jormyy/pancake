@@ -1,3 +1,4 @@
+import { isOnline } from '@/lib/lifecycle'
 import { useIsFocused } from '@/lib/navigation'
 import { useTradeWindow } from '@/hooks/use-trade-window'
 import { tradeRosterPlanKey } from '@/lib/trade-roster-preview'
@@ -16,10 +17,11 @@ import { useLeagueContext } from '@/contexts/league-context'
 import { rosterLimits } from '@/lib/roster-capacity'
 import styles from './PendingTradeRosterPlan.module.css'
 
-export function PendingTradeRosterPlan({ trade, memberId, onCancel, onConfirmed, initial }: {
+export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, onConfirmed, initial }: {
     initial?: { plan: TradeRosterPlan; scrollTop: number }
     trade: Trade
     memberId: string
+    disabled?: boolean
     onCancel: () => void
     onConfirmed: () => void
 }) {
@@ -78,7 +80,7 @@ export function PendingTradeRosterPlan({ trade, memberId, onCancel, onConfirmed,
     const own = preview.find(team => team.memberId === memberId)
     const legal = isTradeRosterLegal(own)
     const confirm = async () => {
-        if (acceptanceLocked || saving || loading || error || !legal || !leagueId) return
+        if (sendBlock || !isOnline() || saving || loading || error || !legal || !leagueId) return
         setSaving(true)
         try {
             if (trade.status === 'accepted') await setTradeRosterPlan(trade.id, memberId, plan)
@@ -96,7 +98,7 @@ export function PendingTradeRosterPlan({ trade, memberId, onCancel, onConfirmed,
                 tradeKey: tradeRosterPlanKey(trade), plan, scrollTop: scrollPosition.current,
             } })}>
             <TradeLegalityScreen scrollPosition={scrollPosition} trade={trade} memberId={memberId} teams={preview} loading={loading} saving={saving}
-                sendBlock={acceptanceLocked ? 'closed' : undefined} error={error} onRetry={() => { setSubmitError(null); setAttempt(value => value + 1) }} onClose={onCancel} onSubmit={confirm} mode="accept"
+                sendBlock={sendBlock} error={error} onRetry={() => { setSubmitError(null); setAttempt(value => value + 1) }} onClose={onCancel} onSubmit={confirm} mode="accept"
                 editor={{ incoming, avgMap: stats?.avgMap, avgStatsMap: stats?.avgStatsMap, roster: roster.filter(row => !offered.has(row.players.id)), value: plan, onChange: next => { setSubmitError(null); setPlan(next) },
                     allowIR: limits ? limits.irSlots > 0 : false, allowTaxi: limits ? limits.taxiSlots > 0 : false,
                     unavailableMoves: own?.unavailableMoves, unavailableDestinations: own?.unavailableDestinations }} />

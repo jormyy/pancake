@@ -112,7 +112,11 @@ BEGIN
           WHERE item.trade_id=live.id AND item.to_member_id=p_member_id AND item.player_id::text=reason->>'playerId'
             AND roster.is_on_taxi))
         AND EXISTS (SELECT FROM jsonb_array_elements(reason->'suggestedMoves') move
-          WHERE move->>'action' IN ('move','drop','change_destination','remove_move','change_plan'))
+          WHERE move->>'action' IN ('move','drop','change_destination','remove_move','change_plan')
+            -- Suggestions can predate another offer or waiver locking the player. Match the plan editor's own-trade exemption.
+            AND NOT EXISTS (SELECT FROM private.roster_action_blocks('trade_plan',p_league_id,live.league_season_id,
+              p_member_id,ARRAY[live.id]) block WHERE block.asset_kind='player'
+              AND block.asset_id::text=COALESCE(move->>'playerId',r.reason->>'playerId')))
       ORDER BY id, ordinal
     ), grouped AS MATERIALIZED (
       SELECT t.id, t.proposed_at, f.fix,

@@ -123,6 +123,7 @@ function TradesScreen() {
         offerCounts,
         context: offerContext,
         cursor: offersCursor,
+        seekingOffer,
         hasData: offersHaveData,
         loading,
         loadingMore: offersLoadingMore,
@@ -314,7 +315,7 @@ function TradesScreen() {
 
     const activeTabLoading = tab === 'block' ? !blockDisplayReady || (picksLoading && picks === null)
         : tab === 'history' ? historyLoading && !historyHasData
-            : loading && !offersHaveData || alertOffer.loading
+            : (loading && !offersHaveData) || (seekingOffer && !offersLoadMoreError) || alertOffer.loading
     const tabOptions: SegmentOption<TradeTabKey>[] = TRADE_TABS.map(option =>
         option.value === 'offers' && pendingInboxCount > 0 ? { ...option, badge: pendingInboxCount, 'aria-label': replyLabel(option.label, pendingInboxCount) } : option)
     const activeResource = tradeScreenResource(tab)
@@ -328,10 +329,10 @@ function TradesScreen() {
         if (pendingLeague && pendingLeague !== leagueId) return
         // A finished trade is in History, so an offers link falls through to it before giving up.
         if (tab === 'offers') {
-            if (tradesSnapshot || (outsidePage && !alertOffer.loaded)) return
+            if (tradesSnapshot || seekingOffer || (outsidePage && !alertOffer.loaded)) return
             setParams({ tab: 'history' })
         } else if (detail.loaded) closeTrade()
-    }, [activeError, activeTabLoading, alertOffer.loaded, outsidePage, tradesSnapshot, closeTrade, detail.loaded, historyHasData, leagueId, offersHaveData, openTrade, openTradeId, pendingLeague, setParams, tab])
+    }, [activeError, activeTabLoading, alertOffer.loaded, outsidePage, seekingOffer, tradesSnapshot, closeTrade, detail.loaded, historyHasData, leagueId, offersHaveData, openTrade, openTradeId, pendingLeague, setParams, tab])
     const activeActionError = activeResource === 'block' ? blockActionError
         : activeResource === 'trades' ? offersLoadMoreError
             : null

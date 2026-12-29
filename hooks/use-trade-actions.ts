@@ -4,6 +4,7 @@ import { acceptTrade, getTradeRosterPreview, undoTradeAcceptance, setTradeRoster
 import { confirmAction, showAlert } from '@/lib/alert'
 import type { TradeVetoMode } from '@/types/app'
 import { getErrorMessage } from '@/lib/shared/errors'
+import { isOnline } from '@/lib/lifecycle'
 import { useScope } from '@/hooks/use-scope'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 
@@ -48,7 +49,7 @@ export function useTradeActions({
         options: { onComplete?: () => void | Promise<unknown>; onError?: (error: unknown) => Promise<boolean> } = {},
     ) => {
         const ticket = scope.ticket()
-        if (!enabledRef.current || !ticket.live() || !memberId || mutationInFlight.current) return
+        if (!enabledRef.current || !isOnline() || !ticket.live() || !memberId || mutationInFlight.current) return
         mutationInFlight.current = true
         setBusyTradeId(tradeId)
         try {

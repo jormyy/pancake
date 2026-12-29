@@ -38,7 +38,7 @@ export function TradeDetailsPanel({
 
     showHeader?: boolean
 }) {
-    const { currentLeague } = useLeagueContext()
+    const { currentLeague, online } = useLeagueContext()
     const { trade, myMemberId } = context
     const model = tradeCardModel({ ...context, timezone: currentLeague?.timezone })
     const pickContext = tradePickContext(trade, myMemberId)
@@ -92,11 +92,11 @@ export function TradeDetailsPanel({
                 <span className={styles.noteLabel}>Needs attention</span>
                 <Button title="Make it legal" disabled={actions.acting} onClick={() => setEditingTradeId(trade.id)} />
             </> : null}
-            {editingTradeId === trade.id ? <PendingTradeRosterPlan key={`${trade.id}:${myMemberId}`} trade={trade} memberId={myMemberId} onCancel={() => setEditingTradeId(null)}
+            {editingTradeId === trade.id ? <PendingTradeRosterPlan key={`${trade.id}:${myMemberId}`} trade={trade} memberId={myMemberId} disabled={actions.acting} onCancel={() => setEditingTradeId(null)}
                 onConfirmed={() => { setEditingTradeId(null); setConfirmedTradeId(trade.id); onConfirmed?.() }} /> : null}
             {confirmed ? <span className={styles.noteText}>Roster choices saved. Waiting for review and execution.</span>
                 : <TradeActionButtons trade={trade} model={model} actions={previewActions} />}
-            <TradeReviewCancellation key={`cancel:${trade.id}:${myMemberId}`} trade={trade} memberId={myMemberId} disabled={context.tab === 'offers' && actions.acting} onConfirmed={onConfirmed} />
+            <TradeReviewCancellation key={`cancel:${trade.id}:${myMemberId}`} trade={trade} memberId={myMemberId} disabled={online === false || (context.tab === 'offers' && actions.acting)} onConfirmed={onConfirmed} />
             <PressButton
                 className={styles.analyze}
                 onClick={onAnalyze}

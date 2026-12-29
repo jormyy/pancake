@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act } from '@testing-library/react'
 import { expect, it } from 'vitest'
-import { boundary } from '../helpers/screen-view-boundary'
+import { latestScreenContext } from '@/lib/cache/screen-cache'
+import { boundary, held } from '../helpers/screen-view-boundary'
 import { trade } from '../helpers/fixtures'
 import { tradeHarness } from '../helpers/trade-view-fixture'
 
@@ -38,4 +39,47 @@ it('keeps saved replies after a failed return, then replaces them on retry', asy
     expect(feed.offers.isSnapshot).toBe(false)
     expect(feed.offers.offerCounts?.incoming).toBe(0)
     expect(feed.offers.trades.map(item => item.id)).toEqual(['owls'])
+})
+
+// Before activation the database can page by pending status even after every visible deadline passes.
+it.each([false, true])('reaches the eleventh legacy offer after a filtered page, retry=%s', async retry => {
+    const context = { leagueId: 'league', memberId: 'member', pendingIncomingCount: 11 }
+    const expired = Array.from({ length: 10 }, (_, i) => ({ ...offer, id: `expired-${i}`, expiresAt: new Date(Date.now() - 60_000).toISOString() }))
+    boundary.read.mockResolvedValueOnce({ context, trades: expired, hasMore: true, nextCursor: { token: 'after-ten' } })
+    if (retry) boundary.read.mockRejectedValueOnce(new Error('Unavailable page'))
+    boundary.read.mockResolvedValueOnce({ context, trades: [offer], hasMore: false, nextCursor: null })
+    await feed.render()
+    if (retry) {
+        expect(feed.offers.loadMoreError).toBe('Unavailable page')
+        await act(async () => { await feed.offers.loadMore() })
+    }
+    expect(feed.offers.trades.at(-1)?.id).toBe('comets')
+    expect(feed.offers.offerCounts).toBeUndefined()
+    expect(feed.offers.hasMore).toBe(false)
+})
+
+// The row, decision total and both badges must agree immediately after the server confirms Undo.
+it('keeps the restored reply through a delayed and failed refresh after Undo', async () => {
+    const deadline = new Date(Date.now() + 3_600_000).toISOString()
+    const partial = { ...offer, expiresAt: deadline, isMultiTeam: true,
+        participants: ['member-a', 'member', 'member-c'].map((memberId, sortOrder) => ({
+            memberId, sortOrder, isInitiator: !sortOrder, teamName: ['Owls', 'Kings', 'Comets'][sortOrder],
+            acceptedAt: sortOrder === 2 ? null : '2026-08-27T10:00:00Z',
+        })) }
+    const delayed = held<unknown>()
+    boundary.read.mockResolvedValueOnce({ ...inbox, trades: [partial], offerCounts: { ...counts, incoming: 0, validUntil: deadline },
+        context: { leagueId: 'league', memberId: 'member', pendingIncomingCount: 0, pendingIncomingExpiries: null } })
+        .mockReturnValueOnce(delayed.promise)
+    await feed.render()
+    let refresh!: Promise<boolean>
+    await act(async () => { feed.offers.clearMyAcceptance(partial.id); refresh = feed.offers.refresh() })
+    const check = () => {
+        expect(feed.offers.trades[0].participants[1].acceptedAt).toBeNull()
+        expect(feed.offers.offerCounts).toMatchObject({ incoming: 1, waiting: 0 })
+        expect(latestScreenContext('account', 'league')).toMatchObject({ pendingIncomingCount: 1, pendingIncomingExpiries: [deadline] })
+    }
+    check()
+    await act(async () => { delayed.reject(new Error('Refresh unavailable')); await refresh })
+    expect(feed.offers.error).toBe('Refresh unavailable')
+    check()
 })

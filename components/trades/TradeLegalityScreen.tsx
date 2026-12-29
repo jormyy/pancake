@@ -13,6 +13,7 @@ import { TradeRosterPlanEditor } from './TradeRosterPlanEditor'
 const sendBlockMessages = {
     offline: 'You’re offline. Reconnect to send.',
     closed: 'Trading is closed in this league.',
+    snapshot: 'Reconnect and refresh trades to confirm.',
     unavailable: 'Unavailable players or picks',
 }
 

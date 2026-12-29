@@ -253,6 +253,6 @@ export const TradeOfferRow = memo(function TradeOfferRow({
         onWithdraw={() => onWithdraw(item.trade.id)} onUndoAcceptance={onUndoAcceptance ? () => onUndoAcceptance(item.trade) : undefined}
         onAnalyze={() => onAnalyze(item.trade)}
         onOpen={onOpen ? () => onOpen(item.trade) : undefined} />
-        {accepting || initial ? <PendingTradeRosterPlan initial={initial} trade={item.trade} memberId={myMemberId} onCancel={() => setAccepting(false)}
+        {accepting || initial ? <PendingTradeRosterPlan initial={initial} trade={item.trade} memberId={myMemberId} disabled={decisionsDisabled || acting} onCancel={() => setAccepting(false)}
             onConfirmed={() => { setAccepting(false); onAccept(item.trade) }} /> : null}</>
 })

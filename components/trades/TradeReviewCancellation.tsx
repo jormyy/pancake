@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/Button'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { confirmAction } from '@/lib/alert'
+import { isOnline } from '@/lib/lifecycle'
 import { serverClockOffset } from '@/lib/server-clock'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { withdrawTrade, type Trade } from '@/lib/trades'
@@ -10,6 +11,8 @@ import styles from './TradeReviewCancellation.module.css'
 
 export function TradeReviewCancellation({ trade, memberId, onConfirmed, disabled }: { trade: Trade; memberId: string; onConfirmed?: () => void; disabled?: boolean }) {
     const active = useRef(true)
+    const locked = useRef(disabled)
+    locked.current = disabled
     const pending = useRef(false)
     const [saving, setSaving] = useState(false)
     const [cancelled, setCancelled] = useState(false)
@@ -20,7 +23,8 @@ export function TradeReviewCancellation({ trade, memberId, onConfirmed, disabled
         return () => { active.current = false }
     }, [])
     const cancel = async () => {
-        if (!active.current || pending.current) return
+        if (!active.current || pending.current || locked.current || !isOnline()) return
+        if (!trade.vetoWindowExpiresAt || Date.parse(trade.vetoWindowExpiresAt) <= Date.now() + serverClockOffset()) return
         pending.current = true
         setSaving(true)
         setError(null)
