@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115090700",
+  "candidateVersion": "20270115090800",
   "common": {
     "functions": [
       {
@@ -3043,7 +3043,7 @@
     },
     {
       "filename": "20270115090200_event_driven_forecasts.sql",
-      "sha256": "1145d3a28fe000c156954381b3ffc1063af798552336712ab0f39a4bf0f5dbe9"
+      "sha256": "1fd0d62fc2591c26a87896a598d81e1b54aad6364337a56f8ce4be0a83315f3b"
     },
     {
       "filename": "20270115090300_live_player_observations.sql",
@@ -3052,6 +3052,10 @@
     {
       "filename": "20270115090700_home_response_tags.sql",
       "sha256": "d266cc6c4319570bc1a9cb32563e8e7253113e5e3ba0f7e67b53ddaccac34893"
+    },
+    {
+      "filename": "20270115090800_trade_history_filters.sql",
+      "sha256": "4b5198ffa5cccaafc510030818831c4edb09b6cf563ecc5434cd29424958306c"
     }
   ],
   "preMigration": {

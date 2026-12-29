@@ -4149,9 +4149,9 @@
     {
       "name": "event_driven_forecasts",
       "version": "20270115090200",
-      "statementCount": 12,
-      "statementsSha256": "a1962397bdd6745d90885963f5354069f048119fcb7934a46411035391fce5d7",
-      "sha256": "1145d3a28fe000c156954381b3ffc1063af798552336712ab0f39a4bf0f5dbe9"
+      "statementCount": 13,
+      "statementsSha256": "b9f0d4a7e0e6cb69e98200b222dd1dfe59edcfbe5d6a8d305d6b0a1ebfc8ed53",
+      "sha256": "1fd0d62fc2591c26a87896a598d81e1b54aad6364337a56f8ce4be0a83315f3b"
     },
     {
       "name": "live_player_observations",
@@ -4166,6 +4166,13 @@
       "statementCount": 4,
       "statementsSha256": "459b85056c5bb32e06af18973bb3ecd813f284ef81011fad1d3f318f343c80ce",
       "sha256": "d266cc6c4319570bc1a9cb32563e8e7253113e5e3ba0f7e67b53ddaccac34893"
+    },
+    {
+      "name": "trade_history_filters",
+      "version": "20270115090800",
+      "statementCount": 3,
+      "statementsSha256": "396a9696134da85731eb699734a37ab5567b4ac8f80bf58c97ceb25d3c17723d",
+      "sha256": "4b5198ffa5cccaafc510030818831c4edb09b6cf563ecc5434cd29424958306c"
     }
   ]
 }
