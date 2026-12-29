@@ -1,5 +1,5 @@
 import { useFittedText } from '@/components/ui/useFittedText'
-import { memo, type ReactNode } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import { LineupPlayer } from '@/lib/lineup'
 import { LiveStatLine } from '@/lib/games'
 import { computeLiveFantasyPoints } from '@/lib/scoring'
@@ -16,7 +16,7 @@ import type { StatColumn } from '@/lib/score-breakdown'
 import { PressButton, MotionView } from '@/components/Motion'
 import { Avatar } from '@/components/Avatar'
 import { formatLeagueClock } from '@/lib/timezone'
-import { fitCompactPlayerName, LOGO_CHARS, matchupName } from '@/components/player/matchup-name'
+import { fitCompactPlayerName, LOGO_CHARS, matchupName, measureCompactNameWidth } from '@/components/player/matchup-name'
 import { gameClockLabel, gamePeriodLabel, sameMatchupGame, type MatchupGame } from '@/lib/game-clock'
 import { compactPlayerTextWidth, MATCHUP_AVATAR_FRAME } from '@/lib/matchup-row-layout'
 
@@ -243,12 +243,15 @@ function PlayerSide({
     projection?: number
 }) {
 
+    const [logoText, setLogoText] = useState<HTMLSpanElement | null>(null)
     let displayName = ''
     if (player) {
         if (!compact) {
             displayName = matchupName(player.displayName, player.nbaTeam ? LOGO_CHARS : 0)
         } else {
-            const logoInset = player.nbaTeam ? COMPACT_GAME_LOGO_SIZE + spacing.xxs : 0
+            const team = player.nbaTeam
+            const logoWidth = team && logoText ? Math.ceil(measureCompactNameWidth(team)) : COMPACT_GAME_LOGO_SIZE
+            const logoInset = team ? logoWidth + spacing.xxs : 0
             const injuryInset = player.injuryStatus && !injuryTagKind(player.injuryStatus) ? INJURY_BADGE_WIDTH : 0
             const availableWidth = Math.max(0, (compactTextWidth ?? compactPlayerTextWidth(FALLBACK_COMPACT_VIEWPORT)) - logoInset - injuryInset)
             displayName = fitCompactPlayerName(player.displayName, availableWidth)
@@ -292,7 +295,8 @@ function PlayerSide({
             </span>
         )
         const logoSize = compact ? COMPACT_GAME_LOGO_SIZE : GAME_LOGO_SIZE
-        const logo = player.nbaTeam ? <TeamLogo key={`logo-${player.nbaTeam}`} team={player.nbaTeam} size={logoSize} textClassName={styles.sideMeta} /> : null
+        const logo = player.nbaTeam ? <TeamLogo key={`logo-${player.nbaTeam}`} team={player.nbaTeam} size={logoSize}
+            fallbackRef={compact ? setLogoText : undefined} textClassName={cx(styles.sideMeta, compact && styles.sideMetaCompact)} /> : null
         const showDetail = Boolean(detail) || hasGame || !compact
         const text = (
             <div key="text" data-testid="matchup-player-text" className={styles.playerText} style={{ alignItems: align }}>

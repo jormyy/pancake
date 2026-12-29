@@ -48,3 +48,25 @@ it.each([[390, 844, false], [1440, 900, false], [1440, 1200, true]] as const)('p
         expect(screen.queryByLabelText('Open Derrick White player profile')).toBeNull()
     } finally { screen.unmount(); vi.doUnmock('@/lib/navigation') }
 })
+
+it('shows a status instead of an empty matchup until the newly selected opponent arrives', async () => {
+    let matchupId = 'boston'
+    vi.doMock('@/lib/navigation', () => ({
+        useIsFocused: () => true, useRouter: () => ({}), useLocalSearchParams: () => ({ matchupId }),
+    }))
+    const { default: Matchup } = await import('@/components/screens/modals/matchup')
+    const first = homePayload()
+    const next = held<typeof first>()
+    boundary.read.mockResolvedValueOnce({ ...first, matchup: { ...first.matchup, id: matchupId }, myLineup: lineup('Derrick White') }).mockReturnValue(next.promise)
+    const screen = render(<Matchup />)
+    try {
+        await screen.findByLabelText('Open Derrick White player profile')
+        matchupId = 'new-york'
+        screen.rerender(<Matchup />)
+        expect(screen.queryByLabelText('Open Derrick White player profile')).toBeNull()
+        expect(screen.getByRole('status').textContent).toBe('Loading matchup…')
+        await act(async () => next.resolve({ ...first, matchup: { ...first.matchup!, id: matchupId }, myLineup: lineup('Jalen Brunson') }))
+        expect(screen.getByLabelText('Open Jalen Brunson player profile')).toBeTruthy()
+        expect(screen.queryByRole('status')).toBeNull()
+    } finally { screen.unmount(); vi.doUnmock('@/lib/navigation') }
+})

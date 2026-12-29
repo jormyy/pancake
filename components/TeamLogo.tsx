@@ -1,4 +1,4 @@
-import { memo, useCallback, useState, type CSSProperties } from 'react'
+import { memo, useCallback, useState, type CSSProperties, type Ref } from 'react'
 import { cx } from '@/lib/cx'
 import styles from './TeamLogo.module.css'
 
@@ -36,12 +36,13 @@ type TeamLogoProps = {
     /** The fallback abbreviation's text class. */
     textClassName?: string
     fallback?: boolean
+    fallbackRef?: Ref<HTMLSpanElement>
 }
 
-export const TeamLogo = memo(function TeamLogo({ team, size, textClassName, fallback = true }: TeamLogoProps) {
+export const TeamLogo = memo(function TeamLogo({ team, size, textClassName, fallback = true, fallbackRef }: TeamLogoProps) {
     const uri = teamLogoUrl(team)
     const [failed, setFailed] = useState(false)
     const handleError = useCallback(() => setFailed(true), [])
-    if (!uri || failed) return fallback ? <span className={cx(styles.fallback, textClassName)}>{team}</span> : null
+    if (!uri || failed) return fallback ? <span ref={fallbackRef} className={cx(styles.fallback, textClassName)}>{team}</span> : null
     return <img src={uri} alt={team} className={styles.logo} style={logoStyle(size)} draggable={false} data-testid="team-logo" onError={handleError} />
 })

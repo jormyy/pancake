@@ -55,6 +55,7 @@ export default function OtherMatchupScreen() {
                 <div className={styles.column} style={{ maxWidth: showColumns ? layout.statLineupMaxWidth : layout.lineupMaxWidth }}>
                     {data.error ? <ErrorBanner message={data.error} onRetry={data.refresh} /> : null}
                     {!matchupId ? <ErrorBanner message="Choose a matchup from Home." onRetry={back} /> : null}
+                    {matchupId && !matchup && data.matchupLoading && !data.error ? <span className={styles.loading} role="status">Loading matchup…</span> : null}
                     {matchup ? <>
                         <ScoreCard matchup={matchup} compact={compact}
                             onPreviousMatchup={() => openMatchup(adjacentMatchupId(data.leagueMatchups, matchup.id, -1))}
