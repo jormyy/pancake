@@ -59,7 +59,8 @@ Success requires the named receipt for every documented entry point at every req
 Player rows use the Roster tags: `R` for a rookie, the age, and `Yr N` from `years_exp + 1`; an unknown age or experience shows no tag.
 The seed gives no birthdates and only rookies or `years_exp=3`, so set a rookie, an unknown and a veteran on both teams in the disposable database first.
 Search, scroll the picker list, open a fully visible player's profile, then return with the profile's Back and with browser Back.
-Require the same partner, draft assets, FAAB and notes, with nothing added; the picker returns closed.
+Require the picker to reopen on the same side with the same search, filtered rows and scroll position. Close it and require the same partner, players, picks, FAAB, notes and expiry, with nothing added.
+From Offers, scroll down to a sent offer, open a player there and require Back to return to that same place in the list.
 From the player's page, start an offer elsewhere instead, such as from Trade block, and require none of the earlier trade in it. Sending or discarding removes only that visit's draft from `sessionStorage`. Compare earlier proposals, edits, counters and multi-team drafts byte for byte, including notes, expiry, FAAB, routes and roster plans. Changing league or signing out clears all trade drafts.
 Tap Add on two players in a row and require the picker to stay open, show both rows selected with Remove controls, let Remove toggle a player back to Add without closing, and keep every asset intact after closing the picker. Choosing a pick or editing FAAB also keeps the picker open.
 Require draft picks in the order the Picks screen uses: by year, then round, then the slot each label shows.
