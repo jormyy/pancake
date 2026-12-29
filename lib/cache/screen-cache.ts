@@ -292,6 +292,16 @@ function publish(key: string): void {
     for (const listener of listeners.get(key) ?? []) listener()
 }
 
+// A pause between keystrokes can save another History page. Reclaim those searches before offline screens,
+// using the canonical request keys so disk-only entries need no payload read or hydration.
+function historySearch(key: string): boolean {
+    return key.includes('"screen":"trades"') && key.includes('"tab":"history"') && /"search":"[^"]/.test(key)
+}
+
+function evictionOrder(a: string, b: string, ageOrder: number): number {
+    return Number(historySearch(b)) - Number(historySearch(a)) || ageOrder
+}
+
 function extractSavedAt(raw: string): number {
     const idx = raw.lastIndexOf('"savedAt":')
     if (idx === -1) return 0
@@ -444,7 +454,7 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
     } catch {}
     if (fullyRestored || !local) {
         if (entries.size > maxEntries || totalBytes > maxBytes) {
-            for (const [oldKey] of [...entries].sort((a, b) => a[1].savedAt - b[1].savedAt)) {
+            for (const [oldKey] of [...entries].sort((a, b) => evictionOrder(a[0], b[0], a[1].savedAt - b[1].savedAt))) {
                 if (entries.size <= maxEntries && totalBytes <= maxBytes) break
                 const oldScopeKey = scopeKeyByLookup.get(oldKey) ?? screenCacheKey(entries.get(oldKey)!.scope)
                 deleteEntry(oldKey)
@@ -470,7 +480,7 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
                 items.push({ k, savedAt: extractSavedAt(raw), bytes })
             }
             if (items.length > maxEntries || totalDiskBytes > maxBytes) {
-                items.sort((a, b) => a.savedAt - b.savedAt)
+                items.sort((a, b) => evictionOrder(a.k, b.k, a.savedAt - b.savedAt))
                 let count = items.length
                 for (let i = 0; i < items.length; i++) {
                     if (count <= maxEntries && totalDiskBytes <= maxBytes) break
