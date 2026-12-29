@@ -203,7 +203,7 @@ export async function runBrowserTradeTerminalScenario({
       withdrawSession,
       [
         'Trades',
-        'OUTGOING',
+        'WAITING ON OTHERS',
         withdrawFixture.recipient.team_name,
         withdrawFixture.proposerPlayer.display_name,
         withdrawFixture.recipientPlayer.display_name,
