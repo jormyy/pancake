@@ -49,9 +49,9 @@ it('rejects malformed claim and lineup selections', () => {
 it('rejects trade drafts whose season cannot be proved current', () => {
     const trade = { ownerIdentity: 'owner', mode: 'propose', sourceTradeId: null, multiTeamMode: false, selectedRecipientId: null, participantIds: [], items: [], notes: 'Unsent', expirationDays: '3', rosterPlan: { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] } }
     saveTradeComposerDraft(JSON.stringify(trade))
-    expect(readTradeComposerDraft('owner', 'propose', null, 'current')).toBeNull()
+    expect(readTradeComposerDraft('owner', 'visit', 'propose', null, 'current')).toBeNull()
     saveTradeComposerDraft(JSON.stringify({ ...trade, seasonId: 'previous' }))
-    expect(readTradeComposerDraft('owner', 'propose', null, 'current')).toBeNull()
+    expect(readTradeComposerDraft('owner', 'visit', 'propose', null, 'current')).toBeNull()
     saveTradeComposerDraft(JSON.stringify({ ...trade, seasonId: 'current' }))
-    expect(readTradeComposerDraft('owner', 'propose', null, 'current')?.notes).toBe('Unsent')
+    expect(readTradeComposerDraft('owner', 'visit', 'propose', null, 'current')?.notes).toBe('Unsent')
 })

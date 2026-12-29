@@ -26,6 +26,8 @@ const mocks = vi.hoisted(() => ({
     getCurrentSeasonId: vi.fn(),
     invalidateSeasonCache: vi.fn(),
     back: vi.fn(),
+    confirmAction: vi.fn(),
+    location: { key: 'first-visit', search: '' },
     context: {
         online: true,
         current: { id: 'member-a', team_name: 'Team A' },
@@ -59,6 +61,7 @@ vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width:
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ children }: { children: unknown }) => children }))
 vi.mock('expo-modules-core', () => ({ uuid: { v4: () => crypto.randomUUID() } }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: mocks.userId } }) }))
+vi.mock('react-router', () => ({ useLocation: () => mocks.location }))
 vi.mock('@/lib/navigation', () => ({
     useLocalSearchParams: () => mocks.params,
     useRouter: () => ({ back: mocks.back }),
@@ -158,6 +161,7 @@ vi.mock('@/lib/trades', () => ({
 }))
 vi.mock('@/lib/alert', () => ({
     getErrorMessage: (error: unknown) => error instanceof Error ? error.message : String(error),
+    confirmAction: mocks.confirmAction,
     showAlert: mocks.showAlert,
     showSuccess: mocks.showSuccess,
 }))
@@ -192,6 +196,7 @@ beforeEach(() => {
     mocks.selectedAssetsAvailable = true
     mocks.getCurrentSeasonId.mockResolvedValue('season-a')
     mocks.params = { recipientMemberId: 'member-b' }
+    mocks.location = { key: 'first-visit', search: '' }
     mocks.context = {
         online: true,
         current: { id: 'member-a', team_name: 'Team A' },
@@ -644,9 +649,7 @@ describe('unsent trade across a page reload', () => {
     }
     const builder = (renderer: RenderResult) => findMock(renderer.baseElement, 'MultiTeamTradeBuilder')
     const reload = async (renderer: RenderResult) => {
-        const saved = stored.get(draftKey)
         await act(async () => { renderer.unmount() })
-        if (saved) stored.set(draftKey, saved)
         return mount()
     }
 
@@ -663,6 +666,33 @@ describe('unsent trade across a page reload', () => {
         expect(builder(second).props.expirationDays).toBe('5')
         expect((findByTestId(second.baseElement, 'trade-submit') as HTMLButtonElement).disabled).toBe(false)
         await act(async () => { second.unmount() })
+    })
+
+    // Reported: a built trade vanished on opening a player. It must return, and must never replace an offer started elsewhere.
+    it('brings a built trade back from a player, but never into another offer', async () => {
+        const built = await mount()
+        await act(async () => { builder(built).props.onNotesChange('Built before looking') })
+        await act(async () => { built.unmount() })
+        const returned = await mount()
+        expect(mocks.prefillFromItems).toHaveBeenCalledWith(['member-a', 'member-b'], mocks.tradeItems)
+        expect(builder(returned).props.notes).toBe('Built before looking')
+        await act(async () => { returned.unmount() })
+
+        mocks.prefillFromItems.mockClear()
+        mocks.location = { key: 'other-visit', search: '?recipientMemberId=member-b' }
+        const other = await mount()
+        expect(mocks.prefillFromItems).not.toHaveBeenCalled()
+        expect(builder(other).props.notes).toBe('')
+        await act(async () => { other.unmount() })
+    })
+
+    it('drops a cancelled trade', async () => {
+        const renderer = await mount()
+        await act(async () => { await press(findByLabel(renderer.baseElement, 'Cancel trade proposal')) })
+        expect(stored.has(draftKey)).toBe(true)
+        await act(async () => { mocks.confirmAction.mock.calls[0][2]() })
+        expect(mocks.back).toHaveBeenCalledTimes(1)
+        await act(async () => { renderer.unmount() })
         expect(stored.has(draftKey)).toBe(false)
     })
 
@@ -681,9 +711,7 @@ describe('unsent trade across a page reload', () => {
     it('never restores another owner\'s trade and drops it', async () => {
         const first = await mount()
         await act(async () => { builder(first).props.onNotesChange('Private note') })
-        const saved = stored.get(draftKey)!
         await act(async () => { first.unmount() })
-        stored.set(draftKey, saved)
         mocks.userId = 'user-b'
         const other = await mount()
         expect(mocks.prefillFromItems).not.toHaveBeenCalled()

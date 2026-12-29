@@ -4,6 +4,7 @@ import type { MultiTeamTradeItemPayload, TradeRosterPlan } from '@/lib/trades'
 
 type TradeComposerDraft = {
     ownerIdentity: string
+    visit?: string
     seasonId?: string
     mode: string
     sourceTradeId: string | null
@@ -31,7 +32,7 @@ function parseDraft(raw: string): TradeComposerDraft | null {
     try {
         const draft = JSON.parse(raw) as Record<string, unknown>
         const optionalId = (value: unknown) => value === null || typeof value === 'string'
-        if (typeof draft.ownerIdentity !== 'string' || (draft.seasonId !== undefined && typeof draft.seasonId !== 'string') || typeof draft.mode !== 'string' ||
+        if (typeof draft.ownerIdentity !== 'string' || (draft.visit !== undefined && typeof draft.visit !== 'string') || (draft.seasonId !== undefined && typeof draft.seasonId !== 'string') || typeof draft.mode !== 'string' ||
             !optionalId(draft.sourceTradeId) || typeof draft.multiTeamMode !== 'boolean' ||
             !optionalId(draft.selectedRecipientId) || typeof draft.notes !== 'string' ||
             typeof draft.expirationDays !== 'string' ||
@@ -72,6 +73,7 @@ export function clearTradeComposerDraft(): void {
 
 export function readTradeComposerDraft(
     ownerIdentity: string,
+    visit: string,
     mode: string,
     sourceTradeId: string | null,
     seasonId?: string,
@@ -84,7 +86,8 @@ export function readTradeComposerDraft(
     }
     if (!raw) return null
     const draft = parseDraft(raw)
-    if (draft?.ownerIdentity === ownerIdentity && draft.mode === mode && draft.sourceTradeId === sourceTradeId &&
+    // Earlier versions saved no visit. Accept theirs so the reload that installs this version keeps an open trade.
+    if (draft?.ownerIdentity === ownerIdentity && (draft.visit ?? visit) === visit && draft.mode === mode && draft.sourceTradeId === sourceTradeId &&
         (!seasonId || draft.seasonId === seasonId)) return draft
     clearTradeComposerDraft()
     return null

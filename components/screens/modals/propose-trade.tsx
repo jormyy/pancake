@@ -8,6 +8,7 @@ import { tradeDraft } from '@/lib/trade-draft'
 import { isTradeRosterLegal } from '@/lib/trade-legality-step'
 import { invalidateSeasonCache } from '@/lib/shared/season'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLocation } from 'react-router'
 import { useLocalSearchParams } from '@/lib/navigation'
 
 import { MAX_TRADE_ITEMS, MAX_TRADE_PARTICIPANTS } from '@pancake/core'
@@ -89,6 +90,9 @@ export default function ProposeTradeScreen() {
         analyzerDraftId?: string
     }>()
     const back = useGoBack('/trades')
+    const { key, search } = useLocation()
+    // Back and reload return to the same history entry. A page opened by its address has the entry key "default", so its search is needed too.
+    const [visit] = useState(key + search)
     const myMemberId = current?.id ?? ''
     const leagueId = currentLeague?.id ?? ''
     const [members, setMembers] = useState<TradeComposerMember[]>([])
@@ -272,7 +276,7 @@ export default function ProposeTradeScreen() {
         }
         if (!ownerIdentity) return
         draftOwnerRef.current = ownerIdentity
-        const draft = readTradeComposerDraft(ownerIdentity, mode, sourceTradeId, draftSeasonId)
+        const draft = readTradeComposerDraft(ownerIdentity, visit, mode, sourceTradeId, draftSeasonId)
         if (draft) {
             restoredDraftRef.current = true
             setSourceMultiTeam(draft.multiTeamMode)
@@ -286,9 +290,12 @@ export default function ProposeTradeScreen() {
             routePrefillKeyRef.current = `${draft.selectedRecipientId}:${params.requestPlayerId ?? ''}:${params.requestPickId ?? ''}`
         }
         setDraftReady(true)
-    }, [mode, ownerIdentity, params.requestPickId, params.requestPlayerId, prefillFromItems, sourceTradeId, draftSeasonId])
+    }, [mode, ownerIdentity, params.requestPickId, params.requestPlayerId, prefillFromItems, sourceTradeId, draftSeasonId, visit])
 
-    useEffect(() => clearTradeComposerDraft, [])
+    // Opening a player also unmounts this screen, so only a sent or discarded trade drops its draft here.
+    const finishedRef = useRef(false)
+    const finish = useCallback(() => { finishedRef.current = true; back() }, [back])
+    useEffect(() => () => { if (finishedRef.current) clearTradeComposerDraft() }, [])
 
     useEffect(() => {
         if (!canRead() || tradePrefillKey.current === `${ownerIdentity}:${sourceTradeId}`) return
@@ -406,8 +413,8 @@ export default function ProposeTradeScreen() {
     const ownRosterPreview = rosterPreviews.find(team => team.memberId === myMemberId)
 
     const leave = () => {
-        if (items.length === 0) back()
-        else confirmAction('Discard this trade?', 'The players and picks you picked will be cleared.', back, 'Discard')
+        if (items.length === 0) finish()
+        else confirmAction('Discard this trade?', 'The players and picks you picked will be cleared.', finish, 'Discard')
     }
     const tradeAnalysis = useDynastyTradeAnalysis({
         debounceMs: 300,
@@ -448,7 +455,7 @@ export default function ProposeTradeScreen() {
             ? `This trade has ${participantIds.length} teams. Remove ${participantIds.length - MAX_TRADE_PARTICIPANTS} to meet the ${MAX_TRADE_PARTICIPANTS}-team limit.`
             : 'Trade team limit reached. Remove a team before selecting another.'
         : null
-    const intent = JSON.stringify({ ownerIdentity, seasonId: draftSeasonId, mode, sourceTradeId, multiTeamMode, selectedRecipientId,
+    const intent = JSON.stringify({ ownerIdentity, visit, seasonId: draftSeasonId, mode, sourceTradeId, multiTeamMode, selectedRecipientId,
         participantIds, items, notes, expirationDays, rosterPlan, rosterPlans: otherPlans })
     const retainedAttempt = retainedAttemptRef.current?.ownerIdentity === ownerIdentity &&
         retainedAttemptRef.current.intent === intent ? retainedAttemptRef.current : null
@@ -561,10 +568,9 @@ export default function ProposeTradeScreen() {
             await attempt.send()
             if (!ownsOwner(ownerIdentity) || submissionRef.current !== submission) return
             retainedAttemptRef.current = null
-            clearTradeComposerDraft()
             const successCopy = tradeComposerSuccessCopy(mode)
             showSuccess(successCopy.title, successCopy.message)
-            back()
+            finish()
         } catch (error) {
             if (ownsOwner(ownerIdentity) && submissionRef.current === submission) {
 
@@ -586,7 +592,7 @@ export default function ProposeTradeScreen() {
         legalityInput, rosterPlans, capture, isCurrent, canAct, blockActions, user?.id,
         tradeAnalysis.quote?.id,
         rosterPlan,
-        back,
+        finish,
         canSubmit,
         counterTradeId,
         currentLeague?.status,

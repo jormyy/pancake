@@ -13,7 +13,7 @@ Managers build offers, review assets, analyze trades, and manage received or sen
 - `trade-player-stats` opens existing profiles and keeps selection separate.
 - `trade-roster-holds` warns about, undoes, and releases the roster room an accepted trade needs.
 - `trade-grouping` shows Propose Trade and Review grouped by receiving team and keeps the builder steady while editing.
-- `trade-picker` shows age and experience in the Add players, picks or FAAB picker, keeps it open across player Adds and Removals until closed, and keeps it through a profile preview.
+- `trade-picker` shows age and experience in the Add players, picks or FAAB picker, keeps it open across player Adds and Removals until closed, and keeps the built trade when a player's page opens.
 
 ## How to get to it (user POV)
 
@@ -58,7 +58,8 @@ Success requires the named receipt for every documented entry point at every req
 Player rows use the Roster tags: `R` for a rookie, the age, and `Yr N` from `years_exp + 1`; an unknown age or experience shows no tag.
 The seed gives no birthdates and only rookies or `years_exp=3`, so set a rookie, an unknown and a veteran on both teams in the disposable database first.
 Search, scroll the picker list, open a fully visible player's profile, then return with the profile's Back and with browser Back.
-Require the same side's picker with the same search text, list scroll offset, draft assets, FAAB and notes, and nothing added.
+Require the same partner, draft assets, FAAB and notes, with nothing added; the picker returns closed.
+From the player's page, start an offer elsewhere instead, such as from Trade block, and require none of the earlier trade in it. Require no draft in `sessionStorage` after sending, cancelling, changing league or signing out.
 Tap Add on two players in a row and require the picker to stay open, show both rows selected with Remove controls, let Remove toggle a player back to Add without closing, and keep every asset intact after closing the picker. Choosing a pick or editing FAAB also keeps the picker open.
 Require draft picks in the order the Picks screen uses: by year, then round, then the slot each label shows.
 
