@@ -12,7 +12,9 @@ DECLARE f record; player uuid := gen_random_uuid(); first_pick uuid := gen_rando
 BEGIN
   SELECT * INTO f FROM history_league;
   UPDATE league_members SET team_name = 'North Stars' WHERE id = f.member_ids[3];
-  INSERT INTO profiles(id, display_name, username) VALUES (f.user_ids[3], 'Zoë Marín', 'zoe_stars')
+  -- Unnamed fixture managers become user, user1 and so on, which a search for R1 or a number would match.
+  INSERT INTO profiles(id, display_name, username) VALUES (f.user_ids[1], 'Ana Quill', 'ana_quill'),
+      (f.user_ids[2], 'Ben Osei', 'ben_osei'), (f.user_ids[3], 'Zoë Marín', 'zoe_stars')
     ON CONFLICT(id) DO UPDATE SET display_name = excluded.display_name, username = excluded.username;
   INSERT INTO players(id, sportsdata_id, first_name, last_name, position) VALUES (player, player::text, 'Nikola', 'Jokić', 'C');
   INSERT INTO draft_picks(id, league_id, season_year, round, original_owner_id, current_owner_id)
