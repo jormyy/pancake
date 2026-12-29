@@ -28,7 +28,7 @@ type ItemOf<Type extends TradeListItem['_type']> = Extract<TradeListItem, { _typ
 
 export const TradeSectionRow = memo(function TradeSectionRow({ item, standalone = false }: { item: ItemOf<'header'>; standalone?: boolean }) {
     if (!item.label) return null
-    if (!standalone) return <SectionBand label={item.label} labelStyle={{ whiteSpace: 'normal' }}
+    if (!standalone) return <SectionBand label={item.label} labelStyle={{ whiteSpace: 'normal', lineHeight: 'normal' }}
         aria-label={item.count == null ? item.label : `${item.label}, ${item.count}`}
         detail={item.count == null ? null : <span className={styles.groupCount}>{item.count}</span>} />
     return <div className={styles.bandCard}><SectionBand label={item.label} style={BOTTOMLESS_BAND} /></div>

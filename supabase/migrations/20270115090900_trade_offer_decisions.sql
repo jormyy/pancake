@@ -211,9 +211,9 @@ BEGIN
     SELECT COALESCE(jsonb_agg(card || jsonb_build_object('rosterFix',ref->'fix',
       'completionFailureReason',ref#>'{fix,message}', 'routedItems', COALESCE((
         SELECT jsonb_agg(CASE WHEN item->>'toMemberId'=p_member_id::text THEN item ELSE item-'toIR'-'toTaxi' END ORDER BY i)
-        FROM jsonb_array_elements(card->'routedItems') WITH ORDINALITY a(item,i)), '[]'), 'participants', (
+        FROM jsonb_array_elements(card->'routedItems') WITH ORDINALITY a(item,i)), '[]'), 'participants', COALESCE((
         SELECT jsonb_agg(CASE WHEN party->>'memberId'=p_member_id::text THEN party ELSE party-'dropPlayerIds'-'rosterMoves' END ORDER BY i)
-        FROM jsonb_array_elements(card->'participants') WITH ORDINALITY p(party,i))) ORDER BY ordinal),'[]')
+        FROM jsonb_array_elements(card->'participants') WITH ORDINALITY p(party,i)), '[]')) ORDER BY ordinal),'[]')
     INTO rows FROM jsonb_array_elements(rows) WITH ORDINALITY c(card,ordinal)
       CROSS JOIN LATERAL (SELECT refs->(ordinal::int-1) AS ref) r;
     RETURN jsonb_build_object('context',context,'trades',rows,'hasMore',has_more,'nextCursor',next_cursor,

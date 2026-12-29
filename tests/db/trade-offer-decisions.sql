@@ -150,5 +150,18 @@ BEGIN
     'a mandatory invalid taxi destination blocks Save despite editable IR moves');
 END;
 $$;
+-- The second league in the browser fixture has an open veto window without participant rows.
+DO $$
+DECLARE f record; deal uuid; listed jsonb; linked jsonb;
+BEGIN
+  SELECT * INTO f FROM inbox;
+  INSERT INTO trades(league_id,league_season_id,proposer_member_id,recipient_member_id,status,accepted_at,veto_window_expires_at)
+    VALUES(f.league_id,f.season_id,f.member_ids[5],f.member_ids[6],'accepted',now(),now()+interval '1 day') RETURNING id INTO deal;
+  SELECT card INTO listed FROM jsonb_array_elements(pg_temp.offers(3)->'trades') card WHERE card->>'id'=deal::text;
+  linked := pg_temp.offers(3,jsonb_build_object('offerId',deal))#>'{trades,0}';
+  PERFORM pg_temp.check_rules(listed->'participants'='[]' AND linked=listed,
+    'list and linked veto cards preserve an empty participant array');
+END;
+$$;
 TABLE rules_checks;
 ROLLBACK;

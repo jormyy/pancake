@@ -403,7 +403,7 @@ function TradesScreen() {
     )
 
     const resourceStatus = <ScreenStatusOverlay>
-        {tab === 'offers' && !online ? <span className={styles.freshness} role="status">
+        {tab === 'offers' && !online ? <span className={styles.freshness}>
             {offersHaveData ? 'Offline. Showing saved trades.' : 'Offline. No saved trades. Reconnect to load.'}
         </span> : activeError ? <ErrorBanner message={hasSavedData
             ? `${resourceLabel[0].toUpperCase() + resourceLabel.slice(1)} refresh failed. Showing a saved snapshot.${online ? ' Tap to retry.' : ' Reconnect to update.'}`

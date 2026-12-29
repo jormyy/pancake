@@ -34,7 +34,7 @@ export function TradeNeedsCard({
         <div className={styles.card}>
             <span className={styles.spoken} role="status" aria-atomic="true">{announcement}</span>
             {!counts ? <span className={styles.unavailable}>Decision totals unavailable.</span> :
-                !saved || total > 0 ? <SectionBand label={title} labelStyle={{ whiteSpace: 'normal' }}
+                !saved || total > 0 ? <SectionBand label={title} labelStyle={{ whiteSpace: 'normal', lineHeight: 'normal' }}
                     aria-label={clear ? `${title}, All clear` : total ? `${title}, ${total}` : title}
                     detail={total && !saved ? <Badge size="count" variant="solid" label={total} color={colors.primary} textColor={colors.textWhite} />
                         : clear ? <span className={styles.clear}>All clear</span> : null} /> : null}

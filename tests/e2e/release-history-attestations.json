@@ -4178,8 +4178,8 @@
       "name": "trade_offer_decisions",
       "version": "20270115090900",
       "statementCount": 5,
-      "statementsSha256": "5707fd5ab824cfb25ea43d1cec3793458e290ce617339b2754fa650fa7e823c9",
-      "sha256": "a59c6fcd3c5959a4bd8b4c8e4ac11d321a0e70f4a1bfccba0989c734a672b09d"
+      "statementsSha256": "6f27b9abc66da2d726d290dc3b43a0c185d73ea33859012629e943ace28b0d1b",
+      "sha256": "a9e7ef6eb1ff1ca7c80f12675fdc2837afc7d840c4a2f1e74c33d9907bb854f5"
     },
     {
       "name": "rookie_draft_preparation",
