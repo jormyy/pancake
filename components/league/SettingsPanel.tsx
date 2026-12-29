@@ -7,6 +7,7 @@ import { countLabel } from '@/lib/format'
 import { PANEL_SCROLL } from '@/components/league/draftPanelScroll'
 import tableStyles from '@/components/league/leagueTable.module.css'
 import styles from './SettingsPanel.module.css'
+import { MyDeadlines, type DeadlineSettings } from './MyDeadlines'
 import { SettingsRow } from '@/components/settings/SettingsGroup'
 import { Button, usePageMetrics } from '@/components/ui'
 import { Card } from '@/components/ui/Card'
@@ -49,6 +50,7 @@ function WaiverPriorityGroup({ waiverOrder, myMemberId }: { waiverOrder: WaiverP
 }
 
 export function SettingsPanel({
+    settings,
     inviteCode,
     isCommissioner,
     waiverOrder,
@@ -57,6 +59,7 @@ export function SettingsPanel({
     onOpenBracket,
     onOpenCommissionerSettings,
 }: {
+    settings?: DeadlineSettings
     inviteCode?: string | null
     isCommissioner: boolean
     waiverOrder: WaiverPriorityRow[]
@@ -90,6 +93,7 @@ export function SettingsPanel({
 
     return (
         <ScrollView contentContainerStyle={{ ...PANEL_SCROLL, paddingInline: padX }}>
+            <MyDeadlines settings={settings} />
             <Card padding="none" elevated="none" style={CARD}>
                 <SectionBand label="League" />
                 <SettingsRow

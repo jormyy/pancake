@@ -149,6 +149,7 @@ function LeagueScreen() {
         if (screen.tab === 'settings') {
             return (
                 <SettingsPanel
+                    settings={screen.settings}
                     inviteCode={screen.currentLeague?.invite_code}
                     isCommissioner={screen.isCommissioner}
                     waiverOrder={screen.waiverOrder}
