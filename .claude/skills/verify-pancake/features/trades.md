@@ -18,7 +18,7 @@ Managers build offers, review assets, analyze trades, and manage received or sen
 ## How to get to it (user POV)
 
 - Trades → Propose trade.
-- Other team roster → Propose trade with this team.
+- Other team roster → Propose trade with this team, or Request on an eligible draft pick.
 - Trades → an offer card → its details or analyzer.
 - Trades → History, Analyzer, or Trade block through Trade sections.
 - Tap a player name, photo, or row; use the adjacent Add/Remove control to change selection.
@@ -31,6 +31,7 @@ Preconditions:
 - Require the completed two-team and multi-team fixtures for history. Use a fresh disposable offer for acceptance.
 
 - **Build.** Run `BROWSER click '[aria-label="Propose trade"]'`. Choose a partner with `Choose a team to trade with`, then one offered and one requested asset from fresh snapshots.
+- **Roster request.** In League standings, open a rival with two acquired picks in the same year and round. Request one by its slot and original team. Require only that pick from the current owner under You get, no offer and disabled Review. Remove it, open a player and return, then reload. Require that it stays removed. Request it again in a fresh visit, add an offer and check the same pick and directions in Review. No offer or notification should exist for this draft until Send. Confirm the stored pick IDs and directions after Send, with ownership unchanged.
 - **Review.** Run `BROWSER click '[aria-label="Review trade proposal"]'`. Require both team names, directions, player names, and any FAAB or picks.
 - **Submit.** Select the visible submit button once. Require the new Sent offer and its stored trade/assets. Reopen to confirm terms.
 - **Multi-team.** Add a third participant with `Add another team to this trade` (or `Add team`), choose the team in the `Trade with` sheet, route assets, and require the correct recipients in review before submitting.
@@ -59,7 +60,7 @@ Player rows use the Roster tags: `R` for a rookie, the age, and `Yr N` from `yea
 The seed gives no birthdates and only rookies or `years_exp=3`, so set a rookie, an unknown and a veteran on both teams in the disposable database first.
 Search, scroll the picker list, open a fully visible player's profile, then return with the profile's Back and with browser Back.
 Require the same partner, draft assets, FAAB and notes, with nothing added; the picker returns closed.
-From the player's page, start an offer elsewhere instead, such as from Trade block, and require none of the earlier trade in it. Require no draft in `sessionStorage` after sending, cancelling, changing league or signing out.
+From the player's page, start an offer elsewhere instead, such as from Trade block, and require none of the earlier trade in it. Sending or discarding removes only that visit's draft from `sessionStorage`. Compare earlier proposals, edits, counters and multi-team drafts byte for byte, including notes, expiry, FAAB, routes and roster plans. Changing league or signing out clears all trade drafts.
 Tap Add on two players in a row and require the picker to stay open, show both rows selected with Remove controls, let Remove toggle a player back to Add without closing, and keep every asset intact after closing the picker. Choosing a pick or editing FAAB also keeps the picker open.
 Require draft picks in the order the Picks screen uses: by year, then round, then the slot each label shows.
 

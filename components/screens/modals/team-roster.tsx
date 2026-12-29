@@ -5,16 +5,22 @@ import { DeferredContent } from '@/components/ui/DeferredContent'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { useDraftActivity as useModalActivity } from '@/components/league/draft-room/useDraftActivity'
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
 import { countLabel } from '@/lib/format'
+import { useScope } from '@/hooks/use-scope'
 import { useTradeWindow } from '@/hooks/use-trade-window'
 import { leaguePickSlotsChanged, leagueResourceAffects, listenForLeagueChanges } from '@/lib/league-changes'
 import { pickSlotNumber } from '@/lib/picks'
 import { RosterPlayer } from '@/lib/roster'
 import { compareRosterBySlot } from '@/lib/roster-slots'
 import { EMPTY_AVG_MAP, EMPTY_STATS_MAP, type RosterAverage, type RosterStatsMaps } from '@/lib/roster-stats'
-import type { TradePickItem } from '@/lib/trades'
+import { getCurrentSeasonId, getPicksForMembers, type TradePickItem } from '@/lib/trades'
+import { getLeagueMembers } from '@/lib/league'
+import { sessionOwner } from '@/lib/session-cache-registry'
+import { readAssetLocks } from '@/lib/locked-assets'
+import { checkRosterPick } from '@/lib/roster-pick-request'
+import { startRosterPickDraft } from '@/lib/trade-composer-draft'
 import { EmptyState } from '@/components/EmptyState'
 import { ReadOnlyRosterPlayerItem, RosterPickItem, RosterSectionBand } from '@/components/roster/RosterItems'
 import { Button, ErrorBanner, LoadingState, Page, PageHeader, usePageMetrics } from '@/components/ui'
@@ -38,6 +44,7 @@ type TeamRosterCache = {
 type TeamRosterResource = {
     scope: string
     roster: RosterPlayer[]
+    season?: string
     picks: TradePickItem[] | null
     stats: RosterStatsMaps
 }
@@ -69,7 +76,7 @@ export default function TeamRosterScreen() {
     const back = useGoBack('/league')
     const { padX, compact } = usePageMetrics()
     const { memberId, teamName } = useLocalSearchParams<{ memberId: string; teamName: string }>()
-    const { current, currentLeague, membershipStatus, refresh } = useLeagueContext()
+    const { current, currentLeague, membershipStatus, membershipValidated, membershipError, online, refresh } = useLeagueContext()
     const limits = rosterLimits(currentLeague)
     const scope = memberId && current && currentLeague ? `${current.id}:${currentLeague.id}:${memberId}` : null
     const leagueId = currentLeague?.id
@@ -87,6 +94,74 @@ export default function TeamRosterScreen() {
     const canProposeTrade = !!scope && memberId !== current?.id && !tradingClosed
     const viewedTeamName = teamName ?? (memberId === current?.id ? current?.team_name : undefined) ?? ''
 
+    const account = sessionOwner()
+    const viewer = current?.id
+    const season = ownsRoster ? resource.season : undefined
+    const eligible = canProposeTrade && membershipValidated && !membershipError && online && canRead() && !loading && !loadError
+    const [verified, setVerified] = useState<{ resource: TeamRosterResource; ids: Set<string>; name: string } | null>(null)
+    const [pickError, setPickError] = useState<{ message: string; refresh?: boolean; pickId?: string } | null>(null)
+    const verification = useScope(scope, account, season, eligible, epoch, attempt)
+    const pending = useRef(false)
+    const requestable = eligible && verified?.resource === resource ? verified : null
+
+    useEffect(() => {
+        setVerified(null)
+        setPickError(null)
+        if (!eligible || !viewer || !account || !season || !leagueId || !resource?.picks?.length) return
+        const generation = capture()
+        const ticket = verification.latest(() => isCurrent(generation))
+        // ViewContext.stale describes the shared statistics queue. Confirm the season and tradeable inventory independently.
+        void Promise.all([getLeagueMembers(leagueId), getPicksForMembers([memberId], leagueId, { tradeableOnly: true }), getCurrentSeasonId(leagueId)])
+            .then(([members, available, seasonId]) => ticket.commit(() => {
+                if (seasonId !== season) return
+                const owner = members.find(team => team.id === memberId)
+                if (!owner || !members.some(team => team.id === viewer && team.user_id === account)) return
+                setVerified({ resource, ids: new Set(available[memberId]?.map(pick => pick.pickId)), name: owner.team_name || viewedTeamName || 'this team' })
+            }))
+            .catch(() => ticket.commit(() => setPickError({ message: 'Could not check which picks are available.' })))
+        return () => { verification.supersede(); pending.current = false }
+    }, [verification, eligible, viewer, account, season, leagueId, memberId, viewedTeamName, resource, capture, isCurrent, epoch])
+
+    const requestPick = async (pickId: string) => {
+        if (pending.current || !requestable?.ids.has(pickId) || !viewer || !account || !leagueId || !season || !canRead()) return
+        const generation = capture()
+        const ticket = verification.latest(() => isCurrent(generation))
+        pending.current = true
+        let opening = false
+        setPickError(null)
+        try {
+            const status = await checkRosterPick({ account, league: leagueId, season, viewer, owner: memberId }, pickId)
+            ticket.commit(() => {
+                if (status !== 'available') {
+                    setVerified(null)
+                    const message = status === 'unavailable' ? `Pick unavailable from ${requestable.name}`
+                        : status === 'closed' ? 'Trading is closed in this league.' : 'Your league or season changed.'
+                    setPickError({ message, refresh: true, pickId })
+                    return
+                }
+                const rosterVisit = startRosterPickDraft(account, leagueId, season, viewer, memberId, pickId)
+                if (!rosterVisit) {
+                    setPickError({ message: 'Could not save a separate trade. Your other drafts are unchanged.', pickId })
+                    return
+                }
+                // Keep the return target on this roster history entry, not on every future visit to this team.
+                window.history.replaceState({ ...window.history.state, returnPickId: pickId }, '')
+                push({ pathname: '/(modals)/propose-trade', params: { recipientMemberId: memberId, requestPickId: pickId, rosterVisit } })
+                opening = true
+            })
+        } catch {
+            ticket.commit(() => setPickError({ message: 'Could not check this pick.', pickId }))
+        } finally {
+            if (!opening) ticket.commit(() => { pending.current = false })
+        }
+    }
+
+    const restoreFocus = (el: HTMLButtonElement | null, pickId: string) => {
+        if (!el || window.history.state?.returnPickId !== pickId) return
+        window.history.replaceState({ ...window.history.state, returnPickId: null }, '')
+        el.focus()
+    }
+
     useEffect(() => {
         setResource(readRosterResource(scope))
     }, [scope])
@@ -103,7 +178,7 @@ export default function TeamRosterScreen() {
     }, [leagueId, memberId, scope])
 
     useEffect(() => {
-        if (!memberId || !leagueId || !scope) {
+        if (!memberId || !leagueId || !scope || !viewer) {
             setLoading(false)
             return
         }
@@ -115,7 +190,7 @@ export default function TeamRosterScreen() {
         let rosterLoaded = false
 
         void (async () => {
-            const view = rosterViewData(await readScreenView<RosterView>(screenScope('roster', leagueId, current!.id, { targetMemberId: memberId })))
+            const view = rosterViewData(await readScreenView<RosterView>(screenScope('roster', leagueId, viewer, { targetMemberId: memberId })))
             const nextRoster = view.roster
             const nextPicks = Array.isArray(view.picks) ? view.picks : null
             if (cancelled || !isCurrent(generation)) return
@@ -136,7 +211,9 @@ export default function TeamRosterScreen() {
                 averages: [...stats.avgMap],
                 stats: [...stats.avgStatsMap],
             })
-            setResource({ scope, roster: nextRoster, picks: nextPicks, stats })
+            setResource({ scope, roster: nextRoster, picks: nextPicks, stats,
+                season: view.context?.leagueId === leagueId && view.context.memberId === viewer
+                    ? view.context.seasonId ?? undefined : undefined })
         })()
             .catch((error) => {
                 console.error(error)
@@ -151,7 +228,7 @@ export default function TeamRosterScreen() {
         return () => {
             cancelled = true
         }
-    }, [current, memberId, leagueId, scope, attempt, canRead, capture, isCurrent, epoch])
+    }, [current, viewer, memberId, leagueId, scope, attempt, canRead, capture, isCurrent, epoch])
 
     const partitioned = useMemo(() => partitionRoster(roster), [roster])
     const active = useMemo(() => [...partitioned.active].sort(compareRosterBySlot), [partitioned])
@@ -186,15 +263,25 @@ export default function TeamRosterScreen() {
 
     const renderPicksSection = () => {
         if (sortedPicks === null) return null
+        const notice = pickError && (pickError.refresh ? (
+            <div role="alert" className={styles.pickAlert}>
+                <span>{pickError.message}</span>
+                <Button title="Refresh" size="sm" onClick={() => { void refresh(); setAttempt(n => n + 1) }} />
+            </div>
+        ) : <ErrorBanner message={pickError.message} onRetry={() => pickError.pickId ? void requestPick(pickError.pickId) : setAttempt(n => n + 1)} />)
         return (
             <div className={styles.card}>
                 <RosterSectionBand
                     label="Draft picks"
                     detail={<span className={styles.bandHint}>{countLabel(sortedPicks.length, 'pick')}</span>}
                 />
+                {!pickError?.pickId ? notice : null}
                 {sortedPicks.length > 0 ? sortedPicks.map((pick, index) => (
                     <div key={pick.pickId} className={index < sortedPicks.length - 1 ? styles.rowDivider : styles.view}>
-                        <RosterPickItem pick={pick} myTeamName={viewedTeamName} />
+                        <RosterPickItem pick={pick} myTeamName={requestable?.name ?? viewedTeamName}
+                            onRequest={requestable?.ids.has(pick.pickId) && !readAssetLocks(pick).length ? () => requestPick(pick.pickId) : undefined}
+                            requestRef={el => restoreFocus(el, pick.pickId)} />
+                        {pickError?.pickId === pick.pickId ? notice : null}
                     </div>
                 )) : (
                     <div className={styles.emptySlot}>

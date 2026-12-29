@@ -7,10 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { RosterPlayer } from '@/lib/roster'
 import ProposeTradeScreen from '@/components/screens/modals/propose-trade'
 import { RequestError } from '@/lib/shared/errors'
+import { readTradeComposerDraft, saveTradeComposerDraft } from '@/lib/trade-composer-draft'
 import { clearSessionCaches } from '@/lib/session-cache-registry'
 import { MAX_TRADE_FAAB_AMOUNT, MAX_TRADE_PARTICIPANTS } from '@pancake/core'
 
 type MockTradeItem =
+    | { kind: 'pick'; fromMemberId: string; toMemberId: string; pickId: string }
     | { kind: 'player'; fromMemberId: string; toMemberId: string; playerId: string }
     | { kind: 'faab'; fromMemberId: string; toMemberId: string; faabAmount: number }
 
@@ -42,6 +44,7 @@ const mocks = vi.hoisted(() => ({
             taxi_slots: 3,
         },
     },
+    selectAsset: vi.fn(), tradable: vi.fn(),
     getLeagueMembers: vi.fn(),
     getTradeById: vi.fn(),
     params: {} as Record<string, string | undefined>,
@@ -86,14 +89,14 @@ vi.mock('@/hooks/use-multi-team-trade-composer', async () => { return ({
             'member-a': ['player-a', 'drop', 'keep-drop'].map(id => ({ players: { id, display_name: id, injury_status: 'Out' } })),
             'member-b': ['player-b', 'incoming-taxi', 'incoming-ir'].map(id => ({ players: { id, display_name: id, injury_status: 'Out' } })),
         },
-        participantViews: mocks.participantIds.map((memberId) => ({ memberId, picks: [], roster: (memberId === 'member-a' ? ['player-a', 'drop', 'keep-drop'] : ['player-b', 'incoming-taxi', 'incoming-ir']).map(id => ({ players: { id, display_name: id, eligible_positions: [], injury_status: 'Out' } })) })),
+        participantViews: mocks.participantIds.map((memberId) => ({ memberId, picks: memberId === 'member-b' ? [{ pickId: 'pick-via-c', seasonYear: 2028, round: 1, originalTeamName: 'Team C' }] : [], roster: (memberId === 'member-a' ? ['player-a', 'drop', 'keep-drop'] : ['player-b', 'incoming-taxi', 'incoming-ir']).map(id => ({ players: { id, display_name: id, eligible_positions: [], injury_status: 'Out' } })) })),
         prefillFromTrade: mocks.prefillFromTrade,
         prefillFromItems: mocks.prefillFromItems,
         reset: vi.fn(),
         retry: mocks.retryComposer,
         rosterError: mocks.rosterError,
         rosterLoading: false,
-        selectParticipantAsset: vi.fn(),
+        selectParticipantAsset: mocks.selectAsset,
         removeParticipantAsset: vi.fn(),
         selectedParticipantIds: new Set(mocks.participantIds.slice(1)),
         setParticipantDestination: vi.fn(),
@@ -152,6 +155,7 @@ vi.mock('@/lib/trade-composer', async importOriginal => { return ({
 }) })
 vi.mock('@/lib/shared/season', () => ({ invalidateSeasonCache: mocks.invalidateSeasonCache }))
 vi.mock('@/lib/trades', () => ({
+    getPicksForMembers: mocks.tradable,
     counterMultiTeamTrade: mocks.write,
     counterTrade: mocks.write,
     editMultiTeamTrade: mocks.write,
@@ -169,6 +173,7 @@ vi.mock('@/lib/alert', () => ({
 }))
 vi.mock('@/lib/league', async importOriginal => ({
     ...await importOriginal<typeof import('@/lib/league')>(),
+    fetchUserLeagues: async () => [{ id: mocks.context.current.id, leagues: mocks.context.currentLeague }],
     getLeagueMembers: mocks.getLeagueMembers,
     hasCurrentChampion: mocks.hasCurrentChampion,
 }))
@@ -176,7 +181,7 @@ vi.mock('@/components/trades/TradeRosterPlanEditor', async () => { const { mockH
 vi.mock('@/components/trades/MultiTeamTradeBuilder', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ MultiTeamTradeBuilder: mockHost('MultiTeamTradeBuilder') }) })
 vi.mock('@/components/trades/TradeAnalysisSummary', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ TradeAnalysisSummary: mockHost('TradeAnalysisSummary') }) })
 vi.mock('@/components/EmptyState', () => ({ EmptyState: () => null }))
-vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button'), ErrorBanner: ({ message, onRetry }: { message: string; onRetry?: () => void }) => React.createElement('button', { type: 'button', 'aria-label': message, 'data-testid': 'error-banner', onClick: onRetry }, 'Retry'), PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement('div', null, actions) }) })
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button'), ErrorBanner: ({ message, onRetry }: { message: string; onRetry?: () => void }) => React.createElement('button', { type: 'button', 'aria-label': message, 'data-testid': 'error-banner', onClick: onRetry }, 'Retry'), PageHeader: ({ actions, onBack, backLabel }: { actions: React.ReactNode; onBack: () => void; backLabel: string }) => React.createElement('div', null, React.createElement('button', { 'aria-label': backLabel, onClick: onBack }), actions) }) })
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: () => null }))
 
 vi.mock('@/components/IRResolutionModal', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ IRResolutionModal: mockHost('IRResolutionModal') }) })
@@ -198,6 +203,7 @@ beforeEach(async () => {
     mocks.userId = 'user-a'
     mocks.selectedAssetsAvailable = true
     mocks.getCurrentSeasonId.mockResolvedValue('season-a')
+    mocks.tradable.mockResolvedValue({ 'member-b': [{ pickId: 'pick-via-c' }] })
     mocks.params = { recipientMemberId: 'member-b' }
     mocks.location = { key: 'first-visit', search: '' }
     mocks.context = {
@@ -638,6 +644,8 @@ describe('unsent trade across a page reload', () => {
     beforeEach(() => {
         stored = new Map()
         vi.stubGlobal('sessionStorage', {
+            get length() { return stored.size },
+            key: (index: number) => [...stored.keys()][index] ?? null,
             getItem: (key: string) => stored.get(key) ?? null,
             setItem: (key: string, value: string) => { stored.set(key, value) },
             removeItem: (key: string) => { stored.delete(key) },
@@ -655,6 +663,88 @@ describe('unsent trade across a page reload', () => {
         await act(async () => { renderer.unmount() })
         return mount()
     }
+
+    // A roster request must not reuse, rewrite or clear work from a previous trade, even for the same partner.
+    it.each(['propose', 'edit', 'counter', 'multi'])('keeps a prior %s visit byte-for-byte through a pick request and discard', async kind => {
+        const sourceTradeId = kind === 'edit' || kind === 'counter' ? 'trade-1' : null
+        const mode = kind === 'multi' ? 'propose' : kind
+        const prior = { ownerIdentity: 'user-a:league-a:member-a', seasonId: 'season-a', visit: 'earlier', mode, sourceTradeId,
+            selectedRecipientId: kind === 'multi' ? null : 'member-b', multiTeamMode: kind === 'multi',
+            participantIds: kind === 'multi' ? ['member-a', 'member-b', 'member-c'] : ['member-a', 'member-b'],
+            items: [...mocks.tradeItems, { kind: 'faab', faabAmount: 11, fromMemberId: 'member-a', toMemberId: kind === 'multi' ? 'member-c' : 'member-b' }],
+            notes: 'Hold until after the draft', expirationDays: '5', rosterPlan: { taxiPlayerIds: [], irPlayerIds: ['player-b'], dropPlayerIds: ['drop'] },
+            rosterPlans: { 'member-b': { taxiPlayerIds: ['player-a'], irPlayerIds: [], dropPlayerIds: [] } },
+            picker: { memberId: 'member-b', query: 'Brown', scrollTop: 92 } }
+        const saved = JSON.stringify(prior)
+        stored.set(draftKey, saved)
+        const renderer = await mountRequest()
+        expect(stored.get(draftKey)).toBe(saved)
+        expect(builder(renderer).props.notes).toBe('')
+        await act(async () => { builder(renderer).props.onNotesChange('Pick terms only') })
+        expect(stored.get(draftKey)).toBe(saved)
+        await act(async () => { await press(findByLabel(renderer.baseElement, 'Cancel trade proposal')) })
+        await act(async () => { mocks.confirmAction.mock.calls[0][2]() })
+        await act(async () => { renderer.unmount() })
+        expect([...stored.values()]).toEqual([saved])
+        expect(readTradeComposerDraft(prior.ownerIdentity, prior.visit, mode, sourceTradeId, prior.seasonId)).toEqual(prior)
+    })
+
+    const pick = { kind: 'pick' as const, pickId: 'pick-via-c', fromMemberId: 'member-b', toMemberId: 'member-a' }
+    const mountRequest = async () => {
+        mocks.params = { recipientMemberId: 'member-b', requestPickId: pick.pickId, rosterVisit: 'shortcut' }
+        mocks.tradeItems = [mocks.tradeItems[0], pick]
+        const visit = 'roster:shortcut'
+        saveTradeComposerDraft(JSON.stringify({ ownerIdentity: 'user-a:league-a:member-a', seasonId: 'season-a', visit, mode: 'propose',
+            sourceTradeId: null, selectedRecipientId: 'member-b', multiTeamMode: false, participantIds: ['member-a', 'member-b'],
+            items: [pick], notes: '', expirationDays: '3', rosterPlan: { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] } }))
+        return mount()
+    }
+
+    it('restores the same visit without reselecting a removed pick, including after reload', async () => {
+        const first = await mountRequest()
+        expect(mocks.prefillFromItems).toHaveBeenCalledWith(['member-a', 'member-b'], [pick])
+        mocks.tradeItems = [mocks.tradeItems[0]]
+        await act(async () => { builder(first).props.onNotesChange('Keep the offer') })
+        mocks.prefillFromItems.mockClear()
+        const next = await reload(first)
+        expect(mocks.prefillFromItems).toHaveBeenCalledWith(['member-a', 'member-b'], [mocks.tradeItems[0]])
+        expect(builder(next).props.notes).toBe('Keep the offer')
+        expect(mocks.selectAsset).not.toHaveBeenCalled()
+        expect(mocks.write).not.toHaveBeenCalled()
+        await act(async () => next.unmount())
+    })
+
+    it('does not move a roster request into a new season when reconnecting', async () => {
+        const renderer = await mountRequest()
+        await act(async () => { builder(renderer).props.onNotesChange('Only this season') })
+        mocks.context.online = false
+        await act(async () => renderer.rerender(React.createElement(ProposeTradeScreen)))
+        mocks.getCurrentSeasonId.mockResolvedValue('season-b')
+        mocks.context.online = true
+        await act(async () => renderer.rerender(React.createElement(ProposeTradeScreen)))
+        expect([...stored.values()]).toEqual([])
+        expect(renderer.baseElement.textContent).toContain('Return to the roster')
+        expect((findByTestId(renderer.baseElement, 'trade-submit') as HTMLButtonElement).disabled).toBe(true)
+        await act(async () => renderer.unmount())
+    })
+
+    it.each(['Review', 'Send'])('blocks a moved pick at %s without dropping the rest of the terms', async step => {
+        const renderer = await mountRequest()
+        await act(async () => { builder(renderer).props.onNotesChange('Keep my notes') })
+        if (step === 'Review') mocks.tradable.mockResolvedValue({ 'member-b': [] })
+        await act(async () => await press(findByTestId(renderer.baseElement, 'trade-submit')))
+        await wait()
+        if (step === 'Send') {
+            mocks.tradable.mockResolvedValue({ 'member-b': [] })
+            await act(async () => await press(findByTestId(renderer.baseElement, 'trade-confirm-submit')))
+        }
+        expect(mocks.write).not.toHaveBeenCalled()
+        expect((findByTestId(renderer.baseElement, 'trade-confirm-submit') as HTMLButtonElement).disabled).toBe(true)
+        expect(renderer.baseElement.textContent).toContain('Unavailable')
+        await act(async () => await press(findByLabel(renderer.baseElement, 'Close trade review')))
+        expect(builder(renderer).props.notes).toBe('Keep my notes')
+        await act(async () => renderer.unmount())
+    })
 
     it('brings back the selected assets, notes and expiry for the same owner', async () => {
         const first = await mount()
