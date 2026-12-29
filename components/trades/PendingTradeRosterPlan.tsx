@@ -35,7 +35,7 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
     const finalResponse = trade.status === 'pending' && !trade.participants.some(other =>
         other.memberId !== memberId && other.acceptedAt == null)
     const { tradingClosed } = useTradeWindow(currentLeague, focused && finalResponse ? memberId : undefined)
-    const acceptanceLocked = finalResponse && tradingClosed
+    const sendBlock = disabled ? 'snapshot' : finalResponse && tradingClosed ? 'closed' : undefined
     const [plan, setPlan] = useState<TradeRosterPlan>(() => initial?.plan ?? prefillTradeRosterPlan(trade, memberId))
     const owner = JSON.stringify([leagueId, memberId, trade.id])
     const [result, setResult] = useState<{ owner: string; key: string; teams: TradeRosterPreview[] } | null>(null)
