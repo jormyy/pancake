@@ -108,6 +108,7 @@ export function keepNewestGames(previous: LiveSnapshot | null | undefined, next:
 type PollScope = { date: string; active: boolean; visible: boolean; online: boolean }
 
 export function createLivePoller(options: {
+    initialSnapshot?: LiveSnapshot | null
     load: (date: string, signal: AbortSignal) => Promise<LiveResponse>
     onSnapshot: (snapshot: LiveSnapshot | null) => void
     now?: () => number
@@ -118,7 +119,7 @@ export function createLivePoller(options: {
     let controller: AbortController | undefined
     let generation = 0
     let retriedSnapshot = -1
-    let accepted: LiveSnapshot | null = null
+    let accepted = options.initialSnapshot ?? null
     const stop = () => {
         generation++
         clearTimeout(timer)

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { createLivePoller, fetchLiveSnapshot, gamePhase, type LiveSnapshot } from '@pancake/core'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { usePanelActivity } from '@/contexts/panel-activity'
@@ -18,6 +18,7 @@ export function usePublicLiveSnapshot(date: string, games: readonly LiveViewGame
     const activity = useBrowserReadActivity()
     const panelActive = usePanelActivity()
     const [snapshots, setSnapshots] = useState<Record<string, LiveSnapshot | null>>({})
+    const retainedDay = useEffectEvent((day: string) => snapshots[day])
     const [time, setTime] = useState(Date.now)
     const pollers = useRef(new Map<string, ReturnType<typeof createLivePoller>>())
     const datesKey = liveSnapshotDates(games, date, Date.now())
@@ -34,7 +35,9 @@ export function usePublicLiveSnapshot(date: string, games: readonly LiveViewGame
         for (const day of dates) {
             let poller = pollers.current.get(day)
             if (!poller) {
-                poller = createLivePoller({ load: (day, signal) => fetchLiveSnapshot(`/api/live/${day}`, signal),
+                // An uncached date can briefly remove every game. A replacement poller's first reply may be older.
+                poller = createLivePoller({ initialSnapshot: retainedDay(day),
+                    load: (day, signal) => fetchLiveSnapshot(`/api/live/${day}`, signal),
                     onSnapshot: snapshot => { if (pollers.current.has(day)) setSnapshots(previous => ({ ...previous, [day]: snapshot ?? previous[day] ?? null })) } })
                 pollers.current.set(day, poller)
             }

@@ -146,7 +146,7 @@ function createLivePoller(options) {
     let controller;
     let generation = 0;
     let retriedSnapshot = -1;
-    let accepted = null;
+    let accepted = options.initialSnapshot ?? null;
     const stop = () => {
         generation++;
         clearTimeout(timer);
