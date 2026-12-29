@@ -1,3 +1,4 @@
+import { replyLabel } from '@/lib/trade-offers'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { ComponentProps, type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react'
 import { useWindowDimensions } from '@/lib/window-dimensions'
@@ -66,11 +67,6 @@ const SIDEBAR_BACKGROUND = { backgroundImage: webBackgrounds.sidebar }
 const ACTIVE_BADGE = { backgroundColor: webOverlays.navBadgeActive }
 // The scroller fills the sidebar from a zero basis.
 const FILL = { flex: 1 }
-
-function tradesNavLabel(label: string, pendingCount: number) {
-    if (pendingCount <= 0) return label
-    return `${label}, ${pendingCount} pending offer${pendingCount === 1 ? '' : 's'}`
-}
 
 function isRouteActive(pathname: string, href: RouteHref) {
     if (href === '/league' && ['/profile', '/notification-settings', '/change-password', '/create-league', '/join-league', '/draft', '/rookie-draft-room', '/bracket', '/commissioner-settings', '/timeline'].some(route => pathname === route || pathname.startsWith(`${route}/`))) return true
@@ -338,7 +334,7 @@ function WebSidebar() {
                                 active={isRouteActive(pathname, item.href)}
                                 href={item.href}
                                 badge={isTrades ? pendingTradeCount : undefined}
-                                aria-label={isTrades ? tradesNavLabel(item.label, pendingTradeCount) : item.label}
+                                aria-label={isTrades ? replyLabel(item.label, pendingTradeCount) : item.label}
                             />
                         )
                     })}
@@ -414,7 +410,7 @@ function MobileBottomNav() {
                         onClick={() => { if (!atDestination) router.dismissTo(item.href) }}
                         className={styles.bottomNavItem}
                         role="link"
-                        aria-label={item.href === '/trades' ? tradesNavLabel(item.label, pendingTradeCount) : item.label}
+                        aria-label={item.href === '/trades' ? replyLabel(item.label, pendingTradeCount) : item.label}
                         aria-selected={active}
                         aria-current={active ? 'page' : undefined}
                     >

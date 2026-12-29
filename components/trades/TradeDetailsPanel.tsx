@@ -1,5 +1,6 @@
 import { formatLeagueDateTime } from '@/lib/timezone'
 import { useState } from 'react'
+import { isTradeParticipant } from '@/lib/trade-perspective'
 import { SavedTradeEstimate } from '@/components/trades/SavedTradeEstimate'
 import { useLeagueContext } from '@/contexts/league-context'
 import { PendingTradeRosterPlan } from './PendingTradeRosterPlan'
@@ -25,12 +26,14 @@ export function TradeDetailsPanel({
     context,
     actions,
     onAnalyze,
+    onConfirmed,
     analysisDisabled = actions.acting,
     showHeader = true,
 }: {
     context: TradeCardContext
     actions: TradeCardActions
     onAnalyze: () => void
+    onConfirmed?: () => void
     analysisDisabled?: boolean
 
     showHeader?: boolean
@@ -43,6 +46,8 @@ export function TradeDetailsPanel({
     const [confirmedTradeId, setConfirmedTradeId] = useState<string | null>(null)
     const confirmed = confirmedTradeId === trade.id
     const previewActions = currentLeague && !confirmed ? { ...actions, onAccept: () => setEditingTradeId(trade.id) } : actions
+    const showPlan = trade.status === 'accepted' && isTradeParticipant(trade, myMemberId) &&
+        (trade.rosterFix || (context.tab === 'history' && trade.completionFailureReason))
     const proposed = `Proposed by ${trade.proposerMemberId === myMemberId ? 'you' : trade.proposerTeamName} · ${formatLeagueDateTime(trade.proposedAt, currentLeague?.timezone)}`
 
     return (
@@ -81,17 +86,17 @@ export function TradeDetailsPanel({
                 </div>
             ) : null}
 
-            {trade.completionFailureReason ? <span className={styles.failure}>{trade.completionFailureReason}</span> : null}
+            {!trade.rosterFix && trade.completionFailureReason ? <span className={styles.failure}>{trade.completionFailureReason}</span> : null}
             <SavedTradeEstimate trade={trade} myMemberId={context.myMemberId} />
-            {trade.status === 'accepted' && trade.completionFailureReason && (trade.proposerMemberId === myMemberId || trade.recipientMemberId === myMemberId || trade.participants.some(participant => participant.memberId === myMemberId)) ? <>
+            {showPlan ? <>
                 <span className={styles.noteLabel}>Needs attention</span>
-                <Button title="Make it legal" onClick={() => setEditingTradeId(trade.id)} />
+                <Button title="Make it legal" disabled={actions.acting} onClick={() => setEditingTradeId(trade.id)} />
             </> : null}
             {editingTradeId === trade.id ? <PendingTradeRosterPlan key={`${trade.id}:${myMemberId}`} trade={trade} memberId={myMemberId} onCancel={() => setEditingTradeId(null)}
-                onConfirmed={() => { setEditingTradeId(null); setConfirmedTradeId(trade.id) }} /> : null}
+                onConfirmed={() => { setEditingTradeId(null); setConfirmedTradeId(trade.id); onConfirmed?.() }} /> : null}
             {confirmed ? <span className={styles.noteText}>Roster choices saved. Waiting for review and execution.</span>
                 : <TradeActionButtons trade={trade} model={model} actions={previewActions} />}
-            <TradeReviewCancellation key={`cancel:${trade.id}:${myMemberId}`} trade={trade} memberId={myMemberId} />
+            <TradeReviewCancellation key={`cancel:${trade.id}:${myMemberId}`} trade={trade} memberId={myMemberId} disabled={context.tab === 'offers' && actions.acting} onConfirmed={onConfirmed} />
             <PressButton
                 className={styles.analyze}
                 onClick={onAnalyze}

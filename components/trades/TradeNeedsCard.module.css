@@ -30,31 +30,9 @@
     font-variant: tabular-nums;
 }
 
-.rowLabel { composes: body from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex-shrink: 1; min-width: 0; color: var(--pancake-text-primary); }
+.rowLabel { composes: body from '../ui/text.module.css'; overflow-wrap: anywhere; flex-shrink: 1; min-width: 0; color: var(--pancake-text-primary); }
 
-.empty {
-    composes: view from '../ui/base.module.css';
-    align-items: center;
-    gap: var(--pancake-space-md);
-    padding: var(--pancake-space-xl) var(--pancake-space-lg);
-}
-
-.emptyTitle {
-    composes: text from '../ui/base.module.css';
-    font-size: var(--pancake-type-row-size);
-    line-height: var(--pancake-type-row-line);
-    color: var(--pancake-text-secondary);
-    font-family: var(--pancake-font-display);
-    font-weight: var(--pancake-weight-black);
-    text-align: center;
-}
-
-.emptyCopy {
-    composes: text from '../ui/base.module.css';
-    font-size: var(--pancake-type-body-size);
-    line-height: var(--pancake-type-body-line);
-    color: var(--pancake-text-muted);
-    text-align: center;
-}
+.unavailable { composes: clear; padding: var(--pancake-space-md) var(--pancake-space-lg) 0; }
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 .action { composes: view from '../ui/base.module.css'; padding: var(--pancake-space-md) var(--pancake-space-lg); }

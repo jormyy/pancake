@@ -94,6 +94,7 @@ export type Trade = {
     estimate?: TradeEstimateSummary | null
     estimateUnavailable?: string | null
     completionFailureReason?: string | null
+    rosterFix?: { rule: string; count?: number | null; limit?: number | null; message?: string } | null
     id: string
     status: TradeStatus
     proposedAt: string

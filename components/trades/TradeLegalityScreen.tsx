@@ -37,13 +37,14 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, sendBlock
     const own = teams.find(team => team.memberId === memberId)
     const legal = isTradeRosterLegal(own)
     const ready = !loading && !sendBlock && !saving && (retrying || !error && legal)
-    const action = mode === 'propose' ? 'Send' : 'Accept'
+    const [action, progress] = mode === 'propose' ? ['Send', 'Sending…']
+        : trade.status === 'accepted' ? ['Save', 'Saving…'] : ['Accept', 'Accepting…']
     return <div className={styles.root} data-testid="trade-legality-screen">
         <PageHeader title="Review trade" onBack={onClose} backLabel="Close trade review"
             actions={<button type="button" onClick={onSubmit} disabled={!ready} className={ready ? styles.submit : styles.submitDisabled}
                 aria-label={action} aria-busy={saving}
                 data-testid={mode === 'propose' ? 'trade-confirm-submit' : 'trade-confirm-accept'}>
-                <span className={ready ? styles.submitText : styles.submitTextDisabled}>{saving ? `${mode === 'propose' ? 'Sending' : 'Accepting'}…` : action}</span>
+                <span className={ready ? styles.submitText : styles.submitTextDisabled}>{saving ? progress : action}</span>
             </button>} />
         <PageScrollView ref={scrollRef} contentClassName={styles.content}
             onScroll={({ offset }) => { if (scrollPosition) scrollPosition.current = offset }}

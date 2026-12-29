@@ -53,6 +53,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT jsonb_build_object('context', jsonb_build_object(
       'leagueId', value->'leagueId', 'memberId', value->'memberId', 'seasonId', value->'seasonId',
       'seasonYear', value->'seasonYear', 'weekNumber', value->'weekNumber', 'today', value->'today',
+      'pendingIncomingExpiries', value->'pendingIncomingExpiries', 'tradeCountAt', value->'tradeCountAt',
       'pendingIncomingCount', value->'pendingIncomingCount', 'version', (SELECT version::text FROM public.league_versions WHERE league_id = p_league_id), 'stale', false, 'league', jsonb_build_object('timezone', value->'league'->'timezone')),
     'schedule', COALESCE((SELECT jsonb_agg(jsonb_build_object('weekNumber', week_number, 'matchupId', matchup_id,
       'opponentTeamName', team_name, 'isCurrent', is_current, 'status', status,

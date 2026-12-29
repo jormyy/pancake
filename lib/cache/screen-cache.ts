@@ -9,7 +9,21 @@ import { prepareHomeRead, homeVersionAffects, homeForecastOnly, mergeHomeForecas
 
 export type ScreenName = 'home' | 'roster' | 'players' | 'player' | 'trades' | 'trade-block' | 'trade-details' | 'trade-analysis' | 'league' | 'league-schedule' | 'standings' | 'activity' | 'picks' | 'settings' | 'lineup' | 'claim-editor' | 'draft-rooms' | 'draft-room' | 'profile'
 export type ScreenScope = { accountId: string; leagueId?: string | null; memberId?: string | null; seasonId?: string | null; screen: ScreenName; params?: Record<string, unknown> }
-export type ViewContext = { league?: { timezone?: string | null }; pendingIncomingCount?: number; leagueId: string; memberId: string; seasonId: string | null; seasonYear: number; weekNumber: number | null; today: string; version: number | string | null; stale: boolean }
+export type ViewContext = {
+    league?: { timezone?: string | null; trade_veto_mode?: import('@/types/app').TradeVetoMode }
+    member?: { role?: string }
+    pendingIncomingCount?: number
+    pendingIncomingExpiries?: string[] | null
+    tradeCountAt?: string
+    leagueId: string
+    memberId: string
+    seasonId: string | null
+    seasonYear: number
+    weekNumber: number | null
+    today: string
+    version: number | string | null
+    stale: boolean
+}
 export type ScreenEnvelope<T> = { schema: 1 | 2; scope: ScreenScope; lookupScope?: ScreenScope; version: string; savedAt: number; value: T; dirty: boolean }
 const prefix = 'pancake:screen-view:v1:'
 const contextPrefix = 'pancake:screen-context:v1:'
@@ -447,7 +461,12 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
     if (serializedBytes > maxBytes) return
     if (context && scope.leagueId) {
         const ctxKey = `${contextPrefix}${scope.accountId}:${scope.leagueId}`
-        const ctxRecord = { savedAt, context }
+        // Different screens share the badges. HTTP completion order is not database snapshot order.
+        const previousContext = latestContextByScope.get(ctxKey)?.context
+        const skipped = scope.params?.skipTradeCount || scope.params?.skipShared || scope.params?.statsOnly
+        const older = previousContext?.tradeCountAt && context.tradeCountAt &&
+            Date.parse(previousContext.tradeCountAt) > Date.parse(context.tradeCountAt)
+        const ctxRecord = { savedAt, context: previousContext && (skipped || older) ? previousContext : context }
         latestContextByScope.set(ctxKey, ctxRecord)
         try { local?.setItem(ctxKey, JSON.stringify(ctxRecord)) } catch {}
     }
@@ -798,7 +817,12 @@ export function revalidateScreenVersion(scope: ScreenScope): Promise<LeagueVersi
 export async function readScreenView<T>(scope: ScreenScope, options: { force?: boolean; checkVersion?: boolean } = {}): Promise<T> {
     const key = screenCacheKey(scope)
     const existing = pending.get(key)
-    if (existing && readTokens.get(key)?.generation === sessionGeneration() && readTokens.get(key)?.epoch === epoch) return existing as Promise<T>
+    const offers = scope.screen === 'trades' && scope.params?.tab === 'offers'
+    if (existing && readTokens.get(key)?.generation === sessionGeneration() && readTokens.get(key)?.epoch === epoch) {
+        // A confirmed action or expiry may have overtaken the read already in flight.
+        if (offers && options.force) revisions.set(key, (revisions.get(key) ?? 0) + 1)
+        return existing as Promise<T>
+    }
     const requestEpoch = epoch
     const generation = sessionGeneration()
     const token = { generation, epoch: requestEpoch }
@@ -811,10 +835,11 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
             if (cached) return cached.value
             throw new Error('Offline. Open this screen online first.')
         }
-        if (cached && scope.leagueId && options.checkVersion !== false && !options.force) await checkVersion(scope)
+        if (cached && scope.leagueId && options.checkVersion !== false && !options.force && !offers) await checkVersion(scope)
         if (!current()) throw new Error('Your account or league changed. Please retry.')
         const selected = cachedScreenView<T>(scope)
-        if (scope.leagueId && selected && !selected.dirty && !options.force) return selected.value
+        // Offers also change at deadlines, without advancing the version. Recheck on return and reconnect.
+        if (scope.leagueId && selected && !selected.dirty && !options.force && !offers) return selected.value
         const auth = await readAccessToken()
         if (!current() || !auth || auth.userId !== scope.accountId) throw new Error('Your account changed. Please retry.')
         let value!: T
@@ -910,7 +935,7 @@ export function latestScreenContext(accountId: string, leagueId: string): ViewCo
         }
     }
     const entryContext = (latest?.value as { context?: ViewContext } | undefined)?.context
-    if (entryContext && (!best || (latest && latest.savedAt >= best.savedAt))) return entryContext
+    if (entryContext && (!best || (latest && latest.savedAt > best.savedAt))) return entryContext
     if (best) return best.context
     restore()
     for (const item of entries.values()) {

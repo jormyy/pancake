@@ -4173,6 +4173,13 @@
       "statementCount": 3,
       "statementsSha256": "396a9696134da85731eb699734a37ab5567b4ac8f80bf58c97ceb25d3c17723d",
       "sha256": "4b5198ffa5cccaafc510030818831c4edb09b6cf563ecc5434cd29424958306c"
+    },
+    {
+      "name": "trade_offer_decisions",
+      "version": "20270115090900",
+      "statementCount": 5,
+      "statementsSha256": "1a3ad4b28192296cc8f289cdcca7ba611ac5ef32d427cc8977528bd23aab511e",
+      "sha256": "f333bb8791992ea0a47346b50ef53bb7bfa6beec0d878e90549ae9cc8e1d7290"
     }
   ]
 }

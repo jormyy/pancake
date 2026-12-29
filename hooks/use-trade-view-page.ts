@@ -14,10 +14,10 @@ export function useTradeViewPage(memberId: string, leagueId: string, tab: 'offer
     options?: { filters?: HistoryFilters; visit?: { page?: TradePage } }) {
     const visit = options?.visit
     const identity = JSON.stringify([accountId, memberId, leagueId, tab, options?.filters])
-    const scope = accountId && memberId && leagueId ? screenScope('trades', leagueId, memberId, { tab, limit: 10, ...options?.filters }, accountId) : null
+    const scope = accountId && memberId && leagueId ? screenScope('trades', leagueId, memberId, { tab, limit: 10, ...(tab === 'offers' ? { offerDecisions: true } : options?.filters) }, accountId) : null
     const view = useScreenView<TradesView>(scope, enabled, { autoLoad })
     const unavailable = !enabled || !view.loaded || view.offline || Boolean(view.error)
-    const validation = useRef({ identity, data: view.data, refreshing: view.refreshing, pending: unavailable || view.refreshing })
+    const validation = useRef({ identity, data: view.data, refreshing: view.refreshing, pending: unavailable || view.refreshing || (tab === 'offers' && view.loaded) })
     if (validation.current.identity !== identity || unavailable) {
         validation.current = { identity, data: view.data, refreshing: view.refreshing, pending: true }
     } else {
@@ -49,6 +49,10 @@ export function useTradeViewPage(memberId: string, leagueId: string, tab: 'offer
         try {
             const next = await readScreenView<TradesView>({ ...scope, params: { ...scope.params, cursor: previous.cursor.token } })
             if (selectedRef.current !== previous) return
+            if (tab === 'offers' && JSON.stringify(previous.base?.offerCounts) !== JSON.stringify(next.offerCounts)) {
+                await refresh()
+                return
+            }
             const known = new Set(previous.trades.map(trade => trade.id))
             ticket.commit(() => {
                 setPage({ ...previous, trades: [...previous.trades, ...next.trades.filter(trade => !known.has(trade.id))], cursor: next.nextCursor, hasMore: next.hasMore })
@@ -58,7 +62,8 @@ export function useTradeViewPage(memberId: string, leagueId: string, tab: 'offer
             if (selectedRef.current !== previous) return
             ticket.commit(() => setLoadMoreError(cause instanceof Error ? cause.message : 'Could not load more trades.'))
         } finally { ticket.commit(() => { pending.current = false; setLoadingMore(false) }) }
-    }, [scopeOwner, scope, enabled])
+    }, [scopeOwner, scope, enabled, tab, refresh])
     const updateTrades = useCallback((update: (trades: Trade[]) => Trade[]) => { const previous = selectedRef.current; setPage({ ...previous, trades: update(previous.trades) }) }, [])
-    return { count: view.data?.historyCount, managers: view.data?.historyManagers, trades: selected.trades, hasData: view.loaded, loading: view.loading, refreshing: view.refreshing, loadingMore, hasMore: selected.hasMore, error: view.error?.message ?? null, isSnapshot, loadMoreError, refresh, loadMore, updateTrades }
+    return { offerCounts: view.data?.offerCounts, context: view.data?.context, cursor: selected.cursor,
+        count: view.data?.historyCount, managers: view.data?.historyManagers, trades: selected.trades, hasData: view.loaded, loading: view.loading, refreshing: view.refreshing, loadingMore, hasMore: selected.hasMore, error: view.error?.message ?? null, isSnapshot, loadMoreError, refresh, loadMore, updateTrades }
 }

@@ -5,6 +5,7 @@
 CREATE OR REPLACE FUNCTION public.view_trades(p_league_id uuid, p_member_id uuid, p_params jsonb DEFAULT '{}')
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE context jsonb; refs jsonb; rows jsonb; page_size integer := LEAST(GREATEST(COALESCE((p_params->>'limit')::integer, 40), 1), 99);
+  offer_counts jsonb;
   has_more boolean; next_cursor jsonb;
   history_count bigint; chosen public.trade_status[]; only_mine boolean;
   terms text[]; matching_managers jsonb; boundary jsonb;
@@ -84,6 +85,59 @@ BEGIN
         AND (p_params->>'cursor' IS NULL OR (trade.proposed_at, trade.id) < (
           ((p_params->>'cursor')::jsonb->>'proposedAt')::timestamptz, ((p_params->>'cursor')::jsonb->>'tradeId')::uuid))
       ORDER BY trade.proposed_at DESC, trade.id DESC LIMIT page_size + 1) ref;
+  ELSIF p_params->>'tab'='offers' AND p_params->'offerDecisions'='true'::jsonb THEN
+    boundary := (p_params->>'cursor')::jsonb;
+    -- The legacy cursor has three tiers and cannot page through personal holds or separate recorded votes.
+    WITH live AS MATERIALIZED (
+      SELECT t.id, t.league_season_id, t.proposed_at, t.status, t.expires_at, t.veto_window_expires_at, party.member_id, party.accepted_at,
+        CASE WHEN party.member_id IS NOT NULL AND t.status='accepted' THEN t.legality_issues END AS issues
+      FROM public.trades t
+      JOIN public.league_seasons s ON s.id=t.league_season_id AND s.league_id=p_league_id AND s.is_current
+      LEFT JOIN public.trade_participants party ON party.trade_id=t.id AND party.member_id=p_member_id
+      WHERE t.league_id=p_league_id AND t.replaced_by_trade_id IS NULL AND (
+        (t.status='pending' AND party.member_id IS NOT NULL AND (t.expires_at IS NULL OR t.expires_at>now()))
+        OR (t.status='accepted' AND ((party.member_id IS NOT NULL AND t.legality_issues<>'[]'::jsonb)
+          OR (party.member_id IS NULL AND t.veto_window_expires_at>now()))))
+    ), fixes AS (
+      -- One explanation per held trade, never the other teams' reasons, player lists or suggestions.
+      SELECT DISTINCT ON (id) id, jsonb_build_object('rule',reason->'rule','count',reason->'count',
+        'limit',reason->'limit','message',reason->'message') AS fix
+      FROM live CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(issues)='array' THEN issues END) WITH ORDINALITY r(reason,ordinal)
+      WHERE reason->>'memberId'=p_member_id::text AND reason->>'rule' IN
+        ('roster_size','active_slots','ir_limit','taxi_limit','ir_eligibility','taxi_eligibility',
+         'destination_slot','taxi_incoming_only','reserved_capacity')
+        AND NOT (reason->>'rule'='taxi_eligibility' AND EXISTS (
+          SELECT FROM public.trade_items item JOIN public.roster_players roster
+            ON roster.player_id=item.player_id AND roster.league_season_id=live.league_season_id
+          WHERE item.trade_id=live.id AND item.to_member_id=p_member_id AND item.player_id::text=reason->>'playerId'
+            AND roster.is_on_taxi))
+        AND EXISTS (SELECT FROM jsonb_array_elements(reason->'suggestedMoves') move
+          WHERE move->>'action' IN ('move','drop','change_destination','remove_move','change_plan'))
+      ORDER BY id, ordinal
+    ), grouped AS MATERIALIZED (
+      SELECT t.id, t.proposed_at, f.fix,
+        CASE WHEN t.status='pending' THEN t.expires_at WHEN t.member_id IS NULL THEN t.veto_window_expires_at END AS deadline,
+        CASE WHEN t.status='pending' THEN CASE WHEN t.accepted_at IS NULL THEN 3 ELSE 2 END
+          WHEN f.id IS NOT NULL THEN 4
+          WHEN vote.member_id IS NULL AND (context#>>'{league,trade_veto_mode}'='member_vote'
+            OR (context#>>'{league,trade_veto_mode}'='commissioner' AND context#>>'{member,role}' IN ('commissioner','co_commissioner')))
+            THEN 5 ELSE 1 END AS tier
+      FROM live t LEFT JOIN fixes f ON f.id=t.id
+      LEFT JOIN public.trade_vetos vote ON vote.trade_id=t.id AND vote.member_id=p_member_id
+      WHERE t.status='pending' OR t.member_id IS NULL OR f.id IS NOT NULL
+    ), page AS (
+      -- Resolve a notification outside the loaded pages without scanning History or exposing an expired offer.
+      SELECT * FROM grouped WHERE (p_params->>'offerId' IS NULL OR id::text=p_params->>'offerId')
+        AND (boundary IS NULL OR (tier, proposed_at, id) <
+          ((boundary->>'tier')::int,(boundary->>'at')::timestamptz,(boundary->>'id')::uuid))
+      ORDER BY tier DESC, proposed_at DESC, id DESC LIMIT page_size + 1
+    )
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('trade_id',id,'fix',fix,'cursor_token',
+        jsonb_build_object('tier',tier,'at',proposed_at,'id',id)::text) ORDER BY tier DESC, proposed_at DESC, id DESC),'[]'),
+      (SELECT jsonb_build_object('vetoes',count(*) FILTER (WHERE tier=5),'fixes',count(*) FILTER (WHERE tier=4),
+        'incoming',count(*) FILTER (WHERE tier=3),'waiting',count(*) FILTER (WHERE tier=2),
+        'review',count(*) FILTER (WHERE tier=1),'validUntil',min(deadline)) FROM grouped)
+    INTO refs, offer_counts FROM page;
   ELSE
     SELECT COALESCE(jsonb_agg(to_jsonb(ref)), '[]') INTO refs FROM public.get_trade_page_refs(p_member_id, p_league_id, page_size + 1, p_params->>'cursor') ref;
   END IF;
@@ -95,6 +149,19 @@ BEGIN
     WHERE ordinal<=page_size ORDER BY ordinal));
   END IF;
   IF has_more THEN next_cursor := jsonb_build_object('token', refs->(page_size - 1)->>'cursor_token'); END IF;
+  IF offer_counts IS NOT NULL THEN
+    -- The shared renderer includes all plans for older readers. This feed only needs the viewer's plan.
+    SELECT COALESCE(jsonb_agg(card || jsonb_build_object('rosterFix',ref->'fix',
+      'completionFailureReason',ref#>'{fix,message}', 'routedItems', COALESCE((
+        SELECT jsonb_agg(CASE WHEN item->>'toMemberId'=p_member_id::text THEN item ELSE item-'toIR'-'toTaxi' END ORDER BY i)
+        FROM jsonb_array_elements(card->'routedItems') WITH ORDINALITY a(item,i)), '[]'), 'participants', (
+        SELECT jsonb_agg(CASE WHEN party->>'memberId'=p_member_id::text THEN party ELSE party-'dropPlayerIds'-'rosterMoves' END ORDER BY i)
+        FROM jsonb_array_elements(card->'participants') WITH ORDINALITY p(party,i))) ORDER BY ordinal),'[]')
+    INTO rows FROM jsonb_array_elements(rows) WITH ORDINALITY c(card,ordinal)
+      CROSS JOIN LATERAL (SELECT refs->(ordinal::int-1) AS ref) r;
+    RETURN jsonb_build_object('context',context,'trades',rows,'hasMore',has_more,'nextCursor',next_cursor,
+      'pendingIncomingCount',offer_counts->'incoming','offerCounts',offer_counts);
+  END IF;
   rows := jsonb_build_object('context', context, 'trades', rows, 'hasMore', has_more, 'nextCursor', next_cursor,
     'pendingIncomingCount', context->'pendingIncomingCount');
   -- Filter-aware History never opens the Block or team picker. Older readers still use both fields.

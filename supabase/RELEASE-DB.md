@@ -57,6 +57,14 @@ Only run the second command with approval for the migration and every named depl
 Before proceeding to the next worker, it checks the active version and JWT setting, compares downloaded files byte-for-byte with the archive and checks the last 15 minutes of `edge_invocations` for errors.
 Use a new output directory each time. On failure, stop and inspect the ledger and deployed versions before any recovery. Previous Edge sources and metadata are under `backup/<slug>` in that attempt's output. The runner never rolls back, activates features or merges the frontend.
 
+## Offers decisions and waiting trades
+
+`20270115090900_trade_offer_decisions.sql` follows the History filters migration. It is a separate, backward-compatible release, not part of the five-migration group below. It changes only `public.view_context`, `public.view_trades` and the shared reply fields projected by `public.view_league_schedule`. All three keep the `(uuid, uuid, jsonb)` signature and existing grants. There are no trade writes, stored-data changes or Edge deployments.
+
+Get approval for the exact combined revision and its migrations. Merge first: until the migration runs, the new web app can show legacy offer cards and actions but labels decision totals unavailable. When this is the only pending migration, follow [Single migration after merge](#single-migration-after-merge) with the three functions and an empty Edge list. For a combined release, follow its approved ordered plan instead. Check the ledger and grants, the opted-in and legacy response shapes, and reply parity across Offers and the shared context. The release needs no client flag switch. Reopen Offers to refresh.
+
+For rollback, the previous client can still use the legacy read. Restore the three previous definitions in a **forward** migration: `view_context` from `20261231210000_perf_cold_rpc_views.sql`, `view_trades` from `20270115090800_trade_history_filters.sql`, and `view_league_schedule` from `20261214009900_schedule_matchup_links.sql`. Preserve any later independent changes. Check [Offers verification](../docs/verification.md#offers-decisions) before releasing.
+
 ## Release order for this release
 
 The supplied production head is `20261214011300` (`trade_roster_holds`), with 791 migrations.

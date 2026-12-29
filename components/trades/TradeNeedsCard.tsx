@@ -3,59 +3,50 @@ import { Button } from '@/components/ui'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { colors } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
+import type { OfferCounts } from '@/lib/trade-offers'
 import styles from './TradeNeedsCard.module.css'
 
 export function TradeNeedsCard({
-    incoming,
-    awaitingVote,
-    outgoing,
+    counts,
+    saved = false,
     proposeDisabled,
     proposeLabel = 'Propose trade',
     onPropose,
 }: {
-    incoming: number
-    awaitingVote: number
-    outgoing: number
+    counts?: OfferCounts
+    saved?: boolean
     proposeDisabled: boolean
     proposeLabel?: string
     onPropose: () => void
 }) {
-    const total = incoming + awaitingVote + outgoing
-    const rows = [
-        { key: 'incoming', count: incoming, label: incoming === 1 ? 'offer to answer' : 'offers to answer' },
-        { key: 'vote', count: awaitingVote, label: awaitingVote === 1 ? 'trade awaiting your vote' : 'trades awaiting your vote' },
-        { key: 'outgoing', count: outgoing, label: outgoing === 1 ? 'pending offer' : 'pending offers' },
-    ].filter((row) => row.count > 0)
-
+    const rows = counts ? [
+        { count: counts.incoming, label: counts.incoming === 1 ? 'offer to answer' : 'offers to answer' },
+        { count: counts.vetoes, label: counts.vetoes === 1 ? 'veto available' : 'vetoes available' },
+        { count: counts.fixes, label: counts.fixes === 1 ? 'roster fix' : 'roster fixes' },
+    ].filter(row => row.count > 0) : []
+    const total = rows.reduce((sum, row) => sum + row.count, 0)
+    const empty = counts && !total && !counts.waiting && !counts.review
+    const clear = counts && !total && !saved && !empty
+    const title = saved ? 'Saved decisions' : empty ? 'No open offers' : 'Needs you now'
+    const announcement = counts ? [title, clear ? 'All clear' : null, ...rows.map(row => `${row.count} ${row.label}`),
+        counts.waiting ? `${counts.waiting} waiting on others` : null].filter(Boolean).join('. ') : ''
     return (
         <div className={styles.card}>
-            <SectionBand
-                label="Needs you now"
-                detail={total > 0
-                    ? <Badge size="count" variant="solid" label={total} color={colors.primary} textColor={colors.textWhite} />
-                    : <span className={styles.clear}>All clear</span>}
-            />
-            {rows.length > 0 ? rows.map((row, index) => (
-                <div key={row.key} className={cx(styles.row, index > 0 && styles.rowDivider)} aria-label={`${row.count} ${row.label}`}>
+            <span className={styles.spoken} role="status" aria-atomic="true">{announcement}</span>
+            {!counts ? <span className={styles.unavailable}>Decision totals unavailable.</span> :
+                !saved || total > 0 ? <SectionBand label={title} labelStyle={{ whiteSpace: 'normal' }}
+                    aria-label={clear ? `${title}, All clear` : total ? `${title}, ${total}` : title}
+                    detail={total && !saved ? <Badge size="count" variant="solid" label={total} color={colors.primary} textColor={colors.textWhite} />
+                        : clear ? <span className={styles.clear}>All clear</span> : null} /> : null}
+            {rows.map((row, index) => (
+                <div key={row.label} className={cx(styles.row, index > 0 && styles.rowDivider)} role="group" aria-label={`${row.count} ${row.label}`}>
                     <span className={styles.count}>{row.count}</span>
                     <span className={styles.rowLabel}>{row.label}</span>
                 </div>
-            )) : (
-                <div className={styles.empty}>
-                    <span className={styles.emptyTitle}>All caught up</span>
-                    <span className={styles.emptyCopy}>No offers are waiting on you. Start one any time.</span>
-                </div>
-            )}
+            ))}
             <div className={styles.action}>
-                <Button
-                    title={proposeLabel}
-                    icon="swap-horiz"
-                    size="lg"
-                    fullWidth
-                    onClick={onPropose}
-                    disabled={proposeDisabled}
-                    aria-label="Propose trade"
-                />
+                <Button title={proposeLabel} icon="swap-horiz" size="lg" fullWidth onClick={onPropose}
+                    disabled={proposeDisabled} aria-label="Propose trade" />
             </div>
         </div>
     )

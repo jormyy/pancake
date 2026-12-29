@@ -44,6 +44,7 @@ export type TradesView = {
     hasMore: boolean
     nextCursor: TradePageCursor | null
     pendingIncomingCount: number
+    offerCounts?: import('@/lib/trade-offers').OfferCounts
     historyCount?: number
     historyManagers?: Record<string, string>
 }

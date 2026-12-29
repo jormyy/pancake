@@ -117,10 +117,10 @@ const trades = async () => {
     if (next.includes('Discard this trade?')) await click('Discard')
   }
   // The pending count can arrive between the accessibility snapshot and the click.
-  await wait(text => /- link "Trades(, 1 pending offer)?"/.test(text))
-  await click({ selector: '[role="navigation"][aria-label="Primary"] :is(a[href="/trades"],[role="link"]):is([aria-label="Trades"],[aria-label="Trades, 1 pending offer"])' })
+  await wait(text => /- link "Trades(, 1 offer to answer)?"/.test(text))
+  await click({ selector: '[role="navigation"][aria-label="Primary"] :is(a[href="/trades"],[role="link"]):is([aria-label="Trades"],[aria-label="Trades, 1 offer to answer"])' })
   await wait(text => text.includes('Trade sections'))
-  if (!(await wait(text => text.includes('tab "Offers, 1"'))).includes('tab "Offers, 1" [selected]')) await click({ role: 'tab', name: 'Offers, 1' })
+  if (!(await wait(text => text.includes('tab "Offers, 1 offer to answer"'))).includes('tab "Offers, 1 offer to answer" [selected]')) await click({ role: 'tab', name: 'Offers, 1 offer to answer' })
   await wait(text => text.includes('heading "Incoming"'))
 }
 const cancel = async () => {

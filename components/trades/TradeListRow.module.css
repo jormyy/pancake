@@ -113,3 +113,5 @@
     font-weight: var(--pancake-weight-bold);
     color: var(--pancake-primary-dark);
 }
+
+.groupCount { composes: meta from '../ui/text.module.css'; color: var(--pancake-text-secondary); }

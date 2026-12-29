@@ -16,7 +16,8 @@ import { PressButton } from '@/components/Motion'
 import { playerEligiblePositions, playerSeasonContextText } from '@/lib/player-context'
 
 import { MultiTeamTradeOverview, type TradeFlowItem } from '@/components/trades/MultiTeamTradeOverview'
-import { canUndoAcceptance, needsMemberAcceptance, tradeDisplayPerspective } from '@/lib/trade-perspective'
+import { canUndoAcceptance, tradeDisplayPerspective } from '@/lib/trade-perspective'
+import { offerSection } from '@/lib/trade-offers'
 import type { TradeVetoMode } from '@/types/app'
 import type { TradeTabKey } from '@/lib/trade-ui-model'
 import styles from './TradeCard.module.css'
@@ -57,12 +58,10 @@ export type TradeCardContext = {
     isCommissioner?: boolean
 }
 
-export function tradeCardModel({ trade, myMemberId, tab, holdReady = false, tradeVetoMode = 'member_vote', isCommissioner = false, timezone }: TradeCardContext) {
+export function tradeCardModel({ trade, myMemberId, tab, holdReady = false, tradeVetoMode, isCommissioner = false, timezone }: TradeCardContext) {
     const isProposer = trade.proposerMemberId === myMemberId
     const isRecipient = trade.recipientMemberId === myMemberId
     const participants = trade.participants
-    const isMultiParticipant = participants.some((participant) => participant.memberId === myMemberId)
-    const isTradeParty = isProposer || isRecipient || isMultiParticipant
     const opponentName = trade.isMultiTeam && participants.length > 0
         ? `${participants.length}-team trade`
         : isProposer
@@ -71,15 +70,18 @@ export function tradeCardModel({ trade, myMemberId, tab, holdReady = false, trad
                 ? trade.proposerTeamName
                 : `${trade.proposerTeamName} vs ${trade.recipientTeamName}`
     const perspective = tradeDisplayPerspective(trade, myMemberId)
-    const canVetoBySettings = tradeVetoMode === 'member_vote' || (tradeVetoMode === 'commissioner' && isCommissioner)
-    const canVeto = tab === 'offers' && !isTradeParty && trade.status === 'accepted' && !trade.myVetoed && canVetoBySettings
-    const alreadyVetoed = tab === 'offers' && !isTradeParty && trade.status === 'accepted' && trade.myVetoed && canVetoBySettings
-    const canRespond = tab === 'offers' && needsMemberAcceptance(trade, myMemberId)
-    const canUndo = holdReady && tab === 'offers' && canUndoAcceptance(trade, myMemberId)
+    const section = tab === 'offers' ? offerSection(trade, myMemberId, { tradeVetoMode, isCommissioner }) : null
+    const canVeto = section === 'vetoableTrades'
+    const alreadyVetoed = section === 'reviewTrades' && trade.myVetoed
+    const canRespond = section === 'incomingTrades'
+    const canUndo = holdReady && section === 'outgoingTrades' && canUndoAcceptance(trade, myMemberId)
     const canReject = canRespond && (!trade.isMultiTeam || !isProposer)
-    const canEdit = tab === 'offers' && isProposer && trade.status === 'pending'
+    const canEdit = isProposer && (canRespond || section === 'outgoingTrades')
+    const fix = trade.rosterFix
     const meta = [
-        trade.status === 'accepted' && trade.vetoWindowExpiresAt
+        section === 'fixTrades' && fix ? (fix.rule === 'active_slots' && fix.count && fix.limit
+            ? `${fix.count} over roster limit (${fix.limit + fix.count}/${fix.limit})` : fix.message) : null,
+        trade.status === 'accepted' && trade.vetoWindowExpiresAt && section !== 'fixTrades'
             ? `Veto window closes ${formatLeagueDateTime(trade.vetoWindowExpiresAt, timezone)}`
             : null,
         trade.status === 'pending' && trade.expiresAt
@@ -295,7 +297,7 @@ export function TradeCard({
     trade,
     myMemberId,
     tab,
-    tradeVetoMode = 'member_vote',
+    tradeVetoMode,
     isCommissioner = false,
     acting,
     decisionsDisabled = false,
@@ -344,7 +346,7 @@ export function TradeCard({
 
     const summary = (
         <>
-            {model.meta.length > 0 ? <span className={cx(styles.meta, styles.twoLines)}>{model.meta.join(' · ')}</span> : null}
+            {model.meta.length > 0 ? <span className={cx(styles.meta, tab !== 'offers' && styles.twoLines)}>{model.meta.join(' · ')}</span> : null}
             {reviewMode === 'propose' ? <TradeRouteOverview trade={trade} myMemberId={myMemberId} /> : (
                 <div className={cx(styles.sides, tab === 'history' && styles.sidesStacked)}>
                     <AssetList onOpen={onOpen} items={model.receives} label={model.receiveLabel} pickContext={pickContext} stacked={tab === 'history'} showContext={tab !== 'history' && !brief && !trade.isMultiTeam} />
@@ -388,7 +390,7 @@ export function TradeCard({
                     >
                         <span className={styles.linkButtonText}>Revalue</span>
                     </PressButton> : null}
-                    {reviewMode === 'propose' || trade.status !== 'pending' || model.isProposer || tab !== 'offers' ? <StatusChip model={model} /> : null}
+                    {reviewMode === 'propose' || trade.status !== 'pending' || !model.canRespond || model.isProposer || tab !== 'offers' ? <StatusChip model={model} /> : null}
                 </div>
             </div>
 
