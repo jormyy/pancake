@@ -24,7 +24,6 @@
       "dependencies": [
         "npm:@babel/core@^7.29.21",
         "npm:@rolldown/plugin-babel@~0.3.2",
-        "npm:@shopify/flash-list@^2.3.3",
         "npm:@supabase/supabase-js@^2.121.0",
         "npm:@testing-library/dom@^10.4.2",
         "npm:@testing-library/react@^16.3.3",
@@ -41,7 +40,9 @@
         "npm:happy-dom@^21.0.4",
         "npm:knip@^6.58.0",
         "npm:lightningcss@^1.33.0",
+        "npm:pixelmatch@8",
         "npm:playwright@^1.66.1",
+        "npm:pngjs@7",
         "npm:prettier@^3.10.3",
         "npm:react-dom@^19.3.1",
         "npm:react-router@^8.5.5",
