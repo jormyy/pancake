@@ -36,7 +36,8 @@ BEGIN
     VALUES(2093,1,'early',700,false,now()),(2093,1,'mid',500,false,now()),(2093,1,'late',300,false,now()),
       (2094,1,'early',700,false,now()),(2094,1,'mid',500,false,now()),(2094,1,'late',300,false,now()),
       (2093,2,'early',700,false,now()),(2093,2,'mid',500,false,now()),(2093,2,'late',300,false,now());
-  UPDATE private.trade_value_sync_state SET content_sha256=f.source WHERE id;
+  -- trades-actions-values.sql commits a dated publication, and its date would give this undated work another generation.
+  UPDATE private.trade_value_sync_state SET content_sha256=f.source,fetched_at=NULL WHERE id;
   INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
     VALUES('pick-slot-projections',gen_random_uuid()::text,f.league_id,
       jsonb_build_object('leagueId',f.league_id,'day',(now() AT TIME ZONE 'America/New_York')::date),
