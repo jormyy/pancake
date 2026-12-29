@@ -271,7 +271,7 @@
   },
   "hooks/useRookieDraftRoomController.ts": {
     "pancake/scoped-resource": {
-      "count": 43
+      "count": 32
     }
   }
 }

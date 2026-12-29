@@ -9,7 +9,7 @@ import styles from './rookie-draft-room.module.css'
 import { ScreenFrame } from '@/components/ui/ScreenFrame'
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
-import { type RookieClassStatus, type RookieDestination, type RookieProspect, type SnakePick } from '@/lib/rookieDraft'
+import { type RookieDestination, type RookieProspect, type SnakePick } from '@/lib/rookieDraft'
 import { type RookieSelection, type RookieSelectionOutcome } from '@/hooks/useRookieDraftRoomController'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { draftYearForSeason, leagueSeasonYear } from '@/lib/picks'
@@ -20,6 +20,8 @@ import { Button } from '@/components/ui/Button'
 import { showSuccess } from '@/lib/alert'
 import { countLabel, formatCountdown } from '@/lib/format'
 
+import { RookieTargets, prospectDraftLabel, rookieClassNotice } from '@/components/league/draft-room/RookieTargets'
+import { isOnline } from '@/lib/lifecycle'
 import { DraftAdminBar } from '@/components/league/draft-room/DraftAdminBar'
 import { DraftScreenHeader } from '@/components/league/draft-room/DraftScreenHeader'
 import { DraftNotFoundState } from '@/components/league/draft-room/DraftNotFoundState'
@@ -51,6 +53,7 @@ export default function RookieDraftRoomScreen() {
         loading,
         loadError,
         prospectsLoadError,
+        shortlist,
         query,
         setQuery,
         prospects,
@@ -87,6 +90,7 @@ export default function RookieDraftRoomScreen() {
         memberId: myMemberId,
         leagueId: currentLeague?.id,
         rosterSize: limits?.rosterSize ?? null,
+        taxiSlots: limits?.taxiSlots ?? null,
     })
 
     const { handleStopDraft, handleResetDraft, handlePauseDraft, handleResumeDraft, adminBusy } =
@@ -213,6 +217,7 @@ export default function RookieDraftRoomScreen() {
                 memberId={memberId}
                 picking={picking}
                 actionsReady={actionsReady}
+                retry={loadError || prospectsLoadError ? refresh : undefined}
                 onDestination={chooseSelectionDestination}
                 onToggleDrop={toggleSelectionDrop}
                 onCancel={cancelSelection}
@@ -235,7 +240,9 @@ export default function RookieDraftRoomScreen() {
                         />
                     ) : null}
                 </DraftScreenHeader>
-                {loadError ? <ErrorBanner message="Draft updates are unavailable. Tap to retry." onRetry={() => { void refresh() }} /> : null}
+                {loadError || (shortlist && prospectsLoadError) ? <ErrorBanner message="Draft updates unavailable. Showing last known availability. Retry." onRetry={() => { void refresh() }} />
+                    : shortlist && !actionsReady ? <span role="status" className={styles.stale}>{isOnline()
+                        ? 'Checking the draft. Showing last known availability.' : 'Offline. Showing last known availability.'}</span> : null}
                 {!draft.isMock && !isDone && canCommissionerPick ? (
                     <SettingsRow
                         label="Draft to taxi"
@@ -330,7 +337,10 @@ export default function RookieDraftRoomScreen() {
                     {completionError ? <ErrorBanner
                         message={`Could not finish the roster check. ${completionError} Tap to retry.`}
                         onRetry={() => { void refresh() }} /> : null}
-                    <div className={styles.tabs}>
+                    {shortlist ? <RookieTargets list={shortlist} tab={activeTab} onTab={setActiveTab} query={query} onQuery={setQuery}
+                        prospects={prospects} notice={classNotice} commissioner={canCommissionerPick}
+                        onPick={canCommissionerPick ? handleCommissionerPick : choosesPlacement && draft.status === 'in_progress' && !pickTimerExpired
+                            ? beginSelection : undefined} /> : <div className={styles.tabs}>
                         <PressButton
                             className={cx(styles.tab, activeTab === 'prospects' && styles.tabActive)}
                             onClick={() => setActiveTab('prospects')}
@@ -349,9 +359,10 @@ export default function RookieDraftRoomScreen() {
                                 Pick Board
                             </span>
                         </PressButton>
-                    </div>
+                    </div>}
 
-                    {activeTab === 'prospects' ? (
+                    {shortlist && pickError && <span className={styles.pickErrorText} role="alert">{pickError}</span>}
+                    {!shortlist && activeTab === 'prospects' ? (
                         <>
                             <div className={cx(styles.searchContainer, compactLandscape && styles.searchContainerCompact)}>
                                 <TextField
@@ -404,7 +415,7 @@ export default function RookieDraftRoomScreen() {
                                 )}
                             />
                         </>
-                    ) : (
+                    ) : activeTab === 'board' ? (
                         <VirtualList
                             className={styles.list}
                             data={picks}
@@ -415,7 +426,7 @@ export default function RookieDraftRoomScreen() {
                                 <RookiePickRow item={item} myMemberId={memberId} nextPick={isDone ? null : nextPick} />
                             )}
                         />
-                    )}
+                    ) : null}
                 </div>
             </ScreenFrame>
         </>
@@ -470,54 +481,6 @@ function ProspectRow({
     )
 }
 
-function prospectDraftLabel(player: RookieProspect): string | undefined {
-    const overall = player.draft_overall_pick ?? player.nba_draft_number
-    if (overall == null) return undefined
-    return player.draft_round != null ? `NBA draft #${overall} · Rd ${player.draft_round}` : `NBA draft #${overall}`
-}
-
-type ClassNotice = { title: string; body: string; empty: string; tone: 'info' | 'warning' }
-
-function rookieClassNotice(status: RookieClassStatus | null, classYear: number | null): ClassNotice | null {
-    if (!status) return null
-    const year = classYear ?? status.draftYear
-    if (status.state === 'failed') {
-        return {
-            tone: 'warning',
-            title: `The ${year} NBA draft class could not be loaded`,
-            body: status.eligibleCount > 0
-                ? `The official board did not load, so it cannot be checked. Players with a confirmed ${year} draft selection are still listed.`
-                : 'The official board did not load. Prospects appear once the next import succeeds.',
-            empty: 'The draft class is not available yet',
-        }
-    }
-    if (status.state === 'not_imported') {
-        return status.eligibleCount > 0 ? null : {
-            tone: 'info',
-            title: `The ${year} NBA draft class is not imported yet`,
-            body: `Only players selected in the ${year} NBA draft can be picked. They appear here once the class loads.`,
-            empty: 'The draft class is not available yet',
-        }
-    }
-    if (status.state === 'incomplete') {
-        return {
-            tone: 'warning',
-            title: `${status.eligibleCount} of ${status.officialCount} draftees confirmed`,
-            body: `Some ${year} NBA draft selections are still being matched to players. Unmatched players cannot be picked yet.`,
-            empty: 'Every confirmed draftee has been taken',
-        }
-    }
-    if (status.availableCount === 0 && status.eligibleCount > 0) {
-        return {
-            tone: 'info',
-            title: `Every ${year} draftee has been taken`,
-            body: 'No eligible players remain in this class.',
-            empty: 'Every draftee has been taken',
-        }
-    }
-    return null
-}
-
 const DESTINATION_COPY: Record<RookieDestination, string> = {
     active: 'Joins your active roster.',
     taxi: 'Starts on your taxi squad. Players cannot return to taxi after leaving it.',
@@ -531,6 +494,7 @@ function RookieSelectionSheet({
     memberId,
     picking,
     actionsReady,
+    retry,
     onDestination,
     onToggleDrop,
     onCancel,
@@ -542,6 +506,7 @@ function RookieSelectionSheet({
     memberId?: string
     picking: boolean
     actionsReady: boolean
+    retry?: () => void
     onDestination: (destination: RookieDestination) => void
     onToggleDrop: (rosterPlayerId: string) => void
     onCancel: () => void
@@ -559,7 +524,9 @@ function RookieSelectionSheet({
     ]
     const dropList: RosterPlayer[] = plan?.dropChoices && roster ? partitionRoster(roster)[plan.dropChoices] : []
     const droppedNames = roster?.filter(row => selection?.dropIds.includes(row.id)).map(row => row.players?.display_name ?? 'Player') ?? []
-    const canConfirm = !!plan?.valid && !stale && actionsReady && !picking
+    const disabled = !!selection?.invalid || !!selection?.recheckRoster || stale || !actionsReady || picking
+    const canConfirm = !!plan?.valid && !disabled && (selection?.destination !== 'taxi' || taxiOpen)
+        && !!selection?.dropIds.every(id => dropList.some(row => row.id === id))
     return (
         <Sheet visible={!!selection} title={player ? `Draft ${player.display_name}` : 'Draft'} onClose={() => { if (!picking) onCancel() }}>
             {selection && player ? (
@@ -567,6 +534,13 @@ function RookieSelectionSheet({
                     <span className={styles.overflowBody}>
                         Pick {selection.expectedOverallPick}{prospectDraftLabel(player) ? ` · ${prospectDraftLabel(player)}` : ''}
                     </span>
+                    {stale || selection.invalid ? <span role="alert" className={styles.pickErrorText}>
+                        {selection.invalid ?? 'This pick is no longer yours to make.'} Cancel and select again.
+                    </span> : retry ? <ErrorBanner message="Could not verify this turn. Retry." onRetry={retry} />
+                        : !actionsReady && !picking && <span role="status" className={styles.overflowBody}>
+                            {isOnline() ? 'Checking this turn…' : 'Reconnect to check this pick.'}
+                        </span>}
+                    <fieldset disabled={disabled} className={styles.destinations}>
                     <SegmentedControl
                         options={options}
                         value={selection.destination}
@@ -574,9 +548,10 @@ function RookieSelectionSheet({
                         aria-label="Where the rookie goes"
                         equalWidth
                     />
+                    </fieldset>
                     <span className={styles.overflowBody}>{DESTINATION_COPY[selection.destination]}</span>
                     {selection.rosterError ? <span className={styles.pickErrorText}>Could not load your roster. {selection.rosterError} Cancel and try again.</span> : null}
-                    {!roster && !selection.rosterError ? <LoadingState /> : null}
+                    {(!roster && !selection.rosterError || selection.recheckRoster && actionsReady) && <LoadingState />}
                     {!limits && roster ? <span className={styles.overflowBody}>Roster settings are loading.</span> : null}
                     {plan?.dropChoices ? (
                         <>
@@ -591,11 +566,11 @@ function RookieSelectionSheet({
                                             key={row.id}
                                             role="checkbox"
                                             aria-checked={chosen}
-                                            aria-disabled={picking}
+                                            aria-disabled={disabled}
                                             aria-label={`Drop ${row.players?.display_name ?? 'Player'}`}
                                             className={cx(styles.overflowDropRow, chosen && styles.dropRowChosen)}
                                             onClick={() => onToggleDrop(row.id)}
-                                            disabled={picking}
+                                            disabled={disabled}
                                         >
                                             <PlayerRowContent name={row.players?.display_name ?? 'Player'} nbaId={row.players?.nba_id} team={row.players?.nba_team}
                                                 positions={row.players?.position ? [row.players.position] : []}
@@ -620,7 +595,6 @@ function RookieSelectionSheet({
                             {selection.destination === 'drop' ? <span className={styles.previewLine}>{player.display_name} goes to waivers</span> : null}
                         </div>
                     ) : null}
-                    {stale ? <span className={styles.pickErrorText}>This pick is no longer yours to make. Cancel and check the board.</span> : null}
                     {selection.error ? <span className={styles.pickErrorText} aria-live="assertive">{selection.error}</span> : null}
                     <div className={styles.sheetActions}>
                         <Button variant="secondary" title="Cancel" aria-label="Cancel this pick" disabled={picking} onClick={onCancel} style={SHEET_ACTION} />
@@ -638,9 +612,10 @@ function SelectionOutcomeBanner({ outcome }: { outcome: RookieSelectionOutcome }
         : outcome.destination === 'drop' ? 'Released to waivers. The pick is used.' : 'Added to your active roster.'
     return (
         <div className={styles.outcome} aria-live="polite">
-            <span className={styles.outcomeTitle}>You drafted {outcome.playerName} with pick {outcome.overallPick}</span>
+            <span className={styles.outcomeTitle}>{outcome.boardOnly ? 'The board shows' : 'You drafted'} {outcome.playerName} with pick {outcome.overallPick}</span>
             <span className={styles.outcomeBody}>
-                {where}{outcome.droppedNames.length > 0 ? ` Dropped ${outcome.droppedNames.join(', ')}.` : ''}
+                {outcome.boardOnly ? 'Check your roster for placement and drops.' : where}
+                {outcome.droppedNames.length > 0 ? ` Dropped ${outcome.droppedNames.join(', ')}.` : ''}
             </span>
         </div>
     )

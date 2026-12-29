@@ -40,10 +40,12 @@ export type SnakePick = {
 }
 
 export type RookieDraftState = {
+    prospects?: RookieProspect[]
     draft: {
         id: string
         leagueId: string
         leagueSeasonId: string
+        draftType?: string
         seasonYear?: number
         isCurrentSeason: boolean
         status: string
@@ -181,8 +183,10 @@ export async function makeRookieSelection(draftId: string, selection: {
     dropRosterPlayerIds: string[]
     expectedOverallPick: number
     requestId: string
+    beforeSend?: () => Promise<void>
 }) {
-    return sharedApiPost<RookieSelectionResult>(`/draft/${draftId}/rookie-selection`, selection)
+    const { beforeSend, ...body } = selection
+    return sharedApiPost<RookieSelectionResult>(`/draft/${draftId}/rookie-selection`, body, { beforeSend })
 }
 
 export async function commissionerSnakePick(draftId: string, memberId: string, playerId: string, toTaxi = false) {

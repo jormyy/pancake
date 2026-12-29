@@ -69,7 +69,7 @@ beforeEach(()=>{
     Object.defineProperty(page,'visibilityState',{get:()=>visible?'visible':'hidden'})
     vi.stubGlobal('document',page);vi.stubGlobal('window',network);vi.stubGlobal('navigator',{get onLine(){return online}})
     mocks.auction.mockResolvedValue({draft:{id:'draft',status:'in_progress',nominationOrderMode:'user_nominated'},budgets:[],nominations:[],activeBids:[],order:[],openNomination:null})
-    mocks.rookie.mockResolvedValue({draft:{id:'rookie',status:'in_progress',leagueId:'league',leagueSeasonId:'season',isCurrentSeason:true},picks:[],nextPick:null,orders:[]})
+    mocks.rookie.mockResolvedValue({draft:{id:'rookie',status:'in_progress',leagueId:'league',leagueSeasonId:'season',isCurrentSeason:true},prospects:[],picks:[],nextPick:null,orders:[]})
 })
 afterEach(()=>{act(()=>renderer?.unmount());renderer=undefined;vi.useRealTimers();vi.unstubAllGlobals()})
 describe('draft activity admission',()=>{
@@ -88,8 +88,8 @@ describe('draft activity admission',()=>{
         await advance(300)
         expect(mocks.auction).toHaveBeenCalledTimes(1)
         expect(mocks.rookie).toHaveBeenCalledTimes(1)
-        expect(mocks.pool).toHaveBeenCalledTimes(1)
-        expect(mocks.pool).toHaveBeenLastCalledWith('rookie','latest')
+        expect(mocks.pool).not.toHaveBeenCalled()
+        expect(rookie.query).toBe('latest')
         expect(mocks.launch).toHaveBeenCalledTimes(blocked === 'offline' ? 0 : 1)
     })
     it('keeps actions off and drops old responses until one current catch-up finishes',async()=>{
@@ -110,7 +110,7 @@ describe('draft activity admission',()=>{
         await act(async()=>{resolve({draft:{id:'draft',status:'paused'},budgets:[],nominations:[],order:[],activeBids:[],openNomination:null})})
         expect(auction.realtimeConnected).toBe(true)
         expect(rookie.actionsReady).toBe(false)
-        await act(async()=>{resolveRookie({draft:{id:'rookie',status:'paused',leagueId:'league',leagueSeasonId:'season',isCurrentSeason:true},picks:[],nextPick:null,orders:[]})})
+        await act(async()=>{resolveRookie({draft:{id:'rookie',status:'paused',leagueId:'league',leagueSeasonId:'season',isCurrentSeason:true},prospects:[],picks:[],nextPick:null,orders:[]})})
         expect(rookie.actionsReady).toBe(true)
     })
     it('discards queued launch and room results after a membership switch',async()=>{
@@ -131,7 +131,7 @@ describe('draft activity admission',()=>{
         expect(readCounts()).toEqual([0,0,0,0,0,0])
         mocks.focused=true
         await act(async()=>{renderer!.rerender(React.createElement(Probe))})
-        expect(readCounts().slice(0,3)).toEqual([1,1,1])
+        expect(readCounts().slice(0,3)).toEqual([1,1,0])
         expect(mocks.launch).toHaveBeenCalledTimes(1)
     })
     it('rejects callbacks from a signed-out or replaced session before a parent rerender',async()=>{

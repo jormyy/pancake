@@ -74,3 +74,17 @@
     min-width: var(--pancake-layout-draft-compact-title-min-width);
     max-width: var(--pancake-layout-draft-compact-title-max-width);
 }
+
+.shortlist {
+    composes: button from '../ui/base.module.css';
+    display: flex;
+    font-size: var(--pancake-type-title-size);
+    font-weight: var(--pancake-weight-bold);
+    min-height: var(--pancake-touch);
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--pancake-primary-dark);
+}
+.shortlist::after { content: '+'; }
+.shortlist[aria-expanded=true]::after { content: '−'; }

@@ -42,7 +42,7 @@ function showDraft(kind: 'auction' | 'rookie', isMock = false, status = 'in_prog
         draft: { ...draft, nominationOrderMode: 'user_nominated' }, order, currentNominatorMemberId: 'commissioner',
         budgets: [], nominations: [], activeBids: [], openNomination: null,
     } : {
-        draft: { ...draft, leagueSeasonId: 'season', isCurrentSeason: true }, orders: order, picks: [], nextPick: null,
+        draft: { ...draft, leagueSeasonId: 'season', isCurrentSeason: true }, orders: order, prospects: [], picks: [], nextPick: null,
     }
     room.read.mockResolvedValue(state)
 }

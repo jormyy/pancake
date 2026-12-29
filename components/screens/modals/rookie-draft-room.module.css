@@ -272,3 +272,7 @@
     line-height: var(--pancake-type-small-line);
     color: var(--pancake-text-secondary);
 }
+
+.destinations { margin: 0; padding: 0; border: 0; min-width: 0; }
+.destinations:disabled { opacity: 0.6; }
+.stale { composes: meta from '../../ui/text.module.css'; text-align: center; padding: var(--pancake-space-xs); }

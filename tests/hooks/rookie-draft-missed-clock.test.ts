@@ -47,7 +47,7 @@ const board = (rule: RookieTimerExpiryBehavior): RookieDraftState => {
             pickTimerSeconds: 60, timerExpiryBehavior: rule, rounds: 1, startedAt: '2026-10-13T11:58:00Z', completedAt: null,
             pauseReason: null, pausedAt: null, pausedRemainingSeconds: null,
         },
-        picks, orders: [], nextPick: picks[0],
+        prospects: [], picks, orders: [], nextPick: picks[0],
     }
 }
 // What the database does with the first report after the deadline, so the room reloads the settled board.

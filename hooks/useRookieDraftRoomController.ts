@@ -10,12 +10,13 @@ import { activateRookieDraftLeague, commissionerSnakePick, makeRookieSelection, 
 import { requestId } from '@/lib/api-client'
 import { useScope } from '@/hooks/use-scope'
 import { dropPlayer, getRoster, type RosterPlayer } from '@/lib/roster'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { errorStatus, getErrorMessage } from '@/lib/shared/errors'
 import { reportRealtimeCleanup } from '@/lib/realtime'
-import { partitionRoster } from '@/lib/roster-capacity'
-import { serverClockKnown, serverClockOffset, subscribeServerClock } from '@/lib/server-clock'
+import { partitionRoster, planRookiePlacement } from '@/lib/roster-capacity'
+import { serverClockOffset, subscribeServerClock } from '@/lib/server-clock'
 
-type ActiveTab = 'prospects' | 'board'
+import { completeProspects, filterProspects, useRookieShortlist } from '@/components/league/draft-room/useRookieShortlist'
+import type { RookieTab } from '@/components/league/draft-room/RookieTargets'
 type RosterOverflow = {
     newPlayerId: string
     newPlayerName: string
@@ -30,6 +31,10 @@ type TrimOverflow = {
 export type RookieSelection = {
     player: RookieProspect
     expectedOverallPick: number
+    deadline: string | null
+    invalid?: string
+    uncertain?: boolean
+    recheckRoster?: boolean
     destination: RookieDestination
     dropIds: string[]
     roster: RosterPlayer[] | null
@@ -42,6 +47,21 @@ export type RookieSelectionOutcome = {
     overallPick: number
     destination: RookieDestination
     droppedNames: string[]
+    boardOnly?: boolean
+}
+
+function invalidPick(room: RookieDraftState | null, memberId: string | undefined, selection: RookieSelection) {
+    const next = room?.nextPick
+    // A reset can give the same slot back to the same manager, but it arms a new deadline.
+    if (!room || !next || room.draft.isMock || !room.draft.isCurrentSeason || room.draft.status !== 'in_progress'
+        || next.memberId !== memberId || next.overallPick !== selection.expectedOverallPick
+        || next.timerExpiresAt !== selection.deadline || next.player || next.skippedAt) return 'The turn changed.'
+    if (next.timerExpiresAt && !(Date.parse(next.timerExpiresAt) > Date.now() + serverClockOffset())) return 'The pick clock expired.'
+    const player = room.prospects?.find(p => p.id === selection.player.id)
+    if (!player || room.picks.some(p => p.player?.id === player.id) || player.taxi_eligible !== selection.player.taxi_eligible) {
+        return 'Rookie availability changed.'
+    }
+    return null
 }
 
 // A room waits this long before reporting a zero it cannot vouch for: another manager's clock, whose own room
@@ -53,16 +73,20 @@ export function useRookieDraftRoomController({
     memberId,
     leagueId,
     rosterSize,
+    taxiSlots,
 }: {
     draftId?: string
     memberId?: string
     leagueId?: string
     rosterSize: number | null
+    taxiSlots?: number | null
 }) {
     const memberIdRef = useRef(memberId)
     memberIdRef.current = memberId
     const rosterSizeRef = useRef(rosterSize)
     rosterSizeRef.current = rosterSize
+    const taxiSlotsRef = useRef(taxiSlots)
+    taxiSlotsRef.current = taxiSlots
     const deferredTrimRef = useRef<(() => void) | null>(null)
     const activeOverflow = useCallback((roster: RosterPlayer[]) => {
         const currentRosterSize = rosterSizeRef.current
@@ -79,17 +103,14 @@ export function useRookieDraftRoomController({
 
     const cacheKey = `pancake:rookie-room:v1:${sessionOwner()}:${memberId}:${leagueId}:${draftId}`
     const [initialCache] = useState(() => readPersistentCache<{ state: RookieDraftState | null }>(cacheKey))
-    const [initialProspects] = useState(() => readPersistentCache<RookieProspect[]>(`${cacheKey}:prospects`))
     const [state, setState] = useState<RookieDraftState | null>(initialCache?.state ?? null)
     const [loading, setLoading] = useState(!initialCache)
     const [loadError, setLoadError] = useState<{ ownerKey: string; message: string } | null>(null)
-    const [prospectsError, setProspectsError] = useState<{ ownerKey: string; query: string; message: string } | null>(null)
+    const [prospectsError, setProspectsError] = useState<string | null>(null)
     const [query, setQuery] = useState('')
-    const [prospects, setProspects] = useState<RookieProspect[]>(initialProspects ?? [])
-    const [prospectsLoading, setProspectsLoading] = useState(false)
     const [picking, setPicking] = useState(false)
     const [draftToTaxi, setDraftToTaxi] = useState(false)
-    const [activeTab, setActiveTab] = useState<ActiveTab>('prospects')
+    const [activeTab, setActiveTab] = useState<RookieTab>('prospects')
     const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
     const [pickError, setPickError] = useState<string | null>(null)
     const [completionError, setCompletionError] = useState<string | null>(null)
@@ -102,7 +123,9 @@ export function useRookieDraftRoomController({
     const [completionRun, setCompletionRun] = useState(0)
     const [selection, setSelection] = useState<RookieSelection | null>(null)
     const [selectionOutcome, setSelectionOutcome] = useState<RookieSelectionOutcome | null>(null)
-    const submittingRef = useRef(false)
+    const submittingRef = useRef<string | null>(null)
+    const selectionRef = useRef(selection)
+    selectionRef.current = selection
 
     const completionErrorRef = useRef(completionError)
     completionErrorRef.current = completionError
@@ -114,11 +137,7 @@ export function useRookieDraftRoomController({
     } | null>(null)
     const zeroClockRef = useRef<{ seconds: number | null; clockEnd: number | null }>({ seconds: null, clockEnd: null })
     const roomSnapshotRef = useRef<RookieDraftState | null>(initialCache?.state ?? null)
-    const prospectsDirtyRef = useRef(true)
     const channelRef = useRef<ReturnType<typeof subscribeToRookieDraft> | null>(null)
-    const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-    const queryRef = useRef('')
-    const lastSearchQueryRef = useRef('')
     const activity = useDraftActivity(draftId && memberId && leagueId ? `${draftId}:${memberId}:${leagueId}` : null)
     const { epoch, capture, canRead: canRefresh, isCurrent: activityIsCurrent, canAct, markReady, blockActions } = activity
     const readOwnerKey = activity.identity
@@ -127,11 +146,10 @@ export function useRookieDraftRoomController({
     const activeReadOwnerRef = useRef<string | null>(readOwnerKey)
     activeReadOwnerRef.current = readOwnerKey
     const loadSeqRef = useRef(0)
-    const prospectsSeqRef = useRef(0)
     const activeDraftIdRef = useRef(draftId)
     const seasonIdentity = stateOwnerRef.current === readOwnerKey && state
         ? `${state.draft.leagueSeasonId}:${state.draft.isCurrentSeason}` : ''
-    const ownerIdentity = `${readOwnerKey}:${seasonIdentity}`
+    const ownerIdentity = `${readOwnerKey}:${activity.visit}:${seasonIdentity}`
     const renderedActivityEpochRef = useRef(epoch)
     const renderedOwnerRef = useRef(ownerIdentity)
     const activeOwnerRef = useRef(ownerIdentity)
@@ -159,7 +177,6 @@ export function useRookieDraftRoomController({
     if (renderedReadOwnerRef.current !== readOwnerKey) {
         renderedReadOwnerRef.current = readOwnerKey
         loadSeqRef.current += 1
-        prospectsSeqRef.current += 1
         draftEndCheckedRef.current = false
         expiryAttemptRef.current = null
     }
@@ -171,23 +188,16 @@ export function useRookieDraftRoomController({
 
     useEffect(() => {
         loadSeqRef.current += 1
-        prospectsSeqRef.current += 1
         stateOwnerRef.current = readOwnerKey
         draftEndCheckedRef.current = false
         expiryAttemptRef.current = null
-        queryRef.current = ''
-        lastSearchQueryRef.current = ''
         const cached = readPersistentCache<{ state: RookieDraftState | null }>(cacheKey)
-        const prospects = readPersistentCache<RookieProspect[]>(`${cacheKey}:prospects`)
         roomSnapshotRef.current = cached?.state ?? null
-        prospectsDirtyRef.current = true
         setState(cached?.state ?? null)
         setLoading(Boolean(draftId) && !cached)
         setLoadError(null)
         setProspectsError(null)
         setQuery('')
-        setProspects(prospects ?? [])
-        setProspectsLoading(Boolean(draftId) && !prospects)
         setPicking(false)
         setActiveTab('prospects')
         setSecondsLeft(null)
@@ -205,6 +215,7 @@ export function useRookieDraftRoomController({
 
     useEffect(() => {
         mutationGenerationRef.current += 1
+        submittingRef.current = null
         setActionStateOwner(ownerIdentity)
         setPicking(false)
         setPickError(null)
@@ -219,98 +230,61 @@ export function useRookieDraftRoomController({
         setSelectionOutcome(null)
     }, [ownerIdentity])
 
-    const load = useCallback(async (deferInitialPaint = false, force = false) => {
-        if (!canRefresh() || activeReadOwnerRef.current !== readOwnerKey) return false
+    const readScope = useScope(readOwnerKey)
+    const load = useCallback(async () => {
+        if (!canRefresh() || !draftId || !leagueId || !memberId) return false
         const readEpoch = capture()
-        const requestedDraftId = draftId
-        if (!requestedDraftId) {
-            setLoading(false)
-            return false
-        }
         const seq = ++loadSeqRef.current
+        const ticket = readScope.ticket(() => activityIsCurrent(readEpoch) && seq === loadSeqRef.current && activeReadOwnerRef.current === readOwnerKey)
         try {
-            // A saved room carries no server time, so until a response has set the server clock the room is read
-            // from the server rather than its saved copy.
-            const payload = leagueId && memberId ? await readScreenView<RookieDraftState>(screenScope('draft-room', leagueId, memberId, { draftId: requestedDraftId }), { force: force || !serverClockKnown() }) : null
+            // The pool and the board must describe one instant. A saved room also carries no server clock.
+            const payload = await readScreenView<RookieDraftState>(screenScope('draft-room', leagueId, memberId, { draftId }), { force: true })
+            if (!ticket.live()) return false
             const data = payload?.draft ? payload : null
-            if (!activityIsCurrent(readEpoch) || seq !== loadSeqRef.current || activeDraftIdRef.current !== requestedDraftId || activeReadOwnerRef.current !== readOwnerKey) return false
-            const previous = roomSnapshotRef.current
-            const picked = new Set(data?.picks.flatMap(pick => pick.player ? [pick.player.id] : []) ?? [])
-            if (previous?.draft.leagueSeasonId !== data?.draft.leagueSeasonId
-                || previous?.picks.some(pick => pick.player && !picked.has(pick.player.id))) {
-                prospectsDirtyRef.current = true
+            if (data && (data.draft.id !== draftId || data.draft.leagueId !== leagueId || !Array.isArray(data.picks))) {
+                throw new Error('Draft changed. Check the board again.')
             }
-            writePersistentCache(cacheKey, { state: data })
-            roomSnapshotRef.current = data
-            if (!deferInitialPaint) setState(data)
-            setLoadError(null)
-            return true
+            if (data && !completeProspects(data.prospects, data.classStatus?.availableCount)) {
+                ticket.commit(() => {
+                    setProspectsError('Prospects read unavailable')
+                    if (!roomSnapshotRef.current) setState({ ...data, prospects: [] })
+                })
+                return false
+            }
+            return ticket.commit(() => {
+                const prior = roomSnapshotRef.current
+                if (prior && data && prior.picks.some((pick, index) => pick.player && pick.player.id !== data.picks[index]?.player?.id)) {
+                    setSelectionOutcome(null)
+                }
+                writePersistentCache(cacheKey, { state: data })
+                roomSnapshotRef.current = data
+                setState(data)
+                setLoadError(null)
+                setProspectsError(null)
+            }) && data != null
         } catch (e) {
-            if (!activityIsCurrent(readEpoch) || seq !== loadSeqRef.current || activeDraftIdRef.current !== requestedDraftId || activeReadOwnerRef.current !== readOwnerKey) return false
-            console.error(e)
-            setLoadError({ ownerKey: readOwnerKey, message: getErrorMessage(e) ?? 'Failed to refresh draft' })
+            ticket.commit(() => setLoadError({ ownerKey: readOwnerKey, message: getErrorMessage(e) ?? 'Failed to refresh draft' }))
             return false
         } finally {
-            if (!deferInitialPaint && activityIsCurrent(readEpoch) && seq === loadSeqRef.current && activeDraftIdRef.current === requestedDraftId && activeReadOwnerRef.current === readOwnerKey) setLoading(false)
+            ticket.commit(() => setLoading(false))
         }
-    }, [draftId, readOwnerKey, capture, canRefresh, activityIsCurrent, cacheKey, leagueId, memberId])
-
-    const loadProspects = useCallback(async (q?: string) => {
-        if (!canRefresh() || activeReadOwnerRef.current !== readOwnerKey) return false
-        const readEpoch = capture()
-        const requestId = ++prospectsSeqRef.current
-        const requestedDraftId = draftId
-        const requestedQuery = q?.trim() ?? ''
-        if (!requestedDraftId) {
-            setProspects([])
-            setProspectsLoading(false)
-            return false
-        }
-        setProspectsLoading(true)
-        try {
-            const room = leagueId && memberId ? await readScreenView<{ prospects?: RookieProspect[] }>(screenScope('draft-room', leagueId, memberId, { draftId: requestedDraftId, ...(requestedQuery ? { query: requestedQuery } : {}) }), { checkVersion: false }) : null
-            const data = room?.prospects ?? []
-            if (!activityIsCurrent(readEpoch) || prospectsSeqRef.current !== requestId || activeDraftIdRef.current !== requestedDraftId || activeReadOwnerRef.current !== readOwnerKey) return false
-            prospectsDirtyRef.current = false
-            lastSearchQueryRef.current = requestedQuery
-            if (!requestedQuery) writePersistentCache(`${cacheKey}:prospects`, data)
-            setProspects(previous => {
-                if (!requestedQuery) return data
-                const known = new Set(previous.map(player => player.id))
-                const additions = data.filter(player => !known.has(player.id))
-                return additions.length ? [...previous, ...additions] : previous
-            })
-            setProspectsError(null)
-            return true
-        } catch (e) {
-            if (!activityIsCurrent(readEpoch) || prospectsSeqRef.current !== requestId || activeDraftIdRef.current !== requestedDraftId || activeReadOwnerRef.current !== readOwnerKey) return false
-            prospectsDirtyRef.current = true
-            console.error(e)
-            setProspectsError({ ownerKey: readOwnerKey, query: requestedQuery,
-                message: getErrorMessage(e) ?? 'Failed to load prospects' })
-            return false
-        } finally {
-            if (activityIsCurrent(readEpoch) && prospectsSeqRef.current === requestId && activeDraftIdRef.current === requestedDraftId && activeReadOwnerRef.current === readOwnerKey) setProspectsLoading(false)
-        }
-    }, [draftId, readOwnerKey, capture, canRefresh, activityIsCurrent, cacheKey, leagueId, memberId])
+    }, [draftId, readOwnerKey, readScope, capture, canRefresh, activityIsCurrent, cacheKey, leagueId, memberId])
 
     const reloadRoom = useMemo(() => {
         let disposed = false
         let pending = false
-        let poolPending = false
         let inFlight: Promise<boolean> | null = null
         let inFlightEpoch = -1
         let timer: ReturnType<typeof setTimeout> | null = null
         const isCurrent = () => !disposed && activeReadOwnerRef.current === readOwnerKey
-        const invalidate = () => { loadSeqRef.current += 1; prospectsSeqRef.current += 1 }
-        const run = (refreshProspects = false, catchUp = false): Promise<boolean> => {
+        const invalidate = () => { loadSeqRef.current += 1 }
+        const run = (catchUp = false): Promise<boolean> => {
             if (!isCurrent() || !draftId) return Promise.resolve(false)
             if (catchUp && inFlight && inFlightEpoch === capture()) {
-                poolPending ||= refreshProspects
                 return inFlight
             }
             pending = true
-            poolPending ||= refreshProspects
+            blockActions()
             if (!canRefresh()) return Promise.resolve(false)
             if (inFlight) {
                 invalidate()
@@ -325,19 +299,7 @@ export function useRookieDraftRoomController({
                         pending = false
                         const readEpoch = capture()
                         inFlightEpoch = readEpoch
-                        const refreshPool = poolPending || prospectsDirtyRef.current
-                        poolPending = false
-                        const deferInitialPaint = roomSnapshotRef.current === null
-                        const stateLoaded = await load(deferInitialPaint, refreshPool)
-                        const poolRead = refreshPool && isCurrent() && canRefresh()
-                        const poolLoaded = poolRead || prospectsDirtyRef.current && isCurrent() && canRefresh()
-                            ? await loadProspects(queryRef.current.trim() || undefined) : true
-                        loaded = stateLoaded && poolLoaded && activityIsCurrent(readEpoch)
-                        if (deferInitialPaint && activityIsCurrent(readEpoch) && !pending) {
-                            setState(roomSnapshotRef.current)
-                            setLoading(false)
-                        }
-                        if (loaded && poolRead) prospectsDirtyRef.current = false
+                        loaded = await load() && activityIsCurrent(readEpoch) && !pending
                         if (loaded) markReady(readEpoch)
                     } while (pending && isCurrent() && canRefresh())
                     return loaded && isCurrent()
@@ -350,6 +312,7 @@ export function useRookieDraftRoomController({
         }
         const trigger = () => {
             if (!isCurrent() || !draftId) return
+            blockActions()
             pending = true
             if (inFlight) { invalidate(); return }
             if (!canRefresh() || timer) return
@@ -376,7 +339,7 @@ export function useRookieDraftRoomController({
                 if (activeReadOwnerRef.current === readOwnerKey) activeReadOwnerRef.current = null
             },
         }
-    }, [canRefresh, draftId, load, loadProspects, readOwnerKey, capture, activityIsCurrent, markReady])
+    }, [canRefresh, draftId, load, blockActions, readOwnerKey, capture, activityIsCurrent, markReady])
 
     useEffect(() => {
         reloadRoom.activate()
@@ -391,11 +354,14 @@ export function useRookieDraftRoomController({
             reloadRoom.trigger()
         }, async () => {
             if (!isCurrent()) return false
-            blockActions()
-            return reloadRoom.run(true)
+            return reloadRoom.run()
         })
         channelRef.current = channel
-        const stopVersion = leagueId ? subscribeLeagueVersion(leagueId, snapshot => { if (snapshot.changes.some(change => change.topic === 'draft' || change.topic === 'catchup' || Array.isArray(change.scope.topics) && change.scope.topics.includes('draft'))) reloadRoom.versionChanged() }) : undefined
+        const topics = ['draft', 'catchup', 'season', 'roster', 'inventory', 'settings', 'member']
+        const stopVersion = subscribeLeagueVersion(leagueId, snapshot => {
+            if (snapshot.changes.some(change => topics.includes(change.topic)
+                || Array.isArray(change.scope?.topics) && change.scope.topics.some(topic => topics.includes(topic)))) reloadRoom.versionChanged()
+        })
         return () => {
             active = false
             reloadRoom.cancel()
@@ -408,7 +374,7 @@ export function useRookieDraftRoomController({
     }, [draftId, memberId, readOwnerKey, reloadRoom, blockActions, leagueId])
 
     useEffect(() => {
-        if (canRefresh() && !canAct()) void reloadRoom.run(false, true)
+        if (canRefresh() && !canAct()) void reloadRoom.run(true)
         else if (!canRefresh()) {
             if (!completionErrorRef.current) {
                 draftEndCheckedRef.current = false
@@ -417,25 +383,6 @@ export function useRookieDraftRoomController({
             reloadRoom.suspend()
         }
     }, [epoch, canRefresh, canAct, reloadRoom])
-
-    useEffect(() => {
-        if (!ownsDraft) { queryRef.current = ''; lastSearchQueryRef.current = ''; return }
-        queryRef.current = query
-        if (!canAct()) {
-            if (query.trim() !== lastSearchQueryRef.current) prospectsDirtyRef.current = true
-            return
-        }
-        if (query === lastSearchQueryRef.current) return
-        lastSearchQueryRef.current = query
-        if (searchTimer.current) clearTimeout(searchTimer.current)
-        searchTimer.current = setTimeout(() => {
-            if (canAct()) void loadProspects(query.trim() || undefined)
-            else prospectsDirtyRef.current = true
-        }, 300)
-        return () => {
-            if (searchTimer.current) clearTimeout(searchTimer.current)
-        }
-    }, [query, loadProspects, ownsDraft, canAct, activity.ready])
 
     const clockEnd = useMemo(() => {
         if (visibleState?.draft.status !== 'in_progress') return null
@@ -671,7 +618,6 @@ export function useRookieDraftRoomController({
         try {
             const result = await makeSnakePick(draftId, stableMemberId, player.id, draftToTaxi)
             if (!mutationIsCurrent(generation, identity)) return
-            queryRef.current = ''
             setQuery('')
             await reloadRoom.run()
             if (!mutationIsCurrent(generation, identity)) return
@@ -714,20 +660,26 @@ export function useRookieDraftRoomController({
         }
     }
 
+    function validChoice(current: RookieSelection) {
+        return canAct() && activity.isCurrentVisit() && !current.recheckRoster && !submittingRef.current && selectionRef.current === current
+            && !current.invalid && !invalidPick(roomSnapshotRef.current, memberId, current)
+    }
+
     async function beginSelection(player: RookieProspect) {
         const stableMemberId = memberIdRef.current
         const next = visibleState?.nextPick
-        if (!canAct() || !draftId || !stableMemberId || !leagueId || picking || !visibleState || visibleState.draft.isMock
-            || !next || next.memberId !== stableMemberId) return
-        const generation = mutationGenerationRef.current
-        const identity = ownerIdentity
-        const ticket = selectionScope.latest(() => mutationIsCurrent(generation, identity))
+        if (!canAct() || !activity.isCurrentVisit() || !draftId || !stableMemberId || !leagueId || picking
+            || !visibleState || !next || roomSnapshotRef.current !== visibleState || submittingRef.current || selectionRef.current) return
+        const review: RookieSelection = {
+            player, expectedOverallPick: next.overallPick, deadline: next.timerExpiresAt, destination: 'active', dropIds: [],
+            roster: null, rosterError: null, error: null, requestId: requestId(),
+        }
+        if (invalidPick(visibleState, stableMemberId, review)) return
+        const ticket = selectionScope.latest(activity.canQueue)
         setPickError(null)
         setSelectionOutcome(null)
-        setSelection({
-            player, expectedOverallPick: next.overallPick, destination: 'active', dropIds: [],
-            roster: null, rosterError: null, error: null, requestId: requestId(),
-        })
+        selectionRef.current = review
+        setSelection(review)
         try {
             const roster = await getRoster(stableMemberId, leagueId, visibleState.draft.leagueSeasonId)
             ticket.commit(() => setSelection(current => current ? { ...current, roster } : current))
@@ -738,38 +690,37 @@ export function useRookieDraftRoomController({
     }
 
     function chooseSelectionDestination(destination: RookieDestination) {
-        if (submittingRef.current) return
-        setSelection(current => current ? { ...current, destination, dropIds: [], error: null, requestId: requestId() } : current)
+        if (!selection || !validChoice(selection) || selection.destination === destination) return
+        if (destination === 'taxi' && (!selection.player.taxi_eligible || !taxiSlotsRef.current)) return
+        setSelection({ ...selection, destination, dropIds: [], error: null, uncertain: false, requestId: requestId() })
     }
 
     function toggleSelectionDrop(rosterPlayerId: string) {
-        if (submittingRef.current) return
-        setSelection(current => current ? {
-            ...current,
-            dropIds: current.dropIds.includes(rosterPlayerId)
-                ? current.dropIds.filter(id => id !== rosterPlayerId)
-                : [...current.dropIds, rosterPlayerId],
-            error: null,
-            requestId: requestId(),
-        } : current)
+        if (!selection || !validChoice(selection) || !selection.roster || selection.destination === 'drop') return
+        if (!partitionRoster(selection.roster)[selection.destination].some(row => row.id === rosterPlayerId)) return
+        setSelection({
+            ...selection,
+            dropIds: selection.dropIds.includes(rosterPlayerId)
+                ? selection.dropIds.filter(id => id !== rosterPlayerId)
+                : [...selection.dropIds, rosterPlayerId],
+            error: null, uncertain: false, requestId: requestId(),
+        })
     }
 
     function cancelSelection() {
-        if (submittingRef.current) return
+        if (submittingRef.current || selectionRef.current !== selection) return
         selectionScope.supersede()
+        selectionRef.current = null
         setSelection(null)
     }
 
     async function confirmSelection() {
         const current = selection
         const stableMemberId = memberIdRef.current
-        if (!current || !current.roster || submittingRef.current || !canAct() || !draftId || !stableMemberId) return
-        submittingRef.current = true
-        const generation = mutationGenerationRef.current
-        const identity = ownerIdentity
+        if (!current?.roster || !draftId || !stableMemberId || !validChoice(current) || !validPlacement(current)) return
+        submittingRef.current = current.requestId
         const roster = current.roster
-        const ticket = selectionScope.ticket(() => mutationIsCurrent(generation, identity))
-        const ownerTicket = selectionScope.ticket()
+        const ticket = selectionScope.ticket(activity.canQueue)
         setPicking(true)
         setSelection({ ...current, error: null })
         try {
@@ -780,6 +731,11 @@ export function useRookieDraftRoomController({
                 dropRosterPlayerIds: current.dropIds,
                 expectedOverallPick: current.expectedOverallPick,
                 requestId: current.requestId,
+                beforeSend: async () => {
+                    if (!ticket.live() || !canAct() || invalidPick(roomSnapshotRef.current, stableMemberId, current) || !validPlacement(current)) {
+                        throw new Error('Check this pick again before confirming.')
+                    }
+                },
             })
             const names = new Map(roster.map(row => [row.id, row.players?.display_name ?? 'Player']))
             const committed = ticket.commit(() => {
@@ -787,45 +743,69 @@ export function useRookieDraftRoomController({
                 setSelection(null)
                 setSelectionOutcome({
                     playerName: current.player.display_name,
-                    overallPick: result?.pick?.overall_pick ?? current.expectedOverallPick,
+                    overallPick: result.pick.overall_pick,
                     destination: current.destination,
                     droppedNames: current.dropIds.map(id => names.get(id) ?? 'Player'),
                 })
-                queryRef.current = ''
                 setQuery('')
             })
-            if (committed) await reloadRoom.run(true)
+            if (committed) await reloadRoom.run()
         } catch (e) {
-            const message = getErrorMessage(e) ?? 'Pick failed'
-            const committed = ticket.commit(() => setSelection(latest => latest ? { ...latest, error: message, requestId: requestId() } : latest))
-            if (committed) {
-                await reloadRoom.run(true)
-                const refreshTicket = selectionScope.latest(() => mutationIsCurrent(generation, identity))
-                const fresh = leagueId && visibleState
-                    ? await getRoster(stableMemberId, leagueId, visibleState.draft.leagueSeasonId).catch(() => null) : null
-                if (fresh) {
-                    refreshTicket.commit(() => setSelection(latest => latest
-                        ? { ...latest, roster: fresh, dropIds: latest.dropIds.filter(id => fresh.some(row => row.id === id)) } : latest))
-                }
-            }
+            const status = errorStatus(e)
+            const uncertain = !status || status >= 500 || status === 408
+            const message = uncertain ? 'No confirmation received. Check the board before retrying.' : getErrorMessage(e)
+            const committed = ticket.commit(() => setSelection(latest => latest ? {
+                ...latest, error: message, uncertain, recheckRoster: true, requestId: uncertain ? current.requestId : requestId(),
+            } : latest))
+            if (committed) await reloadRoom.run()
         } finally {
-            submittingRef.current = false
-            ownerTicket.commit(() => setPicking(false))
+            if (submittingRef.current === current.requestId) {
+                submittingRef.current = null
+                ticket.commit(() => setPicking(false))
+            }
         }
     }
 
+    function validPlacement(current: RookieSelection) {
+        if (!current.roster || rosterSizeRef.current == null) return false
+        const limits = { rosterSize: rosterSizeRef.current, irSlots: 0, taxiSlots: taxiSlotsRef.current ?? 0 }
+        if (current.destination === 'taxi' && (!current.player.taxi_eligible || !limits.taxiSlots)) return false
+        const plan = planRookiePlacement(current.roster, limits, current.destination, current.dropIds)
+        const choices = plan.dropChoices ? partitionRoster(current.roster)[plan.dropChoices] : []
+        return plan.valid && current.dropIds.every(id => choices.some(row => row.id === id))
+    }
+
     useEffect(() => {
-        if (!selection || submittingRef.current) return
+        if (!selection || !ownsActionState || picking || !activity.ready) return
         const made = visibleState?.picks.find(pick => pick.overallPick === selection.expectedOverallPick)
-        if (made?.player?.id !== selection.player.id || made.memberId !== memberIdRef.current) return
-        setSelection(null)
-        setSelectionOutcome({
-            playerName: selection.player.display_name,
-            overallPick: selection.expectedOverallPick,
-            destination: selection.destination,
-            droppedNames: selection.dropIds.map(id => selection.roster?.find(row => row.id === id)?.players?.display_name ?? 'Player'),
+        if (selection.uncertain && made?.player?.id === selection.player.id && made.memberId === memberId) {
+            setSelection(null)
+            setSelectionOutcome({
+                playerName: selection.player.display_name,
+                overallPick: selection.expectedOverallPick,
+                destination: selection.destination,
+                // The board proves the pick and owner, not the placement or drops in the missing reply.
+                droppedNames: [], boardOnly: true,
+            })
+        } else if (!selection.invalid) {
+            const invalid = invalidPick(visibleState, memberId, selection)
+            if (invalid) setSelection({ ...selection, invalid, recheckRoster: false })
+        }
+    }, [selection, visibleState, memberId, picking, ownsActionState, activity.ready, secondsLeft])
+
+    // A refusal can arrive while offline. Wait for a current board before admitting changes to the retry.
+    const recheck = selection?.recheckRoster && !picking && activity.ready && ownsActionState ? selection.requestId : null
+    const seasonId = visibleState?.draft.leagueSeasonId
+    useEffect(() => {
+        if (!recheck || !memberId || !leagueId || !seasonId) return
+        const ticket = selectionScope.latest(activity.canQueue)
+        void getRoster(memberId, leagueId, seasonId).catch(() => null).then(fresh => {
+            ticket.commit(() => setSelection(latest => latest?.requestId === recheck ? {
+                ...latest, roster: fresh, rosterError: fresh ? null : 'Check your roster again.', recheckRoster: false,
+                dropIds: latest.dropIds.filter(id => fresh?.some(row => row.id === id)),
+            } : latest))
         })
-    }, [selection, visibleState?.picks])
+    }, [recheck, memberId, leagueId, seasonId, selectionScope, activity.canQueue])
 
     async function handleCommissionerPick(player: RookieProspect) {
         const targetMemberId = visibleState?.nextPick?.memberId
@@ -838,7 +818,6 @@ export function useRookieDraftRoomController({
         try {
             await commissionerSnakePick(draftId, targetMemberId, player.id, draftToTaxi)
             if (!mutationIsCurrent(generation, identity)) return
-            queryRef.current = ''
             setQuery('')
             await reloadRoom.run()
         } catch (e) {
@@ -876,21 +855,19 @@ export function useRookieDraftRoomController({
     const refresh = useCallback(async () => {
         setCompletionError(null)
         draftEndCheckedRef.current = false
-        await reloadRoom.run(true)
+        await reloadRoom.run()
     }, [reloadRoom])
 
-    const matchedProspects = useMemo(() => {
-        const needle = query.trim().toLowerCase()
-        if (!needle) return prospects
-        return prospects.filter(player => (player.display_name ?? '').toLowerCase().includes(needle)
-            || (player.nba_team ?? '').toLowerCase().includes(needle)
-            || (player.position ?? '').toLowerCase().includes(needle))
-    }, [prospects, query])
-
-    const availableProspects = useMemo(() => {
+    const available = useMemo(() => {
         const picked = new Set(visibleState?.picks.flatMap(pick => pick.player ? [pick.player.id] : []) ?? [])
-        return matchedProspects.filter(player => !picked.has(player.id))
-    }, [matchedProspects, visibleState?.picks])
+        return visibleState?.prospects?.filter(player => !picked.has(player.id)) ?? []
+    }, [visibleState])
+    const accountId = sessionOwner()
+    const draft = visibleState?.draft
+    const shortlist = useRookieShortlist(accountId && memberId && leagueId && draft && draftLeagueMatches && draftSeasonIsCurrent
+        && draft.isMock === false && draft.draftType === 'snake' && ['in_progress', 'paused', 'pending'].includes(draft.status)
+        ? { accountId, memberId, leagueId, seasonId: draft.leagueSeasonId, draftId: draft.id } : null,
+    available, activity.ready && !picking, canAct)
 
     return {
         state: visibleState,
@@ -899,16 +876,16 @@ export function useRookieDraftRoomController({
         isCurrentVisit: activity.isCurrentVisit,
         loading: ownsDraft ? loading : true,
         loadError: loadError?.ownerKey === readOwnerKey ? loadError.message : null,
-        prospectsLoadError: prospectsError?.ownerKey === readOwnerKey && prospectsError.query === query.trim()
-            ? prospectsError.message : null,
+        prospectsLoadError: ownsDraft ? prospectsError : null,
+        shortlist,
         query,
         setQuery,
         draftToTaxi,
         setDraftToTaxi,
-        prospects: ownsDraft ? availableProspects : [],
-        prospectsLoading: ownsDraft ? prospectsLoading : true,
+        prospects: ownsDraft ? filterProspects(available, query) : [],
+        prospectsLoading: !activity.ready,
         picking: ownsDraft && ownsActionState ? picking : false,
-        activeTab,
+        activeTab: !shortlist && activeTab === 'shortlist' ? 'board' : activeTab,
         setActiveTab,
         secondsLeft,
         pickError: ownsDraft && ownsActionState ? pickError : null,

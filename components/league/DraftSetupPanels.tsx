@@ -12,6 +12,7 @@ import { DraftTimerControl, type DraftControlProps } from '@/components/league/D
 import { DraftRuleChips } from '@/components/league/DraftRuleChips'
 import { ActiveDraftEntry, ActiveDraftErrorNotice } from '@/components/league/DraftActiveState'
 import panelStyles from '@/components/league/draftPanel.module.css'
+import { RookiePreparationEntry } from './draft-room/RookiePreparation'
 import { PANEL_SCROLL } from '@/components/league/draftPanelScroll'
 
 export function DraftPanel({
@@ -74,6 +75,7 @@ export function DraftPanel({
                 onJoinDraft={onJoinDraft}
                 onReseedRookiePicks={onReseedRookiePicks}
             />
+            {ready && !activeDraft && currentLeagueStatus === 'offseason' && <RookiePreparationEntry />}
             {canStart ? (
                 <div className={panelStyles.panelCard}>
                     <span className={panelStyles.panelTitle}>{canStartAuction ? 'Auction setup' : 'Rookie draft setup'}</span>
@@ -96,7 +98,7 @@ export function DraftPanel({
                         aria-label={startLabel}
                     />
                 </div>
-            ) : ready && !activeDraft ? <span className={panelStyles.meta}>No live draft.</span> : null}
+            ) : ready && !activeDraft && currentLeagueStatus !== 'offseason' ? <span className={panelStyles.meta}>No live draft.</span> : null}
             {children}
         </ScrollView>
     )

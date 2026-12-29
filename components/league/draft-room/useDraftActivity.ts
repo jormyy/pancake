@@ -76,5 +76,5 @@ export function useDraftActivity(ownerKey: string | null) {
             stop()
         }
     }, [identity, invalidate, environmentAllowsReads])
-    return { identity, capture, epoch: epochRef.current, canRead, isCurrent, isCurrentVisit, canAct, canQueue, markReady, blockActions, ready: canAct() }
+    return { identity, visit, capture, epoch: epochRef.current, canRead, isCurrent, isCurrentVisit, canAct, canQueue, markReady, blockActions, ready: canAct() }
 }
