@@ -218,7 +218,7 @@ export function useAuctionDraftRoomController({
             pendingRefreshRef.current = true
             if (!canRead()) return
             const pending = inFlightRef.current
-            // Join and version catch-ups must wait for the old read, not for the live bid burst timer as well.
+            // Join and gap recovery must wait for the old read, not for the live bid burst timer as well.
             if (pending?.identity === identity && pending.epoch === capture()) {
                 if (immediate || joining) pending.followUp = refresh
                 else pending.followUp ??= trigger
@@ -242,8 +242,13 @@ export function useAuctionDraftRoomController({
             finally { joining = false }
         })
         const stopVersion = viewLeagueId && subscribeLeagueVersion(viewLeagueId, snapshot => {
-            if (!snapshot.changes.some(change => change.topic === 'draft' || change.topic === 'catchup' || Array.isArray(change.scope.topics) && change.scope.topics.includes('draft'))) return
-            trigger(true)
+            const changes = snapshot.changes.filter(({ topic, scope }) => topic === 'draft' || topic === 'catchup' ||
+                (Array.isArray(scope.topics) && scope.topics.includes('draft')))
+            if (!changes.length) return
+            // A nomination update publishes a league version too. Both hints must use the same burst timer.
+            const bidOnly = changes.every(({ topic, scope }) => topic === 'draft' && Array.isArray(scope?.tables) &&
+                scope.tables.length > 0 && scope.tables.every(table => table === 'nominations' || table === 'bids'))
+            trigger(!bidOnly)
         })
         return () => {
             active = false

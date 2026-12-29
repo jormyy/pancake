@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
     closeExpiredNominations: vi.fn(),
     visibility: 'visible',
     change: vi.fn<() => void>(),
-    catchup: vi.fn<() => void>(),
+    catchup: vi.fn<(topic?: 'draft' | 'catchup') => void>(),
     reconnectCallback: null as null | (() => Promise<boolean>),
     statusCallback: null as ((status: 'SUBSCRIBED' | 'TIMED_OUT' | 'CLOSED' | 'CHANNEL_ERROR') => void) | null,
     unsubscribeFromDraft: vi.fn(async () => undefined),
@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: (scope: { params: { draftId: string } }, options?: { force: boolean }) => mocks.getDraftState(scope.params.draftId, options) }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: (_league: string, receive: (change: unknown) => void) => {
-    mocks.catchup.mockImplementation(() => receive({ changes: [{ topic: 'catchup', scope: {} }] }))
+    mocks.catchup.mockImplementation((topic = 'catchup') => receive({ changes: [{ topic, scope: topic === 'draft' ? { topics: ['draft'], tables: ['nominations'] } : {} }] }))
     return () => mocks.catchup.mockReset()
 } }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
@@ -138,6 +138,36 @@ describe('auction draft resource identity', () => {
             await act(async () => { resolve(cached) })
             expect(latest.bidText).toBe('30')
         } finally { await act(async () => renderer?.unmount()) }
+    })
+
+    it('batches both notifications from each auction bid and unlocks only the verified minimum', async () => {
+        vi.useFakeTimers()
+        let amount = 1
+        mocks.getDraftState.mockImplementation(async () => {
+            const state = liveState('draft-a')
+            state.openNomination!.currentBidAmount = amount
+            return state
+        })
+        let room!: ReturnType<typeof useAuctionDraftRoomController>
+        const Probe = () => { room = useAuctionDraftRoomController({ draftId: 'draft-a', memberId: 'member' }); return null }
+        const screen = renderDetached(React.createElement(Probe))
+        try {
+            await act(async () => { mocks.statusCallback?.('SUBSCRIBED'); await mocks.reconnectCallback?.() })
+            expect(room.realtimeConnected).toBe(true)
+            mocks.getDraftState.mockClear()
+            // Intervals from the saved-room browser run: each bid advances both the nomination and its league version.
+            const duringBurst: boolean[] = []
+            for (const delay of [0, 17, 24, 21, 25, 19, 21, 15, 20, 18, 20, 16, 17, 16, 19, 23, 15, 16, 18, 20, 16, 20, 17, 21]) {
+                await act(async () => { await vi.advanceTimersByTimeAsync(delay) })
+                amount++
+                await act(async () => { mocks.change(); mocks.catchup('draft') })
+                duringBurst.push(room.actionsReady)
+            }
+            await act(async () => { await vi.advanceTimersByTimeAsync(250) })
+            expect(mocks.getDraftState).toHaveBeenCalledTimes(2)
+            expect(duringBurst).not.toContain(true)
+            expect(room.realtimeConnected && room.bidText).toBe('26')
+        } finally { await act(async () => screen.unmount()) }
     })
 
     it.each(['before join', 'during catch-up', 'during league catch-up', 'after join', 'after resuming', 'leaving the room'])('handles a missed 25-dollar bid %s', async phase => {
