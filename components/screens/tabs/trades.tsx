@@ -5,7 +5,7 @@ import { ScreenStatusScrollView as ScrollView, ScreenStatusOverlay, ScreenStatus
 import { DeferredContent } from '@/components/ui/DeferredContent'
 import { BeforeTradePlayer, ReturningAcceptance, useTradePlayerReturn } from '@/hooks/use-trade-player-return'
 import { TabEntryContext } from '@/contexts/kept-tab'
-import { VirtualList } from '@/components/ui/VirtualList'
+import { VirtualList, type VirtualListRef } from '@/components/ui/VirtualList'
 import { useLocalSearchParams, useRouter , useIsFocused } from '@/lib/navigation'
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -89,8 +89,11 @@ function TradesScreen() {
     const { visit, filters, change, open, fromList, revalue } = useTradeHistoryVisit(tab === 'history', user?.id, leagueId, myMemberId)
     const openTradeId = Array.isArray(params.tradeId) ? params.tradeId[0] : params.tradeId
     const entry = useContext(TabEntryContext)
-    const { view, remember, track, restore, restoreList } = useTradePlayerReturn(JSON.stringify([user?.id, leagueId, myMemberId, entry, tab, openTradeId]))
+    const { view, remember, track, restore } = useTradePlayerReturn(JSON.stringify([user?.id, leagueId, myMemberId, entry, tab, openTradeId]))
     const offersVisit = useMemo(() => ({ page: view?.page }), [view])
+    const restoreList = useCallback((list: VirtualListRef | null) => {
+        if (list && view?.scrollTop) list.scrollToOffset({ offset: view.scrollTop })
+    }, [view])
     const setOpenTradeId = useCallback((tradeId: string | null) => setParams({ tradeId: tradeId ?? undefined }), [setParams])
     const closeTrade = useCallback(() => fromList ? back() : setOpenTradeId(null), [back, fromList, setOpenTradeId])
     const [analyzerTrade, setAnalyzerTrade] = useState<{

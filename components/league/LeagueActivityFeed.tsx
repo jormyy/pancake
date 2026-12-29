@@ -10,8 +10,8 @@ import { BeforeTradePlayer, useTradePlayerReturn } from '@/hooks/use-trade-playe
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh'
 import { useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
 import { SectionBand } from '@/components/ui/SectionBand'
-import { VirtualList, type ScrollMetrics } from '@/components/ui/VirtualList'
-import { useCallback, useContext, useMemo } from 'react'
+import { VirtualList, type ScrollMetrics, type VirtualListRef } from '@/components/ui/VirtualList'
+import { useCallback, useContext, useMemo, useRef } from 'react'
 import { TransactionRow, TRANSACTION_LABELS, activityEventCategory, organizeActivity } from '@/lib/transactions'
 import { alpha, colors, controlSize, spacing, TX_COLORS } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
@@ -103,8 +103,15 @@ export function ActivityFeed({
 }) {
     const statusScroll = useScreenStatusScroll()
     const entry = useContext(TabEntryContext)
-    const { remember, track, restoreList } = useTradePlayerReturn(JSON.stringify(['league-activity', myMemberId, entry]))
+    const { remember, track, view } = useTradePlayerReturn(JSON.stringify(['league-activity', myMemberId, entry]))
+    const list = useRef<VirtualListRef>(null)
+    // WebKit initially sizes offscreen cards as single rows, clamping a mount-time scroll to zero.
+    const pendingOffset = useRef(view?.scrollTop)
+    const restore = useCallback(() => {
+        if (pendingOffset.current) list.current?.scrollToOffset({ offset: pendingOffset.current })
+    }, [])
     const pullRefresh = usePullToRefresh<ScrollMetrics>(onRefresh, Boolean(refreshing), event => {
+        pendingOffset.current = undefined
         statusScroll.onScroll(event)
         track(event)
     })
@@ -154,7 +161,8 @@ export function ActivityFeed({
                 <SectionBand label="Activity" />
                 <BeforeTradePlayer.Provider value={() => remember({})}>
                     <VirtualList
-                        ref={restoreList}
+                        ref={list}
+                        onContentResize={restore}
                         {...pullRefresh}
                         className={styles.list}
                         contentContainerStyle={statusScroll.contentStyle()}
