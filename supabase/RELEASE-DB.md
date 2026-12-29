@@ -57,14 +57,6 @@ Only run the second command with approval for the migration and every named depl
 Before proceeding to the next worker, it checks the active version and JWT setting, compares downloaded files byte-for-byte with the archive and checks the last 15 minutes of `edge_invocations` for errors.
 Use a new output directory each time. On failure, stop and inspect the ledger and deployed versions before any recovery. Previous Edge sources and metadata are under `backup/<slug>` in that attempt's output. The runner never rolls back, activates features or merges the frontend.
 
-## Offers decisions and waiting trades
-
-`20270115090900_trade_offer_decisions.sql` follows the History filters migration. It is a separate, backward-compatible release, not part of the five-migration group below. It changes only `public.view_context`, `public.view_trades` and the shared reply fields projected by `public.view_league_schedule`. All three keep the `(uuid, uuid, jsonb)` signature and existing grants. There are no trade writes, stored-data changes or Edge deployments.
-
-Get approval for the exact combined revision and its migrations. Merge first: until the migration runs, the new web app can show legacy offer cards and actions but labels decision totals unavailable. When this is the only pending migration, follow [Single migration after merge](#single-migration-after-merge) with the three functions and an empty Edge list. For a combined release, follow its approved ordered plan instead. Check the ledger and grants, the opted-in and legacy response shapes, and reply parity across Offers and the shared context. The release needs no client flag switch. Reopen Offers to refresh.
-
-For rollback, the previous client can still use the legacy read. Restore the three previous definitions in a **forward** migration: `view_context` from `20261231210000_perf_cold_rpc_views.sql`, `view_trades` from `20270115090800_trade_history_filters.sql`, and `view_league_schedule` from `20261214009900_schedule_matchup_links.sql`. Preserve any later independent changes. Check [Offers verification](../docs/verification.md#offers-decisions) before releasing.
-
 ## Release order for this release
 
 The supplied production head is `20261214011300` (`trade_roster_holds`), with 791 migrations.
@@ -188,15 +180,32 @@ The frontend and public live route tolerate earlier checkpoints; saved court ind
 `20270115090800_trade_history_filters.sql` replaces `public.view_trades(uuid, uuid, jsonb)` in place with an unchanged signature and grants. A History request that sends `statuses`, `mine` or `search` is filtered, counted and paged on the server. A member can find completed and accepted trades across the league, and other outcomes only for trades they took part in. A request without those fields keeps its earlier response, so existing clients work unchanged. It changes no stored data and needs no Edge deploy.
 Apply it before the new web version. The earlier function ignores those fields, so the new screen would show the same unfiltered list under every filter or search. Check `tests/db/trade-history-filters.sql` on an isolated stack. To roll back, restore the previous web version, then use a forward migration with the function from `20261231200000_perf_sub10ms_rpc_views.sql`.
 
+For the five migrations ending at `20270115090800` **without** the Offers and rookie preparation changes, use the following sequence. For the combined release, use [the combined sequence](#offers-and-rookie-preparation) instead.
+
 This group needs its database step before the merge, because merging deploys the web version at once and Trades History depends on `20270115090800`. The other migrations are backward-compatible with the current web version and Edge functions, so apply all of them together from the exact reviewed revision. Wait until the review is approved and the checks pass, because a requested change could alter them. Approval to release this group covers the migrations it names; ask again for any other. Use the [database steps](#how-a-database-release-runs), not the single-migration or Edge-first runner. Stop unless the ledger matches the preceding 855 migrations and the dry run lists only `20270115080000`, `20270115090200`, `20270115090300`, `20270115090700` and `20270115090800` in order. Verify the ledger, definitions, grants and data, then merge. After the merge, deploy `live-poll`, `sync-stats`, `sync-scores`, `backfill`, `season-boundary`, `lineup-optimizer`, `matchup-forecast` and `api` from the exact merged revision, verifying each in turn. Include the generated public live route in the web build.
 
 Before applying anything, compare production with `main` at this group's base, using read-only queries. The ledger must hold exactly those 855 migrations. Every function and view this group replaces must match its source there, with the same grants, and `private.forecast_clock_phase(numeric)` must not exist yet. The deployed source of the eight Edge functions above must match too, because the compatibility checks assumed it. If anything differs, stop and apply nothing. Keep the read definitions as the rollback copy.
 
 After deploying `matchup-forecast`, a matchup whose inputs have not changed keeps its earlier odds until its next calculation. The release passes once `public.matchup_forecasts` has a row with `calculated_at` after the deploy and `forecast->>'modelVersion' = 'season-variance-v2'`. Only a matchup with a game still to start, projected from a season average with scoring history, can report that version. Wait for a natural calculation and report the check as open until then. Do not force one or edit rows.
 
-### Rookie draft preparation
+### Offers and rookie preparation
 
-`20270115091000_rookie_draft_preparation.sql` is a separate, backward-compatible database-only release. It replaces `public.view_draft_room(uuid, uuid, jsonb)` in place, with `EXECUTE` still limited to `authenticated` among the client and service roles. It changes no stored data. After separate merge approval and merge, follow [Single migration after merge](#single-migration-after-merge) with this migration alone, the merged commit and no Edge functions. Do not include it in the earlier five-migration rollout.
+Apply the database changes **before merging the web app**. The previous app can keep reading both views. On an older database the new app cannot give complete decision totals, age out reply badges from expiry lists or show the preparation pool. Switching the database between Offers pages can also invalidate a cursor. Refresh Offers from page one after the switch; equal totals alone do not prove that page membership stayed the same.
+
+1. Get approval for the exact reviewed revision and every migration in order. Wait for review and checks. Rehearse from the expected prefix on a private stack and compare with a fresh install. Use the [database steps](#how-a-database-release-runs) with exclusive migration access, not the single-migration or Edge-first runner.
+2. Verify the entire ledger, definitions, owners and grants read-only against the deployed base. Save the previous definitions. If the earlier group has shipped, require exactly 860 migrations through `20270115090800`. The dry run must list only `20270115090900_trade_offer_decisions.sql` and then `20270115091000_rookie_draft_preparation.sql`. These two need no Edge deployment.
+3. If the earlier five have **not** shipped, stop unless the approval explicitly covers all seven. Require the preceding 855 migrations and the earlier group's preflight above. The dry run must list `20270115080000`, `20270115090200`, `20270115090300`, `20270115090700`, `20270115090800`, `20270115090900` and `20270115091000` in order. Do not merge between groups.
+4. Repeat preflight immediately before applying the approved sequence with `--skip-vault`. Require 862 migrations, an empty dry run, and the reviewed definitions, owners and effective grants. Check the reads below and any earlier group checks. Stop on drift or partial application; recover forward. Only then merge the web app. For the seven-migration release, keep the eight post-merge Edge deployments and verification above in order.
+
+#### Offers decisions and waiting trades
+
+`20270115090900_trade_offer_decisions.sql` changes only `public.view_context`, `public.view_trades` and the shared reply fields projected by `public.view_league_schedule`. All three keep the `(uuid, uuid, jsonb)` signature and existing grants. No stored data changes. Check the opted-in and legacy response shapes and reply parity across Offers and the shared context.
+
+For rollback, the previous client can still use the legacy read. Restore the three previous definitions in a **forward** migration: `view_context` from `20261231210000_perf_cold_rpc_views.sql`, `view_trades` from `20270115090800_trade_history_filters.sql`, and `view_league_schedule` from `20261214009900_schedule_matchup_links.sql`. Preserve any later independent changes. Check [Offers verification](../docs/verification.md#offers-decisions) before releasing.
+
+#### Rookie draft preparation
+
+`20270115091000_rookie_draft_preparation.sql` replaces `public.view_draft_room(uuid, uuid, jsonb)` in place, with `EXECUTE` still limited to `authenticated` among the client and service roles. It changes no stored data.
 
 Send `{"mode":"rookiePreparation"}` without a draft ID. An optional `seasonId` must match the current season. During the offseason `preparation` contains the league, member and season IDs, season year, unfiltered `prospects` and `classStatus` with the draft year, state and counts. Once a real rookie room exists, `preparation` is null and `draft` identifies the room to read by ID. A response without `preparation` does not establish availability. Calls without this mode keep their existing behavior.
 
