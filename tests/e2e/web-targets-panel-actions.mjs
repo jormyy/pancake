@@ -273,13 +273,18 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
   })
   await check('trade-history-next-page', async () => {
     const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })
+    // A closed offer without a saved quote cannot be revalued. Keep the last page's trade accepted and unsettled.
+    const now = Date.now()
     const trades = await db(fixture.admin.from('trades').insert(Array.from({ length: 41 }, (_, index) => ({
       league_id: fixture.league.id, league_season_id: fixture.currentSeason.id, proposer_member_id: fixture.proposer.id,
-      recipient_member_id: fixture.recipient.id, status: 'rejected', notes: `History entry ${index + 1} ${fixture.runId}`,
-      proposed_at: new Date(Date.now() - index * 1000).toISOString(),
-    }))).select('id,proposed_at'))
+      recipient_member_id: fixture.recipient.id, status: index === 40 ? 'accepted' : 'rejected', notes: `History entry ${index + 1} ${fixture.runId}`,
+      proposed_at: new Date(now - index * 1000).toISOString(),
+      accepted_at: index === 40 ? new Date(now).toISOString() : null,
+      veto_window_expires_at: index === 40 ? new Date(now + 86400000).toISOString() : null,
+    }))).select('id,proposed_at,accepted_at'))
     await db(fixture.admin.from('trade_participants').insert(trades.flatMap((trade) => [fixture.proposer, fixture.recipient].map((member, index) => ({
       trade_id: trade.id, member_id: member.id, league_id: fixture.league.id, proposed_at: trade.proposed_at, is_initiator: index === 0, sort_order: index,
+      accepted_at: index === 0 ? trade.proposed_at : trade.accepted_at,
     })))))
     await db(fixture.admin.from('trade_items').insert(trades.flatMap((trade) => [
       { trade_id: trade.id, league_id: fixture.league.id, side: 'proposer', player_id: fixture.proposerPlayer.id, from_member_id: fixture.proposer.id, to_member_id: fixture.recipient.id },
@@ -300,18 +305,20 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
       await signIn(fixture)
       await open('/trades')
       await press(page.getByRole('tab', { name: 'History', exact: true }))
-      await page.getByText('No matching trades', { exact: true }).waitFor()
+      const cards = page.locator('[data-testid^="trade-details-"]')
+      const last = ordered.at(-1).id
+      await cards.first().waitFor()
+      assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(node => node.id)), [`trade-details-${last}`])
+      assert.deepEqual(pages.map(page => page.ids), [[last]])
       await press(button('Completed + Accepted'))
       await press(button('Rejected'))
       await press(button('Done'))
-      const cards = page.locator('[data-testid^="trade-details-"]')
       for (let index = 9; index < ordered.length; index += 10) {
         await page.getByTestId(`trade-details-${ordered[index].id}`).scrollIntoViewIfNeeded()
       }
-      const last = ordered.at(-1).id
       await page.getByTestId(`trade-analyze-${last}`).waitFor()
       assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(node => node.id)), ordered.map(row => `trade-details-${row.id}`))
-      assert.deepEqual(pages.filter(page => page.ids.length).map(page => [Boolean(page.cursor), page.ids.length]),
+      assert.deepEqual(pages.slice(1).map(page => [Boolean(page.cursor), page.ids.length]),
         [[false, 10], [true, 10], [true, 10], [true, 10], [true, 1]])
       await press(page.getByTestId(`trade-details-${last}`))
       await press(button('Revalue this trade with current inputs'))
