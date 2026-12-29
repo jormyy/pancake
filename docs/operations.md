@@ -144,7 +144,7 @@ Run `supabase/sql/player-data-audit.sql` to see missing source fields and pendin
 ## Live scores
 
 `GET /api/live/YYYY-MM-DD` in `api/live/[date].js` serves compact NBA game lines for today and yesterday, Eastern time.
-NBA box scores come first. ESPN backs off for two minutes after a 403; the worker logs the denial, not each skipped request.
+NBA box scores come first. After an ESPN 403, the worker backs off for two minutes. It suppresses repeated scoreboard warnings, but per-game source logs can still show summary backoff.
 Run `npm run generate:live-route` after changing the shared live sources to keep the web handler in sync.
 Visible live screens poll every 20 seconds and add live deltas to the saved score.
 Late schedule rows use the current clock to decide whether polling must start.

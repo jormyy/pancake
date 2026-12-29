@@ -207,6 +207,39 @@ function viewUrl(name, target, options, environment, base) {
   if (name === 'push-config') return `${base}/profile/web-push/config`
   return `${base}/${name === 'health' ? 'health' : 'games/today'}`
 }
+const text = value => typeof value === 'string' && value.trim().length > 0
+const score = value => Number.isSafeInteger(value) && value >= 0
+function validSide(side) {
+  return text(side?.team) && score(side.score) && Array.isArray(side.players) && side.players.every(row =>
+    Array.isArray(row) && row.length === 15 && text(row[0]) && /^\d+$/.test(row[0]) &&
+    row.every((value, i) => !i || (Number.isFinite(value) && value >= 0)) && [0, 1].includes(row[14]))
+}
+function validView(name, body, url) {
+  if (name === 'health') return body?.ok === true && body.service === 'pancake-supabase-api' &&
+    body.runtime === 'supabase-edge' && text(body.commitSha) && text(body.edgeArtifactDigest)
+  if (!Array.isArray(body?.games)) return false
+  if (name === 'live') return body.version === 1 && body.date === url.split('/').at(-1) &&
+    ['public', 'database'].includes(body.mode) && Number.isFinite(body.capturedAt) && body.games.every(game =>
+      text(game?.id) && ['Scheduled', 'InProgress', 'Final'].includes(game.status) && Number.isFinite(game.updatedAt) &&
+      validSide(game.home) && validSide(game.away) && game.home.team !== game.away.team)
+  return body.games.every(game => text(game?.id) && text(game.nba_game_id) && calendarDate(game.game_date) &&
+    text(game.status) && (game.game_status_text === null || typeof game.game_status_text === 'string') &&
+    text(game.home_team) && text(game.away_team) && game.home_team !== game.away_team && score(game.home_score) && score(game.away_score))
+}
+function completePng(data) {
+  // Walk chunk boundaries without inflating an untrusted image or mistaking compressed bytes for the end marker.
+  if (data.length < 33 || data.toString('hex', 0, 16) !== '89504e470d0a1a0a0000000d49484452' ||
+    !data.readUInt32BE(16) || !data.readUInt32BE(20)) return false
+  let pixels = false
+  for (let offset = 33; offset + 12 <= data.length;) {
+    const length = data.readUInt32BE(offset)
+    const type = data.toString('latin1', offset + 4, offset + 8)
+    if (type === 'IDAT' && length) pixels = true
+    if (type === 'IEND') return pixels && length === 0 && offset + 12 === data.length
+    offset += length + 12
+  }
+  return false
+}
 async function remoteRead(name, options, url, fetcher) {
   const schema = contract.resources[name]
   const cache = schema && !options['no-cache']
@@ -267,7 +300,7 @@ async function remoteRead(name, options, url, fetcher) {
   } finally { try { await reader.cancel() } catch { } }
   const data = Buffer.concat(chunks, bytes)
   if (name === 'headshot') {
-    if (!data.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) throw new CliError('Expected a PNG headshot', 7)
+    if (!completePng(data)) throw new CliError('Expected a PNG headshot', 7)
     return data
   }
   if (name === 'web') {
@@ -283,8 +316,7 @@ async function remoteRead(name, options, url, fetcher) {
   else if (name === 'push-config') {
     if (body?.ok !== true || !(body.publicKey === null || typeof body.publicKey === 'string')) throw new CliError('Invalid public push configuration', 7)
     return { ok: true, publicKey: body.publicKey }
-  } else if (name === 'health' ? body?.ok !== true : !Array.isArray(body?.games) ||
-    (name === 'live' && (body.version !== 1 || body.date !== url.split('/').at(-1) || !['public', 'database'].includes(body.mode)))) {
+  } else if (!validView(name, body, url)) {
     throw new CliError('Response schema does not match', 7)
   }
   if (cache && response.headers.has('etag')) {
