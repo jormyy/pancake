@@ -1,0 +1,15 @@
+.tabs { composes: view from '../ui/base.module.css'; flex: 1; }
+
+.tab {
+    composes: view from '../ui/base.module.css';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+}
+
+/* Moving a tab aside keeps its layout, so returning costs no style or layout work for its content. */
+.aside { composes: tab; left: -200vw; }
+
+.page { composes: view from '../ui/base.module.css'; flex: 1; }

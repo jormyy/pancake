@@ -5,6 +5,7 @@ import { confirmAction, showAlert } from '@/lib/alert'
 import type { TradeVetoMode } from '@/types/app'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { useScope } from '@/hooks/use-scope'
+import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 
 export function useTradeActions({
     memberId,
@@ -32,6 +33,7 @@ export function useTradeActions({
     const scope = useScope(leagueId, memberId)
     const mutationInFlight = useRef(false)
     const [busyTradeId, setBusyTradeId] = useState<string | null>(null)
+    useStartsOverOnReturn(busyTradeId !== null)
 
     useEffect(() => {
         mutationInFlight.current = false

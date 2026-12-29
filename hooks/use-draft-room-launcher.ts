@@ -3,6 +3,7 @@ import { useRouter } from '@/lib/navigation'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
 import { acquireJoinableDraft, type Draft } from '@/lib/draft'
 import { useLeagueContext } from '@/contexts/league-context'
+import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { showAlert } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { onSessionCachesCleared, sessionOwner } from '@/lib/session-cache-registry'
@@ -41,6 +42,8 @@ export function useDraftRoomLauncher(
         const cached = draftLaunchCache.get(resourceKey) ?? (cacheKey ? readPersistentCache<{ draft: Draft | null }>(cacheKey) : null)
         return cached ? { key: resourceKey, ...cached, checked: true, loading: false, error: null } : null
     })
+
+    useStartsOverOnReturn(Boolean(request?.loading))
 
     useEffect(() => () => { generationRef.current += 1 }, [])
     useEffect(() => () => {

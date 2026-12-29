@@ -17,6 +17,7 @@ import { formatDraftDuration, normalizeDraftTimerSeconds, type DraftTimerOption,
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
+import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 
 const OPEN_DRAFT_STATUSES = new Set(['pending', 'in_progress', 'paused'])
 const FINISHED_DRAFT_STATUSES = new Set(['completed', 'cancelled'])
@@ -58,6 +59,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         mutationGenerationRef.current += 1
     }
     const [draftLoadingOwner, setDraftLoadingOwner] = useState<string | null>(null)
+    useStartsOverOnReturn(draftLoadingOwner !== null)
     const [nominationMode, setNominationMode] = useState<NominationOrderMode>('user_nominated')
     const [draftTimerSeconds, setDraftTimerSecondsState] = useState<DraftTimerOption>(60)
     const [rookieRounds, setRookieRounds] = useState<RookieRoundOption>(3)

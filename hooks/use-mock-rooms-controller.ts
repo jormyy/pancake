@@ -1,6 +1,7 @@
 import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { leagueDateTimeInput, parseLeagueDateTime } from '@/lib/timezone'
 import { useEffect, useRef, useState } from 'react'
+import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import {
     createMockDraftRoom,
     deleteMockDraftRoom,
@@ -41,6 +42,7 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
     type Action = { ownerKey: string; generation: number; token: symbol; kind: 'create' | 'room' }
     const activeActionRef = useRef<Action | null>(null)
     const [busy, setBusy] = useState<Action | null>(null)
+    useStartsOverOnReturn(busy !== null)
     const [stateOwnerKey, setStateOwnerKey] = useState(ownerKey)
     const [roomName, setRoomName] = useState('')
     const [roomDraftType, setRoomDraftType] = useState<MockDraftRoomKind>('auction')

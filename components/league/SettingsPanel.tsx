@@ -1,5 +1,6 @@
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
 import { useEffect, useRef, useState } from 'react'
+import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import type { WaiverPriorityRow } from '@/lib/waivers'
 import { cx } from '@/lib/cx'
 import { countLabel } from '@/lib/format'
@@ -67,6 +68,7 @@ export function SettingsPanel({
     const { padX } = usePageMetrics()
     const shareInviteAccessibilityLabel = inviteCode ? `Share invite code ${inviteCode}` : 'Share invite code'
     const [copied, setCopied] = useState(false)
+    useStartsOverOnReturn(copied)
     const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
     const canCopy = typeof navigator !== 'undefined'
         && !!navigator.clipboard

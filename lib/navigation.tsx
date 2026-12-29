@@ -130,7 +130,7 @@ export function useGlobalSearchParams<T extends SearchParams = SearchParams>(): 
     return useMergedParams<T>()
 }
 
-/** Only the active route is mounted, so a mounted screen is always focused. */
+/** A background tab runs no effects and nothing else stays mounted, so a screen whose code runs is always focused. */
 export function useIsFocused() {
     return true
 }

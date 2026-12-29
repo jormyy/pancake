@@ -263,6 +263,8 @@ export default function RosterScreen() {
     const refreshRosterView = rosterView.refresh
     const data = useMemo(() => rosterView.data ? rosterViewData(rosterView.data) : null, [rosterView.data])
     const lineupPrefetched = useRef(false)
+    // Each visit to a kept Roster prefetches again, as a new page would.
+    useEffect(() => () => { lineupPrefetched.current = false }, [])
     useEffect(() => {
         if (!data || lineupPrefetched.current || typeof window === 'undefined' || !user?.id || !current?.id || !leagueId) return
         lineupPrefetched.current = true

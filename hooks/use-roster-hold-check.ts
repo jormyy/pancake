@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useScope } from '@/hooks/use-scope'
+import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { checkRosterHold, rosterHoldPartnerLabel, type RosterHoldConflict } from '@/lib/waivers'
 import { confirmAction, showAlert } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
@@ -23,6 +24,7 @@ export function useRosterHoldCheck({
     const [checking, setChecking] = useState(false)
     const [undoingTradeId, setUndoingTradeId] = useState<string | null>(null)
     const [undoNotice, setUndoNotice] = useState<string | null>(null)
+    useStartsOverOnReturn(undoingTradeId !== null)
     const scope = useScope(memberId)
     const dropKey = (dropPlayerIds ?? []).join(',')
 

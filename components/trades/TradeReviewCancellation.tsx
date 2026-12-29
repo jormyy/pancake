@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
+import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { confirmAction } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { withdrawTrade, type Trade } from '@/lib/trades'
@@ -12,6 +13,7 @@ export function TradeReviewCancellation({ trade, memberId }: { trade: Trade; mem
     const [saving, setSaving] = useState(false)
     const [cancelled, setCancelled] = useState(false)
     const [error, setError] = useState<string | null>(null)
+    useStartsOverOnReturn(saving)
     useEffect(() => {
         active.current = true
         return () => { active.current = false }

@@ -5,7 +5,7 @@ import { openingHistory, type HistoryFilters } from '@/lib/trade-history'
 import type { TradePage } from '@/hooks/use-trade-view-page'
 
 type Visit = { key: string; filters: HistoryFilters; offset: number; page?: TradePage }
-// A player route unmounts Trades. Keep only the last visit in memory, never the query in a link.
+// A player page unmounts Trades. Keep only the last visit in memory, never the query in a link.
 let saved: Visit | undefined
 onSessionCachesCleared(() => { saved = undefined })
 

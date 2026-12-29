@@ -1,9 +1,9 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import { Outlet } from 'react-router'
 import { ComponentProps, type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { createPortal } from 'react-dom'
 import { Link, useGlobalSearchParams, usePathname, useRouter } from '@/lib/navigation'
+import { prepareTab } from '@/contexts/kept-tab'
 import { useLeagueContext } from '@/contexts/league-context'
 import { usePendingTradeCount } from '@/hooks/use-pending-trade-count'
 import { brand, breakpoints, colors, controlSize, spacing, themeVariablesCss, webBackgrounds, webOverlays } from '@/constants/tokens'
@@ -287,12 +287,13 @@ function SidebarNavButton({
     label: string
     icon: IconName
     active?: boolean
-    href: ComponentProps<typeof Link>['href']
+    href: RouteHref
     badge?: number
     'aria-label'?: string
 }) {
     return (
         <Link href={href} dismissTo
+            onPointerDown={() => prepareTab(href)}
             className={active ? styles.sideNavItemActive : styles.sideNavItem}
             aria-label={ariaLabel ?? label}
             aria-selected={active}
@@ -335,7 +336,7 @@ function WebSidebar() {
                                 label={item.href === '/' ? 'Home' : item.label}
                                 icon={item.icon}
                                 active={isRouteActive(pathname, item.href)}
-                                href={item.href as ComponentProps<typeof Link>['href']}
+                                href={item.href}
                                 badge={isTrades ? pendingTradeCount : undefined}
                                 aria-label={isTrades ? tradesNavLabel(item.label, pendingTradeCount) : item.label}
                             />
@@ -409,6 +410,7 @@ function MobileBottomNav() {
                     <button
                         key={item.href}
                         type="button"
+                        onPointerDown={() => prepareTab(item.href)}
                         onClick={() => { if (!atDestination) router.dismissTo(item.href) }}
                         className={styles.bottomNavItem}
                         role="link"
@@ -487,8 +489,4 @@ export function WebAppShell({ children, chrome = true }: PropsWithChildren<{ chr
             ) : null}
         </div>
     )
-}
-
-export default function WebTabsLayout() {
-    return <Outlet />
 }

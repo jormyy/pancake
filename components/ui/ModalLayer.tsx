@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { cx } from '@/lib/cx'
 import styles from './ModalLayer.module.css'
 
@@ -64,6 +65,7 @@ function ActiveLayer({ onRequestClose, label, motion, children }: { onRequestClo
     const [opener] = useState(() => document.activeElement)
     const close = useRef(onRequestClose)
     close.current = onRequestClose
+    useStartsOverOnReturn()
 
     useLayoutEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {

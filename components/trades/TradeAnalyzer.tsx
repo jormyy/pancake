@@ -10,6 +10,7 @@ import { spacing } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import { usePageMetrics } from '@/components/ui/Page'
 import { useLeagueContext } from '@/contexts/league-context'
+import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { useAuth } from '@/hooks/use-auth'
 import { useDynastyTradeAnalysis } from '@/hooks/use-dynasty-trade-analysis'
 import { useMultiTeamTradeComposer } from '@/hooks/use-multi-team-trade-composer'
@@ -40,6 +41,8 @@ type Snapshot = {
 }
 
 export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade }) {
+    // Its effects rebuild the trade from the start, so a kept page would show the old one and then empty.
+    useStartsOverOnReturn()
     const { user } = useAuth()
     const { padX } = usePageMetrics()
     const { current, currentLeague } = useLeagueContext()
