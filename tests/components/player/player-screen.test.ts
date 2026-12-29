@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, isInaccessible, render, type RenderResult } from '@testing-library/react'
 import { elements, findByText, testIdOf, labelOf, hintOf, findAllByTestId, findByTestId, findAllByLabel, findByLabel, textHosts, press, a11yState } from '@/tests/helpers/dom-tree'
 import { findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -187,6 +187,20 @@ it('pins the header and its action above the scroll and shows the last five game
     expect(a11yState(findByLabel(screen!.baseElement, 'Game log'))).toEqual({ expanded: false })
     await act(async () => press(findByLabel(screen!.baseElement, 'Show all games')))
     expect(state.data.toggleSection).toHaveBeenCalledWith('games')
+})
+
+it('exposes each player section button by name and expanded state without repeating the label', async () => {
+    state.data.gameLog = [{ gameId: 'game', gameDate: '2026-10-20', opponent: 'vs BOS' }]
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    for (const [name, section] of [['Game log', 'games'], ['News', 'news'], ['League history', 'history']]) {
+        const toggle = screen!.getByRole('button', { name, expanded: false })
+        expect(isInaccessible(screen!.getByText(name))).toBe(true)
+        await act(async () => press(toggle))
+        expect(state.data.toggleSection).toHaveBeenLastCalledWith(section)
+        state.data.opened = { [section]: true }
+        await act(async () => screen!.rerender(React.createElement(PlayerDetailScreen)))
+        expect(screen!.getByRole('button', { name, expanded: true })).toBe(toggle)
+    }
 })
 
 it("opens a trade for another team's player from the main action", async () => {

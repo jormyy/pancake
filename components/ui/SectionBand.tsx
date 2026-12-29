@@ -18,12 +18,12 @@ type Props = {
 export function SectionBand({ label, detail, tone = 'default', variant = 'standard', labelStyle, decorative = false, style, 'data-testid': testId }: Props) {
     const colors = componentTokens.sectionBand.tones[tone]
     const semantics = decorative
-        ? { role: 'presentation' as const, 'aria-hidden': true }
+        ? { role: 'presentation' as const }
         : { role: 'heading' as const, 'aria-level': 2, 'aria-label': label }
     return <div {...semantics} data-testid={testId}
         className={cx(styles.band, (variant === 'matchup' || variant === 'action') && styles.matchup, variant === 'action' && styles.action, variant === 'plain' && styles.plain)}
         style={{ backgroundColor: variant === 'plain' ? palette.transparent : colors.backgroundColor, ...style }}>
-        <span className={styles.label} style={{ color: colors.color, ...labelStyle }}>{label}</span>
+        <span aria-hidden={decorative || undefined} className={styles.label} style={{ color: colors.color, ...labelStyle }}>{label}</span>
         {detail != null ? <div className={styles.detail}>{detail}</div> : null}
     </div>
 }
