@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { WEB_TARGETS, openWebTarget, pressWebControl, readWebLayout, pinWebTargetLeague, navigateWebTarget, reloadWebTarget, waitForWebAuthForm } from './web-targets-browser.mjs'
+import { WEB_TARGETS, openWebTarget, pressWebControl, readWebLayout, pinWebTargetLeague, navigateWebTarget, reloadWebTarget, waitForWebAuthForm, waitForWebTargetReads } from './web-targets-browser.mjs'
 import { setupTradeGameplayFixture, findAvailablePlayers, createFixtureResourceOwner } from './trade-fixture.mjs'
 import { runWithScenarioResourceOwner } from './scenario-resource-owner.mjs'
 import { auditWebDraftActions } from './web-targets-draft-actions.mjs'
@@ -221,6 +221,9 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
           const claims = () => db(fixture.admin.from('waiver_claims').select('id,player_id,status').eq('league_id', fixture.league.id).eq('member_id', fixture.proposer.id))
           for (const [index, player] of players.entries()) {
             await open(`/claim-player?playerId=${player.id}`)
+            // A second roster read can disable Submit between WebKit's actionability check and pointerdown.
+            await page.getByText(player.display_name, { exact: true }).waitFor()
+            await waitForWebTargetReads(page)
             await press(button('Submit waiver claim'))
             await wait(async () => (await claims()).filter(row => row.status === 'pending').length === index + 1)
           }
