@@ -223,7 +223,8 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
     await wait(async () => (await rows()).find((row) => row.player_id === fixture.proposerPlayer.id)?.note === note)
     await reloadWebTarget(page)
     await press(page.getByRole('tab', { name: 'Block', exact: true }))
-    await button(`Edit trade block note for ${fixture.proposerPlayer.display_name}`).getByText(note, { exact: true }).waitFor()
+    const listing = player => button(`View ${player.display_name} stats`)
+    await listing(fixture.proposerPlayer).getByText(`${fixture.proposer.team_name} · Active · “${note}”`, { exact: true }).waitFor()
     await press(button(`List ${taxiPlayer.display_name} on trade block`))
     await wait(async () => (await rows()).some((row) => row.player_id === taxiPlayer.id))
     const listingId = (await rows()).find((row) => row.player_id === taxiPlayer.id).id
@@ -231,8 +232,7 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
     const verifyLocation = async (location) => {
       await open('/trades')
       await press(page.getByRole('tab', { name: 'Block', exact: true }))
-      const listing = button(`Remove ${taxiPlayer.display_name} from trade block`).locator('..')
-      await listing.getByText(`${fixture.proposer.team_name} · ${location}`, { exact: true }).waitFor()
+      await listing(taxiPlayer).getByText(`${fixture.proposer.team_name} · ${location}`, { exact: true }).waitFor()
       assert.equal((await rows()).find((row) => row.player_id === taxiPlayer.id)?.id, listingId)
     }
     await verifyLocation('TAXI')
@@ -269,9 +269,8 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
     await page.waitForURL((url) => url.pathname === '/propose-trade')
     assert.equal(new URL(page.url()).searchParams.get('recipientMemberId'), fixture.proposer.id)
     assert.equal(new URL(page.url()).searchParams.get('requestPlayerId'), fixture.proposerPlayer.id)
-    const sender = page.getByTestId(`trade-sender-${fixture.proposer.id}`)
-    if (target.mobile) await press(sender)
-    await page.getByRole('button', { name: `Remove ${fixture.proposerPlayer.display_name} from trade`, exact: true }).waitFor()
+    await listing(fixture.proposerPlayer).getByText(`From ${fixture.proposer.team_name}`, { exact: true }).waitFor()
+    await button(`Remove ${fixture.proposerPlayer.display_name} from trade`).waitFor()
     await signIn(fixture)
     await open('/trades')
     await press(page.getByRole('tab', { name: 'Block', exact: true }))
@@ -368,20 +367,28 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
     const destination = async () => (await db(fixture.admin.from('trade_items').select('to_taxi').eq('trade_id', trade.id)
       .eq('player_id', fixture.proposerPlayer.id).single())).to_taxi
     assert.equal(await destination(), false, 'The unconfirmed roster plan must remain a draft')
-    assert.equal((await db(fixture.admin.from('trades').select('status').eq('id', trade.id).single())).status, 'pending')
-    const before = await db(fixture.admin.from('roster_players').select('member_id,is_on_taxi').eq('league_id', fixture.league.id).eq('player_id', fixture.proposerPlayer.id).single())
+    const status = async () => (await db(fixture.admin.from('trades').select('status').eq('id', trade.id).single())).status
+    const incoming = () => db(fixture.admin.from('roster_players').select('member_id,is_on_taxi').eq('league_id', fixture.league.id)
+      .eq('player_id', fixture.proposerPlayer.id).single())
+    assert.equal(await status(), 'pending')
+    const before = await incoming()
     assert.equal(before.member_id, fixture.proposer.id)
     assert.equal(before.is_on_taxi, false)
     await confirmTradeAcceptance({ page, press })
-    await wait(async () => (await db(fixture.admin.from('trades').select('status').eq('id', trade.id).single())).status === 'completed')
+    await wait(async () => await status() === 'accepted')
     assert.equal(await destination(), true, 'Acceptance must persist the selected taxi destination')
-    const after = await db(fixture.admin.from('roster_players').select('member_id,is_on_taxi').eq('league_id', fixture.league.id).eq('player_id', fixture.proposerPlayer.id).single())
+    assert.deepEqual(await incoming(), before, 'Only settlement transfers ownership')
+    // Acceptance queues settlement. Run the worker's operation for just this trade, with no clock change.
+    await db(fixture.admin.rpc('complete_accepted_trade_atomic', { p_trade_id: trade.id }))
+    assert.equal(await status(), 'completed')
+    const after = await incoming()
     assert.equal(after.member_id, fixture.recipient.id)
     assert.equal(after.is_on_taxi, true)
     const sent = await db(fixture.admin.from('roster_players').select('member_id,is_on_taxi').eq('league_id', fixture.league.id).eq('player_id', fixture.recipientPlayer.id).single())
     assert.equal(sent.member_id, fixture.proposer.id)
     assert.equal(sent.is_on_taxi, false)
-    return { leagueId: fixture.league.id, destinationSavedOnAcceptance: true, noEarlyOwnershipMove: true, receivedIntoTaxi: true, outgoingSettled: true }
+    return { leagueId: fixture.league.id, destinationSavedOnAcceptance: true, noEarlyOwnershipMove: true,
+      settlement: 'complete_accepted_trade_atomic for the accepted offer only', receivedIntoTaxi: true, outgoingSettled: true }
   })
   await check('home-breakdown-and-auto-set-controls', async () => {
     const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })

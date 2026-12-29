@@ -14,7 +14,7 @@ export async function auditWebNotificationActions({ check, env, season, target, 
       denied: /Notifications are blocked/, unconfigured: 'Push notifications are not available yet.' }
     await page.getByText(copy[expected], { exact: typeof copy[expected] === 'string' }).waitFor()
     assert.equal(await button('Test').count(), 0)
-    return { target: target.id, capability: expected, actualDelivery: 'Not exercised. The local server has no VAPID keys.' }
+    return { target: target.id, capability: expected, actualDelivery: 'Not exercised. This checks browser capability and permission only.' }
   })
   await check('notification-simulated-permission-and-preferences', async () => {
     const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })
