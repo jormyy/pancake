@@ -1,5 +1,17 @@
 import { browser } from './trade-browser-harness.mjs'
 
+export async function readTradeAcceptanceState(session, browserCall = browser) {
+  const output = await browserCall(session, ['eval', `(() => {
+    const dialog = [...document.querySelectorAll('[role="dialog"]')].find((node) =>
+      document.getElementById(node.getAttribute('aria-labelledby'))?.textContent === 'Accept trade?');
+    if (dialog && dialog.getBoundingClientRect().width > 0) return true;
+    const review = document.querySelector('[data-testid="trade-confirm-accept"]');
+    if (!review || !review.getBoundingClientRect().width) return false;
+    return review.disabled || review.getAttribute('aria-disabled') === 'true' ? 'disabled' : 'review';
+  })()`])
+  return output.trim().replace(/^"|"$/g, '')
+}
+
 export async function confirmTradeAcceptance(options) {
   const { session, page, press = (button) => button.click(), browserCall = browser, timeoutMs = 10000 } = options
   const deadline = Date.now() + timeoutMs
@@ -16,14 +28,7 @@ export async function confirmTradeAcceptance(options) {
         return true
       }
     } else {
-      const output = await browserCall(session, ['eval', `(() => {
-        const dialog = [...document.querySelectorAll('[role="dialog"]')].find((node) =>
-          document.getElementById(node.getAttribute('aria-labelledby'))?.textContent === 'Accept trade?');
-        if (dialog && dialog.getBoundingClientRect().width > 0) return true;
-        const review = document.querySelector('[data-testid="trade-confirm-accept"]');
-        return review && review.getBoundingClientRect().width > 0 && review.getAttribute('aria-disabled') !== 'true' ? 'review' : false;
-      })()`])
-      const state = output.trim().replace(/^"|"$/g, '')
+      const state = await readTradeAcceptanceState(session, browserCall)
       if (state === 'true') {
         await browserCall(session, ['scrollintoview', '[role="dialog"] [aria-label="Accept"]'])
         await browserCall(session, ['click', '[role="dialog"] [aria-label="Accept"]'])

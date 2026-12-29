@@ -37,7 +37,7 @@ import {
   writeFile,
 } from './browser-trade-support.mjs'
 import { createClient } from '@supabase/supabase-js'
-import { confirmTradeAcceptance } from './confirm-trade-acceptance.mjs'
+import { confirmTradeAcceptance, readTradeAcceptanceState } from './confirm-trade-acceptance.mjs'
 
 const { createMutationFetch } = await import(new URL('../../lib/api-client.ts', import.meta.url).href)
 
@@ -468,8 +468,8 @@ export async function runBrowserTradeOverflowAcceptScenario({
 
     await pressControl(`[data-testid="trade-accept-${fixture.trade.id}"]`)
     await assertPageText(session, ['Invalid roster', fixture.recipientPlayer.display_name], 'incomplete plan rejection')
-    const blockedAccept = (await browser(session, ['eval', `document.querySelector('[data-testid="trade-confirm-accept"]')?.getAttribute('aria-disabled') ?? 'missing'`])).trim().replace(/^"|"$/g, '')
-    if (blockedAccept !== 'true') throw new Error(`Accept was not disabled with an incomplete roster plan: ${blockedAccept}`)
+    const acceptState = await readTradeAcceptanceState(session)
+    if (acceptState !== 'disabled') throw new Error(`Accept was not disabled with an incomplete roster plan: ${acceptState}`)
     const { data: pending, error: pendingError } = await fixture.admin.from('trades').select('status').eq('id', fixture.trade.id).single()
     if (pendingError || pending.status !== 'pending') throw new Error('Incomplete plan changed the trade status')
     await pressControl(`[aria-label=${JSON.stringify(`Drop ${fixture.recipientPlayer.display_name} at completion`)}]`)
