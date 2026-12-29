@@ -5,7 +5,7 @@ import { API_URL } from '@/lib/shared/api-url'
 import { mergePlayerPage, playerPageOffset, type PlayerPages } from '@/lib/cache/player-pages'
 import { leagueVersionsConnected } from '@/lib/league-changes'
 import { observeServerDate } from '@/lib/server-clock'
-import { decodeSavedLiveView, homeVersionAffects, homeForecastOnly, mergeHomeForecast, homeScoresOnly, mergeHomeScores } from '@pancake/core'
+import { prepareHomeRead, homeVersionAffects, homeForecastOnly, mergeHomeForecast, homeScoresOnly, mergeHomeScores } from '@pancake/core'
 
 export type ScreenName = 'home' | 'roster' | 'players' | 'player' | 'trades' | 'trade-block' | 'trade-details' | 'trade-analysis' | 'league' | 'league-schedule' | 'standings' | 'activity' | 'picks' | 'settings' | 'lineup' | 'claim-editor' | 'draft-rooms' | 'draft-room' | 'profile'
 export type ScreenScope = { accountId: string; leagueId?: string | null; memberId?: string | null; seasonId?: string | null; screen: ScreenName; params?: Record<string, unknown> }
@@ -832,18 +832,20 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
             do {
                 const params = partialSection ? { ...scope.params, section: partialSection, matchupId: (partialBase as { matchup?: { id?: string } }).matchup?.id }
                     : offset ? { ...scope.params, offset } : scope.params ?? {}
-                const view = await readView<T>(scope, params, auth.token)
+                const home = scope.screen === 'home' && partialSection !== 'forecast' ? prepareHomeRead(partialBase ?? selected?.value) : undefined
+                const response = await readView<T>(scope, home ? { ...params, homeTags: home.homeTags } : params, auth.token)
                 if (!current()) throw new Error('Your account or league changed. Please retry.')
+                const view = home ? home.decode(response) : response
                 if (!partialSection && scope.screen === 'home' && params.matchupId !== undefined
                     && (view as { matchup?: { id?: string } } | null)?.matchup?.id !== String(params.matchupId).toLowerCase()) {
                     throw new Error('This matchup is not available this week.')
                 }
                 if (partialSection) {
                     const merged = partialSection === 'forecast' ? mergeHomeForecast(partialBase, view, version)
-                        : mergeHomeScores(partialBase, decodeSavedLiveView(view), version)
+                        : mergeHomeScores(partialBase, view, version)
                     if (merged === undefined) { partialSection = undefined; forecastReads.delete(key); scoreReads.delete(key); continue }
                     value = merged as T
-                } else value = scope.screen === 'home' ? decodeSavedLiveView(view) : view
+                } else value = view
                 if (!paginated) break
                 const page = value as PlayerPages
                 combined = combined ? mergePlayerPage(combined, page, offset) : { ...page, nextOffset: page.players.length }

@@ -7,7 +7,7 @@ export { nextLiveRecovery } from './live/recovery'
 export { gameAvailable, gamePhase } from './live/phase'
 export type { GamePhase, PhaseGame } from './live/phase'
 export { homeHintAffects, homeVersionAffects, homeForecastOnly, mergeHomeForecast, homeScoresOnly, mergeHomeScores } from './live/changes'
-export { decodeSavedLiveView } from './live/saved'
+export { decodeSavedLiveView, prepareHomeRead } from './live/saved'
 export type { HomeSelection } from './live/changes'
 export type { LiveSnapshot, LiveLine, PublicLiveGame, SavedLiveMatchup, SavedLivePlayer, PublicLiveStats } from './live/overlay'
 

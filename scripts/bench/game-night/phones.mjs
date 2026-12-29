@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createClient } from '@supabase/supabase-js'
-import { createLivePoller, fetchLiveSnapshot, readLiveSnapshot, overlayLiveScores, nextLiveRecovery, decodeSavedLiveView, mergeHomeForecast, mergeHomeScores } from '@pancake/core'
+import { createLivePoller, fetchLiveSnapshot, readLiveSnapshot, overlayLiveScores, nextLiveRecovery, prepareHomeRead, mergeHomeForecast, mergeHomeScores } from '@pancake/core'
 import { id, loopback } from './common.mjs'
 import { userToken } from './quality.mjs'
 import { scoreMessage } from './quality-grade.mjs'
@@ -92,7 +92,9 @@ export async function startPhones(stack, publicFeed) {
           const at=Date.now()
           const partial=phone.view?.matchup?.id?section:undefined
           section=undefined
+          const home=partial==='forecast'?null:prepareHomeRead(phone.view)
           const params=partial?{date,section:partial,matchupId:phone.view.matchup.id}:{date}
+          if(home)params.homeTags=home.homeTags
           const query=new URLSearchParams({leagueId:id(1),memberId:id(200+index),params:JSON.stringify(params),compact:'1'})
           const response=await readWireResponse(`http://127.0.0.1:${stack.ports.edge}/functions/v1/api/views/home?${query}`,{authorization:`Bearer ${token}`})
           const body=response.body
@@ -101,10 +103,11 @@ export async function startPhones(stack, publicFeed) {
           assert.ok(response.ok,`Phone ${index} cannot read its authorized home (${response.status})`)
           const result=JSON.parse(body)
           assert.ok(result.ok && result.view,`Phone ${index} received an invalid screen response`)
-          const merged=partial==='forecast'?mergeHomeForecast(phone.view,result.view,requestedVersion)
-            :partial==='scores'?mergeHomeScores(phone.view,decodeSavedLiveView(result.view),requestedVersion):undefined
+          const view=home?home.decode(result.view):result.view
+          const merged=partial==='forecast'?mergeHomeForecast(phone.view,view,requestedVersion)
+            :partial==='scores'?mergeHomeScores(phone.view,view,requestedVersion):undefined
           if(partial && merged===undefined){phone.pending=true;continue}
-          phone.view=partial?merged:decodeSavedLiveView(result.view)
+          phone.view=partial?merged:view
           phone.version=advancePhoneVersion(phone.version,phone.view.context?.version)
           phone.ready=true
           render();updatePoll();updateRecovery()

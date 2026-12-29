@@ -609,14 +609,46 @@ describe('direct PostgREST views', () => {
         expect(new Headers((mocks.fetch.mock.calls[0][1] as RequestInit).headers).get('Authorization')).toBe('Bearer local-test')
     })
 
-    it('sends compact Home parameters and rejects a different matchup', async () => {
+    it('reduces repeated game-night Home payloads without reusing changed stats or another day’s data', async () => {
         const matchupId = 'A1B2C3D4-0000-4000-8000-000000000000'
         const selected: ScreenScope = { ...scope, screen: 'home', params: { matchupId } }
-        mocks.fetch.mockResolvedValue(Response.json({ context: { version: '1' }, matchup: { id: matchupId.toLowerCase() } }))
-        expect(await readScreenView(selected, { checkVersion: false })).toEqual({ context: { version: '1' }, matchup: { id: matchupId.toLowerCase() } })
+        const matchup = { id: matchupId.toLowerCase() }
+        const player = '47fe2815-eba0-4643-b703-b910693ad805'
+        const liveStats = { [player]: [12, 3, 4, 1, 0, 2, 2, 4, 10, 2, 2, 1, false, false, 20, false] }
+        const todaysGames = [{ nba_game_id: '0022600001', status: 'InProgress', liveFeed: { players: [player], onCourt: [player] } }]
+        const homeTags = { liveStats: 'first-line', todaysGames: 'first-slate' }
+        const opening = { wireVersion: 1, context: { version: '1' }, matchup, liveStats, todaysGames, homeTags }
+        mocks.fetch.mockResolvedValueOnce(Response.json(opening))
+        const initial = await readScreenView<{ todaysGames: typeof todaysGames }>(selected, { checkVersion: false })
+        expect(initial).toMatchObject({ matchup, liveStats: { [player]: { points: 12 } }, todaysGames })
+        expect(initial).not.toHaveProperty('homeTags')
         const call = viewCall()
         expect(call.url).toBe('http://127.0.0.1:54321/rest/v1/rpc/view_home')
-        expect(call.args.p_params).toEqual({ matchupId, compact: true })
+        expect(call.args.p_params).toEqual({ matchupId, compact: true, homeTags: {} })
+
+        initial.todaysGames[0].liveFeed.onCourt.length = 0
+        const changed = { ...opening, context: { version: '2' }, homeTags: { ...homeTags, liveStats: 'next-line' },
+            liveStats: { [player]: [15, 3, 4, 1, 0, 2, 3, 5, 11, 2, 2, 1, false, false, 21, false] } }
+        mocks.fetch.mockResolvedValueOnce(Response.json({ ...changed, todaysGames: undefined }))
+        const updated = await readScreenView(selected, { force: true })
+        expect(viewCall(mocks.fetch.mock.calls[1]).args.p_params.homeTags).toEqual(homeTags)
+        expect(updated).toMatchObject({ context: { version: '2' }, liveStats: { [player]: { points: 15, minutesPlayed: 21 } }, todaysGames })
+
+        mocks.fetch.mockResolvedValueOnce(Response.json({ ...changed, todaysGames: undefined, liveStats: undefined }))
+        expect(await readScreenView(selected, { force: true })).toEqual(updated)
+        expect(viewCall(mocks.fetch.mock.calls[2]).args.p_params.homeTags).toEqual(changed.homeTags)
+        mocks.fetch.mockResolvedValueOnce(Response.json({ matchup, context: { version: '2' }, todaysGames: [] }))
+        await readScreenView({ ...selected, params: { matchupId, date: '2026-10-28' } }, { force: true })
+        expect(viewCall(mocks.fetch.mock.calls[3]).args.p_params.homeTags).toEqual({})
+
+        const omitted = { ...changed, todaysGames: undefined, liveStats: undefined }
+        mocks.fetch.mockResolvedValueOnce(Response.json({ ...omitted, homeTags }))
+        await expect(readScreenView(selected, { force: true })).rejects.toThrow('Missing Home data')
+        expect(cachedScreenView(selected)?.value).toEqual(updated)
+        saveScreenView(selected, JSON.parse(JSON.stringify(updated)), '2')
+        mocks.fetch.mockResolvedValueOnce(Response.json(changed))
+        expect(await readScreenView(selected, { force: true })).toEqual(updated)
+        expect(viewCall(mocks.fetch.mock.lastCall!).args.p_params.homeTags).toEqual({})
     })
 
     it('rejects a Home response for another matchup this week', async () => {
