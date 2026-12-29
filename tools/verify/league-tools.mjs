@@ -35,7 +35,7 @@ export async function openLeagueTool({ page, touch, width }, name) {
   if (phone) {
     const back = control(page, 'League sections')
     await expect(back).toBeFocused()
-    await expect(back).toHaveAccessibleDescription(`${name} league section`)
+    await expect(back).toHaveAccessibleDescription(`Viewing ${name}.`)
   }
 }
 
