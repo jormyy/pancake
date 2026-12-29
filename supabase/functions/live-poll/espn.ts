@@ -87,7 +87,7 @@ export class EspnLiveSource {
         const sides=event.competitions[0].competitors
         if(sides.length!==2 || sides.some(side=>!side || !['home','away'].includes(side.homeAway) || !/^[A-Z]{2,4}$/.test(side.team?.abbreviation)))return false
         if(new Set(sides.map(side=>side.homeAway)).size!==2)return false
-        try {if(event.status.type.state!=='pre')espnGame(event.id,event.competitions[0]);return true}catch{return false}
+        try {if(event.status.type.state!=='pre')espnGame(event.id,{...event.competitions[0],status:event.status});return true}catch{return false}
       })
       if(!events.length && payload.events.length)throw new Error([...counts.values()].some(count=>count>1)
         ?'ESPN scoreboard has duplicate games':'ESPN scoreboard has invalid events')

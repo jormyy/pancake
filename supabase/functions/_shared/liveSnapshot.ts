@@ -25,7 +25,7 @@ type PublicLiveGame = {
     onCourt?: string[]
 }
 
-export type LiveSnapshot = { version: 1; mode: 'public' | 'database'; date: string; capturedAt: number; games: PublicLiveGame[] }
+export type LiveSnapshot = { version: 1; mode: 'public' | 'database'; date: string; capturedAt: number; games: PublicLiveGame[]; unavailable?: string[] }
 
 type PublicLiveStats = StatLine & {
     minutesPlayed: number
@@ -135,7 +135,8 @@ export function readLiveSnapshot(value: unknown, date: string, now: number): Liv
         if (game.observedAt !== undefined && !Number.isFinite(game.observedAt)) continue
         const src = game.source
         if (src !== undefined && src !== 'nba' && src !== 'espn') continue
-        if (!Number.isFinite(game.updatedAt)) continue
+        if (!Number.isFinite(game.updatedAt) || game.updatedAt > now + 5000) continue
+        if (game.statusText != null && typeof game.statusText !== 'string' || game.clock != null && typeof game.clock !== 'string') continue
         const home = game.home, away = game.away
         if (!home || !away || !isTeamCode(home.team) || !isTeamCode(away.team) || home.team === away.team
             || !Number.isFinite(home.score) || !Number.isFinite(away.score)
@@ -164,7 +165,11 @@ export function readLiveSnapshot(value: unknown, date: string, now: number): Liv
             continue
         }
         ids.add(game.id)
-        games.push(game)
+        if (game.onCourt != null && (!Array.isArray(game.onCourt) || game.onCourt.length > 10 || game.onCourt.some(id => !playerIds.has(id)))) {
+            games.push({ ...game, onCourt: undefined })
+        } else games.push(game)
     }
-    return srcGames.length && !games.length ? null : { version: 1, mode: 'public', date, capturedAt: source.capturedAt, games }
+    const unavailable = Array.isArray(source.unavailable) ? source.unavailable.filter(id => typeof id === 'string').slice(0, 15) : []
+    return srcGames.length && !games.length ? null : { version: 1, mode: 'public', date, capturedAt: source.capturedAt, games,
+        ...(unavailable.length ? { unavailable } : {}) }
 }

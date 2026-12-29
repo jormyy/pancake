@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115080000",
+  "candidateVersion": "20270115090300",
   "common": {
     "functions": [
       {
@@ -3040,6 +3040,10 @@
     {
       "filename": "20270115080000_trade_settlement_ownership.sql",
       "sha256": "06db1ee79f6b1eecded58536c8150fed64f2aa38c6482bd3efaf40c70ca71e7c"
+    },
+    {
+      "filename": "20270115090300_live_player_observations.sql",
+      "sha256": "91154e55b9b179931878053c7292ee7f8134bd3ee5520f98b6ecc0aa4bff314d"
     }
   ],
   "preMigration": {

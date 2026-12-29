@@ -1,3 +1,4 @@
+import { gameAvailable } from '@pancake/core'
 import type { LiveStatLine, NBAGameRow } from '@/lib/games'
 import { onSessionCachesCleared, sessionOwner } from '@/lib/session-cache-registry'
 
@@ -19,13 +20,14 @@ export function resolveHomeSurface(input: {
 }
 
 export function getGameDisplayState(
-    games: readonly { home_team: string; away_team: string; status: string }[],
+    games: readonly { home_team: string; away_team: string; status: string; game_status_text?: string | null; liveVerified?: boolean }[],
     freshness: 'fresh' | 'refreshing' | 'failed' | 'offline',
 ) {
     return {
         ready: freshness !== 'refreshing' || games.length > 0,
-        liveTeams: new Set(freshness === 'failed' || freshness === 'offline' ? [] : games
-            .filter(game => game.status === 'InProgress')
+        liveTeams: new Set(freshness === 'offline' ? [] : games
+            .filter(game => game.status === 'InProgress' && gameAvailable(game)
+                && !/delay|awaiting|pending/i.test(game.game_status_text ?? '') && (game.liveVerified ?? freshness !== 'failed'))
             .flatMap(game => [game.home_team, game.away_team])),
     }
 }

@@ -1,6 +1,6 @@
 import { fetchBoxScore, fetchTodaysGames, parseNBAMinutes } from '../../supabase/functions/_shared/nba.ts'
 import type { NBABoxScore, NBABoxScorePlayer, NBAGame } from '../../supabase/functions/_shared/nba.ts'
-import { gameElapsedSeconds } from '../../supabase/functions/_shared/gameProgress.ts'
+import { gameElapsedSeconds, providerClock, withBoardClock } from '../../supabase/functions/_shared/gameProgress.ts'
 import { runBounded } from '../../supabase/functions/_shared/runBounded.ts'
 import { EspnLiveSource, espnGame, matchEspnGame } from '../../supabase/functions/live-poll/espn.ts'
 import type { EspnEvent } from '../../supabase/functions/live-poll/espn.ts'
@@ -83,15 +83,27 @@ function compactBox(box: NBABoxScore, board: NBAGame | undefined, event: EspnEve
     return { team: side.teamTricode, score: side.score!, players }
   })
   const identities = sides.flatMap(side => side.players.map(player => player[0]))
-  const paused = box.gameStatus === 3 || event?.status.type.state === 'post' || /^PT0+M0+(?:\.0+)?S$/.test(box.gameClock ?? '')
+  const completionPending = box.gameStatus !== 3 && (event?.status.type.state === 'post' || box.gameStatusText === 'Awaiting final stats')
+  // A scoreboard can advance during a scoreless possession before the player box is republished.
+  // Use only the same provider's matching board, keeping the stat revision on the box.
+  const boardGame = ids && event?.status.type.state === 'in'
+    ? espnGame(event.id, { ...event.competitions[0], status: event.status }) : board
+  const ahead = box.gameStatus === 2 && !completionPending && boardGame?.gameStatus === 2 && boardGame.period === box.period
+    && boardGame.homeTeam.score === box.homeTeam.score && boardGame.awayTeam.score === box.awayTeam.score
+    && elapsedSeconds(boardGame, boardGame.gameStatusText) > elapsedSeconds(box, box.gameStatusText)
+  const timing = ahead ? boardGame : box
+  const statusText = ahead ? firstText(boardGame.gameStatusText) : statusTextFor(box, board, event)
+  const clock = providerClock(timing)
+  const paused = box.gameStatus === 3 || completionPending || clockSeconds(clock) === 0
+    || /half|end of|delay|suspend|postpon|cancel/i.test(statusText ?? '')
   const onCourt = paused ? [] : [box.homeTeam,box.awayTeam].flatMap(side => side.players
-    .filter(player => String(player.oncourt) === '1').map(player => ids?.get(player) ?? String(player.personId === 196295686 ? 1641794 : player.personId)))
+    .filter(player => String(player.oncourt) === '1' && String(player.played) !== '0')
+    .map(player => ids?.get(player) ?? String(player.personId === 196295686 ? 1641794 : player.personId)))
   if (new Set(identities).size !== identities.length) throw new Error('Provider player appears on both sides')
   return { id: board?.gameId ?? `espn:${event!.id}`, nbaId: board?.gameId ?? null, espnId: event?.id ?? null,
     source: ids ? 'espn' : 'nba', status: box.gameStatus === 3 ? 'Final' : 'InProgress', updatedAt,
-    ...(box.gameStatus !== 3 && event?.status.type.state === 'post' ? {completionPending:true} : {}),
-    period: box.period, clock: box.gameClock,
-    statusText: statusTextFor(box, board, event) ?? undefined,
+    ...(completionPending ? {completionPending:true} : {}),
+    period: timing.period, clock, statusText: statusText ?? undefined,
     home: sides[0], away: sides[1], ...(onCourt.length ? { onCourt } : {}) }
 }
 
@@ -158,7 +170,10 @@ export function createSnapshotSource(now: () => number = Date.now) {
           || nba.homeTeam.teamTricode !== board?.homeTeam.teamTricode || nba.awayTeam.teamTricode !== board?.awayTeam.teamTricode)) nba = undefined
         let nbaCompact: PublicLiveGame | undefined
         if (nba) {
-          try { nbaCompact = compactBox(nba,board,event,now()) } catch { nba = undefined }
+          try {
+            nba = withBoardClock(nba, board)
+            nbaCompact = compactBox(nba,board,event,now())
+          } catch { nba = undefined }
         }
         if (nba && nbaCompact && nbaIsCurrent(nba,board,event,now())) { remember(nbaCompact); return }
         const other = event && ['in','post'].includes(event.status.type.state) ? await espn.summary(event).catch(() => undefined) : undefined

@@ -146,11 +146,12 @@ Run `supabase/sql/player-data-audit.sql` to see missing source fields and pendin
 `GET /api/live/YYYY-MM-DD` in `api/live/[date].js` serves compact NBA game lines for today and yesterday, Eastern time.
 NBA box scores come first. After an ESPN 403, the worker backs off for two minutes. It suppresses repeated scoreboard warnings, but per-game source logs can still show summary backoff.
 Run `npm run generate:live-route` after changing the shared live sources to keep the web handler in sync.
-Visible live screens poll every 20 seconds and add live deltas to the saved score.
+Visible live screens poll every 20 seconds and add live deltas to the saved score. If a starter cannot be matched to a provider line, the matchup keeps its saved total while individually verified player lines remain visible.
+The score breakdown labels the provider of the player stats. A matching scoreboard can advance the clock within the same period and score without changing the stat timestamp. An ESPN completion is pending until the NBA certifies the final.
 Late schedule rows use the current clock to decide whether polling must start.
 A snapshot over two minutes old shows saved scores in a stale state; stale mode rereads saved views every 20 seconds, and fresh public mode checks every ten minutes.
 
-Postgres receives status changes, finals, corrections, and 30-minute recovery checkpoints.
+Postgres receives status changes, finals, corrections, and 30-minute recovery checkpoints. A versioned checkpoint records which players appeared in that box and which were on court. Home returns only the displayed lineups’ player IDs and expires court indicators after two minutes.
 Start receipts lock lineups when a game starts early, before stat imports run.
 Each game imports on its own, and a failure never advances a successful checkpoint.
 A missing or stale shared snapshot cannot block due direct-provider recovery.

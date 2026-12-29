@@ -100,9 +100,10 @@ export async function ingestTick(holder: string, onRetry?: () => void, gameIds?:
       for (const failure of nbaStarts) console.error('[live-poll] start receipt failed:', failure.gameId, errorMessage(failure.error))
       discovered = await withWorkContext({signal:AbortSignal.timeout(3000)}, () => retry(() => discoverEspnGames(work, events)))
       const starts = discovered.filter(game => game.status === 'Scheduled' && hasEspnLiveGame(game,events)
-        && !nbaScoreboard.some(board => board.gameId === game.nba_game_id && board.gameStatus > 1)).map(game => ({
-        ...espnGame(game.nba_game_id!,matchEspnGame(game,events)!.competitions[0]),gameId:game.nba_game_id!,
-        }))
+        && !nbaScoreboard.some(board => board.gameId === game.nba_game_id && board.gameStatus > 1)).map(game => {
+          const event = matchEspnGame(game, events)!
+          return espnGame(game.nba_game_id!, { ...event.competitions[0], status: event.status })
+        })
       const espnStarts = await saveScoreboardGames(starts,discovered,new Set(),startSignal)
       for (const failure of espnStarts) console.error('[live-poll] start receipt failed:', failure.gameId, errorMessage(failure.error))
     })

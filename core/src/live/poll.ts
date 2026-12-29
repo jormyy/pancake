@@ -47,7 +47,8 @@ export function readLiveSnapshot(value: unknown, date: string, now: number): Liv
         if (game.observedAt !== undefined && !Number.isFinite(game.observedAt)) continue
         const src = game.source
         if (src !== undefined && src !== 'nba' && src !== 'espn') continue
-        if (!Number.isFinite(game.updatedAt)) continue
+        if (!Number.isFinite(game.updatedAt) || game.updatedAt > now + 5000) continue
+        if (game.statusText != null && typeof game.statusText !== 'string' || game.clock != null && typeof game.clock !== 'string') continue
         const home = game.home, away = game.away
         if (!home || !away || !isTeamCode(home.team) || !isTeamCode(away.team) || home.team === away.team
             || !Number.isFinite(home.score) || !Number.isFinite(away.score)
@@ -76,9 +77,32 @@ export function readLiveSnapshot(value: unknown, date: string, now: number): Liv
             continue
         }
         ids.add(game.id)
-        games.push(game)
+        if (game.onCourt != null && (!Array.isArray(game.onCourt) || game.onCourt.length > 10 || game.onCourt.some(id => !playerIds.has(id)))) {
+            games.push({ ...game, onCourt: undefined })
+        } else games.push(game)
     }
-    return srcGames.length && !games.length ? null : { version: 1, mode: 'public', date, capturedAt: source.capturedAt, games }
+    const unavailable = Array.isArray(source.unavailable) ? source.unavailable.filter(id => typeof id === 'string').slice(0, 15) : []
+    return srcGames.length && !games.length ? null : { version: 1, mode: 'public', date, capturedAt: source.capturedAt, games,
+        ...(unavailable.length ? { unavailable } : {}) }
+}
+
+export function keepNewestGames(previous: LiveSnapshot | null | undefined, next: LiveSnapshot | null): LiveSnapshot | null {
+    if (!next) return previous ?? null
+    if (next.mode !== 'public') return next
+    const prior = previous?.mode === 'public' && previous.date === next.date ? previous : null
+    const key = (game: LiveSnapshot['games'][number]) => `${game.away.team}@${game.home.team}`
+    const games = new Map<string, PublicLiveGame>()
+    if (prior) for (const game of prior.games) games.set(key(game), game.observedAt == null ? { ...game, observedAt: prior.capturedAt } : game)
+    for (const game of next.games) {
+        const kept = games.get(key(game))
+        const nextObservedAt = game.observedAt ?? next.capturedAt
+        // A certified final supersedes a live hint even when provider timestamps disagree.
+        const final = game.status === 'Final'
+        const replace = !kept || ((kept.status === 'Final') !== final ? final
+            : game.updatedAt > kept.updatedAt || game.updatedAt === kept.updatedAt && nextObservedAt >= (kept.observedAt ?? 0))
+        if (replace) games.set(key(game), { ...game, observedAt: nextObservedAt })
+    }
+    return { ...next, capturedAt: Math.max(prior?.capturedAt ?? 0, next.capturedAt), games: [...games.values()] }
 }
 
 type PollScope = { date: string; active: boolean; visible: boolean; online: boolean }
@@ -94,8 +118,7 @@ export function createLivePoller(options: {
     let controller: AbortController | undefined
     let generation = 0
     let retriedSnapshot = -1
-    const accepted = new Map<string,PublicLiveGame>()
-    let acceptedDate: string | undefined
+    let accepted: LiveSnapshot | null = null
     const stop = () => {
         generation++
         clearTimeout(timer)
@@ -114,23 +137,8 @@ export function createLivePoller(options: {
             const result = await options.load(date, request.signal)
             if (generation === version && !request.signal.aborted) {
                 const snapshot = readLiveSnapshot(result.body, date, now())
-                if (acceptedDate !== date || snapshot?.mode === 'database') accepted.clear()
-                acceptedDate = date
-                if (snapshot?.mode === 'public') {
-                    for (const game of snapshot.games) {
-                        const key = `${game.home.team}:${game.away.team}`
-                        const previous = accepted.get(key)
-                        const observedAt = game.observedAt ?? snapshot.capturedAt
-                        if (!previous || game.updatedAt >= previous.updatedAt
-                            && (previous.status !== 'Final' || game.status === 'Final')) accepted.set(key, {
-                                ...game,
-                                observedAt: previous && game.updatedAt === previous.updatedAt && previous.observedAt !== undefined
-                                    ? Math.max(previous.observedAt, observedAt) : observedAt,
-                            })
-                    }
-                    snapshot.games = [...accepted.values()]
-                }
-                options.onSnapshot(snapshot)
+                if (snapshot) accepted = keepNewestGames(accepted, snapshot)
+                options.onSnapshot(snapshot ? accepted : null)
                 if (snapshot && result.cache === 'STALE' && retriedSnapshot !== snapshot.capturedAt) {
                     retriedSnapshot = snapshot.capturedAt
                     delay = 1000

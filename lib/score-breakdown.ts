@@ -4,7 +4,7 @@ import type { LiveStatLine } from '@/lib/games'
 type ScoredStat = {
     key: string
     label: string
-    count: (stats: LiveStatLine) => number
+    count: (stats: LiveStatLine) => number | null
 }
 
 const SCORED_STATS: ScoredStat[] = [
@@ -14,7 +14,7 @@ const SCORED_STATS: ScoredStat[] = [
     { key: 'steals', label: 'Steals', count: (s) => s.steals },
     { key: 'blocks', label: 'Blocks', count: (s) => s.blocks },
     { key: 'three_pointers_made', label: '3-pointers', count: (s) => s.threeMade },
-    { key: 'turnovers', label: 'Turnovers', count: (s) => s.turnovers ?? 0 },
+    { key: 'turnovers', label: 'Turnovers', count: (s) => s.turnovers },
     { key: 'field_goals_made', label: 'Field goals made', count: (s) => s.fgMade },
     { key: 'field_goals_attempted', label: 'Field goals tried', count: (s) => s.fgAttempted },
     { key: 'free_throws_made', label: 'Free throws made', count: (s) => s.ftMade },
@@ -62,7 +62,7 @@ const COUNT_COLUMNS: (StatColumn & { settings: string[] })[] = [
     { key: 'stl', label: 'STL', settings: ['steals'], value: (s) => String(s.steals) },
     { key: 'blk', label: 'BLK', settings: ['blocks'], value: (s) => String(s.blocks) },
     { key: '3pm', label: '3PM', settings: ['three_pointers_made'], value: (s) => String(s.threeMade) },
-    { key: 'to', label: 'TO', settings: ['turnovers'], value: (s) => String(s.turnovers ?? 0) },
+    { key: 'to', label: 'TO', settings: ['turnovers'], value: (s) => s.turnovers == null ? '–' : String(s.turnovers) },
     { key: 'fg', label: 'FG', wide: true, settings: ['field_goals_made', 'field_goals_attempted'], value: (s) => `${s.fgMade}/${s.fgAttempted}` },
     { key: 'ft', label: 'FT', wide: true, settings: ['free_throws_made', 'free_throws_attempted'], value: (s) => `${s.ftMade}/${s.ftAttempted}` },
 ]

@@ -24,12 +24,13 @@ BEGIN
   IF v_game.status='Final' OR v_game.live_stats_elapsed_seconds>p_elapsed_seconds THEN RETURN 0; END IF;
   v_changed := public.save_game_stats_atomic(p_game_id,p_provider_game_id,p_stats,false);
   IF current_setting('app.live_feed_game',true) IS DISTINCT FROM p_game_id::text THEN
-    UPDATE private.live_feed_state SET nba_player_ids=ARRAY(
+    -- An unversioned write cannot inherit the previous provider's player attribution.
+    UPDATE private.live_feed_state SET stats_player_ids=NULL, on_court_player_ids=NULL, nba_player_ids=ARRAY(
       SELECT DISTINCT player FROM unnest(nba_player_ids||private.live_nba_witnesses(p_stats)) player ORDER BY player),
       espn_only_player_ids=ARRAY(SELECT player FROM unnest(espn_only_player_ids) player
         WHERE NOT player=ANY(private.live_nba_witnesses(p_stats)))
       WHERE game_id=p_game_id AND players_initialized
-        AND (NOT private.live_nba_witnesses(p_stats)<@nba_player_ids OR private.live_nba_witnesses(p_stats)&&espn_only_player_ids);
+        AND (stats_player_ids IS NOT NULL OR NOT private.live_nba_witnesses(p_stats)<@nba_player_ids OR private.live_nba_witnesses(p_stats)&&espn_only_player_ids);
     IF v_changed>0 THEN
       INSERT INTO private.live_feed_audit(game_id,source,source_updated_at,elapsed_seconds,stat_rows_changed,scoreboard_changed)
         VALUES(p_game_id,'nba',NULL,p_elapsed_seconds,v_changed,false);

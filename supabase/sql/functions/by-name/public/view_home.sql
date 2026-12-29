@@ -204,7 +204,15 @@ BEGIN
       ) t), '[]')) ORDER BY day) FROM dates), '[]'),
     COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'nba_game_id', nba_game_id, 'home_team', home_team,
       'away_team', away_team, 'home_score', home_score, 'away_score', away_score, 'status', status,
-      'game_status_text', game_status_text, 'game_date', game_date, 'game_time', game_time) ORDER BY game_time, id) FROM slate WHERE nba_game_id LIKE '002%'), '[]'),
+      'game_status_text', game_status_text, 'game_date', game_date, 'game_time', game_time)
+      || CASE WHEN status='InProgress' THEN COALESCE((
+        SELECT jsonb_build_object('liveFeed',jsonb_build_object(
+          'clockAt',floor(extract(epoch FROM feed.scoreboard_updated_at)*1000),
+          'statsAt',floor(extract(epoch FROM feed.stats_updated_at)*1000),'source',feed.stats_source,
+          'players',ARRAY(SELECT player FROM unnest(feed.stats_player_ids) player WHERE player=ANY(all_player_ids)),
+          'onCourt',ARRAY(SELECT player FROM unnest(feed.on_court_player_ids) player WHERE player=ANY(all_player_ids))))
+        FROM private.live_feed_state feed WHERE feed.game_id=slate.id
+      ),'{}'::jsonb) ELSE '{}'::jsonb END ORDER BY game_time, id) FROM slate WHERE nba_game_id LIKE '002%'), '[]'),
     COALESCE((SELECT jsonb_agg(DISTINCT team) FILTER (WHERE started AND team IS NOT NULL) FROM teams), '[]'),
     COALESCE((SELECT jsonb_object_agg(team, jsonb_build_object('opponent', opp_team, 'isHome', home) ORDER BY id) FILTER (WHERE team IS NOT NULL AND opp_team IS NOT NULL) FROM teams), '{}')
   INTO week_days, games_data, started_teams, team_matchups;

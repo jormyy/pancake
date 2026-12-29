@@ -1,3 +1,4 @@
+import { gameAvailable } from '@pancake/core'
 import { useMatchupGameTimes } from '@/hooks/use-matchup-game-times'
 import { sameMatchupGame, type MatchupGame } from '@/lib/game-clock'
 import type { LeagueInfo } from '@/types/app'
@@ -23,7 +24,7 @@ function sameLiveStatLine(a: LiveStatLine, b: LiveStatLine): boolean {
         && a.blocks === b.blocks && a.turnovers === b.turnovers && a.threeMade === b.threeMade && a.fgMade === b.fgMade
         && a.fgAttempted === b.fgAttempted && a.ftMade === b.ftMade && a.ftAttempted === b.ftAttempted && a.fouls === b.fouls
         && a.doubleDouble === b.doubleDouble && a.tripleDouble === b.tripleDouble && a.minutesPlayed === b.minutesPlayed
-        && a.didNotPlay === b.didNotPlay
+        && a.didNotPlay === b.didNotPlay && a.source === b.source && a.onCourt === b.onCourt
 }
 
 function reuseValues<T>(previous: Map<string, T>, next: Map<string, T>, same: (a: T, b: T) => boolean): Map<string, T> {
@@ -92,11 +93,9 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
             const gameTime = gameTimes?.values.get(game.id)
             const timezone = gameTimes?.timezone
             const reported = gameClockLabel({ status: game.status, statusText: game.game_status_text })
-            const activeClock = game.status === 'InProgress' && reported !== 'Delayed' && reported !== 'Postponed'
+            const activeClock = game.status === 'InProgress' && gameAvailable(game) && reported !== 'Delayed' && reported !== 'Final pending'
             const clockVerified = !view.offline && (
-                live.active && display?.clockMode === 'public'
-                    ? display.verifiedClocks.has(game.id)
-                    : (!live.active || display?.clockMode === 'database') && data?.context?.stale !== true
+                display?.verifiedClocks.has(game.id) || (!game.liveFeed && (!live.active || display?.clockMode === 'database') && data?.context?.stale !== true)
             )
             if (!activeClock) verifiedPeriods.delete(game.id)
             else if (clockVerified) {
@@ -107,7 +106,9 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
             const liveLabel = clockUnavailable ? null : reported
             const tip = !reported && game.status !== 'InProgress' && gameTime ? formatLeagueClock(gameTime, timezone) : null
             const statusLabel = liveLabel ?? (tip && tip !== 'unknown' ? tip : null)
-            const info = { gameTime, status: game.status, statusText: game.game_status_text, timezone, statusLabel, ...(clockUnavailable ? { clockUnavailable: true, lastKnownPeriod: verifiedPeriods.get(game.id) ?? null } : {}) }
+            const info = { gameTime, status: game.status, statusText: game.game_status_text, timezone, statusLabel,
+                ...(game.liveVerified != null || game.liveFeed?.source ? { hasLiveBox: true } : {}),
+                ...(clockUnavailable ? { clockUnavailable: true, lastKnownPeriod: verifiedPeriods.get(game.id) ?? null } : {}) }
             matchups.set(game.home_team, { opponent: game.away_team, isHome: true, ...info })
             matchups.set(game.away_team, { opponent: game.home_team, isHome: false, ...info })
         }
@@ -117,10 +118,14 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
     }, [data, display, gameTimes, live.active, view.offline, identity, selectedDate, retained])
     const statsRef = useRef<Map<string, LiveStatLine>>(new Map())
     const liveStatsMap = useMemo(() => {
-        const stable = reuseValues(statsRef.current, new Map(Object.entries(display?.liveStats ?? data?.liveStats ?? retained?.liveStats ?? {})), sameLiveStatLine)
+        const next = new Map(Object.entries(display?.liveStats ?? data?.liveStats ?? retained?.liveStats ?? {}))
+        if (view.offline) {
+            for (const [id, line] of next) if (line.onCourt) next.set(id, { ...line, onCourt: false })
+        }
+        const stable = reuseValues(statsRef.current, next, sameLiveStatLine)
         statsRef.current = stable
         return stable
-    }, [data, display, retained])
+    }, [data, display, retained, view.offline])
     const startedTeamsRef = useRef<Set<string>>(new Set())
     const startedTeams = useMemo(() => {
         const stable = reuseSet(startedTeamsRef.current, new Set(data?.startedTeams ?? retained?.startedTeams ?? []))
@@ -129,10 +134,10 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
     }, [data, retained])
     const onCourtRef = useRef<Set<string>>(new Set())
     const onCourt = useMemo(() => {
-        const stable = reuseSet(onCourtRef.current, new Set(display?.onCourt ?? []))
+        const stable = reuseSet(onCourtRef.current, new Set(view.offline ? [] : display?.onCourt ?? []))
         onCourtRef.current = stable
         return stable
-    }, [display])
+    }, [display, view.offline])
     const gameSnapshot = useMemo(() => ({ todaysGames: display?.todaysGames ?? data?.todaysGames ?? retained?.todaysGames ?? [], liveStats: liveStatsMap, startedTeams, onCourt, teamMatchups: displayMatchups, freshness: view.offline ? 'offline' as const : delayed ? 'failed' as const : data ? 'fresh' as const : 'refreshing' as const }), [data, display, displayMatchups, liveStatsMap, startedTeams, onCourt, view.offline, delayed, retained])
     const announcements = useMemo(() => ({ announcements: data?.announcements ?? retained?.announcements ?? [], loaded: view.loaded || Boolean(view.error), refreshing: view.refreshing, refresh }), [data, retained, view.loaded, view.error, view.refreshing, refresh])
     const forecastState = useMemo(() => ({ forecast: data?.forecast ?? retained?.forecast ?? null, pending: view.loading, error: Boolean(view.error), stale: (data ?? retained)?.forecast?.stale === true || view.offline || view.refreshing }), [data, retained, view.loading, view.error, view.offline, view.refreshing])

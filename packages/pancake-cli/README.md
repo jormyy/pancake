@@ -25,6 +25,8 @@ pancake health
 pancake headshot 1641705 > player.png
 ```
 
+`games-today` reports the saved schedule, including `game_time` when the tipoff is known. `live` reports each game's stat provider in `source`. Player IDs in `onCourt` use that provider's IDs. A missing `onCourt` is not a report that everyone is on the bench. `completionPending` is not a certified final.
+
 `--json` gives machine output (including quoted Markdown or a base64 PNG object). League pages use JSON when piped and text on a terminal unless you choose `--json` or `--text`. `--no-cache` and `--cache-dir` control local ETag caching of JSON league pages only. Data goes to stdout and errors to stderr.
 
 The default Edge API is `https://ceeytbfmwsnzalxlkalc.supabase.co/functions/v1/api`. Override with `--api-url` or `PANCAKE_API_URL`. Live scores and guides use the web origin (`--web-url` or `PANCAKE_WEB_URL`); a custom API defaults to its own origin. Use HTTPS or loopback HTTP.

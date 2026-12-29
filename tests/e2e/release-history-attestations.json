@@ -4145,6 +4145,13 @@
       "statementCount": 7,
       "statementsSha256": "36a1cb0f52f10857eb25f20a97a8e1337afef373f4cb25a555a4560cc3202e87",
       "sha256": "06db1ee79f6b1eecded58536c8150fed64f2aa38c6482bd3efaf40c70ca71e7c"
+    },
+    {
+      "name": "live_player_observations",
+      "version": "20270115090300",
+      "statementCount": 6,
+      "statementsSha256": "a7fd14b39990ec79769458796f175c6aba061cc0b9eaf6a0fff634dcabaad131",
+      "sha256": "91154e55b9b179931878053c7292ee7f8134bd3ee5520f98b6ecc0aa4bff314d"
     }
   ]
 }

@@ -4,6 +4,7 @@ exports.liveLineStats = void 0;
 exports.overlayLiveScores = overlayLiveScores;
 const formula_1 = require("../scoring/formula");
 const codec_1 = require("./codec");
+const phase_1 = require("./phase");
 var codec_2 = require("./codec");
 Object.defineProperty(exports, "liveLineStats", { enumerable: true, get: function () { return codec_2.liveLineStats; } });
 function indexPlayers(players) {
@@ -29,6 +30,8 @@ function overlayLiveScores(saved, snapshot, settings, now) {
         && snapshot.capturedAt <= now + 5000 && now - snapshot.capturedAt <= 120000;
     const stats = {};
     const onCourt = new Set();
+    const sources = {};
+    let delayed = false;
     let byNbaId = null;
     let byDateTeam = null;
     let byDateTeamNullNbaId = null;
@@ -75,8 +78,6 @@ function overlayLiveScores(saved, snapshot, settings, now) {
         const matchup = saved[m];
         let homePoints = matchup.homePoints, awayPoints = matchup.awayPoints;
         let stale = !matchup.finalized && mode === 'public' && (!usable || matchup.ready === false);
-        const pendingKeys = [];
-        const pendingVals = [];
         if (usable && mode === 'public' && !matchup.finalized && snapshot && byNbaId) {
             const rawPlayers = matchup.players;
             let needPartition = false;
@@ -154,24 +155,26 @@ function overlayLiveScores(saved, snapshot, settings, now) {
                     continue;
                 }
                 const game = matched.game;
+                if (player.gameDate && player.gameDate !== matched.gameDate) {
+                    stale = true;
+                    continue;
+                }
                 const resolvedKey = `${player.memberId}\0${player.playerId}\0${matched.gameDate}\0${game.id}`;
                 if (resolved.has(resolvedKey))
                     continue;
                 resolved.add(resolvedKey);
                 if (game.status === 'Scheduled')
                     continue;
-                const providerId = game.source === 'espn' ? player.espnId : player.nbaId;
-                if (game.status === 'InProgress' && providerId && game.onCourt && game.onCourt.length) {
-                    if (!matched.onCourtSet)
-                        matched.onCourtSet = new Set(game.onCourt);
-                    if (matched.onCourtSet.has(providerId))
-                        onCourt.add(player.playerId);
-                }
                 if (!Number.isFinite(game.updatedAt) || game.updatedAt > maxUpdatedAt) {
                     stale = true;
                     continue;
                 }
-                if (game.updatedAt <= player.savedAt)
+                const observedAt = game.observedAt ?? snapshot.capturedAt;
+                const current = observedAt <= maxUpdatedAt && now - observedAt <= 120000;
+                if (!current && game.status === 'InProgress')
+                    delayed = true;
+                const providerId = game.source === 'espn' ? player.espnId : player.nbaId;
+                if (game.updatedAt < player.savedAt && game.status !== 'Final')
                     continue;
                 let line = null;
                 if (providerId) {
@@ -186,6 +189,18 @@ function overlayLiveScores(saved, snapshot, settings, now) {
                         line = matched.awayPlayers.get(providerId) ?? null;
                     }
                 }
+                if (line && !line[14] && matched.gameDate === snapDate && current && game.status === 'InProgress' && !game.completionPending
+                    && now - game.updatedAt <= 120000 && providerId && game.onCourt?.length
+                    && (0, phase_1.gameAvailable)({ status: game.status, game_status_text: game.statusText })
+                    && !/half|end of|delay|awaiting/i.test(game.statusText ?? '')
+                    && !/^PT(?:0+M)?0+(?:\.0+)?S$/.test(game.clock ?? '')) {
+                    if (!matched.onCourtSet)
+                        matched.onCourtSet = new Set(game.onCourt);
+                    if (matched.onCourtSet.has(providerId))
+                        onCourt.add(player.playerId);
+                }
+                if (game.updatedAt === player.savedAt && game.status !== 'Final')
+                    continue;
                 const values = line ? (0, codec_1.liveLineStats)(line) : null;
                 if (!values) {
                     if (player.starter)
@@ -193,8 +208,9 @@ function overlayLiveScores(saved, snapshot, settings, now) {
                     continue;
                 }
                 if (matched.gameDate === snapDate) {
-                    pendingKeys.push(player.playerId);
-                    pendingVals.push(values);
+                    // The weekly total needs a consistent checkpoint, but this player's line stands on its own.
+                    stats[player.playerId] = values;
+                    sources[player.playerId] = game.source;
                 }
                 if (!player.starter)
                     continue;
@@ -207,16 +223,11 @@ function overlayLiveScores(saved, snapshot, settings, now) {
                     stale = true;
             }
         }
-        if (!stale) {
-            for (let i = 0; i < pendingKeys.length; i++)
-                stats[pendingKeys[i]] = pendingVals[i];
-        }
-        else {
+        if (stale)
             anyStale = true;
-        }
         matchups[m] = { id: matchup.id, homeMemberId: matchup.homeMemberId, awayMemberId: matchup.awayMemberId,
             homePoints: stale ? matchup.homePoints : (0, formula_1.roundFantasyPoints)(homePoints),
             awayPoints: stale ? matchup.awayPoints : (0, formula_1.roundFantasyPoints)(awayPoints), stale };
     }
-    return { mode, matchups, stats, onCourt: [...onCourt], stale: anyStale, live: hasLiveGame };
+    return { mode, matchups, stats, sources, onCourt: [...onCourt], stale: anyStale || delayed, live: hasLiveGame };
 }

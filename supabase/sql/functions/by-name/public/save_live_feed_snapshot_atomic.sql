@@ -16,6 +16,7 @@ DECLARE
   v_nba_players uuid[];
   v_espn_players uuid[];
   v_players uuid[];
+  v_on_court uuid[];
   v_previous text := current_setting('app.live_feed_game',true);
 BEGIN
   IF v_source IS NULL OR v_source NOT IN ('nba','espn') OR v_time IS NULL OR NOT isfinite(v_time)
@@ -57,20 +58,27 @@ BEGIN
     v_nba_players := ARRAY(SELECT DISTINCT player FROM unnest(coalesce(v_nba_players,'{}'::uuid[])||ARRAY(
       SELECT value::uuid FROM jsonb_array_elements_text(coalesce(p_snapshot->'nba_witness_player_ids','[]'::jsonb)) value)) player ORDER BY player);
     v_espn_players := ARRAY(SELECT player FROM unnest(coalesce(v_state.espn_only_player_ids,'{}'::uuid[])) player WHERE NOT player=ANY(v_nba_players));
+    SELECT coalesce(array_agg((item->>'player_id')::uuid ORDER BY item->>'player_id'),'{}'::uuid[])
+      INTO v_players FROM jsonb_array_elements(p_snapshot->'stats') item;
+    v_on_court := ARRAY(SELECT DISTINCT value::uuid FROM jsonb_array_elements_text(p_snapshot->'on_court_player_ids')
+      WHERE value::uuid=ANY(v_players) ORDER BY 1);
+    IF cardinality(v_on_court)>10 THEN v_on_court := '{}'; END IF;
     IF v_source='nba' THEN
       v_nba_players := ARRAY(SELECT DISTINCT player FROM unnest(coalesce(v_nba_players,'{}'::uuid[])||private.live_nba_witnesses(p_snapshot->'stats')) player ORDER BY player);
       v_espn_players := ARRAY(SELECT player FROM unnest(v_espn_players) player WHERE NOT player=ANY(v_nba_players));
     ELSE
-      SELECT coalesce(array_agg((item->>'player_id')::uuid),'{}'::uuid[]) INTO v_players FROM jsonb_array_elements(p_snapshot->'stats') item;
       v_espn_players := ARRAY(SELECT DISTINCT player FROM unnest(v_espn_players||v_players) player WHERE NOT player=ANY(v_nba_players) ORDER BY player);
     END IF;
     v_changed := public.save_live_game_stats_atomic(p_game_id,p_provider_game_id,p_snapshot->'stats',v_elapsed);
-    INSERT INTO private.live_feed_state(game_id,stats_updated_at,stats_source,players_initialized,nba_player_ids,espn_only_player_ids)
-      VALUES(p_game_id,v_time,v_source,true,v_nba_players,v_espn_players)
+    INSERT INTO private.live_feed_state(game_id,stats_updated_at,stats_source,players_initialized,nba_player_ids,espn_only_player_ids,stats_player_ids,on_court_player_ids)
+      VALUES(p_game_id,v_time,v_source,true,v_nba_players,v_espn_players,v_players,v_on_court)
     ON CONFLICT(game_id) DO UPDATE SET stats_updated_at=EXCLUDED.stats_updated_at,stats_source=EXCLUDED.stats_source,
-      players_initialized=true,nba_player_ids=EXCLUDED.nba_player_ids,espn_only_player_ids=EXCLUDED.espn_only_player_ids
-    WHERE ROW(live_feed_state.stats_updated_at,live_feed_state.stats_source,live_feed_state.players_initialized,live_feed_state.nba_player_ids,live_feed_state.espn_only_player_ids)
-      IS DISTINCT FROM ROW(EXCLUDED.stats_updated_at,EXCLUDED.stats_source,true,EXCLUDED.nba_player_ids,EXCLUDED.espn_only_player_ids);
+      players_initialized=true,nba_player_ids=EXCLUDED.nba_player_ids,espn_only_player_ids=EXCLUDED.espn_only_player_ids,
+      stats_player_ids=EXCLUDED.stats_player_ids,on_court_player_ids=EXCLUDED.on_court_player_ids
+    WHERE ROW(live_feed_state.stats_updated_at,live_feed_state.stats_source,live_feed_state.players_initialized,live_feed_state.nba_player_ids,live_feed_state.espn_only_player_ids,
+        live_feed_state.stats_player_ids,live_feed_state.on_court_player_ids)
+      IS DISTINCT FROM ROW(EXCLUDED.stats_updated_at,EXCLUDED.stats_source,true,EXCLUDED.nba_player_ids,EXCLUDED.espn_only_player_ids,
+        EXCLUDED.stats_player_ids,EXCLUDED.on_court_player_ids);
   END IF;
   IF v_changed>0 OR v_scoreboard_changed THEN
     INSERT INTO private.live_feed_audit(game_id,source,source_updated_at,elapsed_seconds,stat_rows_changed,scoreboard_changed)

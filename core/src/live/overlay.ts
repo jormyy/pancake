@@ -1,6 +1,7 @@
 import { calculateFantasyPoints, roundFantasyPoints } from '../scoring/formula'
 import type { ScoringSettings, StatLine } from '../scoring/types'
 import { liveLineStats } from './codec'
+import { gameAvailable } from './phase'
 export { liveLineStats } from './codec'
 
 export type LiveLine = [id: string, points: number, rebounds: number, assists: number, steals: number, blocks: number,
@@ -25,7 +26,7 @@ export type PublicLiveGame = {
     onCourt?: string[]
 }
 
-export type LiveSnapshot = { version: 1; mode: 'public' | 'database'; date: string; capturedAt: number; games: PublicLiveGame[] }
+export type LiveSnapshot = { version: 1; mode: 'public' | 'database'; date: string; capturedAt: number; games: PublicLiveGame[]; unavailable?: string[] }
 
 export type SavedLivePlayer = {
     gameDate?: string
@@ -88,6 +89,8 @@ export function overlayLiveScores(saved: readonly SavedLiveMatchup[], snapshot: 
         && snapshot.capturedAt <= now + 5000 && now - snapshot.capturedAt <= 120000
     const stats: Record<string, PublicLiveStats> = {}
     const onCourt = new Set<string>()
+    const sources: Record<string, PublicLiveGame['source']> = {}
+    let delayed = false
 
     let byNbaId: Map<string, IndexedGame | null> | null = null
     let byDateTeam: Map<string, IndexedGame[]> | null = null
@@ -133,8 +136,6 @@ export function overlayLiveScores(saved: readonly SavedLiveMatchup[], snapshot: 
         const matchup = saved[m]
         let homePoints = matchup.homePoints, awayPoints = matchup.awayPoints
         let stale = !matchup.finalized && mode === 'public' && (!usable || matchup.ready === false)
-        const pendingKeys: string[] = []
-        const pendingVals: PublicLiveStats[] = []
 
         if (usable && mode === 'public' && !matchup.finalized && snapshot && byNbaId) {
             const rawPlayers = matchup.players
@@ -190,19 +191,18 @@ export function overlayLiveScores(saved: readonly SavedLiveMatchup[], snapshot: 
                 if (matchCount !== 1 || !matched) { stale = true; continue }
 
                 const game = matched.game
+                if (player.gameDate && player.gameDate !== matched.gameDate) { stale = true; continue }
                 const resolvedKey = `${player.memberId}\0${player.playerId}\0${matched.gameDate}\0${game.id}`
                 if (resolved.has(resolvedKey)) continue
                 resolved.add(resolvedKey)
                 if (game.status === 'Scheduled') continue
 
-                const providerId = game.source === 'espn' ? player.espnId : player.nbaId
-                if (game.status === 'InProgress' && providerId && game.onCourt && game.onCourt.length) {
-                    if (!matched.onCourtSet) matched.onCourtSet = new Set(game.onCourt)
-                    if (matched.onCourtSet.has(providerId)) onCourt.add(player.playerId)
-                }
                 if (!Number.isFinite(game.updatedAt) || game.updatedAt > maxUpdatedAt) { stale = true; continue }
-                if (game.updatedAt <= player.savedAt) continue
-
+                const observedAt = game.observedAt ?? snapshot.capturedAt
+                const current = observedAt <= maxUpdatedAt && now - observedAt <= 120000
+                if (!current && game.status === 'InProgress') delayed = true
+                const providerId = game.source === 'espn' ? player.espnId : player.nbaId
+                if (game.updatedAt < player.savedAt && game.status !== 'Final') continue
                 let line: LiveLine | null = null
                 if (providerId) {
                     if (game.home.team === player.team) {
@@ -213,11 +213,21 @@ export function overlayLiveScores(saved: readonly SavedLiveMatchup[], snapshot: 
                         line = matched.awayPlayers.get(providerId) ?? null
                     }
                 }
+                if (line && !line[14] && matched.gameDate === snapDate && current && game.status === 'InProgress' && !game.completionPending
+                    && now - game.updatedAt <= 120000 && providerId && game.onCourt?.length
+                    && gameAvailable({ status: game.status, game_status_text: game.statusText })
+                    && !/half|end of|delay|awaiting/i.test(game.statusText ?? '')
+                    && !/^PT(?:0+M)?0+(?:\.0+)?S$/.test(game.clock ?? '')) {
+                    if (!matched.onCourtSet) matched.onCourtSet = new Set(game.onCourt)
+                    if (matched.onCourtSet.has(providerId)) onCourt.add(player.playerId)
+                }
+                if (game.updatedAt === player.savedAt && game.status !== 'Final') continue
                 const values = line ? liveLineStats(line) : null
                 if (!values) { if (player.starter) stale = true; continue }
                 if (matched.gameDate === snapDate) {
-                    pendingKeys.push(player.playerId)
-                    pendingVals.push(values)
+                    // The weekly total needs a consistent checkpoint, but this player's line stands on its own.
+                    stats[player.playerId] = values
+                    sources[player.playerId] = game.source
                 }
                 if (!player.starter) continue
                 const delta = calculateFantasyPoints(values, settings) - player.savedPoints
@@ -226,14 +236,10 @@ export function overlayLiveScores(saved: readonly SavedLiveMatchup[], snapshot: 
                 else stale = true
             }
         }
-        if (!stale) {
-            for (let i = 0; i < pendingKeys.length; i++) stats[pendingKeys[i]] = pendingVals[i]
-        } else {
-            anyStale = true
-        }
+        if (stale) anyStale = true
         matchups[m] = { id: matchup.id, homeMemberId: matchup.homeMemberId, awayMemberId: matchup.awayMemberId,
             homePoints: stale ? matchup.homePoints : roundFantasyPoints(homePoints),
             awayPoints: stale ? matchup.awayPoints : roundFantasyPoints(awayPoints), stale }
     }
-    return { mode, matchups, stats, onCourt: [...onCourt], stale: anyStale, live: hasLiveGame }
+    return { mode, matchups, stats, sources, onCourt: [...onCourt], stale: anyStale || delayed, live: hasLiveGame }
 }

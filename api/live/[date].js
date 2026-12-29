@@ -250,19 +250,45 @@ async function fetchBoxScore(gameId, timeoutMs) {
   return { ...data.game, ...revision ? { sourceUpdatedAt: revision } : {}, liveSourceUpdatedAt: localTime ?? modified };
 }
 
+// supabase/functions/_shared/gamePhase.ts
+var UNAVAILABLE_TEXT = /postpon|cancel|suspend|(^|[^a-z])ppd([^a-z]|$)/i;
+function gameAvailable(game) {
+  return (game.status === "Scheduled" || game.status === "InProgress" || game.status === "Final") && !UNAVAILABLE_TEXT.test(game.game_status_text ?? "");
+}
+
 // supabase/functions/_shared/gameProgress.ts
+var isoClock = /^PT(?:(\d+)M)?(\d+(?:\.\d+)?)S$/;
+function providerClock(game) {
+  const raw = game.gameClock?.trim();
+  if (raw || game.gameStatus !== 2)
+    return raw;
+  const text = game.gameStatusText?.trim() ?? "";
+  if (/\b(?:am|pm)\b/i.test(text))
+    return;
+  const match = /(?:^|\s)(\d{1,2}):(\d{2}(?:\.\d+)?)(?=\s|$)/.exec(text);
+  return match ? `PT${match[1]}M${match[2]}S` : undefined;
+}
 function gameElapsedSeconds(game) {
   if (game.gameStatus === 1)
     return 0;
   const period = game.period ?? 0;
-  const clock = /^PT(\d+)M([\d.]+)S$/.exec(game.gameClock ?? "");
+  const raw = providerClock(game);
+  if (!raw && game.gameStatus === 2 && /^halftime$/i.test(game.gameStatusText?.trim() ?? ""))
+    return 1440;
+  const clock = isoClock.exec(raw ?? "");
   if (!Number.isInteger(period) || period < 1 || !clock)
     throw new Error("Live game progress is missing or invalid");
-  const remaining = Number(clock[1]) * 60 + Number(clock[2]);
+  const remaining = Number(clock[1] ?? 0) * 60 + Number(clock[2]);
   const length = period <= 4 ? 720 : 300;
-  if (!Number.isFinite(remaining) || remaining < 0 || remaining > length)
+  if (!Number.isFinite(remaining) || Number(clock[2]) >= 60 || remaining > length)
     throw new Error("Live game clock is outside its period");
   return Math.min(period - 1, 4) * 720 + Math.max(period - 5, 0) * 300 + length - remaining;
+}
+function withBoardClock(box, board) {
+  if (!board || providerClock(box) || box.gameStatus !== 2 || board.gameStatus !== 2 || box.gameId !== board.gameId || box.period !== board.period || box.homeTeam.teamTricode !== board.homeTeam.teamTricode || box.awayTeam.teamTricode !== board.awayTeam.teamTricode || box.homeTeam.score !== board.homeTeam.score || box.awayTeam.score !== board.awayTeam.score || /half|end|delay/i.test(box.gameStatusText ?? "") || !gameAvailable({ status: "InProgress", game_status_text: box.gameStatusText }))
+    return box;
+  const clock = providerClock(board);
+  return clock ? { ...box, gameClock: clock, gameStatusText: board.gameStatusText || box.gameStatusText } : box;
 }
 
 // supabase/functions/_shared/runBounded.ts
@@ -364,7 +390,7 @@ class EspnLiveSource {
           return false;
         try {
           if (event.status.type.state !== "pre")
-            espnGame(event.id, event.competitions[0]);
+            espnGame(event.id, { ...event.competitions[0], status: event.status });
           return true;
         } catch {
           return false;
@@ -683,8 +709,14 @@ function compactBox(box, board, event, observedAt, ids) {
     return { team: side.teamTricode, score: side.score, players };
   });
   const identities = sides.flatMap((side) => side.players.map((player) => player[0]));
-  const paused = box.gameStatus === 3 || event?.status.type.state === "post" || /^PT0+M0+(?:\.0+)?S$/.test(box.gameClock ?? "");
-  const onCourt = paused ? [] : [box.homeTeam, box.awayTeam].flatMap((side) => side.players.filter((player) => String(player.oncourt) === "1").map((player) => ids?.get(player) ?? String(player.personId === 196295686 ? 1641794 : player.personId)));
+  const completionPending = box.gameStatus !== 3 && (event?.status.type.state === "post" || box.gameStatusText === "Awaiting final stats");
+  const boardGame = ids && event?.status.type.state === "in" ? espnGame(event.id, { ...event.competitions[0], status: event.status }) : board;
+  const ahead = box.gameStatus === 2 && !completionPending && boardGame?.gameStatus === 2 && boardGame.period === box.period && boardGame.homeTeam.score === box.homeTeam.score && boardGame.awayTeam.score === box.awayTeam.score && elapsedSeconds(boardGame, boardGame.gameStatusText) > elapsedSeconds(box, box.gameStatusText);
+  const timing = ahead ? boardGame : box;
+  const statusText = ahead ? firstText2(boardGame.gameStatusText) : statusTextFor(box, board, event);
+  const clock = providerClock(timing);
+  const paused = box.gameStatus === 3 || completionPending || clockSeconds(clock) === 0 || /half|end of|delay|suspend|postpon|cancel/i.test(statusText ?? "");
+  const onCourt = paused ? [] : [box.homeTeam, box.awayTeam].flatMap((side) => side.players.filter((player) => String(player.oncourt) === "1" && String(player.played) !== "0").map((player) => ids?.get(player) ?? String(player.personId === 196295686 ? 1641794 : player.personId)));
   if (new Set(identities).size !== identities.length)
     throw new Error("Provider player appears on both sides");
   return {
@@ -694,10 +726,10 @@ function compactBox(box, board, event, observedAt, ids) {
     source: ids ? "espn" : "nba",
     status: box.gameStatus === 3 ? "Final" : "InProgress",
     updatedAt,
-    ...box.gameStatus !== 3 && event?.status.type.state === "post" ? { completionPending: true } : {},
-    period: box.period,
-    clock: box.gameClock,
-    statusText: statusTextFor(box, board, event) ?? undefined,
+    ...completionPending ? { completionPending: true } : {},
+    period: timing.period,
+    clock,
+    statusText: statusText ?? undefined,
     home: sides[0],
     away: sides[1],
     ...onCourt.length ? { onCourt } : {}
@@ -793,6 +825,7 @@ function createSnapshotSource(now = Date.now) {
         let nbaCompact;
         if (nba) {
           try {
+            nba = withBoardClock(nba, board);
             nbaCompact = compactBox(nba, board, event, now());
           } catch {
             nba = undefined;

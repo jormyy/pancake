@@ -12,21 +12,7 @@ export function liveSnapshotDates(games: readonly LiveViewGame[], date: string, 
     }).map(game => game.game_date || date))].sort().join(',')
 }
 
-export function keepNewestGames(previous: LiveSnapshot | null | undefined, next: LiveSnapshot | null): LiveSnapshot | null {
-    if (!next) return previous ?? null
-    if (!previous || previous.mode !== 'public' || next.mode !== 'public' || previous.date !== next.date) return next
-    const key = (game: LiveSnapshot['games'][number]) => `${game.away.team}@${game.home.team}`
-    const games = new Map(previous.games.map(game => [key(game), { ...game, observedAt: game.observedAt ?? previous.capturedAt }]))
-    for (const game of next.games) {
-        const kept = games.get(key(game))
-        const nextObservedAt = game.observedAt ?? next.capturedAt
-        if (!kept || kept.updatedAt <= game.updatedAt && (kept.status !== 'Final' || game.status === 'Final')) {
-            games.set(key(game), { ...game, observedAt: kept && kept.updatedAt === game.updatedAt && kept.observedAt !== undefined
-                ? Math.max(kept.observedAt, nextObservedAt) : nextObservedAt })
-        }
-    }
-    return { ...next, capturedAt: Math.max(previous.capturedAt, next.capturedAt), games: [...games.values()] }
-}
+export { keepNewestGames } from '@pancake/core'
 
 export function usePublicLiveSnapshot(date: string, games: readonly LiveViewGame[], enabled: boolean) {
     const activity = useBrowserReadActivity()
@@ -49,7 +35,7 @@ export function usePublicLiveSnapshot(date: string, games: readonly LiveViewGame
             let poller = pollers.current.get(day)
             if (!poller) {
                 poller = createLivePoller({ load: (day, signal) => fetchLiveSnapshot(`/api/live/${day}`, signal),
-                    onSnapshot: snapshot => { if (pollers.current.has(day)) setSnapshots(previous => ({ ...previous, [day]: keepNewestGames(previous[day], snapshot) })) } })
+                    onSnapshot: snapshot => { if (pollers.current.has(day)) setSnapshots(previous => ({ ...previous, [day]: snapshot ?? previous[day] ?? null })) } })
                 pollers.current.set(day, poller)
             }
             poller.update({ date: day, active: enabled, visible: activity.active && panelActive, online: activity.active })

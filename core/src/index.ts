@@ -1,7 +1,7 @@
 export { calculateFantasyPoints, roundFantasyPoints, snakeToStatLine } from './scoring/formula'
 export type { StatLine, ScoringSettings } from './scoring/types'
 export { overlayLiveScores, liveLineStats } from './live/overlay'
-export { createLivePoller, fetchLiveSnapshot, readLiveSnapshot, LIVE_PHONE_POLL_MS } from './live/poll'
+export { createLivePoller, fetchLiveSnapshot, readLiveSnapshot, keepNewestGames, LIVE_PHONE_POLL_MS } from './live/poll'
 export type { LiveResponse } from './live/poll'
 export { nextLiveRecovery } from './live/recovery'
 export { gameAvailable, gamePhase } from './live/phase'

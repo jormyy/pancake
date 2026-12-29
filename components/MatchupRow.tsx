@@ -34,7 +34,7 @@ export function sameLiveStatLine(a: LiveStatLine | undefined, b: LiveStatLine | 
         && a.steals === b.steals && a.blocks === b.blocks && a.turnovers === b.turnovers && a.threeMade === b.threeMade
         && a.fgMade === b.fgMade && a.fgAttempted === b.fgAttempted && a.ftMade === b.ftMade && a.ftAttempted === b.ftAttempted
         && a.fouls === b.fouls && a.doubleDouble === b.doubleDouble && a.tripleDouble === b.tripleDouble
-        && a.minutesPlayed === b.minutesPlayed && a.didNotPlay === b.didNotPlay)
+        && a.minutesPlayed === b.minutesPlayed && a.didNotPlay === b.didNotPlay && a.source === b.source && a.onCourt === b.onCourt)
 }
 
 function statColumnsWidth(columns: StatColumn[]): number {
@@ -89,7 +89,7 @@ const AVATAR_FRAME = MATCHUP_AVATAR_FRAME
 const INJURY_BADGE_WIDTH = 22
 const FALLBACK_COMPACT_VIEWPORT = 375
 
-function LineupAvatar({ player }: { player: LineupPlayer }) {
+function LineupAvatar({ player, onCourt }: { player: LineupPlayer; onCourt: boolean }) {
     const frame = AVATAR_FRAME
     const size = frame - 2
     return (
@@ -103,6 +103,7 @@ function LineupAvatar({ player }: { player: LineupPlayer }) {
                     size={size}
                 />
             </div>
+            {onCourt ? <span className={styles.onCourt} role="img" aria-label="On court" title="On court" /> : null}
             <InjuryTag status={player.injuryStatus} avatarSize={frame} />
         </div>
     )
@@ -209,6 +210,7 @@ function PlayerSide({
     placeholderOnly,
     hasGame,
     isLive,
+    onCourt,
     stats,
     fpts,
     isFinal,
@@ -228,6 +230,7 @@ function PlayerSide({
     placeholderOnly: boolean
     hasGame: boolean
     isLive: boolean
+    onCourt: boolean
     stats?: LiveStatLine
     fpts: number | null
     isFinal: boolean
@@ -331,16 +334,17 @@ function PlayerSide({
         )
         block = (
             <div className={cx(styles.playerContent, compact && styles.playerContentCompact)} style={{ justifyContent: align }}>
-                {mirror([<LineupAvatar key="avatar" player={player} />, text])}
+                {mirror([<LineupAvatar key="avatar" player={player} onCourt={onCourt} />, text])}
             </div>
         )
     }
 
     const gameStarted = stats != null || isLive || matchup?.status === 'InProgress' || matchup?.status === 'Final'
+    const missingLine = !stats && matchup?.hasLiveBox
     const score = (
         <PressButton key="score" className={cx(styles.scoreTarget, compact && styles.scoreTargetCompact, compact && (left ? styles.scoreTargetCompactLeft : styles.scoreTargetCompactRight))} onClick={onOpenDetails} disabled={!player || !onOpenDetails}
             aria-label={player ? `Score breakdown for ${player.displayName}` : 'Empty score'}>
-            <FantasyScore value={player && gameStarted ? fpts ?? 0 : null}
+            <FantasyScore value={player && gameStarted && !missingLine ? fpts ?? 0 : null}
                 isLive={isLive} isFinal={isFinal} side={side} compact={compact} dense={dense} />
         </PressButton>
     )
@@ -386,6 +390,7 @@ function MatchupRowImpl({
     playingTeams,
     liveStats,
     liveTeams,
+    onCourt,
     scoringSettings,
     teamMatchups,
     timezone,
@@ -430,6 +435,7 @@ function MatchupRowImpl({
                     placeholderOnly={isExtraOppRow}
                     hasGame={myPlayer?.nbaTeam ? playingTeams.has(myPlayer.nbaTeam) : false}
                     isLive={myIsLive}
+                    onCourt={Boolean(myPlayer && onCourt?.has(myPlayer.playerId))}
                     stats={myStats}
                     fpts={myFpts}
                     isFinal={myIsFinal}
@@ -465,6 +471,7 @@ function MatchupRowImpl({
                     placeholderOnly={false}
                     hasGame={oppPlayer?.nbaTeam ? playingTeams.has(oppPlayer.nbaTeam) : false}
                     isLive={oppIsLive}
+                    onCourt={Boolean(oppPlayer && onCourt?.has(oppPlayer.playerId))}
                     stats={oppStats}
                     fpts={oppFpts}
                     isFinal={oppIsFinal}
@@ -501,6 +508,8 @@ export function sameMatchupRow(previous: MatchupRowProps, next: MatchupRowProps)
         if (previous.liveTeams.has(team) !== next.liveTeams.has(team)) return false
     }
     const myId = previous.myPlayer?.playerId, oppId = previous.oppPlayer?.playerId
+    if (myId && previous.onCourt?.has(myId) !== next.onCourt?.has(myId)) return false
+    if (oppId && previous.onCourt?.has(oppId) !== next.onCourt?.has(oppId)) return false
     if (!sameLiveStatLine(myId ? previous.liveStats.get(myId) : undefined, myId ? next.liveStats.get(myId) : undefined)) return false
     if (!sameLiveStatLine(oppId ? previous.liveStats.get(oppId) : undefined, oppId ? next.liveStats.get(oppId) : undefined)) return false
     if (myId && previous.projections?.get(myId) !== next.projections?.get(myId)) return false

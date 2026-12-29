@@ -1,4 +1,4 @@
-import { gameElapsedSeconds } from '../_shared/gameProgress.ts'
+import { gameElapsedSeconds, withBoardClock } from '../_shared/gameProgress.ts'
 import { fetchBoxScore, parseNBAMinutes } from '../_shared/nba.ts'
 import type { NBABoxScore, NBAGame } from '../_shared/nba.ts'
 import type { StatsSyncGame } from '../_shared/syncStats.ts'
@@ -36,8 +36,9 @@ export async function prepareLiveSources(games: Game[], events: EspnEvent[], sco
     }
   }
   await runBounded(games.map(game => async () => {
+    const board = scoreboard.find(row => row.gameId === game.nba_game_id)
     const observation: Observation = { gameId: game.nba_game_id, source: 'unavailable', reason: 'no-source',
-      scoreboardUpdatedAt: scoreboard.find(row => row.gameId === game.nba_game_id)?.sourceUpdatedAt }
+      scoreboardUpdatedAt: board?.sourceUpdatedAt }
     observations.set(game.id, observation)
     let event: EspnEvent | undefined
     try { event = game.status !== 'Final' ? matchEspnGame(game, events) : undefined } catch (error) { observation.espnError = liveFailureText(error) }
@@ -48,7 +49,7 @@ export async function prepareLiveSources(games: Game[], events: EspnEvent[], sco
     let nba: NBABoxScore | undefined
     if (requests[0].status === 'fulfilled') {
       try {
-        nba = requests[0].value
+        nba = withBoardClock(requests[0].value, board)
         if (nba.gameId && nba.gameId !== game.nba_game_id) throw new Error('NBA box game identity changed')
         if (nba.gameStatus !== 3) {
           gameElapsedSeconds(nba)
