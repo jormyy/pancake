@@ -1,0 +1,74 @@
+.week {
+    composes: view from '../../ui/base.module.css';
+    border-top: var(--pancake-border-thin) solid var(--pancake-separator);
+    overflow-wrap: anywhere;
+}
+
+.link, .toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--pancake-space-sm);
+    min-height: var(--pancake-touch);
+    padding: var(--pancake-space-xs) 0;
+    width: 100%;
+    color: var(--pancake-primary-dark);
+}
+.link {
+    composes: button from '../../ui/base.module.css';
+    justify-content: center;
+    font-family: var(--pancake-font-system);
+    font-size: var(--pancake-type-row-size);
+    font-weight: var(--pancake-weight-semibold);
+}
+.toggle {
+    composes: button from '../../ui/base.module.css';
+    flex-direction: row;
+    justify-content: space-between;
+    align-content: center;
+    flex-wrap: wrap;
+}
+.toggle:focus-visible, .link:focus-visible {
+    outline: var(--pancake-border-medium) solid var(--pancake-primary-dark);
+}
+.heading { composes: rowTitle from '../../ui/text.module.css'; color: var(--pancake-primary-dark); }
+.outcome {
+    display: flex;
+    align-items: center;
+    gap: var(--pancake-space-sm);
+    min-width: 0;
+    margin-inline-start: auto;
+}
+.summary {
+    composes: rowTitle from '../../ui/text.module.css';
+    flex-shrink: 1;
+    font-family: var(--pancake-font-display);
+    font-size: var(--pancake-type-title-size);
+    font-weight: var(--pancake-weight-bold);
+    line-height: var(--pancake-type-title-line);
+    font-variant-numeric: tabular-nums;
+}
+.results { composes: view from '../../ui/base.module.css'; gap: var(--pancake-space-sm); }
+.day {
+    composes: body from '../../ui/text.module.css';
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--pancake-space-xs) var(--pancake-space-sm);
+}
+.reason { composes: rowTitle from '../../ui/text.module.css'; max-width: 100%; }
+.fit {
+    composes: reason;
+    padding: var(--pancake-space-xxs) var(--pancake-space-sm);
+    background: var(--pancake-success-surface);
+    color: var(--pancake-success-text);
+    border-radius: var(--pancake-radius-sm);
+}
+.risk {
+    composes: body from '../../ui/text.module.css';
+    padding-top: var(--pancake-space-sm);
+    border-top: var(--pancake-border-thin) solid var(--pancake-separator);
+}
+.cost { composes: reason; color: var(--pancake-danger-dark); }
+.note { composes: meta from '../../ui/text.module.css'; color: var(--pancake-text-secondary); }
+.spoken { composes: srOnly from '../../ui/base.module.css'; }

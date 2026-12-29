@@ -32,7 +32,9 @@ import { blockedActionProps } from '@/lib/a11y'
 import { useAddLimitGate } from '@/hooks/use-add-limit-gate'
 import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
 import { RosterHoldWarning } from '@/components/roster/RosterHoldWarning'
-import { colors, layout, spacing } from '@/constants/tokens'
+import { breakpoints, colors, layout, spacing } from '@/constants/tokens'
+import { ClaimWeek } from './ClaimWeek'
+import { serverClockKnown, serverClockOffset } from '@/lib/server-clock'
 import { cx } from '@/lib/cx'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import { TextField } from '@/components/ui/TextField'
@@ -71,7 +73,8 @@ export default function ClaimPlayerScreen() {
     const userId = user?.id
     const ownerKey = JSON.stringify([userId, memberId, leagueId, playerId, claimId, ...(dropPlayerId ? [dropPlayerId, destination] : [])])
     const cacheKey = `pancake:claim-player:v1:${ownerKey}`
-    const [draftOwner, setDraftOwner] = useState<{ key: string; scope: string } | null>(null)
+    const [draftOwner, setDraftOwner] = useState<{ key: string; scope: string; seasonId: string } | null>(null)
+    const weekReturn = useRef<HTMLDivElement>(null)
     const draftOwnerRef = useRef(draftOwner)
     draftOwnerRef.current = draftOwner
     const initializedForm = useRef<string | null>(null)
@@ -182,7 +185,7 @@ export default function ClaimPlayerScreen() {
                     const toTaxi = draft ? draft.toTaxi : claim ? Boolean(claim.toTaxi) : dropPlayerId ? destination === 'taxi' : null
                     setIRChoice(toIr === null ? null : { owner: ownerKey, value: toIr })
                     setTaxiChoice(toTaxi === null ? null : { owner: ownerKey, value: toTaxi })
-                    setDraftOwner({ key: ownerKey, scope })
+                    setDraftOwner({ key: ownerKey, scope, seasonId })
                     initializedForm.current = scope
                 }
                 markReady(generation)
@@ -319,7 +322,11 @@ export default function ClaimPlayerScreen() {
         }
     }
 
-    const processDateStr = savedProcessDate ? scheduledClaimLabel(savedProcessDate, currentLeague?.timezone) : claimProcessDateLabel(clearsAt, new Date(), currentLeague?.timezone)
+    const phone = viewportWidth < breakpoints.phone || (isCompactLandscape && viewportWidth < breakpoints.desktop)
+    const clock = new Date(Date.now() + (phone ? serverClockOffset() : 0))
+    const processDateStr = savedProcessDate ? scheduledClaimLabel(savedProcessDate, currentLeague?.timezone)
+        : phone && (!serverClockKnown() || claimId || (clearsAt !== null && !Number.isFinite(Date.parse(clearsAt)))) ? 'unconfirmed'
+        : claimProcessDateLabel(clearsAt, clock, currentLeague?.timezone)
     const limitsPendingReason = player && !limits && !loadError ? staleRosterLimitsNotice(null).message : null
     const claimReady = online && canAct() && !loading && !loadError && !!player && !!limits
     const selectedDropLocks = readAssetLocks(selectedDrop).filter(lock => lock.sourceId !== claimId)
@@ -327,11 +334,20 @@ export default function ClaimPlayerScreen() {
     const compactDropMode = isCompactLandscape && (needsDrop || activeFull)
 
     const twoColumn = (needsDrop || activeFull) && !isCompactLandscape && usableWidth >= TWO_COLUMN_MIN
-    const claimFacts = [
-        `Processes ${processDateStr}`,
-        transactionState ? `Adds ${transactionState.weeklyAddCount}/${transactionState.weeklyAddLimit ?? '∞'}` : null,
-        `${faab ? 'Tiebreak' : 'Priority'} #${priority ?? '—'}`,
-    ].filter(Boolean).join(' · ')
+    const rank = `${faab ? 'Tiebreak' : 'Priority'} #${priority ?? '—'}`
+    const adds = transactionState && transactionState.weeklyAddLimit !== undefined && Number.isInteger(transactionState.weeklyAddCount)
+        ? `Adds ${transactionState.weeklyAddCount}/${transactionState.weeklyAddLimit ?? '∞'}` : null
+    const claimFacts = phone ? <span className={styles.phoneFacts}>
+        <span>Processes {processDateStr}</span>
+        {adds && <span>{adds}</span>}
+        <span>{rank}</span>
+    </span> : [`Processes ${processDateStr}`, adds, rank].filter(Boolean).join(' · ')
+
+    const week = phone && userId && leagueId && memberId && draftOwner?.key === ownerKey ? (
+        <ClaimWeek key={draftOwner.scope} accountId={userId} leagueId={leagueId} memberId={memberId} seasonId={draftOwner.seasonId}
+            playerId={playerId} claimId={claimId} dropId={selectedDrop?.players.id ?? null} destination={toIr ? 'ir' : toTaxi ? 'taxi' : 'active'}
+            ready={claimReady} epoch={epoch} bid={bidInput} returnTarget={weekReturn} />
+    ) : null
 
     function setBid(value: string) {
         if (/^\d*$/.test(value)) setBidInput(value)
@@ -431,6 +447,7 @@ export default function ClaimPlayerScreen() {
                         <span className={styles.bidBalance}>{transactionState ? `of $${transactionState.faabBalance}` : 'Balance unavailable'}</span>
                     </div>
                 ) : null}
+                {week}
             </Card>
         )
     }
@@ -490,7 +507,7 @@ export default function ClaimPlayerScreen() {
                         }
                     }}
                     label={`Select ${item.players.display_name} to drop`}
-                    aria-selected={isSelected} aria-disabled={locks.length > 0}
+                    aria-selected={isSelected} aria-pressed={phone ? isSelected : undefined} aria-disabled={locks.length > 0}
                     disabled={locks.length > 0}
                     aria-description={assetLockReason(locks) ?? noRoomReason}
                 >
@@ -562,9 +579,14 @@ export default function ClaimPlayerScreen() {
                     <>
                         <ScrollArea ref={bodyScrollRef} style={FILL} contentClassName={styles.bodyContent} contentStyle={{ paddingInline: padX }}>
                             {renderAddLimitNotice()}
-                            {!compactDropMode ? renderClaimSummary() : <>{renderIRChoice()}{renderHoldWarning()}</>}
+                            {!compactDropMode ? renderClaimSummary() : <>
+                                {renderIRChoice()}{renderHoldWarning()}
+                                {week && <span className={styles.claimFacts}>{claimFacts}</span>}
+                                {week}
+                            </>}
                             {renderDropSection()}
                         </ScrollArea>
+                        {week && <div ref={weekReturn} />}
                         {bidFooter}
                     </>
                 )}

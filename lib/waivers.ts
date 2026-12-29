@@ -57,7 +57,8 @@ export async function checkRosterHold(
         ...(options.toIr ? { toIr: true } : {}),
         ...(options.toTaxi ? { toTaxi: true } : {}),
     })
-    return result.conflicts ?? []
+    if (!Array.isArray(result.conflicts)) throw new Error('Could not check roster holds.')
+    return result.conflicts
 }
 
 export async function probeRosterHoldReady(memberId: string): Promise<boolean> {
