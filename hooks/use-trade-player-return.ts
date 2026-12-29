@@ -1,5 +1,6 @@
 import { createContext, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { onSessionCachesCleared } from '@/lib/session-cache-registry'
+import type { VirtualListRef } from '@/components/ui/VirtualList'
 import type { TradePicker } from '@/lib/trade-composer-draft'
 import type { TradeRosterPlan } from '@/lib/trades'
 import type { TradePage } from './use-trade-view-page'
@@ -37,5 +38,8 @@ export function useTradePlayerReturn(key: string) {
         node.scrollTop = view.scrollTop
         top.current = node.scrollTop
     }, [view])
-    return { view, remember, restore, track }
+    const restoreList = useCallback((list: VirtualListRef | null) => {
+        if (list && view?.scrollTop) list.scrollToOffset({ offset: view.scrollTop })
+    }, [view])
+    return { view, remember, restore, restoreList, track }
 }

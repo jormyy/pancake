@@ -5,11 +5,13 @@ import { TradePlayerLink } from '@/components/trades/TradePlayerLink'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { TradePickLabel } from '@/components/trades/TradePickLabel'
 import { orderTradeAssets } from '@/lib/trade-assets'
+import { TabEntryContext } from '@/contexts/kept-tab'
+import { BeforeTradePlayer, useTradePlayerReturn } from '@/hooks/use-trade-player-return'
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh'
 import { useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { VirtualList, type ScrollMetrics } from '@/components/ui/VirtualList'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useContext, useMemo } from 'react'
 import { TransactionRow, TRANSACTION_LABELS, activityEventCategory, organizeActivity } from '@/lib/transactions'
 import { alpha, colors, controlSize, spacing, TX_COLORS } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
@@ -100,7 +102,12 @@ export function ActivityFeed({
     loadMoreError?: string | null
 }) {
     const statusScroll = useScreenStatusScroll()
-    const pullRefresh = usePullToRefresh<ScrollMetrics>(onRefresh, Boolean(refreshing), statusScroll.onScroll)
+    const entry = useContext(TabEntryContext)
+    const { remember, track, restoreList } = useTradePlayerReturn(JSON.stringify(['league-activity', myMemberId, entry]))
+    const pullRefresh = usePullToRefresh<ScrollMetrics>(onRefresh, Boolean(refreshing), event => {
+        statusScroll.onScroll(event)
+        track(event)
+    })
     const { padX } = usePageMetrics()
     const organized = useMemo(() => organizeActivity(transactions), [transactions])
 
@@ -145,17 +152,20 @@ export function ActivityFeed({
         <div className={styles.column} style={{ paddingInline: padX }}>
             <div className={styles.card}>
                 <SectionBand label="Activity" />
-                <VirtualList
-                    {...pullRefresh}
-                    className={styles.list}
-                    contentContainerStyle={statusScroll.contentStyle()}
-                    data={organized}
-                    keyExtractor={(t) => t.id}
-                    ItemSeparatorComponent={ItemSeparator}
-                    renderItem={renderItem}
-                    ListFooterComponent={ListFooter}
-                    ListEmptyComponent={ListEmpty}
-                />
+                <BeforeTradePlayer.Provider value={() => remember({})}>
+                    <VirtualList
+                        ref={restoreList}
+                        {...pullRefresh}
+                        className={styles.list}
+                        contentContainerStyle={statusScroll.contentStyle()}
+                        data={organized}
+                        keyExtractor={(t) => t.id}
+                        ItemSeparatorComponent={ItemSeparator}
+                        renderItem={renderItem}
+                        ListFooterComponent={ListFooter}
+                        ListEmptyComponent={ListEmpty}
+                    />
+                </BeforeTradePlayer.Provider>
             </div>
         </div>
     )

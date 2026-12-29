@@ -61,6 +61,7 @@ const probe = async (label, name, target = { name: `View ${name} stats` }, empty
   const before = await command('observe')
   assert.equal(before.inputMode, width < 960 ? 'touch' : 'mouse', 'Use touch input at phone sizes and desktop input at desktop size')
   if (label === 'sent-card' && width < 960) assert.ok(before.scroll.some(view => view.top > 0), 'Scroll to the sent offer before opening its player')
+  if (label === 'league-completed-activity' && width < 960) assert.ok(before.scroll.some(view => view.top > 0), 'Open a player below the first screen of Activity')
   if (label === 'picker-search') {
     assert.equal(before.controls.find(control => control.placeholder === 'Search players')?.value, 'Player0')
     assert.ok(before.scroll.at(-1)?.top > 0, 'The filtered picker has scrolled before opening the profile')
@@ -437,9 +438,10 @@ const activity = async () => {
   const individual = links.find(link => /^View E2E Player0(?:11|31|13|33|45) stats$/.test(link.label) && !link.ancestors.some(id => id.startsWith('trade-activity-')))
   assert.ok(individual, 'Individual trade activity contains a player stats control')
   await probe('league-trade-activity', individual.label.slice(5, -6), { name: individual.label, index: links.filter(link => link.label === individual.label).indexOf(individual) })
-  const grouped = (await command('links')).find(link => link.ancestors.some(id => id.startsWith('trade-activity-')))
+  // The first completed trade can fit above the fold even when returning resets the list to the top.
+  const grouped = (await command('links')).findLast(link => link.ancestors.some(id => id.startsWith('trade-activity-')))
   assert.ok(grouped, 'Completed trade activity contains a player stats control')
-  await probe('league-completed-activity', grouped.label.slice(5, -6), { selector: `[data-testid^="trade-activity-"] [aria-label="${grouped.label}"]`, index: 0 })
+  await probe('league-completed-activity', grouped.label.slice(5, -6), { selector: `[data-testid^="trade-activity-"] [aria-label="${grouped.label}"]`, index: -1 })
 }
 const onlyFlags = options.filter(option => option.startsWith('--only='))
 assert.ok(onlyFlags.length <= 1 && onlyFlags.every(option => option.length > 7), 'Unknown journey filter: supply one nonempty --only value')
