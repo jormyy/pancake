@@ -17,6 +17,7 @@ export function useDraftAdminControls({
     onStopped,
     onReset,
     canAct = () => true,
+    isCurrentVisit = canAct,
 }: {
     draftId?: string
     confirmCopy: DraftAdminConfirmCopy
@@ -24,6 +25,7 @@ export function useDraftAdminControls({
     onStopped: () => void
     onReset?: () => void
     canAct?: () => boolean
+    isCurrentVisit?: () => boolean
 }) {
     const activeDraftIdRef = useRef(draftId)
     const generationRef = useRef(0)
@@ -42,8 +44,8 @@ export function useDraftAdminControls({
             }
         }
     }, [draftId])
-    const ownsDraft = (capturedDraftId: string, generation: number) =>
-        canAct() && activeDraftIdRef.current === capturedDraftId && generationRef.current === generation
+    const ownsDraft = (capturedDraftId: string, generation: number, allowed = canAct) =>
+        allowed() && activeDraftIdRef.current === capturedDraftId && generationRef.current === generation
 
     async function runAction(
         capturedDraftId: string,
@@ -51,13 +53,14 @@ export function useDraftAdminControls({
         mutate: (id: string) => Promise<unknown>,
         failureTitle: string,
         after: () => void | Promise<void>,
+        canFinish = canAct,
     ) {
-        if (!canAct() || !ownsDraft(capturedDraftId, generation) || pendingDraftsRef.current.has(capturedDraftId)) return
+        if (!isCurrentVisit() || !ownsDraft(capturedDraftId, generation) || pendingDraftsRef.current.has(capturedDraftId)) return
         pendingDraftsRef.current.add(capturedDraftId)
         setBusyDrafts(new Set(pendingDraftsRef.current))
         try {
             await mutate(capturedDraftId)
-            if (ownsDraft(capturedDraftId, generation)) await after()
+            if (ownsDraft(capturedDraftId, generation, canFinish)) await after()
         } catch (error) {
             if (ownsDraft(capturedDraftId, generation)) showAlert(failureTitle, getErrorMessage(error))
         } finally {
@@ -71,7 +74,8 @@ export function useDraftAdminControls({
         const capturedDraftId = draftId
         const generation = generationRef.current
         confirmAction('Stop draft?', confirmCopy.stop, () => {
-            void runAction(capturedDraftId, generation, stopDraft, 'Could not stop draft', onStopped)
+            // The stop's own live update can block new commands before its reply arrives.
+            void runAction(capturedDraftId, generation, stopDraft, 'Could not stop draft', onStopped, isCurrentVisit)
         }, 'Stop Draft')
     }
 

@@ -39,6 +39,7 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
     const { handleStopDraft, handleResetDraft, handlePauseDraft, handleResumeDraft, adminBusy } =
         useDraftAdminControls({
             canAct: controller.canAct,
+            isCurrentVisit: controller.isCurrentVisit,
             draftId,
             refresh,
             onStopped: () => navigateBackToDraftList(),

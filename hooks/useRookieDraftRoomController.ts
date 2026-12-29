@@ -895,6 +895,7 @@ export function useRookieDraftRoomController({
         state: visibleState,
         actionsReady: activity.ready,
         canAct,
+        isCurrentVisit: () => activityIsCurrent(epoch),
         loading: ownsDraft ? loading : true,
         loadError: loadError?.ownerKey === readOwnerKey ? loadError.message : null,
         prospectsLoadError: prospectsError?.ownerKey === readOwnerKey && prospectsError.query === query.trim()

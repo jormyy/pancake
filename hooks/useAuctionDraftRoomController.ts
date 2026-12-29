@@ -35,7 +35,7 @@ export function useAuctionDraftRoomController({
 }) {
     const { currentLeague } = useLeagueContext()
     const viewLeagueId = currentLeague?.id
-    const activity = useDraftActivity(draftId && memberId ? `${draftId}:${memberId}` : null)
+    const activity = useDraftActivity(draftId && memberId && viewLeagueId ? `${draftId}:${memberId}:${viewLeagueId}` : null)
     const { identity, epoch, capture, canRead, isCurrent, canAct, markReady, blockActions } = activity
     const cacheKey = `pancake:auction-room:v1:${sessionOwner()}:${memberId}:${draftId}`
     const [initialCache] = useState(() => readPersistentCache<{ state: DraftState | null }>(cacheKey))
@@ -483,6 +483,7 @@ export function useAuctionDraftRoomController({
         realtimeConnected,
         actionsReady: activity.ready,
         canAct,
+        isCurrentVisit: () => isCurrent(epoch),
         refresh,
         handleBid,
         handleWithdraw,

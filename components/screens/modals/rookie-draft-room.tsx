@@ -47,6 +47,7 @@ export default function RookieDraftRoomScreen() {
         state,
         actionsReady,
         canAct,
+        isCurrentVisit,
         loading,
         loadError,
         prospectsLoadError,
@@ -91,6 +92,7 @@ export default function RookieDraftRoomScreen() {
     const { handleStopDraft, handleResetDraft, handlePauseDraft, handleResumeDraft, adminBusy } =
         useDraftAdminControls({
             canAct,
+            isCurrentVisit,
             draftId,
             refresh,
             onStopped: () => navigateBackToDraftList(),
