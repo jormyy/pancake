@@ -111,7 +111,8 @@ const cancel = async () => {
   if ((await snapshot()).includes('Discard this trade?')) await click('Discard')
   await wait(text => text.includes('Trade sections'))
 }
-const cardTarget = (tradeId, name) => ({ selector: `div:has(> [data-testid="trade-details-${tradeId}"]) [aria-label="View ${name} stats"]` })
+const card = tradeId => `div:has(> div > [data-testid="trade-details-${tradeId}"])`
+const cardTarget = (tradeId, name) => ({ selector: `${card(tradeId)} [aria-label="View ${name} stats"]` })
 const add = name => click(`Add ${name} to trade`)
 const builderTarget = (memberId, name) => ({ selector: `div:has(> [aria-label="View ${name} stats"]):has(> [data-testid="trade-remove-${memberId}-player-${fixture.playerIdsByName[name]}"]) > [aria-label="View ${name} stats"]` })
 const openAssets = async memberId => {
@@ -276,7 +277,7 @@ const existingOffers = async () => {
   await wait(text => text.includes('Proposed by'))
   await probe('history-details', 'E2E Player031', { name: 'View E2E Player031 stats', index: width >= 960 ? 1 : 0 })
   if (width < 960) await click('Back to trades')
-  const pickTarget = { selector: `div:has(> [data-testid="trade-details-${fixture.pickTradeId}"]) [aria-label^="Show trade details for"]`, index: 0 }
+  const pickTarget = { selector: `${card(fixture.pickTradeId)} [aria-label^="Show trade details for"]`, index: 0 }
   await command('scroll', JSON.stringify(pickTarget))
   await capture('pick-details-before')
   await click(pickTarget)
