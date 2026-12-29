@@ -55,5 +55,5 @@ Drive each surface's loading, empty, error, saving and rare-data states for ever
 - **Rare data.** Live games, week off, deadline passed, over the limit, healthy player on IR, full roster and illegal trade plans need disposable rows on the run's database. Apply one phase at a time and restore it before the next; compare the fixture fingerprint before and after.
 - **Pickups.** The fixture has no players on waivers. Insert a `waiver_wire_log` row to reach "Still on waivers" from the player page, and delete it afterwards. Every web add opens the claim form, so the drop picker and its waiver confirm are not reachable.
 - **Accepting a trade** with a full roster needs a roster plan, and players in a pending trade are locked.
-- **History tab.** The League section strip scrolls sideways at phone width; History is past the edge until the strip is panned.
+- **League History.** Below 560 px, tap History in League tools above the standings without scrolling. It opens Winners, not Activity or the Trades filters.
 - **Inapplicable.** The native season picker is not in the web bundle; `/dynasty` and `/bracket` only redirect, so check where they land.

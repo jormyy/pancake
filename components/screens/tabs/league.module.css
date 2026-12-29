@@ -7,3 +7,5 @@
     color: var(--pancake-text-secondary);
     padding: var(--pancake-space-md);
 }
+
+.announcement { composes: srOnly from '../../ui/base.module.css'; }

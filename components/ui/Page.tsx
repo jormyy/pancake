@@ -1,4 +1,4 @@
-import { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { breakpoints, colors, controlSize, layout } from '@/constants/tokens'
@@ -41,9 +41,9 @@ export function Page({
     )
 }
 
-export function BackButton({ onClick, label = 'Back', icon = 'arrow-back' }: { onClick: () => void; label?: string; icon?: 'arrow-back' | 'close' }) {
+export function BackButton({ onClick, label = 'Back', icon = 'arrow-back', ref }: { ref?: Ref<HTMLButtonElement>; onClick: () => void; label?: string; icon?: 'arrow-back' | 'close' }) {
     return (
-        <button type="button" className={styles.back} onClick={onClick} aria-label={label}>
+        <button ref={ref} type="button" className={styles.back} onClick={onClick} aria-label={label}>
             <MaterialIcons name={icon} size={controlSize.icon.lg} color={colors.textPrimary} />
         </button>
     )
@@ -57,6 +57,7 @@ export function PageHeader({
     actions,
     onBack,
     backLabel,
+    backRef,
     titleIsPageHeading = false,
     showTitle = false,
     divider = true,
@@ -70,6 +71,7 @@ export function PageHeader({
     actions?: ReactNode
     onBack?: () => void
     backLabel?: string
+    backRef?: Ref<HTMLButtonElement>
 
     titleIsPageHeading?: boolean
     showTitle?: boolean
@@ -86,7 +88,7 @@ export function PageHeader({
             className={cx(styles.header, small ? styles.compact : styles.standard, !divider && styles.borderless)}
             style={{ paddingLeft: padX, paddingRight: padX }}>
             {hideTitle && titleIsPageHeading ? <span className={styles.heading} {...headingProps}>{title}</span> : null}
-            {onBack ? <div className={styles.backSlot}><BackButton onClick={onBack} label={backLabel} icon={hideTitle ? 'close' : 'arrow-back'} /></div> : null}
+            {onBack ? <div className={styles.backSlot}><BackButton ref={backRef} onClick={onBack} label={backLabel} icon={hideTitle ? 'close' : 'arrow-back'} /></div> : null}
             <div className={styles.main}>
                 {tabs ?? (title && !hideTitle ? (
                     <>

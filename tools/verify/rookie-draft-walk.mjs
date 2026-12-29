@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { webkit } from 'playwright'
 import { requireLocal } from './run.mjs'
+import { openLeagueTool } from './league-tools.mjs'
 
 const dir = path.resolve(process.argv[2] ?? '')
 const run = JSON.parse(await readFile(path.join(dir, 'run.json'), 'utf8'))
@@ -73,11 +74,12 @@ const switchLeague = async (s, name) => {
 }
 const openDraftTab = async s => {
   await press(s, 'League', 'link')
-  await settle(s)
-  const panel = s.page.getByRole('tabpanel', { name: 'Draft league section' }).filter({ visible: true })
-  if (!(await panel.count())) await press(s, 'Draft')
-  await panel.first().waitFor()
-  await settle(s)
+  const panel = s.page.getByRole('tabpanel', { name: 'Draft league section' })
+  // Switching leagues while viewing Draft keeps the section. Exercise the actual entry even on that path.
+  await panel.or(control(s, 'Draft')).first().waitFor()
+  if (await panel.isVisible()) await press(s, 'League sections')
+  await openLeagueTool(s, 'Draft')
+  await panel.locator(':scope > [aria-busy="false"]').waitFor()
 }
 const openRoom = async s => {
   const join = s.page.getByRole('button', { name: /^(Join|Resume) Rookie Draft$|^View Rookie Draft Results$|^Resolve Rookie Draft$/ }).filter({ visible: true }).first()

@@ -1,7 +1,7 @@
 import { Badge } from '@/components/ui/Badge'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { compareStandingsRows, type StandingRow } from '@/lib/scoring'
 import { colors, controlSize, layout, spacing } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
@@ -15,8 +15,7 @@ import { Card } from '@/components/ui/Card'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { Avatar } from '@/components/Avatar'
 import type { LeagueStatus } from '@/types/database'
-
-type StandingsSortKey = 'wins' | 'pf' | 'maxPf' | 'pa'
+import type { StandingsSortKey, StandingsVisit } from '@/hooks/use-standings-visit'
 
 const STANDINGS_LIST_ID = 'league-standings-results'
 
@@ -87,6 +86,7 @@ function standingsRecordLabel(item: StandingRow, showTies: boolean) {
 }
 
 function StandingsRow({
+    ref,
     item,
     index,
     isMe,
@@ -96,6 +96,7 @@ function StandingsRow({
     showTies,
     narrow,
 }: {
+    ref?: Ref<HTMLButtonElement>
     item: StandingRow
     index: number
     isMe: boolean
@@ -109,7 +110,7 @@ function StandingsRow({
     const cell = cx(isMe ? styles.cellMe : styles.cell, narrow && styles.colNarrow)
 
     return (
-        <button type="button" className={cx(styles.row, isMe ? tableStyles.rowMe : styles.rowHoverable)} onClick={onClick} aria-label={label}>
+        <button ref={ref} type="button" className={cx(styles.row, isMe ? tableStyles.rowMe : styles.rowHoverable)} onClick={onClick} aria-label={label}>
             <span className={isMe ? styles.rankMe : styles.rank}>{index + 1}</span>
             <div className={styles.fixed} aria-hidden>
                 <Avatar name={item.teamName} size={controlSize.avatar.sm} />
@@ -217,6 +218,7 @@ export function StandingsTable({
     loading = false,
     myMemberId,
     onSelectTeam,
+    visit,
     footer,
 }: {
     standings: StandingRow[]
@@ -226,10 +228,25 @@ export function StandingsTable({
     myMemberId?: string
     onSelectTeam: (memberId: string, teamName: string) => void
     onOpenBracket?: () => void
+    visit?: StandingsVisit
     footer?: ReactNode
 }) {
-    const [sortBy, setSortBy] = useState<StandingsSortKey>('wins')
-    const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+    const [sortBy, setSortBy] = useState<StandingsSortKey>(visit?.sortBy ?? 'wins')
+    const [sortDir, setSortDir] = useState<'asc' | 'desc'>(visit?.sortDir ?? 'desc')
+    const scroll = useRef<HTMLDivElement>(null)
+    const roster = useRef<HTMLButtonElement>(null)
+    useLayoutEffect(() => {
+        const node = scroll.current
+        if (!node || !visit) return
+        // DeferredContent mounts this scroller only with loaded rows. The browser clamps to its new range.
+        node.scrollTop = visit.offset
+        roster.current?.focus({ preventScroll: true })
+        visit.roster = undefined
+    }, [visit])
+    useLayoutEffect(() => {
+        if (visit) Object.assign(visit, { sortBy, sortDir })
+    }, [visit, sortBy, sortDir])
+
     const { padX, usableWidth } = usePageMetrics()
 
     const showMaxPf = usableWidth >= 520
@@ -301,10 +318,14 @@ export function StandingsTable({
                     ) : null}
                     <div className={styles.list} role="listitem">
                         <StandingsRow
+                            ref={visit?.roster === item.memberId ? roster : undefined}
                             item={item}
                             index={index}
                             isMe={item.memberId === myMemberId}
-                            onClick={() => onSelectTeam(item.memberId, item.teamName)}
+                            onClick={() => {
+                                if (visit) visit.roster = item.memberId
+                                onSelectTeam(item.memberId, item.teamName)
+                            }}
                             showMaxPf={showMaxPf}
                             showPa={showPa}
                             showTies={showTies}
@@ -319,7 +340,13 @@ export function StandingsTable({
     )
 
     return (
-        <ScrollView style={SCROLL} contentContainerStyle={{ ...CONTENT, paddingInline: padX }}>
+        <ScrollView
+            ref={scroll}
+            style={SCROLL}
+            contentContainerStyle={{ ...CONTENT, paddingInline: padX }}
+            // At unmount the tools row is already gone, so the browser may have reduced the offset by its height.
+            onScroll={({ offset }) => { if (visit) visit.offset = Math.max(0, offset) }}
+        >
             <Card padding="none" elevated="none" style={TABLE_COLUMN}>
                 <SectionBand
                     label="Standings"

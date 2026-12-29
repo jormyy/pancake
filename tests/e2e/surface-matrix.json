@@ -226,7 +226,7 @@
       "source": "app/(modals)/commissioner-settings.tsx",
       "path": "/commissioner-settings",
       "functionIds": ["commissioner-controls"],
-      "navigation": {"entryFromHome": "League > Commissioner", "tapsFromHome": 2, "firstView": "League rules, scoring, lifecycle and member controls", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
+      "navigation": {"entryFromHome": "League > Settings > Commissioner settings", "tapsFromHome": 3, "firstView": "League rules, scoring, lifecycle and member controls", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
       "contracts": {
         "cache": { "mode": "required", "dataClassIds": ["app-shell", "league-memberships"], "proofIds": ["browser.surface_online", "backend.settings"] },
         "freshness": { "mode": "required", "dataClassIds": ["league-memberships", "league-tabs"], "proofIds": ["backend.settings"] },
@@ -256,7 +256,7 @@
       "source": "app/(modals)/draft-room.tsx",
       "path": "/draft-room?draftId=:id",
       "functionIds": ["auction-draft", "realtime-convergence"],
-      "navigation": {"entryFromHome": "League > Draft setup and mock rooms > Open room", "tapsFromHome": 3, "firstView": "Nomination deadline, bids, budgets and draft controls", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
+      "navigation": {"entryFromHome": "League > Draft > Open room", "tapsFromHome": 3, "firstView": "Nomination deadline, bids, budgets and draft controls", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
       "contracts": {
         "cache": { "mode": "required", "dataClassIds": ["app-shell", "auction-room"], "proofIds": ["browser.surface_online", "browser.auction"] },
         "freshness": { "mode": "required", "dataClassIds": ["auction-room"], "proofIds": ["browser.auction", "backend.auction"] },
@@ -316,7 +316,7 @@
       "source": "app/(modals)/rookie-draft-room.tsx",
       "path": "/rookie-draft-room?draftId=:id",
       "functionIds": ["rookie-draft", "realtime-convergence"],
-      "navigation": {"entryFromHome": "League > Draft Room", "tapsFromHome": 2, "firstView": "Pick clock, order, prospects and commissioner controls", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
+      "navigation": {"entryFromHome": "League > Draft > Join or view rookie results", "tapsFromHome": 3, "firstView": "Pick clock, order, prospects and commissioner controls", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
       "contracts": {
         "cache": { "mode": "required", "dataClassIds": ["app-shell", "rookie-room"], "proofIds": ["browser.surface_online", "browser.rookie_draft"] },
         "freshness": { "mode": "required", "dataClassIds": ["rookie-room"], "proofIds": ["browser.rookie_draft", "backend.rookie_draft"] },
@@ -331,7 +331,7 @@
       "source": "app/(modals)/team-roster.tsx",
       "path": "/team-roster?memberId=:id",
       "functionIds": ["player-discovery", "trade-workflows", "league-dashboard"],
-      "navigation": {"entryFromHome": "League > Standings > Team", "tapsFromHome": 3, "firstView": "Selected team roster, draft picks, and player links", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
+      "navigation": {"entryFromHome": "League > Team in Standings", "tapsFromHome": 2, "firstView": "Selected team roster, draft picks, and player links", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
       "contracts": {
         "cache": { "mode": "required", "dataClassIds": ["app-shell", "roster", "draft-picks"], "proofIds": ["browser.surface_online", "browser.smoke"] },
         "freshness": { "mode": "required", "dataClassIds": ["roster", "draft-picks"], "proofIds": ["browser.smoke", "browser.surface_reconnect"] },
@@ -391,7 +391,7 @@
       "source": "app/(tabs)/league.tsx",
       "path": "/league",
       "functionIds": ["league-dashboard", "commissioner-controls", "auction-draft", "rookie-draft", "playoff-workflow", "realtime-convergence"],
-      "navigation": {"entryFromHome": "League > Standings / Activity / Picks / Draft / Settings", "tapsFromHome": 2, "firstView": "Selected league section; the League entry itself shows all section links", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
+      "navigation": {"entryFromHome": "League > Picks / Draft / History / Activity / Settings", "tapsFromHome": 2, "firstView": "Standings by default; below 560 px all five tools stay above the scrolling table, otherwise in More", "verification": "tools/verify/league-tools.mjs: signed-in WebKit touch at 375 and 390, mouse at 1440, both roles"},
       "contracts": {
         "cache": { "mode": "required", "dataClassIds": ["app-shell", "league-tabs", "active-draft"], "proofIds": ["browser.surface_online", "browser.smoke"] },
         "freshness": { "mode": "required", "dataClassIds": ["league-tabs", "active-draft"], "proofIds": ["browser.smoke", "backend.settings"] },
@@ -729,9 +729,16 @@
     },
     {
       "feature": "League standings / record",
-      "entryFromHome": "League > Standings",
-      "tapsFromHome": 2,
+      "entryFromHome": "League",
+      "tapsFromHome": 1,
       "firstView": "Team records and standings",
+      "daily": false
+    },
+    {
+      "feature": "League winners and completed trades",
+      "entryFromHome": "League > History",
+      "tapsFromHome": 2,
+      "firstView": "Winners and completed seasons, with Trade History by season",
       "daily": false
     },
     {
@@ -743,16 +750,16 @@
     },
     {
       "feature": "Picks / draft board",
-      "entryFromHome": "League > Picks and draft board",
+      "entryFromHome": "League > Picks",
       "tapsFromHome": 2,
       "firstView": "Current and future pick ownership",
       "daily": false
     },
     {
       "feature": "League rules / invite / waiver order",
-      "entryFromHome": "League > League settings",
+      "entryFromHome": "League > Settings",
       "tapsFromHome": 2,
-      "firstView": "League rules, invite action and waiver priority",
+      "firstView": "My deadlines when available, league rules, invite action and waiver priority",
       "daily": false
     },
     {
@@ -764,43 +771,43 @@
     },
     {
       "feature": "Draft start / rookie warning / reseed",
-      "entryFromHome": "League > Draft setup and mock rooms > Action",
+      "entryFromHome": "League > Draft > Action",
       "tapsFromHome": 3,
       "firstView": "Setup and timer controls with opening-night warning",
       "daily": false
     },
     {
       "feature": "Mock room create / join / leave / start / delete",
-      "entryFromHome": "League > Draft setup and mock rooms > Room action",
+      "entryFromHome": "League > Draft > Room action",
       "tapsFromHome": 3,
       "firstView": "Room list and eligible owner actions",
       "daily": false
     },
     {
       "feature": "Auction nominate / bid / withdraw",
-      "entryFromHome": "League > Draft Room > Action",
-      "tapsFromHome": 3,
+      "entryFromHome": "League > Draft > Join room > Action",
+      "tapsFromHome": 4,
       "firstView": "Live deadline, current bid and available budget",
       "daily": false
     },
     {
       "feature": "Rookie pick / auto-pick / commissioner pick",
-      "entryFromHome": "League > Draft Room > Action",
-      "tapsFromHome": 3,
+      "entryFromHome": "League > Draft > Join room > Action",
+      "tapsFromHome": 4,
       "firstView": "Pick clock, eligible prospects and pick controls",
       "daily": false
     },
     {
       "feature": "Draft stop / reset / pause / resume",
-      "entryFromHome": "League > Draft Room > Controls > Action",
-      "tapsFromHome": 4,
+      "entryFromHome": "League > Draft > Join room > Controls > Action",
+      "tapsFromHome": 5,
       "firstView": "Eligible commissioner controls",
       "daily": false
     },
     {
       "feature": "League configuration / scoring / member control",
-      "entryFromHome": "League > Commissioner",
-      "tapsFromHome": 2,
+      "entryFromHome": "League > Settings > Commissioner settings",
+      "tapsFromHome": 3,
       "firstView": "Rules, scoring and authorized member actions",
       "daily": false
     },

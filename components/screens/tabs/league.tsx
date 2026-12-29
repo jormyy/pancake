@@ -1,5 +1,8 @@
-import { useEffect } from 'react'
-import { sessionOwner } from '@/lib/session-cache-registry'
+import { useEffect, useLayoutEffect, useRef } from 'react'
+import { breakpoints } from '@/constants/tokens'
+import { useWindowDimensions } from '@/lib/window-dimensions'
+import { useStandingsVisit } from '@/hooks/use-standings-visit'
+import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { screenScope } from '@/lib/cache/screen-scope'
 import type { RosterView } from '@/lib/cache/view-types'
@@ -46,16 +49,44 @@ function LeagueScreen() {
     useEffect(() => {
         if (leagueId && memberId) prefetchLeagueViews(leagueId, memberId)
     }, [leagueId, memberId])
-    const primary = isPrimarySection(screen.tab)
-    const activePanelId = `league-panel-${screen.tab}`
-    const activeTabId = `league-tab-${screen.tab}`
-    const activeTabLabel = LEAGUE_TAB_LABELS[screen.tab]
-
     if (!screen.current) {
         if (screen.leagueLoading) {
             return <Page title="League"><LoadingState /></Page>
         }
         return <NoLeagueState />
+    }
+
+    const owner = JSON.stringify([sessionGeneration(), sessionOwner(), leagueId, memberId])
+    return <LeaguePage key={owner} owner={owner} screen={screen} locks={lockView.data?.lockedAssets} />
+}
+
+function LeaguePage({ owner, screen, locks }: {
+    owner: string
+    screen: ReturnType<typeof useLeagueScreenState>
+    locks?: RosterView['lockedAssets']
+}) {
+    const { width } = useWindowDimensions()
+    const phone = width > 0 && width < breakpoints.phone
+    const visit = useStandingsVisit(owner)
+    const back = useRef<HTMLButtonElement>(null)
+    const returnTo = useRef<LeagueSection | null>(null)
+    const primary = isPrimarySection(screen.tab)
+    const activePanelId = `league-panel-${screen.tab}`
+    const activeTabId = `league-tab-${screen.tab}`
+    const activeTabLabel = LEAGUE_TAB_LABELS[screen.tab]
+
+    useLayoutEffect(() => {
+        if (!phone) return
+        if (!primary) back.current?.focus({ preventScroll: true })
+        if (screen.tab === 'results' && returnTo.current) {
+            document.getElementById(`league-tool-${returnTo.current}`)?.focus({ preventScroll: true })
+        }
+        returnTo.current = null
+    }, [phone, primary, screen.tab])
+
+    function backToStandings() {
+        if (phone) returnTo.current = screen.tab
+        screen.handleTabChange('results')
     }
 
     function renderTabContent() {
@@ -69,7 +100,8 @@ function LeagueScreen() {
                     myMemberId={screen.current?.id}
                     onSelectTeam={screen.openTeamRoster}
                     onOpenBracket={screen.openBracket}
-                    footer={<LeagueMoreCard activeTab={screen.tab} onSelect={screen.handleTabChange} />}
+                    visit={phone ? visit : undefined}
+                    footer={phone ? null : <LeagueMoreCard activeTab={screen.tab} onSelect={screen.handleTabChange} />}
                 />
             )
         }
@@ -137,7 +169,7 @@ function LeagueScreen() {
             return (
                 <PicksBankList
                     picks={screen.currentLeaguePicks}
-                    locks={lockView.data?.lockedAssets}
+                    locks={locks}
                     loading={screen.isTabLoading}
                     myMemberId={screen.current?.id}
                 />
@@ -181,7 +213,8 @@ function LeagueScreen() {
             <PageHeader
                 title={primary ? undefined : activeTabLabel}
                 showTitle={!primary}
-                onBack={primary ? undefined : () => screen.handleTabChange('results')}
+                onBack={primary ? undefined : backToStandings}
+                backRef={back}
                 backLabel="League sections"
                 tabs={primary ? (
                     <SegmentedControl
@@ -193,10 +226,11 @@ function LeagueScreen() {
                         aria-label="League sections"
                         idBase="league-tab"
                         controlledPanelId={activePanelId}
-                        noWrap
+                        noWrap={!phone}
                     />
                 ) : undefined}
             />
+            {phone ? <span className={styles.announcement} role="status">{`${activeTabLabel} league section`}</span> : null}
             <div
                 id={activePanelId}
                 className={styles.panel}
@@ -204,10 +238,11 @@ function LeagueScreen() {
                 aria-label={`${activeTabLabel} league section`}
                 aria-labelledby={primary ? activeTabId : undefined}
             >
+                {phone && screen.tab === 'results' ? <LeagueMoreCard phone onSelect={screen.handleTabChange} /> : null}
                 <DeferredContent key={screen.tab} ready={screen.isTabLoaded && (screen.tab !== 'draft' || screen.activeDraftLoaded)} busy={screen.isTabRefreshing || screen.isTabLoading} fallback={<LeagueTabSkeleton label={activeTabLabel} />}>{renderTabContent()}</DeferredContent>
             </div>
             <ScreenStatusOverlay>
-                {screen.tab !== 'draft' && screen.isTabLoaded && !screen.isOnline ? (
+                {(phone || screen.tab !== 'draft') && screen.isTabLoaded && !screen.isOnline ? (
                     <span className={styles.freshness} aria-live="polite">
                         {`Offline. Showing saved ${activeTabLabel} data.`}
                     </span>
