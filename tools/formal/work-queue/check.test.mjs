@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
     appendFileSync,
     cpSync,
+    existsSync,
     mkdtempSync,
     readFileSync,
     renameSync,
@@ -16,7 +18,7 @@ import { parseWorkQueueArgs, selectWorkQueueRuns } from './check.mjs'
 
 const coverage = JSON.parse(readFileSync(new URL('./coverage.json', import.meta.url), 'utf8'))
 
-test('queue coverage records without Git history and rejects missing, renamed or edited files', (t) => {
+function copySuite(t) {
     const root = mkdtempSync(path.join(tmpdir(), 'work-queue-coverage-'))
     t.after(() => rmSync(root, { recursive: true, force: true }))
     const suite = path.join(root, 'tools/formal/work-queue')
@@ -24,7 +26,41 @@ test('queue coverage records without Git history and rejects missing, renamed or
     for (const file of coverage.files) {
         cpSync(path.resolve(import.meta.dirname, '../../..', file), path.join(root, file))
     }
-    const manifest = path.join(suite, 'coverage.json')
+    return { root, suite, manifest: path.join(suite, 'coverage.json') }
+}
+
+test('parallel TLC jobs get separate module directories that are removed even on failure', (t) => {
+    const { root, suite, manifest } = copySuite(t)
+    const runs = coverage.runs.filter((run) => !run.rev).slice(0, 2)
+    // Probe the actual writable directories passed to Java without requiring a cached TLC jar.
+    const java = path.join(root, 'java')
+    const probe = `#!/bin/sh
+[ "$1" = -version ] && exit 0
+for arg do
+    case "$arg" in
+        -Djava.io.tmpdir="$TMPDIR"/*)
+            cd "\${arg#*=}" && touch Sequences.tla && pwd -P >> "$TMPDIR/dirs" ;;
+    esac
+done
+exit 1
+`
+    writeFileSync(java, probe, { mode: 0o755 })
+    const tlc = { ...coverage.tlc, sha256: createHash('sha256').update(probe).digest('hex') }
+    writeFileSync(manifest, JSON.stringify({ ...coverage, runs, tlc }))
+    const result = spawnSync(process.execPath, ['check.mjs', '--jobs=2'], {
+        cwd: suite,
+        env: { ...process.env, JAVA: java, TLA2TOOLS: java, TMPDIR: root },
+        encoding: 'utf8',
+    })
+    assert.equal(result.status, 1, result.stderr)
+    const dirs = readFileSync(path.join(root, 'dirs'), 'utf8').trim().split('\n')
+    assert.equal(dirs.length, 2)
+    assert.notEqual(dirs[0], dirs[1])
+    for (const dir of dirs) assert.equal(existsSync(dir), false, dir)
+})
+
+test('queue coverage records without Git history and rejects missing, renamed or edited files', (t) => {
+    const { root, suite, manifest } = copySuite(t)
     const run = (arg) =>
         spawnSync(process.execPath, [path.join(suite, 'check.mjs'), arg], {
             cwd: root,

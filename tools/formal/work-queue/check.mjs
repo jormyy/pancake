@@ -237,8 +237,10 @@ async function main() {
                 const scenario = coverage.scenarios[run.scenario]
                 const cfg = path.join(scratch, `${run.name}.cfg`)
                 writeFileSync(cfg, config({ ...rules, ...run.mutate }, scenario, run.invariants))
+                // TLC extracts standard modules by name and deletes them on JVM exit.
+                const javaTmp = mkdtempSync(path.join(scratch, 'tlc-'))
                 const result = await runTlc(java, [
-                    `-Djava.io.tmpdir=${scratch}`,
+                    `-Djava.io.tmpdir=${javaTmp}`,
                     '-XX:+UseParallelGC',
                     '-cp',
                     jar,
