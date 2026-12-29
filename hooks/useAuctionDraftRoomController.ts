@@ -483,7 +483,7 @@ export function useAuctionDraftRoomController({
         realtimeConnected,
         actionsReady: activity.ready,
         canAct,
-        isCurrentVisit: () => isCurrent(epoch),
+        isCurrentVisit: activity.isCurrentVisit,
         refresh,
         handleBid,
         handleWithdraw,

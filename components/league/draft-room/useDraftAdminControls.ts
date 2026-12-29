@@ -44,8 +44,9 @@ export function useDraftAdminControls({
             }
         }
     }, [draftId])
-    const ownsDraft = (capturedDraftId: string, generation: number, allowed = canAct) =>
-        allowed() && activeDraftIdRef.current === capturedDraftId && generationRef.current === generation
+    // canAct gates only the first press. A live update can clear it before the confirmation or the reply arrives.
+    const ownsDraft = (capturedDraftId: string, generation: number) =>
+        isCurrentVisit() && activeDraftIdRef.current === capturedDraftId && generationRef.current === generation
 
     async function runAction(
         capturedDraftId: string,
@@ -53,14 +54,13 @@ export function useDraftAdminControls({
         mutate: (id: string) => Promise<unknown>,
         failureTitle: string,
         after: () => void | Promise<void>,
-        canFinish = canAct,
     ) {
-        if (!isCurrentVisit() || !ownsDraft(capturedDraftId, generation) || pendingDraftsRef.current.has(capturedDraftId)) return
+        if (!ownsDraft(capturedDraftId, generation) || pendingDraftsRef.current.has(capturedDraftId)) return
         pendingDraftsRef.current.add(capturedDraftId)
         setBusyDrafts(new Set(pendingDraftsRef.current))
         try {
             await mutate(capturedDraftId)
-            if (ownsDraft(capturedDraftId, generation, canFinish)) await after()
+            if (ownsDraft(capturedDraftId, generation)) await after()
         } catch (error) {
             if (ownsDraft(capturedDraftId, generation)) showAlert(failureTitle, getErrorMessage(error))
         } finally {
@@ -74,8 +74,7 @@ export function useDraftAdminControls({
         const capturedDraftId = draftId
         const generation = generationRef.current
         confirmAction('Stop draft?', confirmCopy.stop, () => {
-            // The stop's own live update can block new commands before its reply arrives.
-            void runAction(capturedDraftId, generation, stopDraft, 'Could not stop draft', onStopped, isCurrentVisit)
+            void runAction(capturedDraftId, generation, stopDraft, 'Could not stop draft', onStopped)
         }, 'Stop Draft')
     }
 

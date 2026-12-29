@@ -152,8 +152,9 @@ export function useRookieDraftRoomController({
         mutationGenerationRef.current += 1
     }
     const ownsActionState = actionStateOwner === ownerIdentity
+    // Joining the live room pauses new commands without ending this visit, so a started action still finishes.
     const mutationIsCurrent = useCallback((generation: number, identity: string) =>
-        canAct() && mutationGenerationRef.current === generation && activeOwnerRef.current === identity, [canAct])
+        canRefresh() && mutationGenerationRef.current === generation && activeOwnerRef.current === identity, [canRefresh])
 
     if (renderedReadOwnerRef.current !== readOwnerKey) {
         renderedReadOwnerRef.current = readOwnerKey
@@ -582,7 +583,7 @@ export function useRookieDraftRoomController({
                 } else if (draftId) {
                     setTrimOverflow(null)
                     await activateRookieDraftLeague(draftId)
-                    if (mutationIsCurrent(generation, identity) && completionEpochRef.current === completionEpoch) await load()
+                    if (mutationIsCurrent(generation, identity) && completionEpochRef.current === completionEpoch) await reloadRoom.run()
                 }
             } catch (e) {
                 if (mutationIsCurrent(generation, identity) && completionEpochRef.current === completionEpoch) {
@@ -591,7 +592,7 @@ export function useRookieDraftRoomController({
                 }
             }
         })()
-    }, [draftCompleted, draftSeasonIsCurrent, draftLeagueMatches, visibleState, picking, draftId, leagueId, rosterSize, memberId, load, ownerIdentity, canAct, activity.ready, mutationIsCurrent, completionError, activeOverflow, completionRun])
+    }, [draftCompleted, draftSeasonIsCurrent, draftLeagueMatches, visibleState, picking, draftId, leagueId, rosterSize, memberId, reloadRoom, ownerIdentity, canAct, activity.ready, mutationIsCurrent, completionError, activeOverflow, completionRun])
 
     async function handleTrimDrop(rosterPlayerId: string) {
         if (!canAct() || !trimOverflow || completionError || trimmingId || !draftCompleted || !draftSeasonIsCurrent || completionPhaseRef.current !== completionPhase || !visibleState || visibleState.draft.isMock || !draftLeagueMatches ||
@@ -623,7 +624,7 @@ export function useRookieDraftRoomController({
             setRosterOverflow(null)
             setRosterForDrop([])
             setTrimOverflow(overflow.excess <= 0 ? null : overflow)
-            if (overflow.excess <= 0 && draftId && isCurrent()) await load()
+            if (overflow.excess <= 0 && draftId && isCurrent()) await reloadRoom.run()
         }
         const resumeTrim = () => {
             if (!isCurrent()) return
@@ -862,7 +863,7 @@ export function useRookieDraftRoomController({
             await dropPlayer(rosterPlayerId, visibleState.draft.leagueSeasonId, draftId)
             if (!mutationIsCurrent(generation, identity)) return
             setRosterOverflow(null)
-            if (draftId) await load()
+            if (draftId) await reloadRoom.run()
         } catch {
             if (mutationIsCurrent(generation, identity)) {
                 setPickError('Could not finish the roster check. Open Roster to confirm the drop and resolve any overflow.')
@@ -895,7 +896,7 @@ export function useRookieDraftRoomController({
         state: visibleState,
         actionsReady: activity.ready,
         canAct,
-        isCurrentVisit: () => activityIsCurrent(epoch),
+        isCurrentVisit: activity.isCurrentVisit,
         loading: ownsDraft ? loading : true,
         loadError: loadError?.ownerKey === readOwnerKey ? loadError.message : null,
         prospectsLoadError: prospectsError?.ownerKey === readOwnerKey && prospectsError.query === query.trim()

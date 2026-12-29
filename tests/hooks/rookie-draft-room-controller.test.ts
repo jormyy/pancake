@@ -412,6 +412,64 @@ describe('useRookieDraftRoomController', () => {
         expect(mocks.activate).toHaveBeenCalledWith('a')
         await act(async () => { renderer.unmount() })
     })
+    describe('when a finished room joins its live connection', () => {
+        const active = (...ids: string[]) => ids.map(id => ({ id, is_on_ir: false, is_on_taxi: false }))
+        async function openFinishedRoom() {
+            const joined = deferred<RookieDraftState>()
+            mocks.getState.mockResolvedValue(draftState('draft', 'completed'))
+            const room = {} as { latest: ReturnType<typeof useRookieDraftRoomController> }
+            const Probe = () => {
+                room.latest = useRookieDraftRoomController({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 1 })
+                return null
+            }
+            const renderer = await act(async () => renderDetached(React.createElement(Probe)))
+            return {
+                room,
+                join: async () => {
+                    mocks.getState.mockReturnValueOnce(joined.promise)
+                    await act(async () => { void mocks.subscribe.mock.calls.at(-1)![2]() })
+                    expect(room.latest.actionsReady).toBe(false)
+                },
+                finishJoin: async () => {
+                    await act(async () => { joined.resolve(draftState('draft', 'completed')) })
+                    expect(room.latest.actionsReady).toBe(true)
+                },
+                close: () => act(async () => { renderer.unmount() }),
+            }
+        }
+
+        // Opening the room starts the roster check before the join re-reads the room.
+        it.each([
+            ['asks a manager over the limit to drop a player', active('veteran', 'rookie'), 1, 0],
+            ['finishes the draft for a manager within it', active('rookie'), undefined, 1],
+        ])('%s', async (_result, players, excess, activations) => {
+            const roster = deferred<typeof players>()
+            mocks.getRoster.mockReturnValueOnce(roster.promise)
+            const { room, join, finishJoin, close } = await openFinishedRoom()
+            await join()
+            await act(async () => { roster.resolve(players) })
+            await finishJoin()
+            expect(room.latest.trimOverflow?.excess).toBe(excess)
+            expect(mocks.activate).toHaveBeenCalledTimes(activations)
+            await close()
+        })
+
+        it('asks for the next drop after one that was accepted during the join', async () => {
+            const drop = deferred<undefined>()
+            mocks.getRoster.mockResolvedValue(active('first', 'second', 'third'))
+            mocks.drop.mockReturnValueOnce(drop.promise)
+            const { room, join, finishJoin, close } = await openFinishedRoom()
+            await act(async () => { void room.latest.handleTrimDrop('first') })
+            expect(mocks.drop).toHaveBeenCalledWith('first', 'draft-season', 'draft')
+            await join()
+            mocks.getRoster.mockResolvedValue(active('second', 'third'))
+            await act(async () => { drop.resolve(undefined) })
+            await finishJoin()
+            expect(room.latest.trimOverflow).toMatchObject({ excess: 1, dropList: [{ id: 'second' }, { id: 'third' }] })
+            await close()
+        })
+    })
+
     it('gates the previous board on the first render after the draft changes', async () => {
         const second = deferred<RookieDraftState | null>()
         mocks.getState.mockImplementation((id: string) => id === 'a' ? Promise.resolve(draftState('a')) : second.promise)
