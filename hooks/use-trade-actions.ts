@@ -24,7 +24,7 @@ export function useTradeActions({
     beforeAccept?: () => Promise<boolean>
     onRosterError?: (error: unknown) => Promise<boolean>
     onRosterPlanSaved?: (tradeId: string, plan: TradeRosterPlan) => void
-    onAcceptanceUndone?: (tradeId: string) => void
+    onAcceptanceUndone?: (trade: Trade) => void
     enabled?: boolean
     tradeVetoMode?: TradeVetoMode
     tradeVetoWindowHours?: number
@@ -130,7 +130,7 @@ export function useTradeActions({
         confirmAction('Undo acceptance', 'Undo your acceptance of this trade? The offer stays open, other teams keep their answers, and you can accept again.',
             () => runTerminalAction(trade.id, (tradeId, ownMemberId) => undoTradeAcceptance(tradeId, ownMemberId, trade.version), 'Could not undo acceptance.', {
                 onComplete: () => {
-                    onAcceptanceUndone?.(trade.id)
+                    onAcceptanceUndone?.(trade)
                     return onAction()
                 },
                 onError: async (error) => {

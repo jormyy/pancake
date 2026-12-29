@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { act } from '@testing-library/react'
 import { expect, it } from 'vitest'
-import { latestScreenContext } from '@/lib/cache/screen-cache'
+import { latestScreenContext, readScreenView, saveScreenView } from '@/lib/cache/screen-cache'
+import { screenScope } from '@/lib/cache/screen-scope'
+import type { TradesView } from '@/lib/cache/view-types'
 import { boundary, held } from '../helpers/screen-view-boundary'
 import { trade } from '../helpers/fixtures'
 import { tradeHarness } from '../helpers/trade-view-fixture'
@@ -59,26 +61,43 @@ it.each([false, true])('reaches the eleventh legacy offer after a filtered page,
 })
 
 // The row, decision total and both badges must agree immediately after the server confirms Undo.
-it('keeps the restored reply through a delayed and failed refresh after Undo', async () => {
+it.each(['first page', 'second page', 'alert'])('keeps one restored reply through a delayed and failed refresh after Undo from the %s', async source => {
     const deadline = new Date(Date.now() + 3_600_000).toISOString()
     const partial = { ...offer, expiresAt: deadline, isMultiTeam: true,
         participants: ['member-a', 'member', 'member-c'].map((memberId, sortOrder) => ({
             memberId, sortOrder, isInitiator: !sortOrder, teamName: ['Owls', 'Kings', 'Comets'][sortOrder],
             acceptedAt: sortOrder === 2 ? null : '2026-08-27T10:00:00Z',
         })) }
+    const first = source === 'first page'
+    const sent = Array.from({ length: 10 }, (_, i) => ({ ...waiting, id: `sent-${i}` }))
+    const context = { leagueId: 'league', memberId: 'member', seasonId: 'current', pendingIncomingCount: 0,
+        pendingIncomingExpiries: null, tradeCountAt: '2026-08-27T10:01:00Z' }
+    const offerCounts = { ...counts, incoming: 0, waiting: first ? 1 : 11, validUntil: deadline }
+    const later = { ...context, tradeCountAt: '2026-08-27T10:02:00Z' }
     const delayed = held<unknown>()
-    boundary.read.mockResolvedValueOnce({ ...inbox, trades: [partial], offerCounts: { ...counts, incoming: 0, validUntil: deadline },
-        context: { leagueId: 'league', memberId: 'member', pendingIncomingCount: 0, pendingIncomingExpiries: null } })
-        .mockReturnValueOnce(delayed.promise)
+    boundary.read.mockResolvedValueOnce({ context, offerCounts, trades: first ? [partial] : sent,
+        hasMore: !first, nextCursor: first ? null : { token: 'after-ten' } })
+    if (!first) boundary.read.mockResolvedValueOnce({ ...inbox, trades: [partial], offerCounts, context: later })
+    boundary.read.mockReturnValueOnce(delayed.promise)
     await feed.render()
+    if (source === 'second page') await act(async () => { await feed.offers.loadMore() })
+    const selected = source === 'alert' ? (await readScreenView<TradesView>(screenScope('trades', 'league', 'member',
+        { tab: 'offers', offerDecisions: true, offerId: partial.id, limit: 1 }, 'account'))).trades[0]
+        : feed.offers.trades.at(-1)!
     let refresh!: Promise<boolean>
-    await act(async () => { feed.offers.clearMyAcceptance(partial.id); refresh = feed.offers.refresh() })
+    await act(async () => { feed.offers.clearMyAcceptance(selected); refresh = feed.offers.refresh() })
     const check = () => {
-        expect(feed.offers.trades[0].participants[1].acceptedAt).toBeNull()
-        expect(feed.offers.offerCounts).toMatchObject({ incoming: 1, waiting: 0 })
+        expect(feed.offers.offerCounts).toMatchObject({ incoming: 1, waiting: first ? 0 : 10 })
         expect(latestScreenContext('account', 'league')).toMatchObject({ pendingIncomingCount: 1, pendingIncomingExpiries: [deadline] })
+        const restored = feed.offers.trades.filter(row => row.id === partial.id)
+        expect(restored).toHaveLength(1)
+        expect(restored[0].participants[1].acceptedAt).toBeNull()
     }
     check()
+    if (!first) {
+        act(() => saveScreenView(screenScope('home', 'league', 'member', {}, 'account'), { context }, '1'))
+        check()
+    }
     await act(async () => { delayed.reject(new Error('Refresh unavailable')); await refresh })
     expect(feed.offers.error).toBe('Refresh unavailable')
     check()

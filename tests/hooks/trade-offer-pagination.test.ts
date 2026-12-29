@@ -25,7 +25,7 @@ it.each(['success', 'failure'])('can page again after undoing acceptance during 
     let request!: Promise<void>
     await act(async () => { request = feed.offers.loadMore() })
     expect(feed.offers.loadingMore).toBe(true)
-    act(() => feed.offers.clearMyAcceptance(offer.id))
+    act(() => feed.offers.clearMyAcceptance(offer))
     await act(async () => {
         if (outcome === 'failure') next.reject(new Error('Page unavailable'))
         else next.resolve(older)

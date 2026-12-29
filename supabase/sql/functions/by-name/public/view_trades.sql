@@ -99,11 +99,13 @@ BEGIN
         OR (t.status='accepted' AND ((party.member_id IS NOT NULL AND t.legality_issues<>'[]'::jsonb)
           OR (party.member_id IS NULL AND t.veto_window_expires_at>now()))))
     ), fixes AS (
-      -- One explanation per held trade, never the other teams' reasons, player lists or suggestions.
-      SELECT DISTINCT ON (id) id, jsonb_build_object('rule',reason->'rule','count',reason->'count',
-        'limit',reason->'limit','message',reason->'message') AS fix
+      -- Save requires the entire personal plan to be legal, not just the issue shown on the card.
+      SELECT id, (array_agg(jsonb_build_object('rule',reason->'rule','count',reason->'count',
+        'limit',reason->'limit','message',reason->'message') ORDER BY ordinal))[1] AS fix
       FROM live CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(issues)='array' THEN issues END) WITH ORDINALITY r(reason,ordinal)
-      WHERE reason->>'memberId'=p_member_id::text AND reason->>'rule' IN
+      WHERE reason->>'memberId'=p_member_id::text
+      GROUP BY id
+      HAVING bool_and((reason->>'rule' IN
         ('roster_size','active_slots','ir_limit','taxi_limit','ir_eligibility','taxi_eligibility',
          'destination_slot','taxi_incoming_only','reserved_capacity')
         AND NOT (reason->>'rule'='taxi_eligibility' AND EXISTS (
@@ -111,13 +113,15 @@ BEGIN
             ON roster.player_id=item.player_id AND roster.league_season_id=live.league_season_id
           WHERE item.trade_id=live.id AND item.to_member_id=p_member_id AND item.player_id::text=reason->>'playerId'
             AND roster.is_on_taxi))
-        AND EXISTS (SELECT FROM jsonb_array_elements(reason->'suggestedMoves') move
+        -- Move and drop choices for the same player can free only one slot.
+        AND (SELECT count(DISTINCT COALESCE(move->>'playerId',move->>'action'))
+          FROM jsonb_array_elements(reason->'suggestedMoves') move
           WHERE move->>'action' IN ('move','drop','change_destination','remove_move','change_plan')
             -- Suggestions can predate another offer or waiver locking the player. Match the plan editor's own-trade exemption.
             AND NOT EXISTS (SELECT FROM private.roster_action_blocks('trade_plan',p_league_id,live.league_season_id,
               p_member_id,ARRAY[live.id]) block WHERE block.asset_kind='player'
               AND block.asset_id::text=COALESCE(move->>'playerId',r.reason->>'playerId')))
-      ORDER BY id, ordinal
+          >= COALESCE((reason->>'count')::int,1)) IS TRUE)
     ), grouped AS MATERIALIZED (
       SELECT t.id, t.proposed_at, f.fix,
         CASE WHEN t.status='pending' THEN t.expires_at WHEN t.member_id IS NULL THEN t.veto_window_expires_at END AS deadline,

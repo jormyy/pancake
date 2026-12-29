@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useScreenView } from '@/hooks/use-screen-view'
-import { cachedScreenView, readScreenView, saveScreenView } from '@/lib/cache/screen-cache'
+import { cachedScreenView, latestScreenContext, readScreenView, saveScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
 import type { TradesView } from '@/lib/cache/view-types'
 import type { HistoryFilters } from '@/lib/trade-history'
+import { canUndoAcceptance } from '@/lib/trade-perspective'
 import type { Trade } from '@/lib/trades'
 import { sessionOwner } from '@/lib/session-cache-registry'
 import { useScope } from '@/hooks/use-scope'
@@ -63,11 +64,11 @@ export function useTradeViewPage(memberId: string, leagueId: string, tab: 'offer
             ticket.commit(() => setLoadMoreError(cause instanceof Error ? cause.message : 'Could not load more trades.'))
         } finally { ticket.commit(() => { pending.current = false; setLoadingMore(false) }) }
     }, [scopeOwner, scope, enabled, tab, refresh])
-    const updateTrades = useCallback((update: (trades: Trade[]) => Trade[], undoneId?: string) => {
+    const updateTrades = useCallback((update: (trades: Trade[]) => Trade[], confirmed?: Trade) => {
         const previous = selectedRef.current
+        const undone = confirmed && (previous.trades.find(trade => trade.id === confirmed.id) ?? confirmed)
+        if (undone && !canUndoAcceptance(undone, memberId)) return
         const trades = update(previous.trades)
-        const undone = undoneId && previous.trades.find(trade => trade.id === undoneId && trade.status === 'pending' &&
-            trade.participants.some(party => party.memberId === memberId && party.acceptedAt != null))
         const base = previous.base
         if (!undone || !base?.context || !scope) {
             setPage({ ...previous, trades })
@@ -77,15 +78,19 @@ export function useTradeViewPage(memberId: string, leagueId: string, tab: 'offer
         const cached = cachedScreenView<TradesView>(scope)
         if (cached?.value !== base) return
         const counts = base.offerCounts
-        const incoming = (counts?.incoming ?? base.pendingIncomingCount ?? base.context.pendingIncomingCount ?? 0) + 1
-        const expiries = base.context.pendingIncomingExpiries ?? []
+        const before = counts?.incoming ?? base.pendingIncomingCount ?? base.context.pendingIncomingCount ?? 0
+        const incoming = before + 1
+        // The cursor or alert read can have published a newer count than page one. Never add a reply to a changed total.
+        const latest = latestScreenContext(scope.accountId, leagueId)
+        const context = latest?.memberId === memberId && latest.pendingIncomingCount === before ? latest : base.context
+        const expiries = context.pendingIncomingExpiries ?? []
         const restored: TradesView = { ...base, trades: update(base.trades), pendingIncomingCount: incoming,
             offerCounts: counts && { ...counts, incoming, waiting: counts.waiting - 1 },
-            context: { ...base.context, pendingIncomingCount: incoming,
+            context: { ...base.context, tradeCountAt: context.tradeCountAt, pendingIncomingCount: incoming,
                 pendingIncomingExpiries: undone.expiresAt ? [...expiries, undone.expiresAt] : expiries } }
         saveScreenView(scope, restored, cached.version)
         setPage({ ...previous, base: restored, trades })
-    }, [scope, memberId])
+    }, [scope, memberId, leagueId])
     return { offerCounts: view.data?.offerCounts, context: view.data?.context, cursor: selected.cursor,
         count: view.data?.historyCount, managers: view.data?.historyManagers, trades: selected.trades, hasData: view.loaded, loading: view.loading, refreshing: view.refreshing, loadingMore, hasMore: selected.hasMore, error: view.error?.message ?? null, isSnapshot, loadMoreError, refresh, loadMore, updateTrades }
 }

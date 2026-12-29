@@ -163,7 +163,7 @@ describe('TradeActionButtons', () => {
 
 describe('useTradeActions undoAcceptance', () => {
     const offer = () => ({ ...multi(['2026-08-27T00:00:00Z', null, null]), version: 4 })
-    const mount = async (onAction: () => void | Promise<unknown>, onAcceptanceUndone?: (tradeId: string) => void) => {
+    const mount = async (onAction: () => void | Promise<unknown>, onAcceptanceUndone?: (confirmed: ReturnType<typeof trade>) => void) => {
         let latest!: ReturnType<typeof useTradeActions>
         const Probe = () => {
             latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction, onAcceptanceUndone })
@@ -182,7 +182,7 @@ describe('useTradeActions undoAcceptance', () => {
         await act(async () => { await latest().undoAcceptance(offer()) })
         expect(mocks.confirmAction).toHaveBeenCalledWith('Undo acceptance', expect.stringContaining('The offer stays open'), expect.any(Function), 'Undo acceptance')
         expect(mocks.undoTradeAcceptance).toHaveBeenCalledWith('multi', 'member-a', 4)
-        expect(onAcceptanceUndone).toHaveBeenCalledWith('multi')
+        expect(onAcceptanceUndone).toHaveBeenCalledWith(offer())
         expect(onAction).toHaveBeenCalledOnce()
         expect(mocks.showAlert).not.toHaveBeenCalled()
         expect(latest().busyTradeId).toBeNull()

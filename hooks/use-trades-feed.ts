@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from 'react'
 import { offerSection } from '@/lib/trade-offers'
 import { useTradeViewPage, type TradePage } from '@/hooks/use-trade-view-page'
-import type { TradeRosterPlan } from '@/lib/trades'
+import type { Trade, TradeRosterPlan } from '@/lib/trades'
 
 export function useTradesFeed(memberId: string, leagueId: string, online = true, options: { autoLoad?: boolean; accountId?: string | null; visit?: { page?: TradePage } } = {}) {
     const feed = useTradeViewPage(memberId, leagueId, 'offers', online, options.autoLoad !== false, options.accountId, { visit: options.visit })
@@ -19,10 +19,15 @@ export function useTradesFeed(memberId: string, leagueId: string, online = true,
             participants: trade.participants.map(participant => participant.memberId === memberId ? { ...participant, dropPlayerIds: plan.dropPlayerIds, rosterMoves: plan.rosterMoves ?? [] } : participant),
         }))
     }, [updateTrades, memberId])
-    const clearMyAcceptance = useCallback((tradeId: string) => {
-        updateTrades(trades => trades.map(trade => trade.id !== tradeId ? trade : { ...trade,
-            participants: trade.participants.map(participant => participant.memberId === memberId ? { ...participant, acceptedAt: null } : participant),
-        }), tradeId)
+    const clearMyAcceptance = useCallback((confirmed: Trade) => {
+        updateTrades(trades => {
+            // An alert can open a trade beyond the loaded cursor. Its reply belongs in the list immediately.
+            const listed = trades.find(row => row.id === confirmed.id)
+            const trade = listed ?? confirmed
+            const restored = { ...trade, participants: trade.participants.map(party =>
+                party.memberId === memberId ? { ...party, acceptedAt: null } : party) }
+            return listed ? trades.map(row => row === listed ? restored : row) : [restored, ...trades]
+        }, confirmed)
     }, [updateTrades, memberId])
     return { ...feed, seekingOffer, updateRosterPlan, clearMyAcceptance }
 }

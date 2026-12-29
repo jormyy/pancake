@@ -97,12 +97,16 @@ SELECT pg_temp.check_rules(pg_temp.offers(3)->'offerCounts' @> '{"vetoes":0,"rev
 -- A recovered IR player can still have suggested moves even while a second offer disables all of them.
 DO $$
 DECLARE f record; held uuid := gen_random_uuid(); player uuid := gen_random_uuid(); locks uuid := (SELECT id FROM deals WHERE n=14);
+  free_player uuid := gen_random_uuid(); opponent uuid := gen_random_uuid(); taxi uuid := gen_random_uuid();
 BEGIN
   SELECT * INTO f FROM inbox;
-  UPDATE leagues SET ir_slots=1 WHERE id=f.league_id;
-  INSERT INTO players(id,first_name,last_name,position,injury_status) VALUES(player,'Kevin','Durant','SF','Out');
+  UPDATE leagues SET ir_slots=2, taxi_slots=1, allow_inactive_trades=true WHERE id=f.league_id;
+  INSERT INTO players(id,first_name,last_name,position,injury_status) VALUES
+    (player,'Kevin','Durant','SF','Out'),(free_player,'Jamal','Murray','PG','Out'),(opponent,'Anthony','Davis','PF','Out');
   INSERT INTO roster_players(league_id,league_season_id,member_id,player_id,acquired_via,is_on_ir)
-    VALUES(f.league_id,f.season_id,f.member_ids[4],player,'verification',true);
+    VALUES(f.league_id,f.season_id,f.member_ids[4],player,'verification',true),
+      (f.league_id,f.season_id,f.member_ids[4],free_player,'verification',true),
+      (f.league_id,f.season_id,f.member_ids[6],opponent,'verification',true);
   INSERT INTO trades(id,league_id,league_season_id,proposer_member_id,recipient_member_id,status,proposed_at)
     VALUES(held,f.league_id,f.season_id,f.member_ids[4],f.member_ids[6],'accepted',now());
   INSERT INTO trade_participants(trade_id,member_id,sort_order,is_initiator,accepted_at)
@@ -116,11 +120,34 @@ BEGIN
     AND jsonb_array_length(legality_issues#>'{0,suggestedMoves}')=2 FROM trades WHERE id=held), 'real IR hold suggests moving or dropping the recovered player');
   PERFORM pg_temp.check_rules(pg_temp.offers(4)#>>'{offerCounts,fixes}'='0' AND
     pg_temp.offers(4,jsonb_build_object('offerId',held))->'trades'='[]', 'a locked player has no editable fix');
+  UPDATE players SET injury_status=NULL WHERE id IN (free_player,opponent);
+  PERFORM public.hold_trade_for_legality_atomic(held);
+  PERFORM pg_temp.check_rules((SELECT jsonb_array_length(legality_issues)=3 FROM trades WHERE id=held)
+    AND pg_temp.offers(4)#>>'{offerCounts,fixes}'='0' AND pg_temp.offers(4,jsonb_build_object('offerId',held))->'trades'='[]',
+    'another editable IR move cannot resolve the locked player on the same team');
+  PERFORM pg_temp.check_rules(pg_temp.offers(6,jsonb_build_object('offerId',held))#>>'{trades,0,rosterFix,rule}'='ir_eligibility',
+    'the other manager still sees a personal repair');
+  PERFORM public.set_trade_roster_plan_atomic(held,f.member_ids[6],f.user_ids[6],'{}','{}','{}',
+    jsonb_build_array(jsonb_build_object('playerId',opponent,'destination','active')));
+  PERFORM pg_temp.check_rules((SELECT jsonb_array_length(legality_issues)=2 FROM trades WHERE id=held)
+    AND pg_temp.offers(6,jsonb_build_object('offerId',held))->'trades'='[]',
+    'the other manager can save while this roster remains blocked');
   PERFORM set_config('request.jwt.claim.sub',f.user_ids[5]::text,true);
   PERFORM public.withdraw_trade_atomic(locks,f.member_ids[5],f.user_ids[5]);
   PERFORM pg_temp.check_rules(pg_temp.offers(4)#>>'{offerCounts,fixes}'='1' AND
     pg_temp.offers(4,jsonb_build_object('offerId',held))#>>'{trades,0,rosterFix,rule}'='ir_eligibility',
-    'releasing the competing offer makes the same issue editable');
+    'releasing the competing offer makes both IR issues one editable fix');
+  INSERT INTO players(id,first_name,last_name,position,years_exp,career_regular_season_games) VALUES(taxi,'Alex','Sarr','C',0,0);
+  PERFORM private.authorize_taxi_acquisition(f.league_id,f.season_id,f.member_ids[6],taxi,'draft',gen_random_uuid());
+  INSERT INTO roster_players(league_id,league_season_id,member_id,player_id,acquired_via,is_on_taxi)
+    VALUES(f.league_id,f.season_id,f.member_ids[6],taxi,'draft',true);
+  INSERT INTO trade_items(trade_id,side,from_member_id,to_member_id,player_id,to_taxi)
+    VALUES(held,'recipient',f.member_ids[6],f.member_ids[4],taxi,true);
+  UPDATE players SET years_exp=2,career_regular_season_games=65 WHERE id=taxi;
+  PERFORM public.hold_trade_for_legality_atomic(held);
+  PERFORM pg_temp.check_rules((SELECT legality_issues @> '[{"rule":"taxi_eligibility"}]' FROM trades WHERE id=held)
+    AND pg_temp.offers(4)#>>'{offerCounts,fixes}'='0' AND pg_temp.offers(4,jsonb_build_object('offerId',held))->'trades'='[]',
+    'a mandatory invalid taxi destination blocks Save despite editable IR moves');
 END;
 $$;
 TABLE rules_checks;

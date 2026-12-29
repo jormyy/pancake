@@ -3059,7 +3059,7 @@
     },
     {
       "filename": "20270115090900_trade_offer_decisions.sql",
-      "sha256": "27f4636ef95ac5754e6c178a5c0948763e7f2a59dfe86ca8bd2253b00824c12d"
+      "sha256": "a59c6fcd3c5959a4bd8b4c8e4ac11d321a0e70f4a1bfccba0989c734a672b09d"
     }
   ],
   "preMigration": {
