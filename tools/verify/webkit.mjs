@@ -57,16 +57,17 @@ if (action === 'serve') {
     }
     if (command === 'viewport') { await page.setViewportSize({ width: Number(values[0]), height: Number(values[1]) }); return page.viewportSize() }
     if (command === 'open') { const url = new URL(values[0], run.url); assert.equal(url.origin, run.url); await page.goto(url.href); return page.url() }
-    if (command === 'click') {
+    if (command === 'click' || command === 'scroll') {
       const target = locate(JSON.parse(values[0]))
-      if (touch) await target.tap()
-      else await target.click()
-      return page.url()
+      // WebKit can leave a virtual row offscreen until the tap itself. Measure the position that the real action will use.
+      const trial = command === 'scroll'
+      if (touch) await target.tap({ trial })
+      else await target.click({ trial })
+      return trial ? 'Scrolled visible control into view' : page.url()
     }
     if (command === 'fill') { const { value, ...target } = JSON.parse(values[0]); await locate(target).fill(value); return 'Filled visible control' }
     if (command === 'key') { await page.keyboard.press(values[0]); return 'Pressed key' }
     if (command === 'shown') return locate(JSON.parse(values[0])).isVisible()
-    if (command === 'scroll') { await locate(JSON.parse(values[0])).scrollIntoViewIfNeeded(); return 'Scrolled visible control into view' }
     if (command === 'focus') { await locate(JSON.parse(values[0])).focus(); return 'Focused visible control' }
     if (command === 'back') { await page.goBack(); return page.url() }
     if (command === 'links') return await page.locator('[aria-label^="View "], [aria-label^="Open E2E"]').filter({ visible: true }).evaluateAll(nodes => nodes.map(node => ({ label: node.getAttribute('aria-label'), text: node.textContent, ancestors: [...(function* () { for (let parent = node.parentElement; parent; parent = parent.parentElement) yield parent })()].map(parent => parent.getAttribute('data-testid')).filter(Boolean) })))
