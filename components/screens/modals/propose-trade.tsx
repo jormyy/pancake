@@ -123,15 +123,17 @@ export default function ProposeTradeScreen() {
     const pendingTop = useRef(0)
     const contextCacheKey = ownerIdentity ? `pancake:trade-editor-context:v1:${ownerIdentity}` : null
     const { canRead, capture, isCurrent, canAct, markReady, blockActions, epoch, ready } = useModalActivity(ownerIdentity)
-    const [draftSeason, setDraftSeason] = useState<{ owner: string; id: string | null } | null>(null)
+    const [draftSeason, setDraftSeason] = useState<{ owner: string; id: string | null; failed?: boolean } | null>(null)
     const [membersAttempt, setMembersAttempt] = useState(0)
-    const seasonError = draftSeason?.owner === ownerIdentity && !draftSeason?.id
+    const seasonError = draftSeason?.owner === ownerIdentity && Boolean(draftSeason?.failed)
     const draftSeasonId = draftSeason?.owner === ownerIdentity ? draftSeason.id : null
     useEffect(() => {
         let disposed = false
         recoveryReady.current = false
         if (online && ownerIdentity && leagueId) void getCurrentSeasonId(leagueId).catch(() => null).then(id => {
-            if (!disposed) setDraftSeason({ owner: ownerIdentity, id })
+            // A failed check keeps the last verified season, so a sent offer whose reply was lost still retries as the same request.
+            if (!disposed) setDraftSeason(last => id ? { owner: ownerIdentity, id }
+                : { owner: ownerIdentity, id: last?.owner === ownerIdentity ? last.id : null, failed: true })
         })
         return () => { disposed = true }
     }, [ownerIdentity, leagueId, online, membersAttempt])
@@ -498,13 +500,13 @@ export default function ProposeTradeScreen() {
     const draftToKeep = draftReady && draftOwnerRef.current === ownerIdentity && !submitting && !retainedAttempt ? intent : null
     useEffect(() => {
         recoveryReady.current = false
-        if (!draftReady || submitting || missingRequest || !draftSeasonId) return
+        if (!draftReady || submitting || missingRequest || !draftSeasonId || seasonError) return
         if (retainedAttempt) { clearTradeComposerDraft(visit); return }
         if (draftToKeep) {
             recoveryReady.current = saveTradeComposerDraft(draftToKeep)
             setSaveFailed(!recoveryReady.current)
         }
-    }, [draftReady, draftToKeep, draftSeasonId, submitting, retainedAttempt, visit, missingRequest, saveAttempt])
+    }, [draftReady, draftToKeep, draftSeasonId, seasonError, submitting, retainedAttempt, visit, missingRequest, saveAttempt])
 
     const requestedPick = params.rosterVisit && items.some(item => item.kind === 'pick' && item.fromMemberId === params.recipientMemberId && item.pickId === params.requestPickId)
         ? params.requestPickId : undefined
@@ -534,7 +536,7 @@ export default function ProposeTradeScreen() {
             ? isMultiTeamTradeSubmittable(participantIds, items)
             : Boolean(selectedRecipientId && twoTeamDraft?.hasOffer && twoTeamDraft.hasRequest && !twoTeamDraft.faabError)
     )
-    const canSubmit = canAct() && online && !submitting && !missingRequest && Boolean(retainedAttempt || (!seasonError && canSubmitNew && !pickUnavailable &&
+    const canSubmit = canAct() && online && !submitting && !missingRequest && draftSeasonId !== null && !seasonError && Boolean(retainedAttempt || (canSubmitNew && !pickUnavailable &&
         (!reviewing || !requestedPick || verification === 'available')))
     // A lost reply can be retried with the original request even after the window or selection changes, but not offline.
     const sendBlock = !online ? 'offline'

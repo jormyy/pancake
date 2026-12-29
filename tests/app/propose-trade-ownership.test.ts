@@ -901,6 +901,87 @@ describe('unsent trade across a page reload', () => {
         await act(async () => renderer.unmount())
     })
 
+    // Regression: after a lost reply, a failed season check on reconnect gave the retry a new request ID. The server knows a
+    // repeat only by that ID, so a three-team trade could be stored twice.
+    const loseReplyThenFailSeasonCheck = async (form: string, mode: string) => {
+        mocks.params = { recipientMemberId: 'member-b', ...(mode === 'propose' ? {} : { [`${mode}TradeId`]: 'trade-1' }) }
+        if (mode !== 'propose') mocks.getTradeById.mockResolvedValue({ id: 'trade-1', isMultiTeam: form === 'three' })
+        if (form === 'three') {
+            mocks.participantIds = ['member-a', 'member-b', 'member-c']
+            mocks.tradeItems[1].toMemberId = 'member-c'
+            mocks.tradeItems.push({ kind: 'player', fromMemberId: 'member-c', toMemberId: 'member-a', playerId: 'player-c' })
+        }
+        const offers = new Set<string>()
+        mocks.write.mockImplementation(async (...sent: unknown[]) => {
+            offers.add((sent.at(-1) as { requestId: string }).requestId)
+            if (mocks.write.mock.calls.length === 1) throw new Error('Reply lost')
+        })
+        const review = await openReview()
+        const connect = async (online: boolean) => {
+            mocks.context.online = online
+            activity.active = online
+            activity.epoch += 1
+            await act(async () => review.screen.rerender(React.createElement(ProposeTradeScreen)))
+        }
+        const expectBlocked = async () => {
+            expect(findAllByTestId(review.screen.baseElement, 'trade-confirm-submit')).toHaveLength(0)
+            const open = findByTestId(review.screen.baseElement, 'trade-submit') as HTMLButtonElement
+            expect(open.disabled).toBe(true)
+            await act(async () => press(open))
+            expect(mocks.write).toHaveBeenCalledOnce()
+            expect([...stored.values()]).toEqual([])
+        }
+        const retrySeason = async () => act(async () => press(findByLabel(review.screen.baseElement, 'Could not verify the current season.')))
+        await act(async () => press(review.send()))
+        expect(offers.size).toBe(1)
+        await connect(false)
+        mocks.getCurrentSeasonId.mockRejectedValueOnce(new Error('Network request failed'))
+        await connect(true)
+        await expectBlocked()
+        await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+        return { review, offers, expectBlocked, retrySeason }
+    }
+
+    it.each(['two', 'three'].flatMap(form => ['propose', 'edit', 'counter'].map(mode => [form, mode])))('repeats the same %s-team %s request once a failed season check recovers after a lost reply', async (form, mode) => {
+        const { review, offers, expectBlocked, retrySeason } = await loseReplyThenFailSeasonCheck(form, mode)
+        mocks.getCurrentSeasonId.mockResolvedValueOnce(null)
+        await retrySeason()
+        await expectBlocked()
+        await retrySeason()
+        await afterLegalityCheck()
+        const unsentCopies = [...stored.values()]
+        await act(async () => press(review.send()))
+        const [first, second] = mocks.write.mock.calls
+        expect(second).toEqual(first)
+        expect(offers.size).toBe(1)
+        expect(unsentCopies).toEqual([])
+        expect(mocks.showSuccess).toHaveBeenCalledOnce()
+        // A sent trade leaves the screen, which keeps no copy behind.
+        await act(async () => review.screen.unmount())
+        expect([...stored.values()]).toEqual([])
+    })
+
+    it('starts a new request when the recovered check verifies a new season', async () => {
+        const { review, offers, retrySeason } = await loseReplyThenFailSeasonCheck('three', 'propose')
+        mocks.getCurrentSeasonId.mockResolvedValue('season-b')
+        await retrySeason()
+        await afterLegalityCheck()
+        await act(async () => press(review.send()))
+        expect(mocks.write.mock.calls.map(call => call[2])).toEqual(['season-a', 'season-b'])
+        expect(offers.size).toBe(2)
+    })
+
+    it('holds Review until the first season check answers, so no request is sent without a season to keep it under', async () => {
+        const season = deferred<string>()
+        mocks.getCurrentSeasonId.mockReturnValueOnce(season.promise)
+        const renderer = await mount()
+        const review = () => findByTestId(renderer.baseElement, 'trade-submit') as HTMLButtonElement
+        expect(review().disabled).toBe(true)
+        await act(async () => season.resolve('season-a'))
+        expect(review().disabled).toBe(false)
+        await act(async () => renderer.unmount())
+    })
+
     it('keeps the copy again after a definite rejection', async () => {
         mocks.write.mockRejectedValueOnce(new RequestError('No active season found.', { code: 'P0001' }))
         const renderer = await mount()
