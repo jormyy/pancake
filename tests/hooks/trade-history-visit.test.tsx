@@ -49,6 +49,7 @@ const visits = [['a second plain visit', '/trades'], ['a direct History link', '
 const pages = [['Details', 'Trade'], ['Revalue', 'Trade'], ['Player', 'Player']]
 it.each(visits.flatMap(([visit, address]) => pages.map(([button, page]) => ({ visit, address, button, page }))))(
     'returns from $button to the search and position of $visit', async ({ address, button, page }) => {
+        await type('doncic')
         await link('/roster')
         await link(address)
         await type('jokic')
@@ -60,9 +61,13 @@ it.each(visits.flatMap(([visit, address]) => pages.map(([button, page]) => ({ vi
         expect(screen.getByRole('status').textContent).toBe('480')
     })
 
-it('starts a fresh visit with an empty search', async () => {
+it('keeps the search and position of the kept tab, and starts a new History link with an empty search', async () => {
     await type('jokic')
+    await press('Scroll')
     await link('/roster')
     await link('/trades')
+    expect(search()).toBe('jokic')
+    expect(screen.getByRole('status').textContent).toBe('480')
+    await link('/trades?tab=history')
     expect(search()).toBe('')
 })
