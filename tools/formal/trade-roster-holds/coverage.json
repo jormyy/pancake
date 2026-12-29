@@ -62,7 +62,7 @@
   "migrations": {
     "dir": "supabase/migrations",
     "through": "20270115090800_trade_history_filters.sql",
-    "sha256": "c44960a27c08839e58eab0b57235206115df7624b380f81dcca9ec499b4eefb6"
+    "sha256": "549c260039035f017cb5a1c157cbdd156e6abc5154c335e76e7f1de5b59278cd"
   },
   "filesSha256": "df027881cfea300a63ef1354916132588ebfb9bf107336bc9945cead8837d805"
 }
