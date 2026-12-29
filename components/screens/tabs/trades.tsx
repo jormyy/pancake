@@ -31,6 +31,10 @@ import {
 
 
 import { useTradesFeed } from '@/hooks/use-trades-feed'
+import { TradeHistory } from '@/components/trades/TradeHistory'
+import { useTradeHistoryVisit } from '@/hooks/use-trade-history-visit'
+import { useScreenView } from '@/hooks/use-screen-view'
+import { screenScope } from '@/lib/cache/screen-scope'
 import { useTradeHistoryFeed } from '@/hooks/use-trade-history-feed'
 import { usePendingTradeCount } from '@/hooks/use-pending-trade-count'
 import { useTradeBlock } from '@/hooks/use-trade-block'
@@ -66,7 +70,7 @@ function CardGap() {
 
 function TradesScreen() {
     const statusScroll = useScreenStatusScroll()
-    const { push, setParams } = useRouter()
+    const { push, setParams, back } = useRouter()
     const params = useLocalSearchParams<{ tab?: string | string[]; tradeId?: string | string[]; league?: string | string[] }>()
     const { user } = useAuth()
     const { current, currentLeague, memberships, loading: leagueLoading, isCommissioner, online } = useLeagueContext()
@@ -77,8 +81,10 @@ function TradesScreen() {
     const tradingClosed = isTradingClosed(currentLeague)
     const { padX, usableWidth } = usePageMetrics()
     const tab = normalizeTradeTab(params.tab ?? readScreenSection(user?.id, myMemberId, 'trades'))
+    const { visit, filters, change, open, fromList, revalue } = useTradeHistoryVisit(tab === 'history', user?.id, leagueId, myMemberId)
     const openTradeId = Array.isArray(params.tradeId) ? params.tradeId[0] : params.tradeId
     const setOpenTradeId = useCallback((tradeId: string | null) => setParams({ tradeId: tradeId ?? undefined }), [setParams])
+    const closeTrade = useCallback(() => fromList ? back() : setOpenTradeId(null), [back, fromList, setOpenTradeId])
     const [analyzerTrade, setAnalyzerTrade] = useState<{
         trade: Trade
         userId: string | undefined
@@ -86,8 +92,9 @@ function TradesScreen() {
         leagueId: string
     } | null>(null)
     const openAnalyzer = useCallback((trade: Trade) => {
+        if (tab === 'history' && (!openTradeId || fromList)) return open(trade.id, true)
         setAnalyzerTrade({ trade, userId: user?.id, memberId: myMemberId, leagueId })
-    }, [leagueId, myMemberId, user?.id])
+    }, [leagueId, myMemberId, user?.id, tab, openTradeId, fromList, open])
     useEffect(() => { setAnalyzerTrade(null) }, [leagueId, myMemberId, user?.id])
     useEffect(() => {
         const next = normalizeTradeTab(params.tab ?? readScreenSection(user?.id, myMemberId, 'trades'))
@@ -95,7 +102,7 @@ function TradesScreen() {
         setAnalyzerTrade(null)
         if (params.tab && params.tab !== next) setParams({ tab: next })
     }, [params.tab, setParams, user?.id, myMemberId])
-    const ownedAnalyzerTrade = analyzerTrade?.userId === user?.id &&
+    const localAnalyzerTrade = analyzerTrade?.userId === user?.id &&
         analyzerTrade?.memberId === myMemberId && analyzerTrade?.leagueId === leagueId
         ? analyzerTrade.trade : null
     const {
@@ -114,13 +121,16 @@ function TradesScreen() {
     } = useTradesFeed(myMemberId, leagueId, online && tab === 'offers' && focused, { autoLoad: true, accountId: user?.id ?? null })
     const {
         trades: historyTrades,
+        managers,
+        count,
+        loadingMore: historyLoadingMore,
         hasData: historyHasData,
         loading: historyLoading,
         hasMore: historyHasMore,
         error: historyError,
         refresh: refreshHistoryFeed,
         loadMore: loadMoreHistory,
-    } = useTradeHistoryFeed(myMemberId, leagueId, tab === 'history', user?.id ?? null)
+    } = useTradeHistoryFeed(myMemberId, leagueId, tab === 'history', user?.id ?? null, filters, visit)
     const decisionsDisabled = online && (tradesSnapshot || Boolean(tradesError))
     const limits = useMemo(() => rosterLimits(currentLeague), [currentLeague])
     const rosterLegality = useRosterLegality({ memberId: myMemberId, leagueId, limits, allowIR: currentLeague?.status !== 'offseason', onChanged: load })
@@ -184,15 +194,22 @@ function TradesScreen() {
     }), [offersHaveData, historyHasData, blockHasData, blockError, blockItems, blockLoading, blockRoster, historyError, historyLoading, historyTrades, loading, myMemberId, picksList, tab, trades, tradesError])
     const { listData, incomingTrades, vetoableTrades, outgoingTrades } = screenModel
     const pendingInboxCount = usePendingTradeCount()
-    const tradeTab = tab === 'offers' || tab === 'history'
     const gridColumns = tab === 'block' ? blockColumns(usableWidth) : 1
     const listTrades = useMemo(
         () => listData.flatMap((item) => (item._type === 'trade' ? [item.trade] : [])),
         [listData],
     )
-    const staticTradeList = tradeTab && listTrades.length <= STATIC_TRADE_LIMIT && !(tab === 'offers' ? offersHaveMore : historyHasMore)
-    const openTrade = openTradeId ? listTrades.find((trade) => trade.id === openTradeId) ?? null : null
-    const openTradeDetails = useCallback((trade: Trade) => setOpenTradeId(trade.id), [setOpenTradeId])
+    const staticTradeList = tab === 'offers' && listTrades.length <= STATIC_TRADE_LIMIT && !offersHaveMore
+    const pendingLeague = Array.isArray(params.league) ? params.league[0] : params.league
+    const listed = openTradeId ? listTrades.find(trade => trade.id === openTradeId) : null
+    // A notification can point beyond the cursor or outside the selected statuses. The detail view checks membership and RLS.
+    const link = tab === 'history' && openTradeId && !listed && historyHasData && (!pendingLeague || pendingLeague === leagueId)
+    const detail = useScreenView<{ trade: Trade | null }>(link && user && leagueId && myMemberId
+        ? screenScope('trade-details', leagueId, myMemberId, { tradeId: openTradeId, cardOnly: true }, user.id) : null, Boolean(link))
+    const linked = detail.data?.trade
+    const openTrade = listed ?? (linked && linked.status !== 'pending' ? linked : null)
+    const ownedAnalyzerTrade = revalue ? openTrade : localAnalyzerTrade
+    const openTradeDetails = useCallback((trade: Trade) => tab === 'history' ? open(trade.id) : setOpenTradeId(trade.id), [open, setOpenTradeId, tab])
     const cardEdges = useMemo(() => tradeCardEdges(listData), [listData])
     const renderRow = useCallback((item: TradeListItem) => {
         switch (item._type) {
@@ -215,6 +232,8 @@ function TradesScreen() {
                     onList={handleListPick} />
             case 'trade':
                 return <TradeOfferRow item={item} myMemberId={myMemberId} tab={tab}
+                    managerMatch={tab === 'history' && managers ? item.trade.participants.flatMap(party => managers[party.memberId]
+                        ? [`${party.teamName} · ${managers[party.memberId]}`] : []).join(' · ') : undefined}
                     tradeVetoMode={currentLeague?.trade_veto_mode ?? 'member_vote'}
                     isCommissioner={isCommissioner} acting={tradeActions.busyTradeId !== null} decisionsDisabled={decisionsDisabled}
                     onAccept={openTradeDetails} onReject={tradeActions.reject}
@@ -227,7 +246,7 @@ function TradesScreen() {
         }
     }, [blockAvgMap, blockAvgStatsMap, blockBusyId, decisionsDisabled, currentLeague?.trade_veto_mode, gridColumns, handleListPick, handleListPlayer,
         handleRemoveBlockItem, handleSaveBlockNote, isCommissioner, listedPickIds, listedPlayerIds, myMemberId, myTeamName,
-        openAnalyzer, openTradeDetails, tab, tradeActions.busyTradeId, tradeActions.reject,
+        managers, openAnalyzer, openTradeDetails, tab, tradeActions.busyTradeId, tradeActions.reject,
         holdReady, tradeActions.undoAcceptance, tradeActions.veto, tradeActions.withdraw])
     const renderItem = useCallback(({ item, index }: { item: TradeListItem; index: number }) => {
         const row = renderRow(item)
@@ -242,27 +261,26 @@ function TradesScreen() {
         option.value === 'offers' && pendingInboxCount > 0 ? { ...option, badge: pendingInboxCount } : option)
     const activeResource = tradeScreenResource(tab)
     const activeError = activeResource === 'block' ? blockError || picksError
-            : activeResource === 'history' ? historyError
+            : activeResource === 'history' ? detail.error?.message ?? historyError
                 : tradesError
     // A notification link can name another league; useWebPushNotifications switches to it first.
-    const pendingLeague = Array.isArray(params.league) ? params.league[0] : params.league
     useLayoutEffect(() => {
         const listReady = tab === 'history' ? historyHasData : tab === 'offers' && offersHaveData
         if (!listReady || !openTradeId || activeTabLoading || activeError || openTrade) return
         if (pendingLeague && pendingLeague !== leagueId) return
         // A finished trade is in History, so an offers link falls through to it before giving up.
         if (tab === 'offers') setParams({ tab: 'history' })
-        else setOpenTradeId(null)
-    }, [activeError, activeTabLoading, historyHasData, leagueId, offersHaveData, openTrade, openTradeId, pendingLeague, setOpenTradeId, setParams, tab])
+        else if (detail.loaded) closeTrade()
+    }, [activeError, activeTabLoading, closeTrade, detail.loaded, historyHasData, leagueId, offersHaveData, openTrade, openTradeId, pendingLeague, setParams, tab])
     const activeActionError = activeResource === 'block' ? blockActionError
         : activeResource === 'trades' ? offersLoadMoreError
             : null
     const resourceLabel = activeResource === 'block' ? 'trade block' : activeResource === 'history' ? 'trade history' : 'trades'
     const hasSavedData = activeResource === 'block' ? blockItems.length > 0 || blockRoster.length > 0 || picksList.length > 0
-            : activeResource === 'history' ? historyTrades.length > 0 : trades.length > 0
+            : activeResource === 'history' ? historyHasData : trades.length > 0
     const isSnapshot = !online || Boolean(activeError) || (activeResource === 'block' ? blockLoading : activeResource === 'history' ? historyLoading : tradesSnapshot)
     const retryActiveResource = activeResource === 'block' ? () => Promise.all([loadBlock(), refreshPicks()])
-            : activeResource === 'history' ? refreshHistoryFeed
+            : activeResource === 'history' ? detail.error ? () => detail.refresh(true) : refreshHistoryFeed
                 : load
 
     const changeTab = (next: TradeTabKey) => {
@@ -322,9 +340,7 @@ function TradesScreen() {
             ItemSeparatorComponent={gridColumns > 1 ? CardGap : undefined}
             renderItem={renderItem}
             contentContainerStyle={statusScroll.contentStyle({ paddingInline: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] })}
-            onEndReached={tab === 'history' && historyHasMore
-                ? loadMoreHistory
-                : tab === 'offers' && offersHaveMore && !offersLoadingMore ? loadMoreOffers : undefined}
+            onEndReached={tab === 'offers' && offersHaveMore && !offersLoadingMore ? loadMoreOffers : undefined}
             onEndReachedThreshold={0.4} />
     )
 
@@ -334,22 +350,22 @@ function TradesScreen() {
             : `${online ? 'Could not load' : 'Offline. No saved'} ${resourceLabel}.${online ? ' Tap to retry.' : ' Reconnect to load.'}`}
             onRetry={() => { if (online) void retryActiveResource() }} />
             : hasSavedData && isSnapshot && !online ? <span className={styles.freshness} aria-live="polite">
-                {`Offline. Showing a saved ${resourceLabel} snapshot.`}
+                {tab === 'history' ? 'Offline. Saved trade history may be incomplete. Reconnect to update.' : `Offline. Showing a saved ${resourceLabel} snapshot.`}
             </span> : null}
     </ScreenStatusOverlay>
 
-    if (tradeContext && detailActions) return <Page title="Trade details">
-        <PageHeader title={tradeCardModel(tradeContext).opponentName} showTitle onBack={() => setOpenTradeId(null)} backLabel="Back to trades" />
+    if (tradeContext && detailActions && !ownedAnalyzerTrade) return <Page title="Trade details">
+        <PageHeader title={tradeCardModel(tradeContext).opponentName} showTitle onBack={closeTrade} backLabel="Back to trades" />
         <ScrollView contentContainerStyle={TRADE_DETAILS}>
             <TradeDetailsPanel context={tradeContext} actions={detailActions} analysisDisabled={tradeActions.busyTradeId !== null} showHeader={false}
-                onAnalyze={() => { setOpenTradeId(null); openAnalyzer(tradeContext.trade) }} />
+                onAnalyze={() => { if (!fromList) setOpenTradeId(null); openAnalyzer(tradeContext.trade) }} />
         </ScrollView>
         {resourceStatus}
         {rosterLegality.modalProps.visible ? <IRResolutionModal {...rosterLegality.modalProps} /> : null}
     </Page>
 
     if (ownedAnalyzerTrade) return <Page title="Trade value">
-        <PageHeader title="Trade value" showTitle onBack={() => setAnalyzerTrade(null)} backLabel="Back to trades" />
+        <PageHeader title="Trade value" showTitle onBack={revalue ? closeTrade : () => setAnalyzerTrade(null)} backLabel="Back to trades" />
         <TradeAnalyzer key={`${user?.id}:${leagueId}:${myMemberId}:${ownedAnalyzerTrade.id}`} prefillTrade={ownedAnalyzerTrade} />
         {resourceStatus}
     </Page>
@@ -358,6 +374,10 @@ function TradesScreen() {
         <PageHeader tabs={tradeTabs} />
         {!activeError && activeActionError ? <ErrorBanner message={`${activeActionError.replace(/[.!]?\s*$/, '.')} Tap to refresh.`}
             onRetry={() => { void retryActiveResource() }} /> : null}
+        {tab === 'history' ? <TradeHistory key={visit.key} visit={visit} padX={padX} filters={filters} onChange={change}
+            count={count} rows={listData} renderItem={renderItem} loading={activeTabLoading || detail.loading} offline={!online}
+            failed={Boolean(activeError)} loadingMore={historyLoadingMore}
+            loadMore={historyHasMore && online && !activeError ? loadMoreHistory : undefined} /> :
         <DeferredContent ready={!activeTabLoading}>
         {activeTabLoading ? <div className={styles.loading} aria-busy />
                     : gridColumns === 1 && (staticTradeList || tab === 'block' || listData.every((item) => item._type === 'empty')) ? (
@@ -368,7 +388,7 @@ function TradesScreen() {
                             </div>)}
                         </ScrollView>
                     ) : list}
-        </DeferredContent>
+        </DeferredContent>}
         {resourceStatus}
         {rosterLegality.modalProps.visible ? <IRResolutionModal {...rosterLegality.modalProps} /> : null}
     </Page>

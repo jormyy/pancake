@@ -216,6 +216,7 @@ export const TradeOfferRow = memo(function TradeOfferRow({
     brief = false,
     embedded = false,
     onOpen,
+    managerMatch,
 }: {
     item: ItemOf<'trade'>
     myMemberId: string
@@ -234,10 +235,11 @@ export const TradeOfferRow = memo(function TradeOfferRow({
     selected?: boolean
     brief?: boolean
     embedded?: boolean
+    managerMatch?: string
     onOpen?: (trade: Trade) => void
 }) {
     const [accepting, setAccepting] = useState(false)
-    return <><TradeCard trade={item.trade} myMemberId={myMemberId}
+    return <><TradeCard managerMatch={managerMatch} trade={item.trade} myMemberId={myMemberId}
         tab={tab} tradeVetoMode={tradeVetoMode} isCommissioner={isCommissioner} holdReady={holdReady}
         acting={acting} decisionsDisabled={decisionsDisabled} selected={selected} brief={brief} onAccept={() => setAccepting(true)}
         embedded={embedded}

@@ -38,7 +38,15 @@ export function playerSupportData(view: PlayersView) {
 export type LineupView = { lockedAssets?: AssetLock[]; context: ViewContext; date: string; starters: LineupSlot[]; bench: LineupPlayer[]; benchSlots: number; ir: LineupPlayer[]; taxi: LineupPlayer[]; weekDays: WeekDay[]; optimizer: { enabled?: boolean } | null; games: NBAGameRow[]; startedTeams: string[]; teamMatchups: Record<string, { opponent: string; isHome: boolean }> }
 export type LiveViewGame = Pick<NBAGameRow, 'nba_game_id' | 'game_date' | 'game_time' | 'status'> & { stats_synced_at?: string | null; game_status_text?: string | null }
 export type HomeView = { context: ViewContext; matchup: Matchup | null; myLineup: Pick<LineupView, 'starters' | 'bench' | 'benchSlots' | 'ir' | 'taxi'> | null; oppLineup: Pick<LineupView, 'starters' | 'bench' | 'benchSlots' | 'ir' | 'taxi'> | null; weekDays: WeekDay[]; leagueMatchups: LeagueWeekMatchup[]; selectedDate: string; liveBasis?: SavedLiveMatchup[]; liveGames?: LiveViewGame[] }
-export type TradesView = { context: ViewContext; trades: Trade[]; hasMore: boolean; nextCursor: TradePageCursor | null; pendingIncomingCount: number }
+export type TradesView = {
+    context: ViewContext
+    trades: Trade[]
+    hasMore: boolean
+    nextCursor: TradePageCursor | null
+    pendingIncomingCount: number
+    historyCount?: number
+    historyManagers?: Record<string, string>
+}
 export type TradeBlockView = RosterView & { items: TradeBlockItem[]; block: TradeBlockItem[] }
 export type ClaimEditorView = { context: ViewContext; player: PlayerDetailRow; roster: RosterPlayer[]; claims: WaiverClaim[]; priority: number | null; clearsAt: string | null; transactionState: MemberTransactionState; members: { id: string; user_id: string }[]; taxiExitIds: string[] }
 export type PlayerView = { pickup?: PlayerPickup; context: ViewContext; player: PlayerDetailRow; availableSeasons: number[]; selectedSeason: number; averages: PlayerSeasonAverages | null; avgFantasyPoints: number | null; lines: PlayerSeasonLine[]; gameLog: PlayerGame[]; hasMoreGames: boolean; includesLive: boolean; liveGame: PlayerGame | null; fantasyPointsMap: Record<string, number>; nextProjection: LeagueProjectionRow | null; transactions: TransactionHistoryEntry[]; scoringSettings: unknown; roster: RosterView }

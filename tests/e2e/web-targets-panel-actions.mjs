@@ -282,46 +282,43 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
       trade_id: trade.id, member_id: member.id, league_id: fixture.league.id, proposed_at: trade.proposed_at, is_initiator: index === 0, sort_order: index,
     })))))
     await db(fixture.admin.from('trade_items').insert(trades.flatMap((trade) => [
-      { trade_id: trade.id, side: 'proposer', player_id: fixture.proposerPlayer.id, from_member_id: fixture.proposer.id, to_member_id: fixture.recipient.id },
-      { trade_id: trade.id, side: 'recipient', player_id: fixture.recipientPlayer.id, from_member_id: fixture.recipient.id, to_member_id: fixture.proposer.id },
+      { trade_id: trade.id, league_id: fixture.league.id, side: 'proposer', player_id: fixture.proposerPlayer.id, from_member_id: fixture.proposer.id, to_member_id: fixture.recipient.id },
+      { trade_id: trade.id, league_id: fixture.league.id, side: 'recipient', player_id: fixture.recipientPlayer.id, from_member_id: fixture.recipient.id, to_member_id: fixture.proposer.id },
     ])))
-    const refs = []
-    const capture = async (response) => {
-      if (!response.url().includes('/rest/v1/trade_participants?') || !response.url().includes(fixture.league.id)) return
-      const rows = await response.json()
-      if (Array.isArray(rows)) refs.push({ cursor: new URL(response.url()).searchParams.has('or'), ids: rows.map((row) => row.trade_id) })
+    // History opens without rejected offers. Selecting them must page through the stored proposals in order.
+    const ordered = trades.sort((a, b) => Date.parse(b.proposed_at) - Date.parse(a.proposed_at))
+    const pages = []
+    const capture = async response => {
+      if (!response.url().endsWith('/rpc/view_trades') || response.request().method() !== 'POST') return
+      const request = response.request().postDataJSON()
+      if (request.p_league_id !== fixture.league.id || request.p_params.tab !== 'history') return
+      const data = await response.json()
+      pages.push({ cursor: request.p_params.cursor ?? null, ids: data.trades.map(row => row.id) })
     }
     page.on('response', capture)
     try {
       await signIn(fixture)
       await open('/trades')
       await press(page.getByRole('tab', { name: 'History', exact: true }))
-      await wait(async () => refs.some((entry) => !entry.cursor && entry.ids.length === 41))
-      for (let attempt = 0; attempt < 40 && !refs.some((entry) => entry.cursor); attempt += 1) {
-        await page.locator('[role="main"]').evaluate((root) => {
-          for (const node of [root, ...root.querySelectorAll('*')]) {
-            if (node.scrollHeight > node.clientHeight + 10 && /auto|scroll/.test(getComputedStyle(node).overflowY)) node.scrollTop = node.scrollHeight
-          }
-        })
-        await page.waitForTimeout(150)
+      await page.getByText('No matching trades', { exact: true }).waitFor()
+      await press(button('Completed + Accepted'))
+      await press(button('Rejected'))
+      await press(button('Done'))
+      const cards = page.locator('[data-testid^="trade-details-"]')
+      for (let index = 9; index < ordered.length; index += 10) {
+        await page.getByTestId(`trade-details-${ordered[index].id}`).scrollIntoViewIfNeeded()
       }
-      await wait(async () => refs.some((entry) => entry.cursor && entry.ids.length === 1))
-      assert.equal(refs.find((entry) => entry.cursor).ids[0], trades.at(-1).id)
-      await page.getByTestId(`trade-analyze-${trades.at(-1).id}`).waitFor()
-      await press(page.getByTestId(`trade-details-${trades.at(-1).id}`))
-      await button('Revalue this trade with current inputs').waitFor()
-      const sheet = page.getByRole('dialog').filter({ has: button('Revalue this trade with current inputs') })
-      if (await sheet.count()) {
-        await inspect()
-        await press(sheet.getByRole('button', { name: 'Close', exact: true }))
-        await sheet.waitFor({ state: 'hidden' })
-        await press(page.getByTestId(`trade-details-${trades.at(-1).id}`))
-      }
+      const last = ordered.at(-1).id
+      await page.getByTestId(`trade-analyze-${last}`).waitFor()
+      assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(node => node.id)), ordered.map(row => `trade-details-${row.id}`))
+      assert.deepEqual(pages.filter(page => page.ids.length).map(page => [Boolean(page.cursor), page.ids.length]),
+        [[false, 10], [true, 10], [true, 10], [true, 10], [true, 1]])
+      await press(page.getByTestId(`trade-details-${last}`))
       await press(button('Revalue this trade with current inputs'))
       await button('Back to trades').waitFor()
       await page.getByLabel('Dynasty trade analysis', { exact: true }).waitFor()
       assert.equal((await db(fixture.admin.from('trades').select('id').eq('league_id', fixture.league.id))).length, 41)
-      return { leagueId: fixture.league.id, pageSize: 40, total: 41, cursorRead: refs.find((entry) => entry.cursor), simulatedScroll: true }
+      return { leagueId: fixture.league.id, pageSize: 10, total: 41, pages }
     } finally { page.off('response', capture) }
   })
   await check('trade-receive-player-into-taxi', async () => {

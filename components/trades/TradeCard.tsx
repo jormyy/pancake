@@ -309,6 +309,7 @@ export function TradeCard({
     onUndoAcceptance,
     onAnalyze,
     onOpen,
+    managerMatch,
     reviewMode,
     holdReady = false,
 }: {
@@ -333,6 +334,7 @@ export function TradeCard({
 
     onAnalyze: () => void
 
+    managerMatch?: string
     onOpen?: () => void
 }) {
     const timezone = useLeagueTimezone()
@@ -390,6 +392,7 @@ export function TradeCard({
                 </div>
             </div>
 
+            {managerMatch ? <span className={styles.meta}>{managerMatch}</span> : null}
             <div className={styles.summary}>{summary}</div>
             {footer}
 
