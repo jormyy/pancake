@@ -3042,6 +3042,10 @@
       "sha256": "06db1ee79f6b1eecded58536c8150fed64f2aa38c6482bd3efaf40c70ca71e7c"
     },
     {
+      "filename": "20270115090200_event_driven_forecasts.sql",
+      "sha256": "1145d3a28fe000c156954381b3ffc1063af798552336712ab0f39a4bf0f5dbe9"
+    },
+    {
       "filename": "20270115090300_live_player_observations.sql",
       "sha256": "91154e55b9b179931878053c7292ee7f8134bd3ee5520f98b6ecc0aa4bff314d"
     }

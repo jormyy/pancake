@@ -187,6 +187,10 @@ The header reads one shared forecast per matchup and never computes odds during 
 Pregame points come from `get_league_projection_rows`, and the source must be fresh for the game date.
 Completed games never add projection points again.
 Input changes mark affected forecasts stale, and a three-minute lease prevents overlapping work.
+A scoring line, matchup total, lineup, roster or injury change requests a check for the affected matchup. Schedule changes, including tipoff and the final, use the bounded scan.
+The dispatcher combines pending requests under one work key per minute, with up to ten claims per Edge invocation. It only sends a changed fingerprint to the worker; an expired but unchanged forecast can renew without another calculation.
+Optimizer timestamps alone do not invalidate claims. If the input job missed a dispatcher minute, the next turn also checks up to 25 queued inputs. It starts no further checks after 100 ms or while a writer waits.
+The clock alone changes the fingerprint at each quarter and each minute from the last two minutes of regulation through overtime. The next calculation after a scoring change uses the latest clock.
 A finished matchup is due for its final forecast until seven days after its week ends, when retention removes its queue row.
 A newer input revision rejects an older result, so stale work cannot publish.
 Completion locks league and matchup rows before the forecast queue, the same order scoring uses.

@@ -4147,6 +4147,13 @@
       "sha256": "06db1ee79f6b1eecded58536c8150fed64f2aa38c6482bd3efaf40c70ca71e7c"
     },
     {
+      "name": "event_driven_forecasts",
+      "version": "20270115090200",
+      "statementCount": 12,
+      "statementsSha256": "a1962397bdd6745d90885963f5354069f048119fcb7934a46411035391fce5d7",
+      "sha256": "1145d3a28fe000c156954381b3ffc1063af798552336712ab0f39a4bf0f5dbe9"
+    },
+    {
       "name": "live_player_observations",
       "version": "20270115090300",
       "statementCount": 6,

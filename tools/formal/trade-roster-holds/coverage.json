@@ -62,7 +62,7 @@
   "migrations": {
     "dir": "supabase/migrations",
     "through": "20270115090300_live_player_observations.sql",
-    "sha256": "8d0dee0cb8047d09a8bf3e5764c2fa89a6ba2939e369a46aa2b7d92dba851772"
+    "sha256": "c44c04d5a2d59b1bf53ae44a7facd43053950b75bbd3b93d6181abbaa89545bf"
   },
   "filesSha256": "df027881cfea300a63ef1354916132588ebfb9bf107336bc9945cead8837d805"
 }
