@@ -13,11 +13,16 @@ DECLARE
   v_elapsed numeric := (p_snapshot->>'elapsed_seconds')::numeric;
   v_changed integer := 0;
   v_scoreboard_changed boolean := false;
+  v_scoreboard_rollback boolean := false;
+  v_stats_rollback boolean := false;
+  v_next_scoreboard_elapsed numeric;
   v_nba_players uuid[];
   v_espn_players uuid[];
   v_players uuid[];
   v_on_court uuid[];
   v_previous text := current_setting('app.live_feed_game',true);
+  v_previous_scoreboard_correction text := current_setting('app.live_feed_scoreboard_correction',true);
+  v_previous_stats_correction text := current_setting('app.live_feed_stats_correction',true);
 BEGIN
   IF v_source IS NULL OR v_source NOT IN ('nba','espn') OR v_time IS NULL OR NOT isfinite(v_time)
     OR v_time>clock_timestamp()+interval '5 seconds' OR v_elapsed IS NULL OR v_elapsed<0 OR v_elapsed IN ('NaN'::numeric,'Infinity'::numeric,'-Infinity'::numeric)
@@ -34,22 +39,47 @@ BEGIN
   END IF;
   IF v_game.status='Final' THEN RETURN 0; END IF;
   SELECT * INTO v_state FROM private.live_feed_state WHERE game_id=p_game_id;
+  -- Permit official review clock resets up to 15s within one period only for strictly newer same-source live revisions.
+  v_scoreboard_rollback := coalesce(v_game.status='InProgress' AND p_snapshot ? 'status' AND p_snapshot->>'status'='InProgress'
+    AND v_state.scoreboard_updated_at IS NOT NULL AND v_time>v_state.scoreboard_updated_at
+    AND v_state.scoreboard_source=v_source AND v_game.live_scoreboard_elapsed_seconds IS NOT NULL
+    AND v_elapsed<v_game.live_scoreboard_elapsed_seconds AND v_game.live_scoreboard_elapsed_seconds-v_elapsed<=15
+    AND (CASE WHEN v_elapsed<2880 THEN div(floor(v_elapsed),720)+1 ELSE 5+div(floor(v_elapsed-2880),300) END)
+      = (CASE WHEN v_game.live_scoreboard_elapsed_seconds<=0 THEN 1
+        WHEN v_game.live_scoreboard_elapsed_seconds<=2880 THEN div(ceil(v_game.live_scoreboard_elapsed_seconds)-1,720)+1
+        ELSE 5+div(ceil(v_game.live_scoreboard_elapsed_seconds-2880)-1,300) END),false);
+  v_stats_rollback := coalesce(v_game.status='InProgress' AND p_snapshot ? 'stats'
+    AND v_state.stats_updated_at IS NOT NULL AND v_time>v_state.stats_updated_at
+    AND v_state.stats_source=v_source AND v_state.stats_player_ids IS NOT NULL
+    AND v_game.live_stats_elapsed_seconds IS NOT NULL
+    AND v_elapsed<v_game.live_stats_elapsed_seconds AND v_game.live_stats_elapsed_seconds-v_elapsed<=15
+    AND (CASE WHEN v_elapsed<2880 THEN div(floor(v_elapsed),720)+1 ELSE 5+div(floor(v_elapsed-2880),300) END)
+      = (CASE WHEN v_game.live_stats_elapsed_seconds<=0 THEN 1
+        WHEN v_game.live_stats_elapsed_seconds<=2880 THEN div(ceil(v_game.live_stats_elapsed_seconds)-1,720)+1
+        ELSE 5+div(ceil(v_game.live_stats_elapsed_seconds-2880)-1,300) END),false);
   PERFORM set_config('app.live_feed_game',p_game_id::text,true);
   IF p_snapshot ? 'status' AND (v_state.scoreboard_updated_at IS NULL OR v_time>v_state.scoreboard_updated_at
       OR (v_time=v_state.scoreboard_updated_at AND (v_source='nba' OR v_state.scoreboard_source='espn')))
-    AND (v_game.live_scoreboard_elapsed_seconds IS NULL OR v_elapsed>=v_game.live_scoreboard_elapsed_seconds) THEN
+    AND (v_game.live_scoreboard_elapsed_seconds IS NULL OR v_elapsed>=v_game.live_scoreboard_elapsed_seconds OR v_scoreboard_rollback) THEN
+    IF v_scoreboard_rollback THEN
+      PERFORM set_config('app.live_feed_scoreboard_correction',p_game_id::text,true);
+    END IF;
     IF public.save_live_scoreboard_atomic(p_game_id,p_provider_game_id,p_snapshot->>'status',
       (p_snapshot->>'home_score')::int,(p_snapshot->>'away_score')::int,p_snapshot->>'status_text',v_elapsed) THEN
+      v_next_scoreboard_elapsed := GREATEST(coalesce(v_game.live_scoreboard_elapsed_seconds,v_elapsed),v_elapsed);
       v_scoreboard_changed := ROW(v_game.status,v_game.home_score,v_game.away_score,v_game.game_status_text,v_game.live_scoreboard_elapsed_seconds)
-        IS DISTINCT FROM ROW(p_snapshot->>'status',(p_snapshot->>'home_score')::int,(p_snapshot->>'away_score')::int,p_snapshot->>'status_text',v_elapsed);
+        IS DISTINCT FROM ROW(p_snapshot->>'status',(p_snapshot->>'home_score')::int,(p_snapshot->>'away_score')::int,p_snapshot->>'status_text',v_next_scoreboard_elapsed);
       INSERT INTO private.live_feed_state(game_id,scoreboard_updated_at,scoreboard_source) VALUES(p_game_id,v_time,v_source)
       ON CONFLICT(game_id) DO UPDATE SET scoreboard_updated_at=EXCLUDED.scoreboard_updated_at,scoreboard_source=EXCLUDED.scoreboard_source
       WHERE ROW(live_feed_state.scoreboard_updated_at,live_feed_state.scoreboard_source) IS DISTINCT FROM ROW(EXCLUDED.scoreboard_updated_at,EXCLUDED.scoreboard_source);
     END IF;
+    IF v_scoreboard_rollback THEN
+      PERFORM set_config('app.live_feed_scoreboard_correction',coalesce(v_previous_scoreboard_correction,''),true);
+    END IF;
   END IF;
   IF p_snapshot ? 'stats' AND (v_state.stats_updated_at IS NULL OR v_time>v_state.stats_updated_at
       OR (v_time=v_state.stats_updated_at AND (v_source='nba' OR v_state.stats_source='espn')))
-    AND (v_game.live_stats_elapsed_seconds IS NULL OR v_elapsed>=v_game.live_stats_elapsed_seconds) THEN
+    AND (v_game.live_stats_elapsed_seconds IS NULL OR v_elapsed>=v_game.live_stats_elapsed_seconds OR v_stats_rollback) THEN
     v_nba_players := v_state.nba_player_ids;
     IF NOT coalesce(v_state.players_initialized,false) THEN
       SELECT private.live_nba_witnesses(coalesce(jsonb_agg(to_jsonb(stats)),'[]'::jsonb)) INTO v_nba_players
@@ -69,7 +99,13 @@ BEGIN
     ELSE
       v_espn_players := ARRAY(SELECT DISTINCT player FROM unnest(v_espn_players||v_players) player WHERE NOT player=ANY(v_nba_players) ORDER BY player);
     END IF;
+    IF v_stats_rollback THEN
+      PERFORM set_config('app.live_feed_stats_correction',p_game_id::text,true);
+    END IF;
     v_changed := public.save_live_game_stats_atomic(p_game_id,p_provider_game_id,p_snapshot->'stats',v_elapsed);
+    IF v_stats_rollback THEN
+      PERFORM set_config('app.live_feed_stats_correction',coalesce(v_previous_stats_correction,''),true);
+    END IF;
     INSERT INTO private.live_feed_state(game_id,stats_updated_at,stats_source,players_initialized,nba_player_ids,espn_only_player_ids,stats_player_ids,on_court_player_ids)
       VALUES(p_game_id,v_time,v_source,true,v_nba_players,v_espn_players,v_players,v_on_court)
     ON CONFLICT(game_id) DO UPDATE SET stats_updated_at=EXCLUDED.stats_updated_at,stats_source=EXCLUDED.stats_source,

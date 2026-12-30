@@ -213,23 +213,29 @@ Send `{"mode":"rookiePreparation"}` without a draft ID. An optional `seasonId` m
 
 Check `tests/db/rookie-draft-preparation.sql` on a private stack. Verify the deployed function remains stable, uses definer rights with an empty search path and matches the reviewed definition. To roll back, restore `public.view_draft_room` from `20261231180000_perf_views_and_redundant_indexes.sql` in a forward migration.
 
+#### Live clock review corrections
+
+`20270115091100_live_clock_review_corrections.sql` follows `20270115091000`, for 863 migrations. Apply it before the merge, in the same step as the seven above. It replaces `public.save_live_scoreboard_atomic`, `public.save_live_game_stats_atomic` and `public.save_live_feed_snapshot_atomic` in place with unchanged signatures, owners and `service_role`-only grants, and changes no schema or stored data. Strictly newer same-source `InProgress` live snapshots may now apply an official review clock reset of up to 15 seconds within the same period without crossing a period boundary, while keeping `live_scoreboard_elapsed_seconds` and `live_stats_elapsed_seconds` monotonic high-water marks so repeated resets cannot ratchet backward and cross-source, equal/older-timestamp, unversioned, `Scheduled` and `Final` rollback guards remain strict. It is backward-compatible with both deployed and candidate Edge functions and web clients, and needs no Edge deployment of its own.
+
+Check `tests/db/live-clock-review-corrections.sql`, `tests/db/live-fallback-guards.sql`, `tests/db/live-snapshot-order.sql` and `tests/db/io-write-reductions.sql` on an isolated stack. To roll back, apply a forward migration restoring `public.save_live_scoreboard_atomic` from `20261214002700_live_fallback.sql` and `public.save_live_game_stats_atomic` and `public.save_live_feed_snapshot_atomic` from `20270115090300_live_player_observations.sql`.
+
 ### Forecast scoring history retired
 
-`20270115094000_forecast_history_retired.sql` follows `20270115091000`, for 863 migrations. It drops `private.forecast_player_history`, its retention row and `public.idx_pgs_forecast_history`, and removes scoring history from `public.prepare_matchup_forecast_inputs`, `public.get_compact_matchup_forecast_context`, `private.matchup_forecast_inputs_ready`, `private.compute_matchup_forecast_context` and `private.read_matchup_forecast_context`, with unchanged signatures and grants. `private.screen_statistics_targets` stops analyzing the dropped table. The table held only values derived from box scores.
+`20270115094000_forecast_history_retired.sql` follows `20270115091100`, for 864 migrations. It drops `private.forecast_player_history`, its retention row and `public.idx_pgs_forecast_history`, and removes scoring history from `public.prepare_matchup_forecast_inputs`, `public.get_compact_matchup_forecast_context`, `private.matchup_forecast_inputs_ready`, `private.compute_matchup_forecast_context` and `private.read_matchup_forecast_context`, with unchanged signatures and grants. `private.screen_statistics_targets` stops analyzing the dropped table. The table held only values derived from box scores.
 
 **Deploy `matchup-forecast` before applying it**, the reverse of the usual order. The new worker accepts input with or without scoring history. The worker before it rejects input without it and saves nothing, so forecasts would stay at their last values until the deploy. No frontend change is needed. The worker alone delivers the new odds; the migration only removes work it no longer uses, so it can wait for a later release.
 
-When it ships in the same release as the seven migrations above, apply it last. Apply the seven from a staged tree that does not hold this file, because `supabase db push` applies every pending migration and would put this one ahead of its worker.
+When it ships in the same release as the eight migrations above, apply it last. Apply the eight from a staged tree that does not hold this file, because `supabase db push` applies every pending migration and would put this one ahead of its worker.
 
-1. Get approval that names the exact revision, all eight migrations and every Edge deployment below. Complete the preflight of [Offers and rookie preparation](#offers-and-rookie-preparation) and the earlier group against the preceding 855 migrations.
-2. Apply the seven. The dry run must list them in order and not `20270115094000`. Require 862 migrations, an empty dry run of the staged tree, and the checks of each group.
+1. Get approval that names the exact revision, all nine migrations and every Edge deployment below. Complete the preflight of [Offers and rookie preparation](#offers-and-rookie-preparation) and the earlier group against the preceding 855 migrations.
+2. Apply the seven, then `20270115091100`. The dry run must list the eight in order and not `20270115094000`. Require 863 migrations, an empty dry run of the staged tree, and the checks of each group.
 3. Merge the web app.
 4. Deploy `live-poll`, `sync-stats`, `sync-scores`, `backfill`, `season-boundary`, `lineup-optimizer`, `matchup-forecast` and `api` from the exact merged revision, verifying each in turn. A natural `matchup-forecast` calculation must save `league-spread-v3`.
-5. Only after that calculation is saved, apply `20270115094000` alone. Require 863 migrations and an empty dry run.
+5. Only after that calculation is saved, apply `20270115094000` alone. Require 864 migrations and an empty dry run.
 
 Every function and the web app run on the database between steps 2 and 5. Stopping after step 4 is safe: only the unused history table and its index remain.
 
-If the seven have already shipped, deploy `matchup-forecast`, verify it and apply this migration alone against 862 migrations.
+If the eight have already shipped, deploy `matchup-forecast`, verify it and apply this migration alone against 863 migrations.
 
 After the deploy, each matchup takes the new odds at its next calculation, at the latest after midnight Eastern. The release passes once `public.matchup_forecasts` has a row with `calculated_at` after the deploy and `forecast->>'modelVersion' = 'league-spread-v3'`. When this ships together with the group above, that version replaces `season-variance-v2` in its check.
 

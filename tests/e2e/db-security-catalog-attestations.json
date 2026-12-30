@@ -3066,6 +3066,10 @@
       "sha256": "a8b22c0d4a15c435d91972d521d998ed9280f6c8d6418be04b0ade8ededbaf50"
     },
     {
+      "filename": "20270115091100_live_clock_review_corrections.sql",
+      "sha256": "74bd5cc0d55b936d51cc65ea78ad1393ac073d75cbdc951c6d672930fea3fb29"
+    },
+    {
       "filename": "20270115094000_forecast_history_retired.sql",
       "sha256": "222e1efd2484014a807fd3027cec01ecbdb13d843893e8d639c72f7f84588031"
     }
