@@ -68,7 +68,7 @@ await t.step('work deadline cancels a real response body after headers arrive', 
 
 await t.step('nested work contexts and combined fetch signals deliver aborts even under GC pressure', async () => {
   const gc = (globalThis as { gc?: () => void }).gc
-  assert.equal(typeof gc, 'function', 'Run with --v8-flags=--expose-gc so GC reachability is exercised')
+  if (typeof gc !== 'function') assert.fail('Run with --v8-flags=--expose-gc so GC reachability is exercised')
   const original = globalThis.fetch
   globalThis.fetch = (_input, init) => new Promise((_resolve, reject) => {
     const signal = init?.signal
