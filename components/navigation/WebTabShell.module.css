@@ -263,6 +263,7 @@
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
+    align-content: center;
     justify-content: space-around;
     padding-bottom: calc(var(--pancake-space-xs) + env(safe-area-inset-bottom, 0px));
     background-color: var(--pancake-overlay-mobile-bottom-nav);
@@ -291,7 +292,8 @@
     composes: navBadge;
     position: absolute;
     top: calc(-1 * var(--pancake-space-xs));
-    left: calc(100% - var(--pancake-space-md));
+    right: calc(-1 * var(--pancake-space-lg));
+    transform: translateX(max(0px, calc(100% - var(--pancake-icon-lg))));
     border: var(--pancake-border-medium) solid var(--pancake-bg-card);
 }
 

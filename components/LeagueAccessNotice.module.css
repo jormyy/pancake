@@ -2,7 +2,7 @@
 .overlay {
     composes: view from './ui/base.module.css';
     position: fixed;
-    bottom: calc(var(--pancake-layout-shell-bottom-bar-height) + var(--pancake-space-md) + env(safe-area-inset-bottom, 0px));
+    bottom: calc(var(--pancake-mobile-bottom-nav-height, calc(var(--pancake-layout-shell-bottom-bar-height) + env(safe-area-inset-bottom, 0px))) + var(--pancake-space-md));
     left: var(--pancake-space-lg);
     right: var(--pancake-space-lg);
     z-index: 1000;

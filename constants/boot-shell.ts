@@ -123,7 +123,7 @@ ${themeVariablesCss()}
     display:flex;align-items:center;justify-content:center;flex-shrink:0;}
   .pbs-menu svg{width:${controlSize.icon.lg}px;height:${controlSize.icon.lg}px;fill:var(--pancake-text-primary);}
   .pbs-bottomnav{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;flex-wrap:wrap;
-    align-items:center;justify-content:space-around;
+    align-items:center;align-content:center;justify-content:space-around;
     min-height:calc(${MOBILE_BOTTOMBAR_HEIGHT}px + env(safe-area-inset-bottom,0px));
     padding-bottom:calc(${spacing.xs}px + env(safe-area-inset-bottom,0px));
     background:${webOverlays.mobileBottomNav};border-top:1px solid var(--pancake-border-light);}
