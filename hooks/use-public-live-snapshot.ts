@@ -21,14 +21,19 @@ export function usePublicLiveSnapshot(date: string, games: readonly LiveViewGame
     const retainedDay = useEffectEvent((day: string) => snapshots[day])
     const [time, setTime] = useState(Date.now)
     const pollers = useRef(new Map<string, ReturnType<typeof createLivePoller>>())
-    const datesKey = liveSnapshotDates(games, date, Date.now())
+    // Pass state time rather than Date.now() so the React Compiler invalidates datesKey when the wake timer fires.
+    const datesKey = liveSnapshotDates(games, date, time)
     useEffect(() => {
-        const next = games.filter(game => gamePhase(game) === 'upcoming' && game.game_time)
-            .map(game => Date.parse(game.game_time!)).filter(value => Number.isFinite(value) && value > Date.now())
-        if (!next.length || !enabled) return
-        const timer = setTimeout(() => setTime(Date.now()), Math.max(1, Math.min(...next) - Date.now() + 1))
+        if (!enabled) return
+        const now = Date.now()
+        const upcoming = games.filter(game => gamePhase(game) === 'upcoming' && game.game_time)
+            .map(game => Date.parse(game.game_time!)).filter(Number.isFinite)
+        if (upcoming.some(value => value <= now && value > time)) { setTime(now); return }
+        const next = upcoming.filter(value => value > now)
+        if (!next.length) return
+        const timer = setTimeout(() => setTime(Date.now()), Math.min(2_147_483_647, Math.max(1, Math.min(...next) - now + 1)))
         return () => clearTimeout(timer)
-    }, [games, enabled, time])
+    }, [games, enabled, time, activity.active, panelActive])
     useEffect(() => {
         const dates = new Set(datesKey ? datesKey.split(',') : [])
         for (const [day, poller] of pollers.current) if (!dates.has(day)) { poller.dispose(); pollers.current.delete(day) }

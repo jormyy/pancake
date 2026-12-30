@@ -3,10 +3,17 @@ import path from 'path'
 import babel from '@rolldown/plugin-babel'
 import { reactCompilerPreset } from '@vitejs/plugin-react'
 
+// Compile hooks and clock-dependent screens with the same React Compiler preset as vite.config.mts,
+// so render-time clock bugs that memoization hides in uncompiled tests fail unit tests too.
+const REACT_COMPILER_INCLUDE = /(?:^|\/)(?:hooks\/.*\.(?:ts|tsx)|app\/\(tabs\)\/index\.tsx|components\/(?:DaySelector|WeekOffNotice)\.tsx|components\/league\/(?:MockRoomsPanel|MyDeadlines)\.tsx|components\/players\/PlayerCompareSection\.tsx|components\/roster\/RosterItems\.tsx|components\/screens\/(?:modals\/(?:ClaimWeek|claim-player|draft-room|matchup|propose-trade|rookie-draft-room|team-roster)|tabs\/(?:roster|trades))\.tsx|components\/timeline\/TeamTimelineScreen\.tsx|components\/trades\/(?:PendingTradeRosterPlan|TradeReviewCancellation)\.tsx|components\/waivers\/WaiversSection\.tsx)$/
+
 export default defineConfig({
     envDir: false,
-    // The web build caches this hook's answer between renders. Without the same step a lock that never closes passes.
-    plugins: [babel({ include: /hooks\/use-trade-window\.ts$/, presets: [reactCompilerPreset()] })],
+    plugins: [babel({
+        include: REACT_COMPILER_INCLUDE,
+        exclude: /(?:^|\/)(?:tests|node_modules)\//,
+        presets: [reactCompilerPreset()],
+    })],
     test: {
         globals: true,
         setupFiles: ['tests/helpers/vector-icons-mock.ts', 'tests/helpers/dom-setup.ts'],
