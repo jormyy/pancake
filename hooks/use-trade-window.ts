@@ -37,5 +37,5 @@ export function useTradeWindow(league: LeagueInfo | null | undefined, memberId?:
 
     // The same exception lifts both the lock and the cap on a new offer's expiry.
     const effective = league && championScope === scope ? { ...league, trade_deadline: null } : league
-    return { tradingClosed: isTradingClosed(effective), tradeDeadline: effective?.trade_deadline }
+    return { tradingClosed: isTradingClosed(effective, easternDay), tradeDeadline: effective?.trade_deadline }
 }

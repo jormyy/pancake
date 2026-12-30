@@ -370,6 +370,7 @@ describe('team roster draft picks', () => {
         expect(requests()).toHaveLength(0)
         mocks.context.membershipValidated = true
         mocks.closed = true
+        mocks.context.currentLeague = { id: 'league-a' }
         await renderAgain()
         expect(requests()).toHaveLength(0)
         mocks.closed = false

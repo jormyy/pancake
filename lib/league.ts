@@ -1,10 +1,10 @@
 import { fetchAllPages } from '@pancake/core'
 import { rememberLeagueTimezone } from '@/lib/league-timezones'
-import { tradeCutoffAt } from '@/lib/trade-cutoff'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { notifyLeagueChange } from '@/lib/league-changes'
 import { withPwaMutation } from '@/lib/shared/pwa-mutation'
 import { supabase } from '@/lib/supabase'
+import { todayLeague } from '@/lib/timezone'
 import type { Json, League, LeagueStatus } from '@/types/database'
 import type { LeagueInfo, LeagueMembership, TradeVetoMode } from '@/types/app'
 
@@ -188,6 +188,7 @@ export async function fetchUserLeagues(userId: string) {
 
 const TRADE_OPEN_STATUSES = new Set<LeagueStatus>(['drafting', 'active', 'playoffs', 'offseason'])
 
+// The web build caches this answer until an argument changes, so an open screen locks only if the day is one.
 export function isTradingClosed(
     league: {
         status: LeagueStatus
@@ -196,13 +197,14 @@ export function isTradingClosed(
         trade_deadline?: string | null
         hasStartupAuction?: boolean
     } | null | undefined,
+    easternDay = todayLeague('America/New_York'),
 ): boolean {
     if (!league) return false
     if (!TRADE_OPEN_STATUSES.has(league.status)) return true
     if (league.hasStartupAuction) return true
     if (league.status !== 'active' && league.status !== 'playoffs') return false
     if (!league.trade_deadline) return false
-    return Date.now() >= tradeCutoffAt(league.trade_deadline)
+    return easternDay > league.trade_deadline
 }
 
 export async function hasCurrentChampion(leagueId: string): Promise<boolean> {
