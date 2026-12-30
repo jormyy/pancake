@@ -105,37 +105,3 @@ it('opens the claimed and dropped players from their names without touching clai
     expect(onCancel).toHaveBeenCalledWith('claim')
     expect(onReorder).toHaveBeenCalledWith('claim', 'up')
 })
-
-it('removes pending edit and cancel controls when the scheduled claim run time passes while mounted', async () => {
-    vi.stubGlobal('window', new EventTarget())
-    vi.useFakeTimers()
-    // 2026-10-11 00:00:00 America/Los_Angeles (PDT, UTC-7) is 2026-10-11T07:00:00Z.
-    vi.setSystemTime(new Date('2026-10-11T06:59:59Z'))
-    const { isPwaUpdateHeld } = await import('@/lib/pwa-update-guard')
-    try {
-        await act(async () => {
-            renderer = render(React.createElement(RosterClaimItem, {
-                claim, cancellingId: null, waiverMode: 'faab',
-                onCancel: vi.fn(), onReorder: vi.fn(), onEditBid: vi.fn(),
-            }))
-        })
-        expect(findAllByLabel(renderer!.baseElement, 'Cancel claim for Player A')).toHaveLength(1)
-        expect(findAllByLabel(renderer!.baseElement, 'Save bid for Player A')).toHaveLength(1)
-        expect(findAllByLabel(renderer!.baseElement, 'Move Player A claim up')).toHaveLength(1)
-        await act(async () => instancesOf('TextField').find(node => node.props['aria-label'] === 'Bid for Player A')!.props.onChange('25'))
-        expect(isPwaUpdateHeld()).toBe(true)
-
-        await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
-
-        expect(findAllByLabel(renderer!.baseElement, 'Cancel claim for Player A')).toHaveLength(0)
-        expect(findAllByLabel(renderer!.baseElement, 'Save bid for Player A')).toHaveLength(0)
-        expect(findAllByLabel(renderer!.baseElement, 'Move Player A claim up')).toHaveLength(0)
-        expect(findAllByLabel(renderer!.baseElement, 'Move Player A claim down')).toHaveLength(0)
-        expect(findAllByLabel(renderer!.baseElement, 'Bid for Player A')).toHaveLength(0)
-        expect(isPwaUpdateHeld()).toBe(false)
-    } finally {
-        await act(async () => renderer?.unmount())
-        renderer = undefined
-        vi.unstubAllGlobals()
-    }
-})

@@ -5,13 +5,11 @@ import { useAuth } from '@/hooks/use-auth'
 import { useCallback, useRef, useState } from 'react'
 import { useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
-import { useLeagueDay } from '@/hooks/use-league-day'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
 import { Button, Card, usePageMetrics } from '@/components/ui'
 import { SectionBand } from '@/components/ui/SectionBand'
-import { startOfLeagueDayUTC } from '@/lib/timezone'
-import { cancelWaiverClaim, claimProcessDateLabel, editWaiverClaim, isScheduledClaimEditable, reorderWaiverClaim, type WaiverClaim } from '@/lib/waivers'
+import { cancelWaiverClaim, claimProcessDateLabel, editWaiverClaim, reorderWaiverClaim, scheduledClaimRunAt, type WaiverClaim } from '@/lib/waivers'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import { spacing } from '@/constants/tokens'
 import styles from './WaiversSection.module.css'
@@ -26,7 +24,6 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
     const { user } = useAuth()
     const router = useRouter()
     const online = useOnlineStatus()
-    const today = useLeagueDay(currentLeague?.timezone)
     const memberId = current?.id
     const leagueId = currentLeague?.id
     const scope = `${leagueId}:${memberId}`
@@ -66,7 +63,7 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
             onCancel={id => { if (memberId && leagueId) void mutate(id, () => cancelWaiverClaim(id, memberId, leagueId)) }}
             onEditBid={async (item, bidAmount) => { if (memberId && leagueId) return mutate(item.id, () => editWaiverClaim(item.id, memberId, { dropPlayerId: item.dropPlayerId, bidAmount }, leagueId)) }}
             onReorder={(id, direction) => { if (memberId && leagueId) void mutate(id, () => reorderWaiverClaim(id, memberId, direction, leagueId)) }} />
-        {claim.status === 'pending' && isScheduledClaimEditable(claim.processDate, today, currentLeague?.timezone) ? <Button title="Edit claim and drop" variant="secondary" style={EDIT_ACTION} aria-label={`Edit claim and drop for ${claim.playerName}`}
+        {claim.status === 'pending' && scheduledClaimRunAt(claim.processDate, currentLeague?.timezone).getTime() > Date.now() ? <Button title="Edit claim and drop" variant="secondary" style={EDIT_ACTION} aria-label={`Edit claim and drop for ${claim.playerName}`}
             disabled={Boolean(busyId)} onClick={() => router.push({ pathname: '/(modals)/claim-player', params: { playerId: claim.playerId, claimId: claim.id } })} /> : null}
     </div>
     return <ScrollArea contentClassName={styles.root} contentStyle={{ paddingInline: padX }}>
@@ -82,7 +79,7 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
                 </div>
             </div>
             <div className={styles.schedule}>
-                <span className={styles.body}>Next run {claimProcessDateLabel(null, startOfLeagueDayUTC(today, currentLeague?.timezone), currentLeague?.timezone)}</span>
+                <span className={styles.body}>Next run {claimProcessDateLabel(null, new Date(), currentLeague?.timezone)}</span>
                 {visible?.state ? <span className={styles.meta}>Pickups {visible.state.weeklyAddCount}/{visible.state.weeklyAddLimit ?? '∞'} this week</span> : null}
             </div>
             <Button title="Find a player to claim" icon="add" onClick={onFindPlayer} fullWidth />

@@ -176,12 +176,6 @@ export function scheduledClaimRunAt(processDate: string, timezone?: string | nul
     return startOfLeagueDayUTC(processDate, timezone)
 }
 
-export function isScheduledClaimEditable(processDate: string, today: string, timezone?: string | null): boolean {
-    const run = scheduledClaimRunAt(processDate, timezone).getTime()
-    const dayStart = startOfLeagueDayUTC(today, timezone).getTime()
-    return Number.isFinite(run) && Number.isFinite(dayStart) && run > dayStart
-}
-
 export function claimResultDateLabel(claim: Pick<WaiverClaim, 'processedAt' | 'processDate'>, timezone?: string | null): string {
     const timestamp = claim.processedAt ? Date.parse(claim.processedAt) : NaN
     if (Number.isFinite(timestamp) && timestamp > 0) {

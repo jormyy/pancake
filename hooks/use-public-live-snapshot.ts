@@ -24,7 +24,7 @@ export function usePublicLiveSnapshot(date: string, games: readonly LiveViewGame
     // Pass state time rather than Date.now() so the React Compiler invalidates datesKey when the wake timer fires.
     const datesKey = liveSnapshotDates(games, date, time)
     useEffect(() => {
-        if (!enabled) return
+        if (!enabled || !activity.active || !panelActive) return
         const now = Date.now()
         const upcoming = games.filter(game => gamePhase(game) === 'upcoming' && game.game_time)
             .map(game => Date.parse(game.game_time!)).filter(Number.isFinite)

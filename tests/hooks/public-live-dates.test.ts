@@ -111,3 +111,25 @@ it('starts polling immediately when re-enabled after a scheduled tipoff passed',
     expect(latest.active).toBe(true)
     expect(fetch).toHaveBeenCalledOnce()
 })
+
+it('starts polling immediately when returning to the page after a scheduled tipoff passed', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    const opened = Date.parse('2026-10-30T23:00:00Z')
+    vi.setSystemTime(opened)
+    activity.active = true
+    const fetch = vi.fn(async () => Response.json({ version: 1, mode: 'public', date: '2026-10-30', capturedAt: Date.now(), games: [] }))
+    vi.stubGlobal('fetch', fetch)
+    const games: LiveViewGame[] = [{
+        nba_game_id: '0021', game_date: '2026-10-30', status: 'Scheduled', game_time: new Date(opened + 1000).toISOString(), stats_synced_at: null,
+    }]
+    await act(async () => { screen = render(React.createElement(Probe, { games })) })
+    expect(fetch).not.toHaveBeenCalled()
+    activity.active = false
+    await act(async () => { screen!.rerender(React.createElement(Probe, { games })) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
+    expect(fetch).not.toHaveBeenCalled()
+    activity.active = true
+    await act(async () => { screen!.rerender(React.createElement(Probe, { games })) })
+    expect(latest.active).toBe(true)
+    expect(fetch).toHaveBeenCalledOnce()
+})

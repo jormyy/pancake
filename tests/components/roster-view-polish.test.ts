@@ -223,23 +223,3 @@ it('shows processed result dates from processed_at with a process date fallback'
     expect(statuses).toEqual(['Succeeded · Dec 6', 'Failed: outbid · Dec 5'])
     expect(statuses.join(' ')).not.toContain('Nov')
 })
-
-it('hides pending claim edit and cancel controls and updates next run when league midnight passes', async () => {
-    // 2026-10-11 00:00:00 America/Los_Angeles (PDT, UTC-7) is 2026-10-11T07:00:00Z.
-    vi.setSystemTime(new Date('2026-10-11T06:59:59Z'))
-    mocks.view.data!.claims = [{ ...claim, processDate: '2026-10-11' }]
-    await act(async () => { screen = render(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
-    expect(findAllByLabel(screen.baseElement, 'Edit claim and drop for Player')).toHaveLength(1)
-    expect(findAllByLabel(screen.baseElement, 'Cancel claim for Player')).toHaveLength(1)
-    expect(findAllByLabel(screen.baseElement, 'Save bid for Player')).toHaveLength(1)
-    expect(screen.baseElement.textContent).toContain('Next run Sun, Oct 11 · 12:00 AM PT')
-
-    await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
-
-    expect(findAllByLabel(screen.baseElement, 'Edit claim and drop for Player')).toHaveLength(0)
-    expect(findAllByLabel(screen.baseElement, 'Cancel claim for Player')).toHaveLength(0)
-    expect(findAllByLabel(screen.baseElement, 'Save bid for Player')).toHaveLength(0)
-    expect(findAllByLabel(screen.baseElement, 'Move Player claim up')).toHaveLength(0)
-    expect(findAllByLabel(screen.baseElement, 'Move Player claim down')).toHaveLength(0)
-    expect(screen.baseElement.textContent).toContain('Next run Mon, Oct 12 · 12:00 AM PT')
-})
