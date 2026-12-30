@@ -5,7 +5,7 @@ type Progress = { gameStatus: number; period?: number; gameClock?: string; gameS
 
 const isoClock = /^PT(?:(\d+)M)?(\d+(?:\.\d+)?)S$/
 const periodLabel = /\b(?:Q[1-4]|[1-4](?:st|nd|rd|th)(?:\s+(?:qtr|quarter|period))?|(?:\d+)?OT(?:\d+)?|\d+(?:st|nd|rd|th)\s+overtime|overtime)\b/i
-const nonClockSubMinute = /\b(?:delay(?:ed)?|suspend|postpon|cancel|min(?:ute)?s?)\b/i
+const nonClockSubMinute = /\b(?:delay(?:ed)?|min(?:ute)?s?)\b/i
 
 export function periodBreakPeriod(text: string | null | undefined): number | null {
   const trimmed = text?.trim() ?? ''
@@ -45,7 +45,7 @@ export function providerClock(game: Progress): string | undefined {
   if (/\b(?:am|pm)\b/i.test(text)) return undefined
   const match = /(?:^|\s)(\d{1,2}):(\d{2}(?:\.\d+)?)(?=\s|$)/.exec(text)
   if (match) return `PT${match[1]}M${match[2]}S`
-  if (!periodLabel.test(text) || nonClockSubMinute.test(text)) return undefined
+  if (!periodLabel.test(text) || nonClockSubMinute.test(text) || !gameAvailable({ status: 'InProgress', game_status_text: text })) return undefined
   const subMinute = /(?:^|\s):(\d{1,2}(?:\.\d+)?)(?=\s|$)/.exec(text) ?? /(?:^|\s)(\d{1,2}\.\d+)(?=\s|$)/.exec(text)
   if (subMinute && Number(subMinute[1]) < 60) return `PT0M${subMinute[1]}S`
   return undefined

@@ -13,7 +13,7 @@ const CLOCK_TEXT = /(?:^|\s)(\d{1,2}):(\d{2})(?:\.\d+)?(?=\s|$)/
 const COLON_SECONDS_TEXT = /(?:^|\s):(\d{1,2})(?:\.\d+)?(?=\s|$)/
 const DECIMAL_SECONDS_TEXT = /(?:^|\s)(\d{1,2})\.\d+(?=\s|$)/
 const PERIOD_LABEL = /\b(?:Q[1-4]|[1-4](?:st|nd|rd|th)(?:\s+(?:qtr|quarter|period))?|(?:\d+)?OT(?:\d+)?|\d+(?:st|nd|rd|th)\s+overtime|overtime)\b/i
-const NON_CLOCK_SUBMINUTE = /\b(?:delay(?:ed)?|suspend|postpon|cancel|min(?:ute)?s?)\b/i
+const NON_CLOCK_SUBMINUTE = /\b(?:delay(?:ed)?|min(?:ute)?s?)\b/i
 const QUARTER_CODE = /\bQ([1-4])\b/i
 const QUARTER_WORD = /\b([1-4])(?:st|nd|rd|th)\s+(?:qtr|quarter)\b/i
 const OVERTIME_CODE = /\b(\d+)?OT(\d+)?\b/i
@@ -24,7 +24,7 @@ export function feedClockText(text: string | null | undefined): string | null {
     if (!value || /(?:am|pm)\b/i.test(value)) return null
     const iso = ISO_CLOCK.exec(value)
     const match = iso ? null : CLOCK_TEXT.exec(value)
-    const allowSubMinute = !iso && !match && PERIOD_LABEL.test(value) && !NON_CLOCK_SUBMINUTE.test(value)
+    const allowSubMinute = !iso && !match && PERIOD_LABEL.test(value) && !NON_CLOCK_SUBMINUTE.test(value) && gameAvailable({ status: 'InProgress', game_status_text: value })
     const subMinute = allowSubMinute ? COLON_SECONDS_TEXT.exec(value) ?? DECIMAL_SECONDS_TEXT.exec(value) : null
     const minutes = match ? Number(match[1]) : iso ? Number(iso[1] ?? 0) : subMinute ? 0 : null
     const seconds = match ? Number(match[2]) : iso ? Number(iso[2]) : subMinute ? Number(subMinute[1]) : null

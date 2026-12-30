@@ -270,7 +270,7 @@ function gameAvailable(game) {
 // supabase/functions/_shared/gameProgress.ts
 var isoClock = /^PT(?:(\d+)M)?(\d+(?:\.\d+)?)S$/;
 var periodLabel = /\b(?:Q[1-4]|[1-4](?:st|nd|rd|th)(?:\s+(?:qtr|quarter|period))?|(?:\d+)?OT(?:\d+)?|\d+(?:st|nd|rd|th)\s+overtime|overtime)\b/i;
-var nonClockSubMinute = /\b(?:delay(?:ed)?|suspend|postpon|cancel|min(?:ute)?s?)\b/i;
+var nonClockSubMinute = /\b(?:delay(?:ed)?|min(?:ute)?s?)\b/i;
 function periodBreakPeriod(text) {
   const trimmed = text?.trim() ?? "";
   if (!trimmed)
@@ -307,7 +307,7 @@ function providerClock(game) {
   const match = /(?:^|\s)(\d{1,2}):(\d{2}(?:\.\d+)?)(?=\s|$)/.exec(text);
   if (match)
     return `PT${match[1]}M${match[2]}S`;
-  if (!periodLabel.test(text) || nonClockSubMinute.test(text))
+  if (!periodLabel.test(text) || nonClockSubMinute.test(text) || !gameAvailable({ status: "InProgress", game_status_text: text }))
     return;
   const subMinute = /(?:^|\s):(\d{1,2}(?:\.\d+)?)(?=\s|$)/.exec(text) ?? /(?:^|\s)(\d{1,2}\.\d+)(?=\s|$)/.exec(text);
   if (subMinute && Number(subMinute[1]) < 60)
