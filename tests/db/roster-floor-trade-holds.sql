@@ -113,12 +113,12 @@ BEGIN
   p2 := pg_temp.floor_free_agent(f.league_id, f.season_id, 9901, 'Second', 30);
   PERFORM pg_temp.floor_isolate(f.league_id, f.season_id, ARRAY[p1, p2]);
   PERFORM public.process_roster_floor_service(f.league_id, f.season_id);
-  EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey IMMEDIATE';
   PERFORM pg_temp.check_rules(pg_temp.floor_active(f.league_id, f.season_id, f.member_ids[1]) = 16, 'control floor add reaches the floor');
   PERFORM pg_temp.check_rules((SELECT count(*) = 1 FROM private.roster_floor_awards WHERE league_id = f.league_id AND member_id = f.member_ids[1] AND player_id = p1), 'control floor add awards the best free agent');
   PERFORM pg_temp.check_rules((SELECT count(*) = 1 FROM public.roster_transactions WHERE league_id = f.league_id AND member_id = f.member_ids[1] AND player_id = p1 AND transaction_type = 'fa_add'), 'control floor add writes one fa_add');
   PERFORM pg_temp.check_rules((SELECT acquired_via = 'roster_floor' FROM public.roster_players WHERE league_id = f.league_id AND member_id = f.member_ids[1] AND player_id = p1), 'control floor add uses roster_floor');
-  EXECUTE 'SET CONSTRAINTS ALL DEFERRED';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey DEFERRED';
 END $$;
 
 DO $$
@@ -131,11 +131,11 @@ BEGIN
   p1 := pg_temp.floor_free_agent(f.league_id, f.season_id, 9902, 'Unused', 40);
   PERFORM pg_temp.floor_isolate(f.league_id, f.season_id, ARRAY[p1]);
   PERFORM public.process_roster_floor_service(f.league_id, f.season_id);
-  EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey IMMEDIATE';
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM public.roster_players WHERE league_id = f.league_id AND player_id = v_ir AND is_on_ir), 'control IR return activates the healthy player');
   PERFORM pg_temp.check_rules(pg_temp.floor_active(f.league_id, f.season_id, f.member_ids[1]) = 16, 'control IR return reaches the floor');
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.roster_floor_awards WHERE league_id = f.league_id AND member_id = f.member_ids[1]), 'control IR return needs no free agent');
-  EXECUTE 'SET CONSTRAINTS ALL DEFERRED';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey DEFERRED';
 END $$;
 
 DO $$
@@ -156,7 +156,7 @@ BEGIN
   SELECT jsonb_agg(to_jsonb(ti) ORDER BY ti.id) INTO v_items_before FROM public.trade_items ti WHERE ti.trade_id = v_trade;
   SELECT count(*) INTO v_claims_before FROM public.waiver_claims WHERE league_id = f.league_id AND member_id = f.member_ids[1];
   PERFORM public.process_roster_floor_service(f.league_id, f.season_id);
-  EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey IMMEDIATE';
   PERFORM pg_temp.check_rules(pg_temp.floor_active(f.league_id, f.season_id, f.member_ids[1]) = 15, 'hold blocks the floor add');
   PERFORM pg_temp.check_rules(pg_temp.floor_active(f.league_id, f.season_id, f.member_ids[3]) = 16, 'the control team still gets its add');
   PERFORM pg_temp.check_rules((SELECT array_agg(player_id ORDER BY player_id) FROM public.roster_players WHERE league_id = f.league_id AND member_id = f.member_ids[1]) = v_roster_before, 'the holding roster is unchanged');
@@ -166,7 +166,7 @@ BEGIN
   PERFORM pg_temp.check_rules((SELECT count(*) FROM public.waiver_claims WHERE league_id = f.league_id AND member_id = f.member_ids[1]) = v_claims_before, 'the holding waiver claims are unchanged');
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.roster_floor_awards WHERE league_id = f.league_id AND member_id = f.member_ids[1]), 'the hold leaves no award');
   PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.roster_floor_awards WHERE league_id = f.league_id AND member_id = f.member_ids[3] AND player_id = p1), 'the control team gets the best free agent');
-  EXECUTE 'SET CONSTRAINTS ALL DEFERRED';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey DEFERRED';
 END $$;
 
 DO $$
@@ -183,13 +183,13 @@ BEGIN
   PERFORM pg_temp.floor_isolate(f.league_id, f.season_id, ARRAY[p1, v_in]);
   v_trade := pg_temp.floor_hold_trade(f.league_id, f.season_id, f.member_ids[1], f.member_ids[2], v_in, f.user_ids[1]);
   PERFORM public.process_roster_floor_service(f.league_id, f.season_id);
-  EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey IMMEDIATE';
   PERFORM pg_temp.check_rules((SELECT is_on_ir FROM public.roster_players WHERE league_id = f.league_id AND player_id = v_ir1), 'the hold keeps the healthy IR player on IR');
   PERFORM pg_temp.check_rules(pg_temp.floor_active(f.league_id, f.season_id, f.member_ids[1]) = 15, 'the hold blocks the IR return');
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM public.roster_players WHERE league_id = f.league_id AND player_id = v_ir2 AND is_on_ir), 'the control IR player returns');
   PERFORM pg_temp.check_rules(pg_temp.floor_active(f.league_id, f.season_id, f.member_ids[3]) = 16, 'the control team reaches the floor');
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.roster_floor_awards WHERE league_id = f.league_id AND member_id = f.member_ids[1]), 'the hold leaves no IR award');
-  EXECUTE 'SET CONSTRAINTS ALL DEFERRED';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey DEFERRED';
 END $$;
 
 DO $$
@@ -204,7 +204,7 @@ BEGIN
   PERFORM pg_temp.floor_isolate(f.league_id, f.season_id, ARRAY[p1, v_in]);
   v_trade := pg_temp.floor_hold_trade(f.league_id, f.season_id, f.member_ids[1], f.member_ids[2], v_in, f.user_ids[1]);
   PERFORM public.process_roster_floor_service(f.league_id, f.season_id);
-  EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey IMMEDIATE';
   SELECT count(*) INTO v_awards FROM private.roster_floor_awards WHERE league_id = f.league_id;
   SELECT count(*) INTO v_tx FROM public.roster_transactions WHERE league_id = f.league_id;
   SELECT count(*) INTO v_roster FROM public.roster_players WHERE league_id = f.league_id;
@@ -215,7 +215,7 @@ BEGIN
   SELECT jsonb_agg(to_jsonb(tp) ORDER BY tp.member_id) INTO v_parts_before FROM public.trade_participants tp WHERE tp.trade_id = v_trade;
   SELECT jsonb_agg(to_jsonb(ti) ORDER BY ti.id) INTO v_items_before FROM public.trade_items ti WHERE ti.trade_id = v_trade;
   PERFORM public.process_roster_floor_service(f.league_id, f.season_id);
-  EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey IMMEDIATE';
   PERFORM pg_temp.check_rules((SELECT count(*) FROM private.roster_floor_awards WHERE league_id = f.league_id) = v_awards, 'a second floor run awards nothing new');
   PERFORM pg_temp.check_rules((SELECT count(*) FROM public.roster_transactions WHERE league_id = f.league_id) = v_tx, 'a second floor run writes no transactions');
   PERFORM pg_temp.check_rules((SELECT count(*) FROM public.roster_players WHERE league_id = f.league_id) = v_roster, 'a second floor run changes no roster');
@@ -226,7 +226,7 @@ BEGIN
   PERFORM pg_temp.check_rules(private.trade_hold_conflicts(f.league_id, f.season_id, f.member_ids[1], NULL, 'add', NULL, false, NULL, NULL) = v_conflict, 'the hold conflicts are unchanged');
   PERFORM pg_temp.check_rules((SELECT jsonb_agg(to_jsonb(tp) ORDER BY tp.member_id) FROM public.trade_participants tp WHERE tp.trade_id = v_trade) = v_parts_before, 'the participants are unchanged');
   PERFORM pg_temp.check_rules((SELECT jsonb_agg(to_jsonb(ti) ORDER BY ti.id) FROM public.trade_items ti WHERE ti.trade_id = v_trade) = v_items_before, 'the items are unchanged');
-  EXECUTE 'SET CONSTRAINTS ALL DEFERRED';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey DEFERRED';
 END $$;
 
 DO $$
@@ -242,7 +242,7 @@ BEGIN
   PERFORM pg_temp.floor_isolate(f.league_id, f.season_id, ARRAY[p1, v_in]);
   v_trade := pg_temp.floor_hold_trade(f.league_id, f.season_id, f.member_ids[1], f.member_ids[2], v_in, f.user_ids[1]);
   PERFORM public.process_roster_floor_service(f.league_id, f.season_id);
-  EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey IMMEDIATE';
   PERFORM pg_temp.check_rules(pg_temp.floor_active(f.league_id, f.season_id, f.member_ids[1]) = 15, 'the hold blocks the first week');
   PERFORM public.withdraw_trade_atomic(v_trade, f.member_ids[1], f.user_ids[1]);
   PERFORM pg_temp.check_rules(jsonb_array_length(public.trade_roster_hold_check(f.member_ids[1], f.user_ids[1])) = 0, 'the withdrawal releases the hold');
@@ -258,16 +258,16 @@ BEGIN
   INSERT INTO public.matchups(league_id, league_season_id, week_number, home_member_id, away_member_id)
     VALUES(f.league_id, f.season_id, 2, f.member_ids[1], f.member_ids[2]);
   PERFORM public.process_roster_floor_service(f.league_id, f.season_id);
-  EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey IMMEDIATE';
   PERFORM pg_temp.check_rules(pg_temp.floor_active(f.league_id, f.season_id, f.member_ids[1]) = 16, 'the later week fills the team normally');
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM public.roster_players WHERE league_id = f.league_id AND player_id = v_ir AND is_on_ir), 'the later week returns the healthy IR player');
-  EXECUTE 'SET CONSTRAINTS ALL DEFERRED';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey DEFERRED';
 END $$;
 
 DO $$
 DECLARE f record; y uuid; x uuid; p1 uuid; p2 uuid; p3 uuid;
 BEGIN
-  EXECUTE 'SET CONSTRAINTS ALL DEFERRED';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey DEFERRED';
   SELECT * INTO f FROM pg_temp.floor_league(9908, 3, 16, 16);
   UPDATE public.leagues SET ir_slots = 1 WHERE id = f.league_id;
   PERFORM pg_temp.floor_roster(f.league_id, f.season_id, f.member_ids[1], 14);
@@ -290,18 +290,18 @@ BEGIN
   p3 := pg_temp.floor_free_agent(f.league_id, f.season_id, 9908, 'Third', 20);
   PERFORM pg_temp.floor_isolate(f.league_id, f.season_id, ARRAY[p1, p2, p3, x]);
   PERFORM public.process_roster_floor_service(f.league_id, f.season_id);
-  EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey IMMEDIATE';
   PERFORM pg_temp.check_rules((SELECT is_on_ir FROM public.roster_players WHERE league_id = f.league_id AND player_id = y), 'control designation fills the open IR slot');
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM public.weekly_lineups WHERE league_id = f.league_id AND player_id = y), 'control designated starter leaves the lineup');
   PERFORM pg_temp.check_rules(pg_temp.floor_active(f.league_id, f.season_id, f.member_ids[1]) = 16, 'control designating team reaches the floor');
   PERFORM pg_temp.check_rules(pg_temp.floor_active(f.league_id, f.season_id, f.member_ids[3]) = 16, 'control other team reaches the floor');
-  EXECUTE 'SET CONSTRAINTS ALL DEFERRED';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey DEFERRED';
 END $$;
 
 DO $$
 DECLARE f record; y uuid; x uuid; p1 uuid; p2 uuid; p3 uuid; v_trade uuid; v_parts_before jsonb; v_items_before jsonb;
 BEGIN
-  EXECUTE 'SET CONSTRAINTS ALL DEFERRED';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey DEFERRED';
   SELECT * INTO f FROM pg_temp.floor_league(9909, 3, 16, 16);
   UPDATE public.leagues SET ir_slots = 1 WHERE id = f.league_id;
   PERFORM pg_temp.floor_roster(f.league_id, f.season_id, f.member_ids[1], 14);
@@ -330,7 +330,7 @@ BEGIN
   SELECT jsonb_agg(to_jsonb(tp) ORDER BY tp.member_id) INTO v_parts_before FROM public.trade_participants tp WHERE tp.trade_id = v_trade;
   SELECT jsonb_agg(to_jsonb(ti) ORDER BY ti.id) INTO v_items_before FROM public.trade_items ti WHERE ti.trade_id = v_trade;
   PERFORM public.process_roster_floor_service(f.league_id, f.season_id);
-  EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey IMMEDIATE';
   PERFORM pg_temp.check_rules(NOT (SELECT is_on_ir FROM public.roster_players WHERE league_id = f.league_id AND player_id = y), 'the reserved IR slot blocks the designation');
   PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM public.weekly_lineups WHERE league_id = f.league_id AND player_id = y AND slot_type = 'PG' AND NOT is_auto_set), 'the manual starter stays put');
   PERFORM pg_temp.check_rules(pg_temp.floor_active(f.league_id, f.season_id, f.member_ids[3]) = 16, 'the other team completes its floor add');
@@ -341,12 +341,14 @@ BEGIN
   PERFORM pg_temp.check_rules((SELECT jsonb_agg(to_jsonb(tp) ORDER BY tp.member_id) FROM public.trade_participants tp WHERE tp.trade_id = v_trade) = v_parts_before, 'the IR-reserving acceptances are unchanged');
   PERFORM pg_temp.check_rules((SELECT jsonb_agg(to_jsonb(ti) ORDER BY ti.id) FROM public.trade_items ti WHERE ti.trade_id = v_trade) = v_items_before, 'the IR-reserving items are unchanged');
   PERFORM pg_temp.check_rules((SELECT status = 'completed' FROM private.roster_floor_weeks WHERE league_id = f.league_id), 'the floor week completes');
-  EXECUTE 'SET CONSTRAINTS ALL DEFERRED';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey DEFERRED';
 END $$;
 
 SAVEPOINT negative_hold;
-ALTER TABLE public.roster_players DISABLE TRIGGER lock_accepted_trade_capacity;
-ALTER TABLE public.roster_players DISABLE TRIGGER check_accepted_trade_capacity;
+-- Both roster_players capacity triggers delegate their check to
+-- private.assert_accepted_trade_capacity; replacing the function avoids
+-- ALTER TABLE ... DISABLE TRIGGER's ShareRowExclusiveLock on roster_players,
+-- which times out under concurrent writes or ANALYZE on a live stack.
 CREATE OR REPLACE FUNCTION private.assert_accepted_trade_capacity(p_league_id uuid, p_season_id uuid, p_member_id uuid, p_include_trade_id uuid DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql AS $$ BEGIN END; $$;
 
@@ -362,11 +364,36 @@ BEGIN
   PERFORM pg_temp.floor_isolate(f.league_id, f.season_id, ARRAY[p1, v_in]);
   v_trade := pg_temp.floor_hold_trade(f.league_id, f.season_id, f.member_ids[1], f.member_ids[2], v_in, f.user_ids[1]);
   PERFORM public.process_roster_floor_service(f.league_id, f.season_id);
-  EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE';
+  EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey IMMEDIATE';
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM public.roster_players WHERE league_id = f.league_id AND player_id = v_ir AND is_on_ir), 'the held player returns when the hold guard is disabled');
 END $$;
 ROLLBACK TO SAVEPOINT negative_hold;
-SET CONSTRAINTS ALL DEFERRED;
+SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey DEFERRED;
+
+-- Guard against reintroducing table-level DDL locks on roster_players or
+-- flushing global league_version_commit across unrelated leagues.
+SELECT pg_temp.check_rules(
+  NOT EXISTS (
+    SELECT 1
+      FROM pg_locks
+     WHERE pid = pg_backend_pid()
+       AND locktype = 'relation'
+       AND relation = 'public.roster_players'::regclass
+       AND mode NOT IN ('AccessShareLock', 'RowShareLock', 'RowExclusiveLock')
+  ),
+  'roster-floor trade-hold recipe takes no lock stronger than RowExclusiveLock on roster_players'
+);
+SELECT pg_temp.check_rules(
+  NOT EXISTS (
+    SELECT 1
+      FROM pg_locks
+     WHERE pid = pg_backend_pid()
+       AND locktype = 'relation'
+       AND relation = 'public.league_versions'::regclass
+       AND mode <> 'AccessShareLock'
+  ),
+  'roster-floor trade-hold recipe does not flush global league versions into unrelated leagues'
+);
 
 SELECT count(*) AS passed_checks FROM rules_checks;
 ROLLBACK;
