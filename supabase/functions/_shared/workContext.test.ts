@@ -67,14 +67,14 @@ await t.step('work deadline cancels a real response body after headers arrive', 
 })
 
 await t.step('nested work contexts and combined fetch signals deliver aborts even under GC pressure', async () => {
+  const gc = (globalThis as { gc?: () => void }).gc
+  assert.equal(typeof gc, 'function', 'Run with --v8-flags=--expose-gc so GC reachability is exercised')
   const original = globalThis.fetch
   globalThis.fetch = (_input, init) => new Promise((_resolve, reject) => {
     const signal = init?.signal
     if (signal?.aborted) { reject(signal.reason); return }
     signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
   })
-  const gc = (globalThis as { gc?: () => void }).gc
-  assert.equal(typeof gc, 'function', 'Run with --v8-flags=--expose-gc so GC reachability is exercised')
   const gcTimer = setTimeout(() => gc(), 10)
   let guardTimer: ReturnType<typeof setTimeout> | undefined
   try {
