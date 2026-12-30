@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import './helpers/native-component-mocks'
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, fireEvent, render, type RenderResult } from '@testing-library/react'
 import { labelOf, findByLabel, pressables, press, a11yState } from '@/tests/helpers/dom-tree'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { tradeDraft } from '@/lib/trade-draft'
@@ -9,7 +9,7 @@ import { createMultiTeamTradeState, multiTeamTradeReducer, buildMultiTeamTradeIt
 import type { TradeParticipantView } from '@/lib/trade-ui-model'
 import { TradeRosterPlanEditor } from '@/components/trades/TradeRosterPlanEditor'
 import { rosterPlayer } from './helpers/fixtures'
-import type { TradeItem, TradeRosterPlan } from '@/lib/trades'
+import type { TradeItem, TradeRosterPlan, TradeRosterPreview } from '@/lib/trades'
 import { instancesOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/roster/RosterItems', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/roster/RosterItems')>()
@@ -206,4 +206,66 @@ it('keeps lock explanations and roster choices outside the player stats target',
     // No press target sits inside another.
     for (const target of targets) expect(pressables(target)).toHaveLength(0)
     expect(targets.find(target => labelOf(target) === 'Open Player A')?.tagName).toBe('BUTTON')
+})
+
+it('keeps keyboard focus on the chosen destination after section moves and legality checks settle', async () => {
+    const outPlayer = rosterPlayer()
+    outPlayer.players = { ...outPlayer.players, injury_status: 'Out' }
+    const rookieIncoming: Extract<TradeItem, { kind: 'player' }> = {
+        ...incoming[0], yearsExp: 0, careerGames: 0, injuryStatus: null,
+    }
+    const preview = (tag: string): TradeRosterPreview => ({
+        memberId: 'me', teamName: tag, limits: { active: 16, ir: 2, taxi: 2 },
+        roster: [], drops: [], moves: [], legal: true, error: null, reasons: [],
+    })
+    let setHarnessState!: (next: { plan?: TradeRosterPlan; disabled?: boolean; check?: TradeRosterPreview }) => void
+    function Harness() {
+        const [state, setState] = React.useState<{ plan: TradeRosterPlan; disabled: boolean; check?: TradeRosterPreview }>({
+            plan: emptyPlan, disabled: false, check: preview('initial'),
+        })
+        setHarnessState = next => setState(current => ({ ...current, ...next }))
+        return React.createElement('div', null,
+            React.createElement('div', { 'aria-live': 'polite', 'data-testid': 'plan-summary' }, JSON.stringify(state.plan)),
+            React.createElement('button', { type: 'button', 'aria-label': 'Close trade review' }, 'Close'),
+            React.createElement(TradeRosterPlanEditor, {
+                incoming: [rookieIncoming], roster: [outPlayer], value: state.plan, preview: state.check, disabled: state.disabled,
+                onChange: plan => setState(current => ({ ...current, plan })),
+            }),
+        )
+    }
+    await act(async () => { renderer = render(React.createElement(Harness)) })
+
+    const activateWithKeyboard = async (label: string, withDisabledCycle: boolean, settledTag: string) => {
+        const choice = findByLabel(renderer!.baseElement, label) as HTMLButtonElement
+        await act(async () => {
+            choice.focus()
+            fireEvent.click(choice, { detail: 0 })
+        })
+        if (withDisabledCycle) {
+            await act(async () => setHarnessState({ disabled: true, check: undefined }))
+            await act(async () => setHarnessState({ disabled: false, check: preview(settledTag) }))
+        } else {
+            await act(async () => setHarnessState({ check: preview(settledTag) }))
+        }
+        const moved = findByLabel(renderer!.baseElement, label) as HTMLButtonElement
+        expect(document.activeElement).toBe(moved)
+        expect(a11yState(moved).checked).toBe(true)
+    }
+
+    await activateWithKeyboard('Drop Player A at completion', true, 'after-drop')
+    await activateWithKeyboard('Player A: ir', true, 'after-ir')
+    await activateWithKeyboard('Player A: active', true, 'after-active')
+    await activateWithKeyboard('Incoming player: taxi', false, 'after-taxi')
+
+    // Moving focus elsewhere while a legality check is pending must not steal focus back.
+    const dropAgain = findByLabel(renderer!.baseElement, 'Drop Player A at completion') as HTMLButtonElement
+    await act(async () => {
+        dropAgain.focus()
+        fireEvent.click(dropAgain, { detail: 0 })
+    })
+    await act(async () => setHarnessState({ disabled: true, check: undefined }))
+    const close = findByLabel(renderer!.baseElement, 'Close trade review') as HTMLButtonElement
+    await act(async () => { close.focus() })
+    await act(async () => setHarnessState({ disabled: false, check: preview('after-manual-focus') }))
+    expect(document.activeElement).toBe(close)
 })
