@@ -1,7 +1,7 @@
 import { calculateFantasyPoints, roundFantasyPoints } from '../scoring/formula'
 import type { ScoringSettings, StatLine } from '../scoring/types'
 import { liveLineStats } from './codec'
-import { gameAvailable } from './phase'
+import { gameAvailable, isPausedClockStatusText } from './phase'
 export { liveLineStats } from './codec'
 
 export type LiveLine = [id: string, points: number, rebounds: number, assists: number, steals: number, blocks: number,
@@ -216,7 +216,7 @@ export function overlayLiveScores(saved: readonly SavedLiveMatchup[], snapshot: 
                 if (line && !line[14] && matched.gameDate === snapDate && current && game.status === 'InProgress' && !game.completionPending
                     && now - game.updatedAt <= 120000 && providerId && game.onCourt?.length
                     && gameAvailable({ status: game.status, game_status_text: game.statusText })
-                    && !/\b(?:half(?:time)?|end(?:\s+of)?\s+(?:q[1-4]|[1-4](?:st|nd|rd|th)\b|(?:\d+)?ot(?:\d+)?\b|overtime\b)|delay|awaiting)/i.test(game.statusText ?? '')
+                    && !isPausedClockStatusText(game.statusText)
                     && !/^PT(?:0+M)?0+(?:\.0+)?S$/.test(game.clock ?? '')) {
                     if (!matched.onCourtSet) matched.onCourtSet = new Set(game.onCourt)
                     if (matched.onCourtSet.has(providerId)) onCourt.add(player.playerId)

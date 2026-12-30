@@ -263,14 +263,7 @@ async function fetchBoxScore(gameId, timeoutMs) {
 
 // supabase/functions/_shared/gamePhase.ts
 var UNAVAILABLE_TEXT = /postpon|cancel|suspend|(^|[^a-z])ppd([^a-z]|$)/i;
-function gameAvailable(game) {
-  return (game.status === "Scheduled" || game.status === "InProgress" || game.status === "Final") && !UNAVAILABLE_TEXT.test(game.game_status_text ?? "");
-}
-
-// supabase/functions/_shared/gameProgress.ts
-var isoClock = /^PT(?:(\d+)M)?(\d+(?:\.\d+)?)S$/;
-var periodLabel = /\b(?:Q[1-4]|[1-4](?:st|nd|rd|th)(?:\s+(?:qtr|quarter|period))?|(?:\d+)?OT(?:\d+)?|\d+(?:st|nd|rd|th)\s+overtime|overtime)\b/i;
-var nonClockSubMinute = /\b(?:delay(?:ed)?|min(?:ute)?s?)\b/i;
+var PERIOD_LABEL = /\b(?:Q[1-4]|[1-4](?:st|nd|rd|th)(?:\s+(?:qtr|quarter|period))?|(?:\d+)?OT(?:\d+)?|\d+(?:st|nd|rd|th)\s+overtime|overtime)\b/i;
 function periodBreakPeriod(text) {
   const trimmed = text?.trim() ?? "";
   if (!trimmed)
@@ -297,6 +290,16 @@ function periodBreakPeriod(text) {
 function isPeriodBreakStatus(text) {
   return periodBreakPeriod(text) !== null;
 }
+function hasPeriodLabel(text) {
+  return PERIOD_LABEL.test(text ?? "");
+}
+function gameAvailable(game) {
+  return (game.status === "Scheduled" || game.status === "InProgress" || game.status === "Final") && !UNAVAILABLE_TEXT.test(game.game_status_text ?? "");
+}
+
+// supabase/functions/_shared/gameProgress.ts
+var isoClock = /^PT(?:(\d+)M)?(\d+(?:\.\d+)?)S$/;
+var nonClockSubMinute = /\b(?:delay(?:ed)?|min(?:ute)?s?)\b/i;
 function providerClock(game) {
   const raw = game.gameClock?.trim();
   if (raw || game.gameStatus !== 2)
@@ -307,7 +310,7 @@ function providerClock(game) {
   const match = /(?:^|\s)(\d{1,2}):(\d{2}(?:\.\d+)?)(?=\s|$)/.exec(text);
   if (match)
     return `PT${match[1]}M${match[2]}S`;
-  if (!periodLabel.test(text) || nonClockSubMinute.test(text) || !gameAvailable({ status: "InProgress", game_status_text: text }))
+  if (!hasPeriodLabel(text) || nonClockSubMinute.test(text) || !gameAvailable({ status: "InProgress", game_status_text: text }))
     return;
   const subMinute = /(?:^|\s):(\d{1,2}(?:\.\d+)?)(?=\s|$)/.exec(text) ?? /(?:^|\s)(\d{1,2}\.\d+)(?=\s|$)/.exec(text);
   if (subMinute && Number(subMinute[1]) < 60)
@@ -671,6 +674,34 @@ function liveLineStats(row) {
   };
 }
 
+// core/src/live/phase.ts
+function periodBreakPeriod2(text) {
+  const trimmed = text?.trim() ?? "";
+  if (!trimmed)
+    return null;
+  if (/^half(?:time)?$/i.test(trimmed))
+    return 2;
+  const qCode = /^end(?:\s+of)?\s+q([1-4])$/i.exec(trimmed);
+  if (qCode)
+    return Number(qCode[1]);
+  const qWord = /^end(?:\s+of)?\s+([1-4])(?:st|nd|rd|th)(?:\s+(?:qtr|quarter|period))?$/i.exec(trimmed);
+  if (qWord)
+    return Number(qWord[1]);
+  const ot = /^end(?:\s+of)?\s+(?:(\d+)?ot(\d+)?|(\d+)(?:st|nd|rd|th)\s+(?:ot|overtime)|overtime)$/i.exec(trimmed);
+  if (ot) {
+    if (ot[1] && ot[2])
+      return null;
+    const count = Number(ot[1] ?? ot[2] ?? ot[3] ?? 1);
+    if (!Number.isInteger(count) || count < 1)
+      return null;
+    return 4 + count;
+  }
+  return null;
+}
+function isPeriodBreakStatus2(text) {
+  return periodBreakPeriod2(text) !== null;
+}
+
 // server/live/snapshot.ts
 var etDate = (value) => new Date(value).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 function firstText2(...values) {
@@ -692,7 +723,7 @@ function statusTextFor(box, board, event) {
   return firstText2(box.gameStatusText, board?.gameStatusText, event?.status.type.detail);
 }
 function elapsedSeconds(game, statusText) {
-  const input = !game.gameStatusText?.trim() && isPeriodBreakStatus(statusText) ? { ...game, gameStatusText: statusText } : game;
+  const input = !game.gameStatusText?.trim() && isPeriodBreakStatus2(statusText) ? { ...game, gameStatusText: statusText } : game;
   try {
     return gameElapsedSeconds(input);
   } catch {}
@@ -711,7 +742,7 @@ function reuseWindow(game) {
     return Infinity;
   if (game.completionPending)
     return 300000;
-  if (isPeriodBreakStatus(game.statusText))
+  if (isPeriodBreakStatus2(game.statusText))
     return 0;
   const remaining = clockSeconds(game.clock);
   return remaining !== null && remaining <= 10 ? 0 : 60000;
@@ -770,7 +801,7 @@ function compactBox(box, board, event, observedAt, ids) {
   if (![2, 3].includes(box.gameStatus))
     throw new Error("Provider box has not started");
   const resolvedText = statusTextFor(box, board, event);
-  const breakFallback = !box.gameStatusText?.trim() && isPeriodBreakStatus(resolvedText) ? resolvedText : undefined;
+  const breakFallback = !box.gameStatusText?.trim() && isPeriodBreakStatus2(resolvedText) ? resolvedText : undefined;
   if (box.gameStatus !== 3)
     gameElapsedSeconds(breakFallback ? { ...box, gameStatusText: breakFallback } : box);
   const updatedAt = Date.parse(box.liveSourceUpdatedAt ?? box.sourceUpdatedAt ?? board?.sourceUpdatedAt ?? "");
@@ -789,7 +820,7 @@ function compactBox(box, board, event, observedAt, ids) {
   const timing = ahead ? boardGame : box;
   const statusText = ahead ? firstText2(boardGame.gameStatusText) : statusTextFor(box, board, event);
   const clock = providerClock(timing);
-  const paused = box.gameStatus === 3 || completionPending || clockSeconds(clock) === 0 || isPeriodBreakStatus(statusText) || /\b(?:delay|suspend|postpon|cancel)/i.test(statusText ?? "");
+  const paused = box.gameStatus === 3 || completionPending || clockSeconds(clock) === 0 || isPeriodBreakStatus2(statusText) || /\b(?:delay|suspend|postpon|cancel)/i.test(statusText ?? "");
   const onCourt = paused ? [] : [box.homeTeam, box.awayTeam].flatMap((side) => side.players.filter((player) => String(player.oncourt) === "1" && String(player.played) !== "0").map((player) => ids?.get(player) ?? String(player.personId === 196295686 ? 1641794 : player.personId)));
   if (new Set(identities).size !== identities.length)
     throw new Error("Provider player appears on both sides");

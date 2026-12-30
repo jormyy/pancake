@@ -1,12 +1,13 @@
 import { fetchBoxScore, fetchTodaysGames, parseNBAMinutes } from '../../supabase/functions/_shared/nba.ts'
 import type { NBABoxScore, NBABoxScorePlayer, NBAGame } from '../../supabase/functions/_shared/nba.ts'
-import { gameElapsedSeconds, isPeriodBreakStatus, providerClock, withBoardClock } from '../../supabase/functions/_shared/gameProgress.ts'
+import { gameElapsedSeconds, providerClock, withBoardClock } from '../../supabase/functions/_shared/gameProgress.ts'
 import { nbaBoxIsCurrent } from '../../supabase/functions/_shared/liveSourceChoice.ts'
 import { runBounded } from '../../supabase/functions/_shared/runBounded.ts'
 import { EspnLiveSource, espnGame, matchEspnGame } from '../../supabase/functions/live-poll/espn.ts'
 import type { EspnEvent } from '../../supabase/functions/live-poll/espn.ts'
 import type { LiveLine, LiveSnapshot, PublicLiveGame } from '../../core/src/live/overlay.ts'
 import { liveLineStats } from '../../core/src/live/codec.ts'
+import { isPeriodBreakStatus } from '../../core/src/live/phase.ts'
 
 const etDate = (value: number | string) => new Date(value).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
 

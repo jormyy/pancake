@@ -1,39 +1,18 @@
-import { gameAvailable } from './gamePhase.ts'
+import { gameAvailable, hasPeriodLabel, isPausedClockStatusText, isPeriodBreakStatus, periodBreakPeriod } from './gamePhase.ts'
 import type { NBABoxScore, NBAGame } from './nba.ts'
+
+export { isPeriodBreakStatus, periodBreakPeriod }
 
 type Progress = { gameStatus: number; period?: number; gameClock?: string; gameStatusText?: string }
 
 const isoClock = /^PT(?:(\d+)M)?(\d+(?:\.\d+)?)S$/
-const periodLabel = /\b(?:Q[1-4]|[1-4](?:st|nd|rd|th)(?:\s+(?:qtr|quarter|period))?|(?:\d+)?OT(?:\d+)?|\d+(?:st|nd|rd|th)\s+overtime|overtime)\b/i
 const nonClockSubMinute = /\b(?:delay(?:ed)?|min(?:ute)?s?)\b/i
-
-export function periodBreakPeriod(text: string | null | undefined): number | null {
-  const trimmed = text?.trim() ?? ''
-  if (!trimmed) return null
-  if (/^half(?:time)?$/i.test(trimmed)) return 2
-  const qCode = /^end(?:\s+of)?\s+q([1-4])$/i.exec(trimmed)
-  if (qCode) return Number(qCode[1])
-  const qWord = /^end(?:\s+of)?\s+([1-4])(?:st|nd|rd|th)(?:\s+(?:qtr|quarter|period))?$/i.exec(trimmed)
-  if (qWord) return Number(qWord[1])
-  const ot = /^end(?:\s+of)?\s+(?:(\d+)?ot(\d+)?|(\d+)(?:st|nd|rd|th)\s+(?:ot|overtime)|overtime)$/i.exec(trimmed)
-  if (ot) {
-    if (ot[1] && ot[2]) return null
-    const count = Number(ot[1] ?? ot[2] ?? ot[3] ?? 1)
-    if (!Number.isInteger(count) || count < 1) return null
-    return 4 + count
-  }
-  return null
-}
-
-export function isPeriodBreakStatus(text: string | null | undefined): boolean {
-  return periodBreakPeriod(text) !== null
-}
 
 export function isPausedLiveGame(game: Progress): boolean {
   if (game.gameStatus === 3) return true
   const text = game.gameStatusText?.trim() ?? ''
   if (!gameAvailable({ status: 'InProgress', game_status_text: text })) return true
-  if (isPeriodBreakStatus(text) || /\b(?:delay(?:ed)?|awaiting|pending)\b/i.test(text)) return true
+  if (isPausedClockStatusText(text)) return true
   const clock = isoClock.exec(providerClock(game) ?? '')
   return Boolean(clock && Number(clock[1] ?? 0) === 0 && Number(clock[2]) === 0)
 }
@@ -45,7 +24,7 @@ export function providerClock(game: Progress): string | undefined {
   if (/\b(?:am|pm)\b/i.test(text)) return undefined
   const match = /(?:^|\s)(\d{1,2}):(\d{2}(?:\.\d+)?)(?=\s|$)/.exec(text)
   if (match) return `PT${match[1]}M${match[2]}S`
-  if (!periodLabel.test(text) || nonClockSubMinute.test(text) || !gameAvailable({ status: 'InProgress', game_status_text: text })) return undefined
+  if (!hasPeriodLabel(text) || nonClockSubMinute.test(text) || !gameAvailable({ status: 'InProgress', game_status_text: text })) return undefined
   const subMinute = /(?:^|\s):(\d{1,2}(?:\.\d+)?)(?=\s|$)/.exec(text) ?? /(?:^|\s)(\d{1,2}\.\d+)(?=\s|$)/.exec(text)
   if (subMinute && Number(subMinute[1]) < 60) return `PT0M${subMinute[1]}S`
   return undefined

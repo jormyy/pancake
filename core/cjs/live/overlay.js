@@ -192,7 +192,7 @@ function overlayLiveScores(saved, snapshot, settings, now) {
                 if (line && !line[14] && matched.gameDate === snapDate && current && game.status === 'InProgress' && !game.completionPending
                     && now - game.updatedAt <= 120000 && providerId && game.onCourt?.length
                     && (0, phase_1.gameAvailable)({ status: game.status, game_status_text: game.statusText })
-                    && !/\b(?:half(?:time)?|end(?:\s+of)?\s+(?:q[1-4]|[1-4](?:st|nd|rd|th)\b|(?:\d+)?ot(?:\d+)?\b|overtime\b)|delay|awaiting)/i.test(game.statusText ?? '')
+                    && !(0, phase_1.isPausedClockStatusText)(game.statusText)
                     && !/^PT(?:0+M)?0+(?:\.0+)?S$/.test(game.clock ?? '')) {
                     if (!matched.onCourtSet)
                         matched.onCourtSet = new Set(game.onCourt);

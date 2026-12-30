@@ -64,14 +64,8 @@ export function homeVersionAffects(change: { topic: string; scope: Record<string
     const rawTopics = Array.isArray(scope.topics) ? scope.topics : [change.topic]
     const rawHints = Array.isArray(scope.hints) ? scope.hints : null
     const tables = scope.tables
-    let allTablesIgnored = false
-    if (scope.homeChanged !== true && Array.isArray(tables) && tables.length > 0) {
-        allTablesIgnored = true
-        for (let i = 0; i < tables.length; i++) {
-            const table = tables[i]
-            if (typeof table !== 'string' || !homeIgnoredTables.has(table)) { allTablesIgnored = false; break }
-        }
-    }
+    const allTablesIgnored = scope.homeChanged !== true && Array.isArray(tables) && tables.length > 0
+        && tables.every(table => typeof table === 'string' && homeIgnoredTables.has(table))
     for (let i = 0; i < rawTopics.length; i++) {
         const raw = rawTopics[i]
         const topic = raw === 'members' ? 'member'
