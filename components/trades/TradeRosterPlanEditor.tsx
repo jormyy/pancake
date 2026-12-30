@@ -149,9 +149,10 @@ export function TradeRosterPlanEditor({ incoming, roster, value, onChange, previ
                             className={cx(styles.choice, checked && styles.selected, unavailable && styles.unavailable)}
                             onClick={event => {
                                 if (unavailable || checked) return
-                                if (event.detail === 0 || (typeof document !== 'undefined' && document.activeElement === event.currentTarget)) {
-                                    pendingFocus.current = { playerId: row.id, destination, applied: false, sawDisabled: false, startPreview: preview }
-                                }
+                                // Only keyboard activation (detail === 0) relocates focus and scrolls the moved control into view.
+                                pendingFocus.current = event.detail === 0
+                                    ? { playerId: row.id, destination, applied: false, sawDisabled: false, startPreview: preview }
+                                    : null
                                 change(row, destination)
                             }}>
                             <span className={cx(styles.choiceText, destination === 'drop' && checked && styles.dropChecked)}>

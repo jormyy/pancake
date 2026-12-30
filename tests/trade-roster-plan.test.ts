@@ -269,3 +269,41 @@ it('keeps keyboard focus on the chosen destination after section moves and legal
     await act(async () => setHarnessState({ disabled: false, check: preview('after-manual-focus') }))
     expect(document.activeElement).toBe(close)
 })
+
+it('does not scroll to the relocated player when chosen by pointer click', async () => {
+    const outPlayer = rosterPlayer()
+    outPlayer.players = { ...outPlayer.players, injury_status: 'Out' }
+    const preview = (tag: string): TradeRosterPreview => ({
+        memberId: 'me', teamName: tag, limits: { active: 16, ir: 2, taxi: 2 },
+        roster: [], drops: [], moves: [], legal: true, error: null, reasons: [],
+    })
+    let setHarnessState!: (next: { plan?: TradeRosterPlan; disabled?: boolean; check?: TradeRosterPreview }) => void
+    function Harness() {
+        const [state, setState] = React.useState<{ plan: TradeRosterPlan; disabled: boolean; check?: TradeRosterPreview }>({
+            plan: emptyPlan, disabled: false, check: preview('initial'),
+        })
+        setHarnessState = next => setState(current => ({ ...current, ...next }))
+        return React.createElement(TradeRosterPlanEditor, {
+            incoming: [], roster: [outPlayer], value: state.plan, preview: state.check, disabled: state.disabled,
+            onChange: plan => setState(current => ({ ...current, plan })),
+        })
+    }
+    const scrollIntoView = vi.fn()
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView })
+    try {
+        await act(async () => { renderer = render(React.createElement(Harness)) })
+        const drop = findByLabel(renderer!.baseElement, 'Drop Player A at completion') as HTMLButtonElement
+        await act(async () => {
+            // Browsers like Chrome and Firefox focus a button on pointer press before firing click with detail >= 1.
+            drop.focus()
+            fireEvent.click(drop, { detail: 1 })
+        })
+        await act(async () => setHarnessState({ disabled: true, check: undefined }))
+        await act(async () => setHarnessState({ disabled: false, check: preview('after-pointer-drop') }))
+        expect(scrollIntoView).not.toHaveBeenCalled()
+    } finally {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', descriptor)
+        else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    }
+})
