@@ -160,8 +160,8 @@ export type GameLogEntry = {
     points: number
     rebounds: number
     assists: number
-    steals: number
-    blocks: number
+    steals: number | null
+    blocks: number | null
     turnovers: number | null
     personalFouls: number
     fgMade: number | null
