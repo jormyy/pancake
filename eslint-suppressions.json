@@ -119,11 +119,6 @@
       "count": 2
     }
   },
-  "components/trades/PendingTradeRosterPlan.tsx": {
-    "pancake/scoped-resource": {
-      "count": 10
-    }
-  },
   "components/trades/TradeAnalyzer.tsx": {
     "pancake/scoped-resource": {
       "count": 5

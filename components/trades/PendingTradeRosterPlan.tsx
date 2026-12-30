@@ -1,5 +1,6 @@
 import { isOnline } from '@/lib/lifecycle'
 import { useIsFocused } from '@/lib/navigation'
+import { useScope, type ScopeTicket } from '@/hooks/use-scope'
 import { useTradeWindow } from '@/hooks/use-trade-window'
 import { tradeRosterPlanKey } from '@/lib/trade-roster-preview'
 import { BeforeTradePlayer } from '@/hooks/use-trade-player-return'
@@ -38,67 +39,85 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
     const sendBlock = disabled ? 'snapshot' : finalResponse && tradingClosed ? 'closed' : undefined
     const [plan, setPlan] = useState<TradeRosterPlan>(() => initial?.plan ?? prefillTradeRosterPlan(trade, memberId))
     const owner = JSON.stringify([leagueId, memberId, trade.id])
+    // Ties submission callbacks to this mounted review visit while allowing same-offer refreshes to confirm.
+    const scope = useScope(leagueId, memberId, trade.id, focused)
+    const onConfirmedRef = useRef(onConfirmed)
+    onConfirmedRef.current = onConfirmed
     const [result, setResult] = useState<{ owner: string; key: string; teams: TradeRosterPreview[] } | null>(null)
     const preview = result?.owner === owner ? result.teams : []
     const [roster, setRoster] = useState<RosterPlayer[]>([])
     const [stats, setStats] = useState<RosterStatsMaps>()
-    const [previewError, setPreviewError] = useState<string | null>(null)
-    const [submitError, setSubmitError] = useState<string | null>(null)
-    const error = submitError ?? previewError
+    const [previewError, setPreviewError] = useState<{ owner: string; message: string } | null>(null)
+    const [submitError, setSubmitError] = useState<{ owner: string; message: string } | null>(null)
+    const error = (submitError?.owner === owner ? submitError.message : null)
+        ?? (previewError?.owner === owner ? previewError.message : null)
     const [attempt, setAttempt] = useState(0)
-    const [saving, setSaving] = useState(false)
+    const activeSubmit = useRef<ScopeTicket | null>(null)
+    const [savingTicket, setSavingTicket] = useState<ScopeTicket | null>(null)
+    const saving = Boolean(savingTicket?.live())
     const serializedPlan = JSON.stringify(plan)
-    const requestKey = JSON.stringify([tradeRosterPlanKey(trade), serializedPlan])
-    const loading = result?.owner !== owner || result.key !== requestKey
+    const planKey = JSON.stringify([tradeRosterPlanKey(trade), serializedPlan])
+    const planKeyRef = useRef(planKey)
+    planKeyRef.current = planKey
+    const loading = result?.owner !== owner || result.key !== planKey
+    const rosterScope = useScope(leagueId, memberId)
+    const previewScope = useScope(leagueId, memberId, trade.id, planKey, attempt)
+    const incoming = useMemo(() => trade.routedItems.filter(item => item.toMemberId === memberId), [trade, memberId])
+    const statIds = useMemo(() => [...roster.map(row => row.players.id), ...incoming.flatMap(item => item.kind === 'player' ? [item.playerId] : [])], [incoming, roster])
+    const statsScope = useScope(leagueId, statIds)
     useEffect(() => {
         if (!leagueId) return
-        let cancelled = false
-        void getRoster(memberId, leagueId).then(rows => { if (!cancelled) setRoster(rows) })
-            .catch(error => { if (!cancelled) setPreviewError(getErrorMessage(error)) })
-        return () => { cancelled = true }
-    }, [leagueId, memberId])
+        const ticket = rosterScope.latest()
+        void getRoster(memberId, leagueId).then(rows => ticket.commit(() => setRoster(rows)))
+            .catch(cause => ticket.commit(() => setPreviewError({ owner, message: getErrorMessage(cause) })))
+    }, [leagueId, memberId, owner, rosterScope])
     useEffect(() => {
         if (!leagueId) return
-        let cancelled = false
+        const ticket = previewScope.latest()
         const timer = setTimeout(() => {
             void previewTradeLegality({ leagueId, tradeId: trade.id, plans: { [memberId]: JSON.parse(serializedPlan) } }).then(teams => {
-                if (!cancelled) { setResult({ owner, key: requestKey, teams }); setPreviewError(null) }
-            }).catch(error => { if (!cancelled) setPreviewError(getErrorMessage(error)) })
+                ticket.commit(() => { setResult({ owner, key: planKey, teams }); setPreviewError(null) })
+            }).catch(cause => ticket.commit(() => setPreviewError({ owner, message: getErrorMessage(cause) })))
         }, 150)
-        return () => { cancelled = true; clearTimeout(timer) }
-    }, [leagueId, memberId, serializedPlan, trade.id, attempt, owner, requestKey])
-    const incoming = useMemo(() => trade.routedItems.filter(item => item.toMemberId === memberId), [trade, memberId])
+        return () => { previewScope.supersede(); clearTimeout(timer) }
+    }, [leagueId, memberId, serializedPlan, trade.id, attempt, owner, planKey, previewScope])
     useEffect(() => {
         if (!leagueId) return
-        let cancelled = false
-        const ids = [...roster.map(row => row.players.id), ...incoming.flatMap(item => item.kind === 'player' ? [item.playerId] : [])]
-        void getRosterStatsMaps(ids, leagueId).then(value => { if (!cancelled) setStats(value) })
-            .catch(() => { if (!cancelled) setStats(undefined) })
-        return () => { cancelled = true }
-    }, [incoming, leagueId, roster])
+        const ticket = statsScope.latest()
+        void getRosterStatsMaps(statIds, leagueId).then(value => ticket.commit(() => setStats(value)))
+            .catch(() => ticket.commit(() => setStats(undefined)))
+    }, [leagueId, statIds, statsScope])
     const offered = new Set(trade.routedItems.flatMap(item => item.kind === 'player' ? [item.playerId] : []))
     const own = preview.find(team => team.memberId === memberId)
     const legal = isTradeRosterLegal(own)
+    const close = () => { scope.supersede(); onCancel() }
     const confirm = async () => {
-        if (sendBlock || !isOnline() || saving || loading || error || !legal || !leagueId) return
-        setSaving(true)
+        if (sendBlock || !isOnline() || saving || activeSubmit.current?.live() || loading || error || !legal || !leagueId) return
+        const ticket = scope.latest()
+        if (!ticket.live()) return
+        activeSubmit.current = ticket
+        setSavingTicket(ticket)
         try {
             if (trade.status === 'accepted') await setTradeRosterPlan(trade.id, memberId, plan)
             else await acceptTrade(trade.id, memberId, plan)
-            onConfirmed()
-        } catch (error) {
-            setSubmitError(getErrorMessage(error))
+            ticket.commit(() => onConfirmedRef.current())
+        } catch (cause) {
+            if (!ticket.live()) return
+            ticket.commit(() => setSubmitError({ owner, message: getErrorMessage(cause) }))
             const teams = await previewTradeLegality({ leagueId, tradeId: trade.id, plans: { [memberId]: plan } }).catch(() => null)
-            if (teams) setResult({ owner, key: requestKey, teams })
-        } finally { setSaving(false) }
+            if (teams && planKeyRef.current === planKey) ticket.commit(() => setResult({ owner, key: planKey, teams }))
+        } finally {
+            if (activeSubmit.current === ticket) activeSubmit.current = null
+            ticket.commit(() => setSavingTicket(current => current === ticket ? null : current))
+        }
     }
-    return <ModalLayer visible={focused} animationType="slide" onRequestClose={onCancel}>
+    return <ModalLayer visible={focused} animationType="slide" onRequestClose={close}>
         <div className={styles.root}>
             <BeforeTradePlayer.Provider value={() => remember({ acceptance: saving ? undefined : {
                 tradeKey: tradeRosterPlanKey(trade), plan, scrollTop: scrollPosition.current,
             } })}>
             <TradeLegalityScreen scrollPosition={scrollPosition} trade={trade} memberId={memberId} teams={preview} loading={loading} saving={saving}
-                sendBlock={sendBlock} error={error} onRetry={() => { setSubmitError(null); setAttempt(value => value + 1) }} onClose={onCancel} onSubmit={confirm} mode="accept"
+                sendBlock={sendBlock} error={error} onRetry={() => { setSubmitError(null); setAttempt(value => value + 1) }} onClose={close} onSubmit={confirm} mode="accept"
                 editor={{ incoming, avgMap: stats?.avgMap, avgStatsMap: stats?.avgStatsMap, roster: roster.filter(row => !offered.has(row.players.id)), value: plan, onChange: next => { setSubmitError(null); setPlan(next) },
                     allowIR: limits ? limits.irSlots > 0 : false, allowTaxi: limits ? limits.taxiSlots > 0 : false,
                     unavailableMoves: own?.unavailableMoves, unavailableDestinations: own?.unavailableDestinations }} />

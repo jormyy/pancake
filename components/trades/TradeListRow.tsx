@@ -243,16 +243,19 @@ export const TradeOfferRow = memo(function TradeOfferRow({
     onOpen?: (trade: Trade) => void
 }) {
     const returning = useContext(ReturningAcceptance)
-    const [accepting, setAccepting] = useState<boolean>()
+    const ownerKey = `${item.trade.id}:${myMemberId}`
+    const [acceptingState, setAcceptingState] = useState<{ key: string; open: boolean }>()
+    const accepting = acceptingState?.key === ownerKey ? acceptingState.open : undefined
     const initial = accepting === undefined && returning && returning.tradeKey === tradeRosterPlanKey(item.trade) ? returning : undefined
     return <><TradeCard managerMatch={managerMatch} trade={item.trade} myMemberId={myMemberId}
         tab={tab} tradeVetoMode={tradeVetoMode} isCommissioner={isCommissioner} holdReady={holdReady}
-        acting={acting} decisionsDisabled={decisionsDisabled} selected={selected} brief={brief} onAccept={() => setAccepting(true)}
+        acting={acting} decisionsDisabled={decisionsDisabled} selected={selected} brief={brief} onAccept={() => setAcceptingState({ key: ownerKey, open: true })}
         embedded={embedded}
         onReject={() => onReject(item.trade.id)} onVeto={() => onVeto(item.trade.id)}
         onWithdraw={() => onWithdraw(item.trade.id)} onUndoAcceptance={onUndoAcceptance ? () => onUndoAcceptance(item.trade) : undefined}
         onAnalyze={() => onAnalyze(item.trade)}
         onOpen={onOpen ? () => onOpen(item.trade) : undefined} />
-        {accepting || initial ? <PendingTradeRosterPlan initial={initial} trade={item.trade} memberId={myMemberId} disabled={decisionsDisabled || acting} onCancel={() => setAccepting(false)}
-            onConfirmed={() => { setAccepting(false); onAccept(item.trade) }} /> : null}</>
+        {accepting || initial ? <PendingTradeRosterPlan key={ownerKey} initial={initial} trade={item.trade} memberId={myMemberId} disabled={decisionsDisabled || acting}
+            onCancel={() => setAcceptingState({ key: ownerKey, open: false })}
+            onConfirmed={() => { setAcceptingState({ key: ownerKey, open: false }); onAccept(item.trade) }} /> : null}</>
 })
