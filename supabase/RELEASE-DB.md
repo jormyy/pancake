@@ -197,6 +197,8 @@ Apply the database changes **before merging the web app**. The previous app can 
 3. If the earlier five have **not** shipped, stop unless the approval explicitly covers all seven. Require the preceding 855 migrations and the earlier group's preflight above. The dry run must list `20270115080000`, `20270115090200`, `20270115090300`, `20270115090700`, `20270115090800`, `20270115090900` and `20270115091000` in order. Do not merge between groups.
 4. Repeat preflight immediately before applying the approved sequence with `--skip-vault`. Require 862 migrations, an empty dry run, and the reviewed definitions, owners and effective grants. Check the reads below and any earlier group checks. Stop on drift or partial application; recover forward. Only then merge the web app. For the seven-migration release, keep the eight post-merge Edge deployments and verification above in order.
 
+These steps end at `20270115091000`. If `20270115094000` ships in the same release, follow [the order for all eight migrations](#forecast-scoring-history-retired) instead: `matchup-forecast` must be live before that migration is applied.
+
 #### Offers decisions and waiting trades
 
 `20270115090900_trade_offer_decisions.sql` changes only `public.view_context`, `public.view_trades` and the shared reply fields projected by `public.view_league_schedule`. All three keep the `(uuid, uuid, jsonb)` signature and existing grants. No stored data changes. Check the opted-in and legacy response shapes and reply parity across Offers and the shared context.
@@ -217,9 +219,19 @@ Check `tests/db/rookie-draft-preparation.sql` on a private stack. Verify the dep
 
 **Deploy `matchup-forecast` before applying it**, the reverse of the usual order. The new worker accepts input with or without scoring history. The worker before it rejects input without it and saves nothing, so forecasts would stay at their last values until the deploy. No frontend change is needed. The worker alone delivers the new odds; the migration only removes work it no longer uses, so it can wait for a later release.
 
+When it ships in the same release as the seven migrations above, use this order for all eight. Do not run `supabase db push` before step 2, because it would apply this migration ahead of its worker.
+
+1. Get approval that names the exact revision, all eight migrations and every Edge deployment below. Complete the preflight of [Offers and rookie preparation](#offers-and-rookie-preparation) and the earlier group against the preceding 855 migrations. The dry run must list the seven in order and then `20270115094000`.
+2. Deploy `matchup-forecast` from the exact reviewed revision and verify it: a natural calculation saves `league-spread-v3`. The seven migrations leave the five database functions it calls unchanged, so it runs before and after them.
+3. Apply all eight migrations together. Require 863 migrations, an empty dry run, and the checks of each group.
+4. Merge the web app.
+5. Deploy `live-poll`, `sync-stats`, `sync-scores`, `backfill`, `season-boundary`, `lineup-optimizer` and `api` from the exact merged revision, verifying each in turn.
+
+If the seven have already shipped, only steps 1 to 3 apply, for this migration alone against 862 migrations.
+
 After the deploy, each matchup takes the new odds at its next calculation, at the latest after midnight Eastern. The release passes once `public.matchup_forecasts` has a row with `calculated_at` after the deploy and `forecast->>'modelVersion' = 'league-spread-v3'`. When this ships together with the group above, that version replaces `season-variance-v2` in its check.
 
-Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average` on an isolated stack. To roll back, first use a forward migration that restores the table from `20261115000600_precomputed_forecast_inputs.sql`, the index from `20261211000300_forecast_inputs_bound.sql`, the retention row from `20261119001600_complete_public_read_retention.sql`, the five forecast functions from `20261215230000_game_availability_single_rule.sql` and `private.screen_statistics_targets` from `20261201000100_daily_screen_statistics.sql`. Then restore the previous worker.
+Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average` on an isolated stack. To roll back, first use a forward migration that restores the table and its `REVOKE ALL` from `20261115000600_precomputed_forecast_inputs.sql`, the index from `20261211000300_forecast_inputs_bound.sql`, the retention row from `20261119001600_complete_public_read_retention.sql`, the five forecast functions from `20261215230000_game_availability_single_rule.sql` and `private.screen_statistics_targets` from `20261201000100_daily_screen_statistics.sql`. Then restore the previous worker.
 
 ### Earlier league roster policy release
 
