@@ -199,6 +199,32 @@ Deno.test('the odds spread follows the rosters’ scoring level and the days lef
   near(0.747507)
 })
 
+Deno.test('the odds stay open when the only season averages so far are zero or negative', () => {
+  const context = fixture()
+  context.projections[0].projection_fantasy_points = 30
+  context.projections[2].projection_fantasy_points = 30
+  // One opening-night line of no points, then one below zero. The level comes from the
+  // two 30-point projections instead: ten points ahead, as in the spread test above.
+  for (const average of [0, -4]) {
+    context.seasonAverages = [{ player_id: 'bench', avg_fantasy_points: average }]
+    const home = computeForecast(context).teams[0].winProbability!
+    assert.ok(Math.abs(home - 0.624690) < 1e-6, `${average}: ${home}`)
+  }
+})
+
+Deno.test('a game still running after the last day keeps the closing-day spread', () => {
+  const context = fixture()
+  context.projections[2].projection_fantasy_points = 30
+  context.games[0].status = 'InProgress'
+  context.games[0].live_stats_elapsed_seconds = 1440
+  context.weekEnd = '2025-02-10'
+  // Ten points ahead with half of two 30-point starts left: 2 × 225 / 2.
+  for (const today of ['2025-02-10', '2025-02-11', '2025-02-16']) {
+    const home = computeForecast({ ...context, today }).teams[0].winProbability!
+    assert.ok(Math.abs(home - 0.747507) < 1e-6, `${today}: ${home}`)
+  }
+})
+
 Deno.test('packed forecast inputs preserve manual, automatic and frozen projections', async()=>{
   const {readForecastContext}=await import('./wire.ts')
   for(const automatic of [[],['home','away']]) {

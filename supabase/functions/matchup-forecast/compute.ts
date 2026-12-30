@@ -90,7 +90,8 @@ export function computeForecast(context: ForecastContext) {
   const eligible = new Set<string>()
   const gameDetails: ForecastGameDetail[] = []
   const estimates: ForecastGame[] = []
-  const daysLeft = (Date.parse(context.weekEnd) - Date.parse(context.today)) / 86_400_000
+  // The last night's games can still be running after midnight, when the week has ended.
+  const daysLeft = Math.max(0, (Date.parse(context.weekEnd) - Date.parse(context.today)) / 86_400_000)
   const startedGames = new Set(context.games.filter(game => started(game, now)))
   const gamesByTeam = new Map<string, Game[]>()
   for (const game of context.games) {
@@ -174,10 +175,10 @@ export function computeForecast(context: ForecastContext) {
     }
   }
   // The spread of one start follows the league's scoring scale: what the two rosters
-  // average, or this week's projections before anyone has a season average.
+  // average, or this week's projections until those averages show any scoring.
   const taxi = new Set(context.roster.filter(player => player.is_on_taxi).map(player => player.player_id))
-  const scored = [...averages].filter(([id]) => !taxi.has(id)).map(([, average]) => average)
-  const level = mean(scored.length ? scored : gameDetails.map(game => game.projection!).filter(points => points > 0))
+  const scored = mean([...averages].filter(([id]) => !taxi.has(id)).map(([, average]) => average))
+  const level = scored > 0 ? scored : mean(gameDetails.map(game => game.projection!).filter(points => points > 0))
   const startVariance = (START_SPREAD * level) ** 2 * (1 + VARIANCE_PER_DAY_LEFT * daysLeft)
   for (const game of estimates) game.variance! *= startVariance
   if (!context.isFinalized && context.today <= context.weekEnd && context.games.length === 0) missing.add('Schedule unavailable')
