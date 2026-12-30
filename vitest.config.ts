@@ -45,6 +45,8 @@ const projectTestDefaults = {
     // The isolated lane keeps this whole list minus the fast files, so a file neither lane names still runs.
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', 'core/tests/**/*.test.ts'],
     globals: true,
+    // Only a stop for hangs: a repository scan or a worker's first lint takes seconds when every core is busy.
+    testTimeout: 30_000,
     setupFiles: ['tests/helpers/vector-icons-mock.ts', 'tests/helpers/dom-setup.ts'],
     environment: 'node' as const,
     env: {
