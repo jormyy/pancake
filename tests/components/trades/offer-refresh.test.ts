@@ -8,12 +8,12 @@ import { PendingTradeRosterPlan } from '@/components/trades/PendingTradeRosterPl
 import { trade } from '../../helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
 
-const reads = vi.hoisted(() => ({ roster: vi.fn(), preview: vi.fn(), accept: vi.fn(), focused: true, league: { id: 'league', status: 'active', ir_slots: 2, taxi_slots: 3, trade_deadline: null as string | null } }))
-vi.mock('@/lib/navigation', () => ({ useIsFocused: () => reads.focused }))
+const reads = vi.hoisted(() => ({ roster: vi.fn(), preview: vi.fn(), accept: vi.fn(), save: vi.fn(), focused: true, league: { id: 'league', status: 'active', ir_slots: 2, taxi_slots: 3, trade_deadline: null as string | null } }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => reads.focused, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/roster', () => ({ getRoster: reads.roster }))
 vi.mock('@/lib/trade-legality', () => ({ previewTradeLegality: reads.preview }))
-vi.mock('@/lib/trades', async importOriginal => ({ ...await importOriginal<object>(), acceptTrade: reads.accept }))
+vi.mock('@/lib/trades', async importOriginal => ({ ...await importOriginal<object>(), acceptTrade: reads.accept, setTradeRosterPlan: reads.save }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: reads.league }) }))
 vi.mock('@/components/ui/ModalLayer', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return { ModalLayer: mockHost('ModalLayer') } })
 vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button'), ErrorBanner: mockHost('ErrorBanner'), PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement('div', null, actions) }) })
@@ -23,9 +23,9 @@ let screen: RenderResult
 const teams: TradeRosterPreview[] = [{ memberId: 'member', teamName: 'Matthew', limits: { active: 20, ir: 2, taxi: 3 }, roster: [], drops: [], moves: [], error: null }]
 const text = () => textHosts(screen.baseElement).map(node => React.Children.toArray(node.textContent).join(''))
 const confirmDisabled = () => (findByTestId(screen.baseElement, 'trade-confirm-accept') as HTMLButtonElement).disabled
-const render = (value = trade()) => React.createElement(PendingTradeRosterPlan, { trade: value, memberId: 'member', onCancel: vi.fn(), onConfirmed: vi.fn() })
+const render = (value = trade(), onConfirmed = vi.fn(), onCancel = vi.fn()) => React.createElement(PendingTradeRosterPlan, { trade: value, memberId: 'member', onCancel, onConfirmed })
 const settle = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(150) }) }
-beforeEach(() => { vi.useFakeTimers(); reads.league.trade_deadline = null; reads.accept.mockReset(); reads.focused = true; reads.roster.mockReset().mockResolvedValue([]); reads.preview.mockReset().mockResolvedValue(teams) })
+beforeEach(() => { vi.useFakeTimers(); reads.league.id = 'league'; reads.league.trade_deadline = null; reads.accept.mockReset(); reads.save.mockReset(); reads.focused = true; reads.roster.mockReset().mockResolvedValue([]); reads.preview.mockReset().mockResolvedValue(teams) })
 afterEach(async () => { await act(async () => screen?.unmount()); vi.useRealTimers() })
 
 it('blocks acceptance during replacement reads and a failed refresh', async () => {
@@ -152,4 +152,92 @@ it('locks only the final acceptance at Eastern midnight and leaves a partial res
     await act(async () => screen.rerender(render({ ...offer, status: 'accepted' })))
     await settle()
     expect(confirmDisabled()).toBe(false)
+})
+
+it.each(['pending', 'accepted'] as const)('ignores late %s confirmation and error after closing review', async status => {
+    const offer = trade({ status })
+    const onConfirmed = vi.fn()
+    let finish!: () => void
+    const write = status === 'accepted' ? reads.save : reads.accept
+    write.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+    await act(async () => { screen = mount(render(offer, onConfirmed)) })
+    await settle()
+    await act(async () => { void fireEvent.click(findByTestId(screen.baseElement, 'trade-confirm-accept')) })
+    await act(async () => screen.unmount())
+    await act(async () => finish())
+    expect(onConfirmed).not.toHaveBeenCalled()
+
+    let fail!: (error: Error) => void
+    write.mockReturnValueOnce(new Promise<void>((_resolve, reject) => { fail = reject }))
+    await act(async () => { screen = mount(render(offer, onConfirmed)) })
+    await settle()
+    reads.preview.mockClear()
+    await act(async () => { void fireEvent.click(findByTestId(screen.baseElement, 'trade-confirm-accept')) })
+    await act(async () => screen.unmount())
+    await act(async () => fail(new Error('Stale refusal')))
+    expect(onConfirmed).not.toHaveBeenCalled()
+    expect(reads.preview).not.toHaveBeenCalled()
+})
+
+it('ignores a late reply after switching offers or leaving focus, and keeps confirmation when the same offer refreshes', async () => {
+    const first = trade({ id: 'offer-1' })
+    const second = trade({ id: 'offer-2' })
+    const onConfirmed = vi.fn()
+    let failFirst!: (error: Error) => void
+    reads.accept.mockReturnValueOnce(new Promise<void>((_resolve, reject) => { failFirst = reject }))
+    await act(async () => { screen = mount(render(first, onConfirmed)) })
+    await settle()
+    await act(async () => { void fireEvent.click(findByTestId(screen.baseElement, 'trade-confirm-accept')) })
+    await act(async () => screen.rerender(render(second, onConfirmed)))
+    await settle()
+    const previewsAfterSwitch = reads.preview.mock.calls.length
+    await act(async () => failFirst(new Error('First offer failed')))
+    expect(findAllMocks(screen.baseElement, 'ErrorBanner')).toHaveLength(0)
+    expect(reads.preview.mock.calls.length).toBe(previewsAfterSwitch)
+    expect(confirmDisabled()).toBe(false)
+
+    // Leaving focus and returning invalidates an in-flight reply.
+    let finishHidden!: () => void
+    reads.accept.mockReturnValueOnce(new Promise<void>(resolve => { finishHidden = resolve }))
+    await act(async () => { void fireEvent.click(findByTestId(screen.baseElement, 'trade-confirm-accept')) })
+    reads.focused = false
+    await act(async () => screen.rerender(render(second, onConfirmed)))
+    reads.focused = true
+    await act(async () => screen.rerender(render(second, onConfirmed)))
+    await act(async () => finishHidden())
+    expect(onConfirmed).not.toHaveBeenCalled()
+
+    // Refreshing the same offer during an in-flight accept preserves the valid confirmation.
+    const refreshedConfirmed = vi.fn()
+    let finishSame!: () => void
+    reads.accept.mockReturnValueOnce(new Promise<void>(resolve => { finishSame = resolve }))
+    await act(async () => { void fireEvent.click(findByTestId(screen.baseElement, 'trade-confirm-accept')) })
+    await act(async () => screen.rerender(render({ ...second, notes: 'Live refresh', version: 2 }, refreshedConfirmed)))
+    await act(async () => finishSame())
+    expect(refreshedConfirmed).toHaveBeenCalledOnce()
+    expect(onConfirmed).not.toHaveBeenCalled()
+})
+
+it('does not let a closed TradeOfferRow review reply reopen the old offer or close a reopened review', async () => {
+    const { TradeOfferRow } = await import('@/components/trades/TradeListRow')
+    const offer = trade({ id: 'offer-row-1', status: 'pending', completedAt: null })
+    const onAccept = vi.fn()
+    let finishFirst!: () => void
+    reads.accept.mockReturnValueOnce(new Promise<void>(resolve => { finishFirst = resolve }))
+    const row = (value = offer) => React.createElement(TradeOfferRow, {
+        item: { _type: 'trade', trade: value }, myMemberId: 'member', tab: 'offers',
+        tradeVetoMode: 'member_vote', isCommissioner: false, acting: false, decisionsDisabled: false,
+        onAccept, onReject: vi.fn(), onVeto: vi.fn(), onWithdraw: vi.fn(), onAnalyze: vi.fn(),
+    })
+    await act(async () => { screen = mount(row()) })
+    await act(async () => { findMock(screen.baseElement, 'TradeCard').props.onAccept() })
+    await settle()
+    await act(async () => { void fireEvent.click(findByTestId(screen.baseElement, 'trade-confirm-accept')) })
+    // User closes review, then opens a fresh review visit before the first reply resolves.
+    await act(async () => { findMock(screen.baseElement, 'ModalLayer').props.onRequestClose() })
+    await act(async () => { findMock(screen.baseElement, 'TradeCard').props.onAccept() })
+    await settle()
+    await act(async () => finishFirst())
+    expect(onAccept).not.toHaveBeenCalled()
+    expect(findAllMocks(screen.baseElement, 'ModalLayer')).toHaveLength(1)
 })
