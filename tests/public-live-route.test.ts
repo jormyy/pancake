@@ -617,6 +617,10 @@ describe('public live route', () => {
   it('revalidates a warm live box on the next 20s refresh even when both scoreboards are unchanged', async () => {
     let clock = now
     const initial = liveBox('0022600464', 'BOS', 'NYK', { period: 3, clock: 'PT05M19.00S', statusText: 'Q3 5:19' })
+    const homeStarter = initial.homeTeam.players[0] as typeof initial.homeTeam.players[0] & { oncourt?: string }
+    const homeSub = { ...structuredClone(homeStarter), personId: homeStarter.personId + 100, statistics: { ...stats, points: 0, fieldGoalsMade: 0, fieldGoalsAttempted: 0, threePointersMade: 0, threePointersAttempted: 0 }, oncourt: '0' }
+    homeStarter.oncourt = '1'
+    initial.homeTeam.players.push(homeSub)
     const board = boardRow(initial)
     let boxUpdated = false
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
@@ -634,6 +638,8 @@ describe('public live route', () => {
           freeThrowsAttempted: 1,
           steals: 3,
         }
+        ;(current.homeTeam.players[0] as { oncourt?: string }).oncourt = '0'
+        ;(current.homeTeam.players[1] as { oncourt?: string }).oncourt = '1'
         current.gameClock = 'PT05M17.00S'
         current.gameStatusText = 'Q3 5:17'
       }
@@ -642,12 +648,14 @@ describe('public live route', () => {
     const handler = createLiveHandler({ now: () => clock })
     const first = await (await handler(new Request(`http://local/api/live/${date}`))).json()
     const initialHomeScore = first.games[0].home.score
+    expect(first.games[0].onCourt).toEqual([String(homeStarter.personId)])
     boxUpdated = true
     clock += 21000
     const next = await (await handler(new Request(`http://local/api/live/${date}`))).json()
     expect(next.games[0].home.score).toBe(initialHomeScore + 1)
     expect(next.games[0].home.players[0][4]).toBe(3)
     expect(next.games[0].statusText).toBe('Q3 5:17')
+    expect(next.games[0].onCourt).toEqual([String(homeSub.personId)])
   })
 
   it('reuses a verified same-day NBA game ID on a transient NBA scoreboard timeout', async () => {

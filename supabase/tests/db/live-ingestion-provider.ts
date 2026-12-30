@@ -33,8 +33,8 @@ export function liveIngestionProvider() {
       if (config.mode === 'box-stall') return new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('{')) } }))
       if (config.mode === 'box-fail') return new Response('Synthetic provider unavailable', { status: 503 })
       return Response.json({ game: { gameId: config.gameId, gameStatus: config.mode === 'final' ? 3 : 2, period: 3, gameClock: `PT${Math.max(0,12-counter)}M00.00S`,
-        gameEt: null, homeTeam: { teamTricode: 'BOS', players: [player(config.homePersonId, true)] },
-        awayTeam: { teamTricode: 'MIA', players: [player(config.awayPersonId, false)] },
+        gameEt: null, homeTeam: { teamTricode: 'BOS', score: counter + 10, players: [player(config.homePersonId, true)] },
+        awayTeam: { teamTricode: 'MIA', score: 1, players: [player(config.awayPersonId, false)] },
       } })
     }
     return new Response('Unexpected local provider request', { status: 404 })
