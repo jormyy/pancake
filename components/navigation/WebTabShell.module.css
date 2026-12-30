@@ -9,7 +9,7 @@
 
 .contentCompact {
     composes: content;
-    padding-bottom: calc(var(--pancake-layout-shell-bottom-bar-height) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: var(--pancake-mobile-bottom-nav-height, calc(var(--pancake-layout-shell-bottom-bar-height) + env(safe-area-inset-bottom, 0px)));
     padding-top: var(--pancake-mobile-topbar-height, calc(var(--pancake-layout-shell-topbar-height) + env(safe-area-inset-top, 0px)));
 }
 
@@ -204,7 +204,7 @@
 .navBadge {
     composes: view from '../ui/base.module.css';
     min-width: var(--pancake-button-md-icon);
-    height: var(--pancake-button-md-icon);
+    min-height: var(--pancake-button-md-icon);
     padding: 0 var(--pancake-space-xs);
     border-radius: var(--pancake-radius-full);
     align-items: center;
@@ -215,7 +215,7 @@
 .navBadgeText {
     composes: text from '../ui/base.module.css';
     font-size: var(--pancake-type-micro-size);
-    line-height: var(--pancake-type-micro-line);
+    line-height: 1.2;
     font-weight: var(--pancake-weight-bold);
     color: var(--pancake-text-white);
 }
@@ -259,8 +259,9 @@
     right: 0;
     bottom: 0;
     z-index: 50;
-    height: calc(var(--pancake-layout-shell-bottom-bar-height) + env(safe-area-inset-bottom, 0px));
+    min-height: calc(var(--pancake-layout-shell-bottom-bar-height) + env(safe-area-inset-bottom, 0px));
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-around;
     padding-bottom: calc(var(--pancake-space-xs) + env(safe-area-inset-bottom, 0px));
@@ -272,9 +273,10 @@
 .bottomNavItem {
     composes: button from '../ui/base.module.css';
     display: flex;
-    flex: 1;
-    min-height: var(--pancake-touch);
-    height: var(--pancake-layout-shell-tab-height);
+    flex: 1 0 0;
+    min-width: max-content;
+    min-height: var(--pancake-layout-shell-tab-height);
+    padding: var(--pancake-space-xs) var(--pancake-space-sm);
     flex-direction: column;
     align-items: center;
     justify-content: center;
@@ -289,7 +291,7 @@
     composes: navBadge;
     position: absolute;
     top: calc(-1 * var(--pancake-space-xs));
-    right: calc(-1 * var(--pancake-space-lg));
+    left: calc(100% - var(--pancake-space-md));
     border: var(--pancake-border-medium) solid var(--pancake-bg-card);
 }
 
@@ -297,7 +299,7 @@
     composes: text oneLine from '../ui/base.module.css';
     text-overflow: clip;
     font-size: var(--pancake-type-micro-size);
-    line-height: var(--pancake-type-micro-line);
+    line-height: 1.2;
     width: 100%;
     font-weight: var(--pancake-weight-bold);
     color: var(--pancake-text-muted);
