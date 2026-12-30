@@ -1,5 +1,6 @@
 import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { readAssetLocks } from '@/lib/locked-assets'
+import { useLeagueDay } from '@/hooks/use-league-day'
 import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { PendingMutationBadge } from '@/components/PendingMutationBadge'
 import { SectionBand } from '@/components/ui/SectionBand'
@@ -20,7 +21,7 @@ import { slotColor } from '@/constants/positions'
 import { isIREligible, RosterPlayer } from '@/lib/roster'
 import { getEligiblePositions } from '@/lib/players'
 import { TradePickItem } from '@/lib/trades'
-import { claimResultDateLabel, scheduledClaimLabel, scheduledClaimRunAt, WaiverClaim } from '@/lib/waivers'
+import { claimResultDateLabel, isScheduledClaimEditable, scheduledClaimLabel, WaiverClaim } from '@/lib/waivers'
 import { formatAvgPoints, formatStat } from '@/lib/format'
 import { rosterLocation } from '@/lib/roster-capacity'
 
@@ -103,10 +104,11 @@ export const RosterClaimItem = memo(function RosterClaimItem({
     onReorder: (id: string, direction: 'up' | 'down') => void
 }) {
     const timezone = useLeagueTimezone()
+    const today = useLeagueDay(timezone)
     const taxiSlots = useContext(PlayerEligibilityContext)
     const taxiEligible = taxiSlots > 0 && isTaxiEligible(claim.playerYearsExp ?? null, claim.playerCareerGames ?? null)
     const isPending = claim.status === 'pending'
-    const editable = isPending && scheduledClaimRunAt(claim.processDate, timezone).getTime() > Date.now()
+    const editable = isPending && isScheduledClaimEditable(claim.processDate, today, timezone)
     const disabled = cancellingId !== null
     const usesFaab = waiverMode === 'faab'
     const openPlayer = useTradePlayerNavigation()
