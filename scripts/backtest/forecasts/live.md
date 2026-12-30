@@ -40,7 +40,7 @@ The spread and blend were chosen on pre-tip development forecasts, not on this r
 | 2025–26 | Four-week internal | 109,248 | .097932 → .092729 | .323343 → .286785 | 4.62% → 0.92% | 57 → 55 |
 | 2025–26 | Season average | 109,248 | .092477 → .092578 | .286281 → .286735 | 0.48% → 0.80% | 57 → 55 |
 
-With Sleeper projections, Brier improved in 16 of 16 weeks in 2024–25 and 15 of 16 in 2025–26. With season averages alone it improved in 10 and 6. Every checkpoint before the closing day improved for Sleeper and internal projections; the closing day is level.
+With Sleeper projections, Brier improved in 16 of 16 weeks in 2024–25 and 15 of 16 in 2025–26. With season averages alone it improved in 10 and 6. Every checkpoint before the closing day improved for Sleeper and internal projections. **On the closing day Sleeper log loss is slightly worse**: .0334 to .0340 in 2024–25 and .0359 to .0361 in 2025–26, with Brier .01002 to .01012 and .01042 to .01038, and calibration error 0.2% to 0.3% and 0.3% to 0.5%. The other three sources improve that day in both seasons.
 
 An earlier test multiplied only the live part of the spread by values from .75 to 4. The best value, 1.25, did not improve both held-out seasons, so live minutes keep the common rule.
 

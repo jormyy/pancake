@@ -22,7 +22,7 @@ The last argument is the best projection source available: `season` (default), `
 
 ## What generates predictions
 
-- **Head to head.** `supabase/functions/matchup-forecast/compute.ts` chooses saved starts or optimizes unfilled automatic slots. It freezes estimates on tipoff and scales remaining live points and variance by time left. Sources are dated fresh projections, then the season average, then zero; the worker flags the last two. A Sleeper or internal projection counts 70% and the season average 30%. FantasyPros values stand alone because no dated archive exists to test a blend. One start has a standard deviation of half the average season score on the two rosters, before widening its variance by 20% for each day left in the matchup. Before anyone has a season average, this week's projections set that level. `core/src/forecast/matchup.ts` combines remaining points with current scores and evaluates the normal score difference; zero variance gives a deterministic result. `components/MatchupForecastSummary.tsx` splits a tie equally and falls back to a share of projected totals if odds are absent. That display fallback is not a fitted probability.
+- **Head to head.** `supabase/functions/matchup-forecast/compute.ts` chooses saved starts or optimizes unfilled automatic slots. It freezes estimates on tipoff and scales remaining live points and variance by time left. Sources are dated fresh projections, then the season average, then zero; the worker flags the last two. A Sleeper or internal projection counts 70% and the season average 30%. FantasyPros values stand alone because no dated archive exists to test a blend. One start has a standard deviation of half the average season score on the two rosters, before widening its variance by 20% for each day left in the matchup. Until those averages show any scoring, this week's projections set that level. `core/src/forecast/matchup.ts` combines remaining points with current scores and evaluates the normal score difference; zero variance gives a deterministic result. `components/MatchupForecastSummary.tsx` splits a tie equally and falls back to a share of projected totals if odds are absent. That display fallback is not a fitted probability.
 - **Season and draft.** `core/src/picks/projectedSlots.ts` simulates remaining weeks, injuries, roster strength, future aging and rookies, taxi and waiver limits, ownership, swaps and draft order. The engine produces slot probabilities, expected positions and a unique displayed order. `supabase/functions/_shared/pickPredictionWork.ts` turns those probabilities into fractional thirds and a weighted trade price. A fixed slot overrides the projection. The older logistic `predictPickFinishes` in `supabase/functions/_shared/pickPredictions.ts` has no production callers; its value-weighting helper still runs. Trade and dynasty rankings are utility scores, not event probabilities.
 - **Postseason.** `lib/playoff-projection.ts` seeds the current standings using `lib/scoring.ts`, marks unresolved ties, and uses the real bracket once available. Clinch notifications are rules, not predictions. There is no separate probability of qualification or winning the title. Track entrants and seeds against final standings, not Brier or log loss for invented probabilities.
 - **Players.** `supabase/sql/functions/by-name/public/get_league_projection_rows.sql` and `supabase/sql/functions/by-name/private/public_projection_rows.sql` score daily and weekly inputs. Sleeper takes priority, with fallbacks for missing games. FantasyPros daily, weekly average and weekly total require compatible scoring. `supabase/functions/sync-projections/index.ts` averages played stat lines over up to four weeks; season averages are the last fallback. `lib/projections.ts` scores day-specific Sleeper stats, and the optimizer, comparison views and dynasty tools consume projections rather than fitting new probabilities. Scheduled game counts, scoring multipliers and actual draft order are deterministic transformations.
@@ -57,11 +57,70 @@ The previous worker gave each player the sample variance of the last 30 games, w
 | Automatic | Four-week internal | 21,197 | .123303 → .116503 | .416389 → .362586 | 6.36% → 1.93% | 206 → 202 |
 | Automatic | Season average | 21,197 | .113990 → .114145 | .353942 → .356623 | 0.94% → 1.54% | 209 → 205 |
 
-**Two known costs.** With neither a provider nor a recent-form value for anyone, odds are slightly worse (.4% on Brier in the holdout). That is the last fallback in production, and keeping it exact would keep the history query. On the matchup's closing day, Sleeper odds are level or slightly worse (.0339 to .0343 in the holdout, unchanged in the fresh leagues); all six earlier days improve in every Sleeper and internal group except automatic day six (.0571 to .0574).
+**Where it is worse.**
+
+- With neither a provider nor a recent-form value for anyone, saved lineups are slightly worse (.4% on Brier in the holdout), and calibration error rises by 0.6 to 1.7 points in the table above. That is the last fallback in production, and keeping it exact would keep the history query.
+- On the matchup's closing day, Sleeper Brier is level or slightly worse (.0339 to .0343 in the holdout, unchanged in the fresh leagues). All six earlier days improve in every Sleeper and internal group except automatic day six (.0571 to .0574).
+- Automatic lineups on Sleeper projections gain on Brier and log loss, but calibration error does not improve (2.40% to 2.43%).
+- With automatic lineups on Sleeper projections, Yahoo scoring loses slightly on Brier (.08160 to .08164) and calibration (2.9% to 3.6%), and half-point scoring on calibration (3.0% to 3.2%). Season averages alone lose on Brier under both.
+- If every forecast already held each day's final provider number, which none can, the new spread would be too wide: Brier .0710 to .0750 with saved lineups.
 
 The blend also moves the point totals: average miss per team falls from 72.91 to 71.21 on Sleeper and from 116.66 to 115.49 on internal projections. Season-average totals are identical by design.
 
-Candidates rejected on development games, or level with a simpler rule: a lookup table by days left on every source, spreads proportional to each projection, an error shared by a player's games in one week, a discount on later days (it put odds against the projected winner in 1.2% of forecasts), blend weights of .5 and .6, season averages ahead of internal ones, and a separate spread for zero estimates.
+### Other scoring systems and longer matchups
+
+These replays ran once, after the constants were frozen, in a one-off copy of this harness on other simulated leagues. Everything above uses the scoring in `scripts/backtest/pick-slots/backtest.mjs`. Yahoo scoring is points 1, rebounds 1.2, assists 1.5, steals and blocks 3, turnovers −1. Half-point scoring is points, rebounds, assists and threes .5, steals and blocks 1, turnovers −.5. Those two and the two-week matchups, which join pairs of weeks, use 2024–25 and 2025–26. The 2026–27 rows cover its first nine weeks. The archive has no Sleeper projections for 2017–19. Automatic lineups here also skip players Sleeper had ruled out. Each entry is before → after.
+
+| Replay | Source | Forecasts | Brier | Log loss | ECE |
+|---|---|---:|---:|---:|---:|
+| Yahoo, saved | Sleeper | 8,480 | .09544 → .09039 | .3330 → .2844 | 5.1% → 1.6% |
+| Yahoo, saved | Internal | 8,480 | .12519 → .11484 | .4805 → .3579 | 8.1% → 2.2% |
+| Yahoo, saved | Season average | 8,480 | .11663 → .11612 | .3664 → .3618 | 3.0% → 2.3% |
+| Yahoo, automatic | Sleeper | 8,478 | .08160 → .08164 | .2719 → .2623 | 2.9% → 3.6% |
+| Yahoo, automatic | Internal | 8,478 | .08739 → .08439 | .3031 → .2695 | 3.7% → 2.6% |
+| Yahoo, automatic | Season average | 8,478 | .08371 → .08473 | .2659 → .2704 | 1.7% → 2.7% |
+| Half-point, saved | Sleeper | 8,476 | .09209 → .08832 | .3411 → .2824 | 4.3% → 1.6% |
+| Half-point, saved | Internal | 8,476 | .11745 → .10776 | .4229 → .3347 | 7.3% → 1.7% |
+| Half-point, saved | Season average | 8,476 | .10752 → .10747 | .3358 → .3345 | 1.8% → 1.6% |
+| Half-point, automatic | Sleeper | 8,477 | .08052 → .07980 | .2771 → .2587 | 3.0% → 3.2% |
+| Half-point, automatic | Internal | 8,477 | .08703 → .08355 | .3073 → .2686 | 3.8% → 2.6% |
+| Half-point, automatic | Season average | 8,477 | .08206 → .08243 | .2645 → .2661 | 2.3% → 2.6% |
+| Two weeks, saved | Sleeper | 16,960 | .10405 → .09506 | .4007 → .2969 | 6.3% → 1.2% |
+| Two weeks, saved | Internal | 16,960 | .11391 → .10374 | .4427 → .3233 | 6.8% → 1.6% |
+| Two weeks, saved | Season average | 16,960 | .10885 → .10212 | .3952 → .3179 | 4.4% → 1.4% |
+| Two weeks, automatic | Sleeper | 16,960 | .09039 → .08599 | .3184 → .2721 | 4.3% → 1.4% |
+| Two weeks, automatic | Internal | 16,960 | .10083 → .09198 | .3748 → .2888 | 5.7% → 0.9% |
+| Two weeks, automatic | Season average | 16,960 | .09299 → .08903 | .3300 → .2804 | 2.8% → 1.1% |
+| 2026–27, saved | Sleeper | 9,440 | .11882 → .11262 | .3909 → .3482 | 5.6% → 2.5% |
+| 2026–27, saved | Internal | 9,440 | .12369 → .11830 | .4080 → .3696 | 5.6% → 2.1% |
+| 2026–27, saved | Season average | 9,440 | .11803 → .11872 | .3635 → .3692 | 1.0% → 2.0% |
+| 2026–27, automatic | Sleeper | 9,440 | .09995 → .09762 | .3213 → .3069 | 2.7% → 1.3% |
+| 2026–27, automatic | Internal | 9,440 | .10398 → .10003 | .3451 → .3160 | 3.5% → 0.5% |
+| 2026–27, automatic | Season average | 9,440 | .10047 → .09932 | .3179 → .3133 | 2.9% → 0.9% |
+| 2017–19, saved | Internal | 17,120 | .09603 → .09197 | .3238 → .2942 | 4.3% → 1.7% |
+| 2017–19, saved | Season average | 17,120 | .09115 → .09159 | .2858 → .2919 | 1.1% → 1.6% |
+| 2017–19, automatic | Internal | 17,600 | .09598 → .09174 | .3255 → .2922 | 4.2% → 1.8% |
+| 2017–19, automatic | Season average | 17,600 | .09050 → .09085 | .2841 → .2887 | 1.4% → 1.5% |
+
+### How the constants were chosen
+
+All choices used the 2021–22 to 2023–24 development games. The score is mean log loss over the three scoring systems with saved and automatic lineups, counting Sleeper odds twice and season-average odds once. Lower is better. Sample variance alone scored .31400, and widening it with the previous worker's day table on every source .27642.
+
+| Variance added per day left | Spread .45 | Spread .47 | **Spread .50** | Spread .52 | Spread .55 |
+|---|---:|---:|---:|---:|---:|
+| 10% | .27921 | .27641 | .27481 | – | – |
+| 15% | .27585 | .27412 | .27341 | – | – |
+| **20%** | .27395 | .27309 | **.27309** | .27369 | .27470 |
+| 25% | – | – | .27346 | .27457 | .27602 |
+| 30% | – | – | .27429 | .27582 | .27765 |
+
+A spread of .47 ties to five places; .50 has the lower calibration error on saved lineups (1.1% against 1.7%). Discounting later days by 20% scored .27132, but put the odds against the projected winner in 1.2% of forecasts, so it was not used.
+
+The 70% weight has the lowest average miss on single player games from a player's tenth game on: 9.89 points, against 9.97 for Sleeper alone and 9.94 at 50%. On matchup odds 50% was slightly better still with saved lineups (Brier .09378 against .09405, and .09509 for Sleeper alone). With each day's final provider number, which already knows late scratches, 70% was best there too (.07683 against .07702).
+
+Also rejected on development games, or level with a simpler rule: a lookup table by days left on every source, spreads proportional to each projection, an error shared by a player's games in one week, season averages ahead of internal ones, and a separate spread for zero estimates.
+
+### Other forecasts
 
 | Other forecasts, first holdout | N | Brier | Log loss | ECE | Median µs |
 |---|---:|---:|---:|---:|---:|
