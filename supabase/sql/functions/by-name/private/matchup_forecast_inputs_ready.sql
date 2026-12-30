@@ -8,7 +8,6 @@ WITH context AS MATERIALIZED (
   SELECT m.id,m.league_id,m.league_season_id,m.home_member_id,m.away_member_id,s.season_year,
     w.week_start,e.week_end,md5(l.scoring_settings::text) AS scoring_hash,
     (now() AT TIME ZONE 'America/New_York')::date AS today,
-    (SELECT revision FROM private.forecast_input_revisions WHERE kind='history') AS history_revision,
     (SELECT revision FROM private.forecast_input_revisions WHERE kind='projection') AS projection_revision
   FROM public.matchups m JOIN public.league_seasons s ON s.id=m.league_season_id
   JOIN public.leagues l ON l.id=m.league_id
@@ -23,10 +22,6 @@ WITH context AS MATERIALIZED (
   SELECT md5(COALESCE(string_agg(player_id::text,',' ORDER BY player_id),'')) AS fingerprint FROM players
 )
 SELECT EXISTS(SELECT 1 FROM context) AND NOT EXISTS (
-  SELECT 1 FROM context c CROSS JOIN players r LEFT JOIN private.forecast_player_history h
-    ON h.league_id=c.league_id AND h.season_year=c.season_year AND h.player_id=r.player_id
-  WHERE h.player_id IS NULL OR h.observed_date<>c.today OR h.revision<>c.history_revision OR h.scoring_hash<>c.scoring_hash
-) AND NOT EXISTS (
   SELECT 1 FROM context c CROSS JOIN players r JOIN analytics.player_season_totals t
     ON t.player_id=r.player_id AND t.season_year=c.season_year
   LEFT JOIN private.forecast_season_points p ON p.league_id=c.league_id AND p.season_year=c.season_year AND p.player_id=r.player_id

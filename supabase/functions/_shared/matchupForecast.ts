@@ -32,24 +32,6 @@ export type MatchupEstimate = {
 
 const SQRT_2PI = Math.sqrt(2 * Math.PI)
 
-export function sampleScoringVariation(values: readonly number[]): { mean: number; variance: number; samples: number } | null {
-    const n = values.length
-    let sum = 0
-    for (let i = 0; i < n; i++) {
-        const v = values[i]
-        if (!Number.isFinite(v)) throw new Error('Scoring observations must be finite.')
-        sum += v
-    }
-    if (n < 5) return null
-    const mean = sum / n
-    let sq = 0
-    for (let i = 0; i < n; i++) {
-        const diff = values[i] - mean
-        sq += diff * diff
-    }
-    return { mean, variance: sq / (n - 1), samples: n }
-}
-
 function normalCdf(value: number): number {
     if (value === 0) return 0.5
     const magnitude = Math.abs(value)

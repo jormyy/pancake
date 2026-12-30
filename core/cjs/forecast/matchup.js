@@ -1,29 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.MATCHUP_FORECAST_VERSION = void 0;
-exports.sampleScoringVariation = sampleScoringVariation;
 exports.estimateMatchup = estimateMatchup;
 exports.MATCHUP_FORECAST_VERSION = 'independent-games-v1';
 const SQRT_2PI = Math.sqrt(2 * Math.PI);
-function sampleScoringVariation(values) {
-    const n = values.length;
-    let sum = 0;
-    for (let i = 0; i < n; i++) {
-        const v = values[i];
-        if (!Number.isFinite(v))
-            throw new Error('Scoring observations must be finite.');
-        sum += v;
-    }
-    if (n < 5)
-        return null;
-    const mean = sum / n;
-    let sq = 0;
-    for (let i = 0; i < n; i++) {
-        const diff = values[i] - mean;
-        sq += diff * diff;
-    }
-    return { mean, variance: sq / (n - 1), samples: n };
-}
 function normalCdf(value) {
     if (value === 0)
         return 0.5;

@@ -196,8 +196,10 @@ A newer input revision rejects an older result, so stale work cannot publish.
 Completion locks league and matchup rows before the forecast queue, the same order scoring uses.
 Synthetic projections must remain labeled in any forecast evidence.
 
-When a projection is missing, a live game uses its frozen value, then its daily projection, then the recent-game mean, then zero.
-A pregame game uses the league's current-season average, then zero.
+When a projection is missing, a live game uses its frozen value, then its daily projection, then the league's current-season average, then zero.
+A pregame game uses the current-season average, then zero.
+Expected points weight a Sleeper or internal projection 70% and the season average 30%. The odds spread comes from the two rosters' season averages and the days left, not from recent games.
+Replay any change to those numbers with the [forecast audit](../scripts/backtest/forecasts/README.md) before shipping it.
 Substituted games appear in `missingInputs`, and the header marks those totals with `~`.
 
 When you change the shared forecast cache or its invalidation, run `npm run test:db:matchup-forecast-cache` only against the local stack.

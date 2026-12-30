@@ -24,7 +24,7 @@ function projected(rows, season) {
 // Each saved value precedes that day's first tip, including on a player's debut.
 export function seasonInputs(dir, world, season, metrics) {
     const year = world.seasons[season]
-    const games = new Map(), history = new Map(), byDate = new Map()
+    const games = new Map(), history = new Map(), byDate = new Map(), internal = new Map()
     const rows = box(dir, season).sort((a, b) => a.d.localeCompare(b.d))
     const daily = Map.groupBy(rows, row => gameDay(row.d))
     for (const [date, lines] of daily) {
@@ -37,9 +37,14 @@ export function seasonInputs(dir, world, season, metrics) {
         if (year.days.includes(date)) {
             const week = year.weeks.findIndex(days => days.includes(date))
             const start = year.weeks[Math.max(0, week - 3)][0]
-            const values = new Map()
-            for (const [id, prior] of history) values.set(id, projected(prior, true))
+            const values = new Map(), recentForm = new Map()
+            for (const [id, prior] of history) {
+                values.set(id, projected(prior, true))
+                const recent = prior.filter(row => gameDay(row.d) >= start)
+                if (recent.length) recentForm.set(id, projected(recent, false))
+            }
             byDate.set(date, values)
+            internal.set(date, recentForm)
             for (const line of lines) {
                 if (line.dnp || !line.min) continue
                 const prior = history.get(line.a) ?? []
@@ -65,8 +70,34 @@ export function seasonInputs(dir, world, season, metrics) {
             history.get(line.a).push(line)
         }
     }
-    return { byDate, games: Map.groupBy([...games.values()].filter(g => g.away_team), g => g.game_date) }
+    return { byDate, internal, games: Map.groupBy([...games.values()].filter(g => g.away_team), g => g.game_date) }
 }
+
+// The archive holds each game's last version, with news a forecast made days earlier
+// could not have. Carry the player's newest row up to today forward instead of reading ahead.
+// Even today's row can hold a scratch from after the morning; `strict` stops at yesterday.
+export function asOf(rows, today, strict = false) {
+    const row = rows?.findLast(row => strict ? row.date < today : row.date <= today)
+    return row && Date.parse(today) - Date.parse(row.date) <= 7 * 86_400_000 ? row.points : null
+}
+
+export const SOURCES = ['season', 'internal', 'sleeper', 'sleeper-prior']
+
+// The dated projection row a worker would read this morning, in the production order:
+// Sleeper, then the four-week internal average, then the season average.
+export function projectionRow({ byDate, internal, archive }, source, id, today, date) {
+    const provider = source.startsWith('sleeper') ? asOf(archive.get(id), today, source === 'sleeper-prior') : null
+    const recent = source === 'season' ? undefined : internal.get(today).get(id)
+    const [points, label] = provider !== null ? [provider, 'Sleeper (RotoWire)']
+        : recent !== undefined ? [recent, 'Internal Projection'] : [byDate.get(today).get(id), 'Season Avg']
+    return { player_id: id, requested_date: date, projection_date: date, projection_source_label: label,
+        projection_fetched_at: null, projection_is_fresh: true, projection_fantasy_points: points }
+}
+
+export const averageRows = ({ byDate }, roster, today) => roster.flatMap(({ player_id }) => {
+    const average = byDate.get(today).get(player_id)
+    return average === undefined ? [] : [{ player_id, avg_fantasy_points: average }]
+})
 
 export function sleeper(dir, metrics, score, parseSleeperProjections, normalizeFantasyProsTeam) {
     const key = (date, team, name) => [date, normalizeFantasyProsTeam(team), normalizeName(name)].join(':')

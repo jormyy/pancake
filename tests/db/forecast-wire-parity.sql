@@ -25,11 +25,9 @@ BEGIN
   INSERT INTO public.matchups(id,league_id,league_season_id,week_number,home_member_id,away_member_id)
     VALUES(matchup,f.league_id,f.season_id,1,f.member_ids[1],f.member_ids[2]);
   PERFORM public.prepare_matchup_forecast_inputs(matchup);
-  UPDATE private.forecast_player_history SET scores=ARRAY[10.1,12.4,16.7] WHERE league_id=f.league_id;
   raw:=public.get_prepared_matchup_forecast_context(matchup);
   packed:=public.get_compact_matchup_forecast_context(matchup);
   PERFORM pg_temp.check_rules(jsonb_array_length(packed->'roster')=3,'packed context preserves every automatic lineup candidate');
-  PERFORM pg_temp.check_rules(packed->'history'->0->1=raw->'history'->0->'scores','packed history preserves exact score samples');
   PERFORM pg_temp.check_rules(octet_length(packed::text)<octet_length(raw::text),'packed context sends fewer bytes');
   PERFORM pg_temp.check_rules(NOT has_function_privilege('authenticated','public.get_compact_matchup_forecast_context(uuid)','EXECUTE'),'compact context stays worker-only');
   RAISE NOTICE 'FORECAST_WIRE_PROOF %',jsonb_build_object('raw',raw,'packed',packed);
