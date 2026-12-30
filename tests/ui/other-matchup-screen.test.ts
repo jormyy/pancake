@@ -24,7 +24,7 @@ vi.mock('@/components/MatchupForecastSummary', async importOriginal => {
 vi.mock('@/components/MatchupLineupView', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/MatchupLineupView')>()
     const { spyComponent } = await import('@/tests/helpers/component-spy')
-    return { ...original, MatchupLineupView: spyComponent('MatchupLineupView', original.MatchupLineupView) }
+    return { ...original, LineupForDay: spyComponent('LineupForDay', original.LineupForDay), MatchupLineupView: spyComponent('MatchupLineupView', original.MatchupLineupView) }
 })
 vi.mock('@/components/OtherMatchups', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/OtherMatchups')>()
@@ -37,7 +37,7 @@ vi.mock('@/components/ScoreCard', async importOriginal => {
     return { ...original, ScoreCard: spyComponent('ScoreCard', original.ScoreCard) }
 })
 
-const state = vi.hoisted(() => ({ back: vi.fn(), replace: vi.fn(), push: vi.fn(), setDate: vi.fn(), canBack: true }))
+const state = vi.hoisted(() => ({ back: vi.fn(), replace: vi.fn(), push: vi.fn(), setDate: vi.fn(), canBack: true, freshness: 'fresh' as 'fresh' | 'refreshing' }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/navigation', () => ({ useLocalSearchParams: () => ({ matchupId: 'other' }), useRouter: () => ({ back: state.back, replace: state.replace, push: state.push, canGoBack: () => state.canBack }) }))
@@ -53,11 +53,11 @@ const matchup = { id: 'other', weekNumber: 1, myTeamName: 'Owls', opponentTeamNa
 function payload() {
     return { timezone: 'America/New_York', leagueMatchups: [{ id: 'other', homeMemberId: 'a', awayMemberId: 'b', homeTeamName: 'Owls', awayTeamName: 'Foxes', homePoints: 100, awayPoints: 90, isMine: false, isFinalized: false }], matchup, myLineup: lineup('Jayson Tatum'), oppLineup: lineup('Jaylen Brown'), selectedDate: '2026-10-27', setSelectedDate: state.setDate, weekDays: [{ date: '2026-10-27', dayLabel: 'Tue', dateNum: 27, isToday: true, hasGames: true, playingTeams: ['BOS'] }],
         forecastState: { forecast: { teams: [{ memberId: 'a', currentPoints: 100, projectedFinal: 150, winProbability: 0.65 }, { memberId: 'b', currentPoints: 90, projectedFinal: 130, winProbability: 0.35 }], games: [] }, pending: false, error: false, stale: false },
-        liveSnapshot: { todaysGames: [], freshness: 'fresh', liveStats: new Map(['Jayson Tatum', 'Jaylen Brown', 'Jayson Tatum Bench', 'Jaylen Brown Bench'].map(id => [id, { points: 12, rebounds: 0, assists: 0, steals: 0, blocks: 0, turnovers: 0, threeMade: 0, fgMade: 0, fgAttempted: 0, ftMade: 0, ftAttempted: 0, doubleDouble: false, tripleDouble: false }])), teamMatchups: new Map() }, error: null, emptyConfirmed: false, refresh: () => {},
+        liveSnapshot: { todaysGames: [], freshness: state.freshness, liveStats: new Map(['Jayson Tatum', 'Jaylen Brown', 'Jayson Tatum Bench', 'Jaylen Brown Bench'].map(id => [id, { points: 12, rebounds: 0, assists: 0, steals: 0, blocks: 0, turnovers: 0, threeMade: 0, fgMade: 0, fgAttempted: 0, ftMade: 0, ftAttempted: 0, doubleDouble: false, tripleDouble: false }])), teamMatchups: new Map() }, error: null, emptyConfirmed: false, refresh: () => {},
     }
 }
 let screen: RenderResult | undefined
-afterEach(async () => { await act(async () => screen?.unmount()); screen = undefined; state.canBack = true; vi.clearAllMocks() })
+afterEach(async () => { await act(async () => screen?.unmount()); screen = undefined; state.canBack = true; state.freshness = 'fresh'; vi.clearAllMocks() })
 it('renders the shared Home components with plain position labels and no lineup actions', async () => {
     await act(async () => { screen = render(React.createElement(OtherMatchupScreen)) })
     expect(instanceOf('ScoreCard').props.matchup).toEqual(matchup)
@@ -83,6 +83,14 @@ it('passes league timezone to DaySelector and MatchupLineupView', async () => {
     await act(async () => { screen = render(React.createElement(OtherMatchupScreen)) })
     expect(instanceOf('DaySelector').props.timezone).toBe('America/New_York')
     expect(instanceOf('MatchupLineupView').props.timezone).toBe('America/New_York')
+})
+it('passes gamesReady to LineupForDay from game display state', async () => {
+    await act(async () => { screen = render(React.createElement(OtherMatchupScreen)) })
+    expect(instanceOf('LineupForDay').props.gamesReady).toBe(true)
+    await act(async () => screen?.unmount())
+    state.freshness = 'refreshing'
+    await act(async () => { screen = render(React.createElement(OtherMatchupScreen)) })
+    expect(instanceOf('LineupForDay').props.gamesReady).toBe(false)
 })
 it('opens another matchup from the shared strip below the lineup', async () => {
     await act(async () => { screen = render(React.createElement(OtherMatchupScreen)) })

@@ -1,6 +1,7 @@
 import { fetchBoxScore, fetchTodaysGames, parseNBAMinutes } from '../../supabase/functions/_shared/nba.ts'
 import type { NBABoxScore, NBABoxScorePlayer, NBAGame } from '../../supabase/functions/_shared/nba.ts'
 import { gameElapsedSeconds, isPeriodBreakStatus, providerClock, withBoardClock } from '../../supabase/functions/_shared/gameProgress.ts'
+import { nbaBoxIsCurrent } from '../../supabase/functions/_shared/liveSourceChoice.ts'
 import { runBounded } from '../../supabase/functions/_shared/runBounded.ts'
 import { EspnLiveSource, espnGame, matchEspnGame } from '../../supabase/functions/live-poll/espn.ts'
 import type { EspnEvent } from '../../supabase/functions/live-poll/espn.ts'
@@ -29,9 +30,9 @@ function statusTextFor(box: NBABoxScore, board?: NBAGame, event?: EspnEvent): st
 }
 
 function elapsedSeconds(game: { gameStatus: number; period?: number; gameClock?: string; gameStatusText?: string }, statusText?: string | null): number {
-  const input = statusText && !game.gameStatusText?.trim() ? { ...game, gameStatusText: statusText } : game
+  const input = !game.gameStatusText?.trim() && isPeriodBreakStatus(statusText) ? { ...game, gameStatusText: statusText! } : game
   try { return gameElapsedSeconds(input) } catch {}
-  return game.gameStatus === 2 && /^half(?:time)?$/i.test(firstText(statusText) ?? '') ? 1440 : -1
+  return -1
 }
 
 function newerNba(nba: NBABoxScore, espn: NBAGame, board: NBAGame | undefined, event: EspnEvent | undefined): boolean {
@@ -74,8 +75,10 @@ function compactPlayer(player: NBABoxScorePlayer, id = String(player.personId ==
 
 function compactBox(box: NBABoxScore, board: NBAGame | undefined, event: EspnEvent | undefined, observedAt: number, ids?: Map<NBABoxScorePlayer, string>): PublicLiveGame {
   if (![2,3].includes(box.gameStatus)) throw new Error('Provider box has not started')
+  // Only borrow a period-break label when box text is empty; never borrow another source's running clock.
   const resolvedText = statusTextFor(box, board, event)
-  if (box.gameStatus !== 3) gameElapsedSeconds(box.gameStatusText?.trim() ? box : { ...box, gameStatusText: resolvedText ?? '' })
+  const breakFallback = !box.gameStatusText?.trim() && isPeriodBreakStatus(resolvedText) ? resolvedText! : undefined
+  if (box.gameStatus !== 3) gameElapsedSeconds(breakFallback ? { ...box, gameStatusText: breakFallback } : box)
   const updatedAt = Date.parse(box.liveSourceUpdatedAt ?? box.sourceUpdatedAt ?? board?.sourceUpdatedAt ?? '')
   if (!Number.isFinite(updatedAt) || updatedAt > observedAt+5000) throw new Error('Provider snapshot has an invalid source timestamp')
   const sides = [box.homeTeam,box.awayTeam].map(side => {
@@ -97,7 +100,7 @@ function compactBox(box: NBABoxScore, board: NBAGame | undefined, event: EspnEve
   const statusText = ahead ? firstText(boardGame.gameStatusText) : statusTextFor(box, board, event)
   const clock = providerClock(timing)
   const paused = box.gameStatus === 3 || completionPending || clockSeconds(clock) === 0
-    || /\b(?:half|end(?:\s+of)?\b|delay|suspend|postpon|cancel)/i.test(statusText ?? '')
+    || isPeriodBreakStatus(statusText) || /\b(?:delay|suspend|postpon|cancel)/i.test(statusText ?? '')
   const onCourt = paused ? [] : [box.homeTeam,box.awayTeam].flatMap(side => side.players
     .filter(player => String(player.oncourt) === '1' && String(player.played) !== '0')
     .map(player => ids?.get(player) ?? String(player.personId === 196295686 ? 1641794 : player.personId)))
@@ -111,12 +114,9 @@ function compactBox(box: NBABoxScore, board: NBAGame | undefined, event: EspnEve
 
 function nbaIsCurrent(box: NBABoxScore, board: NBAGame | undefined, event: EspnEvent | undefined, observedAt: number): boolean {
   if (box.gameStatus === 3 || !event) return true
-  const timestamp = Date.parse(box.liveSourceUpdatedAt ?? box.sourceUpdatedAt ?? '')
-  if (!Number.isFinite(timestamp) || observedAt - timestamp > 10000) return false
-  if (event.status.type.state === 'pre') return true
+  if (event.status.type.state === 'pre') return nbaBoxIsCurrent(box, undefined, observedAt)
   const reference = espnGame(event.id,{...event.competitions[0],status:event.status})
-  return elapsedSeconds(box, statusTextFor(box, board, event)) >= elapsedSeconds(reference, reference.gameStatusText)
-    && box.homeTeam.score === reference.homeTeam.score && box.awayTeam.score === reference.awayTeam.score
+  return nbaBoxIsCurrent(box, reference, observedAt, statusTextFor(box, board, event))
 }
 
 function scoreboardState(board: NBAGame | undefined, event: EspnEvent | undefined) {

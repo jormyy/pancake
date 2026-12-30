@@ -71,10 +71,10 @@ async function discoverEspnGames(work: LiveGame[], events: EspnEvent[]): Promise
 }
 
 type IngestTickCache = {
-  espnByDates: Map<string, Promise<EspnEvent[]>>
-  nbaScoreboard?: Promise<NBAGame[]>
+  espnByDates: Map<string, Promise<EspnEvent[] | null>>
+  nbaScoreboard?: Promise<NBAGame[] | null>
   nbaStartsRecorded: boolean
-  espnStartsRecorded: boolean
+  espnStartsRecordedDates: Set<string>
 }
 
 type IngestTickOptions = {
@@ -97,23 +97,28 @@ export async function ingestTick(holder: string, onRetry?: () => void, gameIds?:
   const cache = options?.cache
   const datesKey = dates.join(',')
   const espn = work.some(game => game.status !== 'Final')
-    ? (cache?.espnByDates.get(datesKey) ?? (() => {
+    ? (() => {
+      const existing = cache?.espnByDates.get(datesKey)
+      if (existing) return existing.then(rows => rows ?? [])
       const request = liveEspnSource.scoreboard(dates).catch(error => {
         if (!(error instanceof EspnBackoff)) console.warn('[live-poll] ESPN scoreboard unavailable; using NBA:', errorMessage(error))
-        return []
+        if (cache?.espnByDates.get(datesKey) === request) cache.espnByDates.delete(datesKey)
+        return null
       })
       cache?.espnByDates.set(datesKey, request)
-      return request
-    })()) : Promise.resolve([])
+      return request.then(rows => rows ?? [])
+    })() : Promise.resolve([])
   const nba = boardGames.length
-    ? (cache?.nbaScoreboard ?? (() => {
+    ? (() => {
+      if (cache?.nbaScoreboard) return cache.nbaScoreboard.then(rows => rows ?? [])
       const request = fetchTodaysGames(2500).catch(error => {
         console.warn('[live-poll] NBA scoreboard unavailable:', errorMessage(error))
-        return []
+        if (cache?.nbaScoreboard === request) cache.nbaScoreboard = undefined
+        return null
       })
       if (cache) cache.nbaScoreboard = request
-      return request
-    })()) : Promise.resolve([])
+      return request.then(rows => rows ?? [])
+    })() : Promise.resolve([])
   const [events, nbaScoreboard] = await Promise.all([espn, nba])
   const failures: unknown[] = []
   let discovered = work
@@ -122,10 +127,11 @@ export async function ingestTick(holder: string, onRetry?: () => void, gameIds?:
     await withWorkContext({signal:startSignal},async () => {
       if (nbaScoreboard.length && !cache?.nbaStartsRecorded) {
         const nbaStarts = await saveScoreboardGames(nbaScoreboard,work,new Set(),startSignal)
-        if (cache) cache.nbaStartsRecorded = true
+        if (cache && !nbaStarts.length && !startSignal.aborted) cache.nbaStartsRecorded = true
         for (const failure of nbaStarts) console.error('[live-poll] start receipt failed:', failure.gameId, errorMessage(failure.error))
       }
-      if (events.length && !cache?.espnStartsRecorded) {
+      const pendingEspnDates = cache ? dates.filter(date => !cache.espnStartsRecordedDates.has(date)) : dates
+      if (events.length && pendingEspnDates.length) {
         discovered = await withWorkContext({signal:AbortSignal.timeout(3000)}, () => retry(() => discoverEspnGames(work, events)))
         const starts = discovered.filter(game => game.status === 'Scheduled' && hasEspnLiveGame(game,events)
           && !nbaScoreboard.some(board => board.gameId === game.nba_game_id && board.gameStatus > 1)).map(game => {
@@ -133,7 +139,9 @@ export async function ingestTick(holder: string, onRetry?: () => void, gameIds?:
             return espnGame(game.nba_game_id!, { ...event.competitions[0], status: event.status })
           })
         const espnStarts = await saveScoreboardGames(starts,discovered,new Set(),startSignal)
-        if (cache) cache.espnStartsRecorded = true
+        if (cache && !espnStarts.length && !startSignal.aborted) {
+          for (const date of pendingEspnDates) cache.espnStartsRecordedDates.add(date)
+        }
         for (const failure of espnStarts) console.error('[live-poll] start receipt failed:', failure.gameId, errorMessage(failure.error))
       }
     })
@@ -231,7 +239,7 @@ export async function runLivePoll(request: Request): Promise<Response> {
           if(error)throw error
         }),
         snapshot: async date => (await fetchLiveSnapshot(new URL(`/api/live/${date}`, sharedUrl).href, AbortSignal.timeout(5000))).body,
-        beginTick: (): IngestTickCache => ({ espnByDates: new Map(), nbaStartsRecorded: false, espnStartsRecorded: false }),
+        beginTick: (): IngestTickCache => ({ espnByDates: new Map(), nbaStartsRecorded: false, espnStartsRecordedDates: new Set() }),
         ingest: (holder, gameIds, checkpointOnly, startSignal, tickState) => withPublicCheckpoint(Boolean(checkpointOnly), () =>
           ingestTick(holder, () => { tickRetries++ }, gameIds, startSignal, gameIds ? { skipScores: true, cache: tickState as IngestTickCache | undefined } : undefined)),
         syncScores: checkpointOnly => withPublicCheckpoint(checkpointOnly, async () => {

@@ -566,6 +566,28 @@ describe('public live route', () => {
     expect(next.status).toBe(200)
     expect((await next.json()).games[0].statusText).toBe(nextStatus)
   })
+
+  it('never borrows a running ESPN clock for an NBA box with blank clock and text', async () => {
+    const blankNba = liveBox('0022600412', 'BOS', 'NYK', { period: 1, clock: '', statusText: '' })
+    const espnRunning = structuredClone(event)
+    espnRunning.status = { period: 2, displayClock: '5:00', type: { state: 'in', detail: 'Q2 5:00' } } as typeof event.status
+    espnRunning.competitions[0].status = espnRunning.status
+    const calls: string[] = []
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      calls.push(url.pathname)
+      if (url.hostname === 'site.api.espn.com') {
+        return Response.json(url.pathname.endsWith('scoreboard') ? { events: [espnRunning] } : summary(espnRunning))
+      }
+      const meta = { time: new Date(now).toISOString() }
+      return Response.json(url.pathname.includes('scoreboard') ? { meta, scoreboard: { games: [boardRow(blankNba)] } } : { meta, game: blankNba })
+    })
+    const response = await createLiveHandler({ now: () => now })(new Request(`http://local/api/live/${date}`))
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.games[0]).toMatchObject({ source: 'espn', statusText: 'Q2 5:00' })
+    expect(calls.some(path => path.endsWith('/summary'))).toBe(true)
+  })
 })
 
 it('preserves ESPN completion as a hint without certifying an NBA final', async () => {

@@ -4,7 +4,7 @@ import { homeHarness, homePayload } from '../helpers/home-view-fixture'
 import { act } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { notifyLeagueChange, setLeagueChangesConnected } from '@/lib/league-changes'
-import { cachedScreenView, saveScreenView } from '@/lib/cache/screen-cache'
+import { cachedScreenView, invalidateScreenViews, saveScreenView } from '@/lib/cache/screen-cache'
 
 const h = homeHarness()
 const games = (status = 'InProgress', game_time = '2026-10-30T00:00:00Z') => [{ id: 'game', status, game_time, game_date: '2026-10-29' }]
@@ -264,21 +264,24 @@ it('preserves section=scores partial Home reloads across game, stat, and version
     expect(h.latest.forecastState.stale).toBe(true)
 })
 
-it('falls back to a full Home reload if a non-score change already dirtied Home before score hints', async () => {
+it('falls back to a full Home reload if a non-score invalidation already dirtied Home before score hints', async () => {
     const base = payload(200)
-    const full = { ...payload(214), context: { ...base.context, version: '3' } }
-    boundary.read.mockResolvedValueOnce(base).mockResolvedValue(full)
+    const full = { ...payload(214), context: { ...base.context, version: '2' } }
+    boundary.read.mockImplementation(async scope => {
+        if (boundary.read.mock.calls.length === 1) return base
+        if (scope.params.section === 'scores') {
+            return { section: 'scores', context: { ...base.context, version: '2' }, matchup: { ...base.matchup!, myPoints: 214 },
+                selectedDate: base.selectedDate, weekDays: base.weekDays, leagueMatchups: base.leagueMatchups,
+                todaysGames: base.todaysGames, liveStats: {}, liveBasis: [], startedTeams: ['BOS'], teamMatchups: {}, forecastStale: null }
+        }
+        return full
+    })
     await h.render(); connected()
     await act(async () => {
-        boundary.version = '2'
-        boundary.changes = [{ version: '2', topic: 'lineup', scope: { topics: ['lineup'], tables: ['weekly_lineups'] }, created_at: '2026-10-30T01:00:00Z' }]
-        for (const listener of boundary.listeners.get('league') ?? []) listener({ version: boundary.version, changes: boundary.changes })
+        invalidateScreenViews('league')
         notifyLeagueChange('league', { topic: 'game', scopes: null })
-        boundary.version = '3'
-        boundary.changes = [
-            ...boundary.changes,
-            { version: '3', topic: 'game', scope: { topics: ['game'], tables: ['nba_games'] }, created_at: '2026-10-30T01:00:01Z' },
-        ]
+        boundary.version = '2'
+        boundary.changes = [{ version: '2', topic: 'game', scope: { topics: ['game'], tables: ['nba_games'] }, created_at: '2026-10-30T01:00:01Z' }]
         for (const listener of boundary.listeners.get('league') ?? []) listener({ version: boundary.version, changes: boundary.changes })
     })
     await advance(250)

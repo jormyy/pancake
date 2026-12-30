@@ -210,17 +210,48 @@ Deno.test('a newly final NBA box for an in-progress DB game skips the ESPN summa
   })
 })
 
-Deno.test('an incomplete fresh NBA box whose player points disagree with the score still fetches ESPN summary', async () => {
+Deno.test('an incomplete fresh NBA box whose player points disagree with the score or misses required stats still fetches ESPN summary', async () => {
+  for (const mutate of [
+    (payload: typeof nba) => { payload.game.homeTeam.players[0].statistics.points = 0 },
+    (payload: typeof nba) => { delete payload.game.homeTeam.players[0].statistics.reboundsTotal },
+    (payload: typeof nba) => { payload.game.homeTeam.players[0].statistics.minutes = '' },
+  ]) {
+    const original = globalThis.fetch
+    const calls: string[] = []
+    globalThis.fetch = async input => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      calls.push(url.pathname)
+      if (url.hostname === 'nba.invalid') {
+        const payload = structuredClone(nba)
+        payload.meta.time = new Date(now - 500).toISOString()
+        mutate(payload)
+        return Response.json(payload)
+      }
+      if (url.hostname === 'espn.invalid') return Response.json(structuredClone(summary))
+      return Response.json(ids.map((id: string, index: number) => ({
+        id: `00000000-0000-4000-8001-${String(index).padStart(12, '0')}`, espn_id: id, nba_id: String(100 + index),
+      })))
+    }
+    try {
+      const source = await prepareLiveSources([game], scoreboard.events, [], now, new EspnLiveSource(() => now))
+      assert.equal(calls.filter(path => path === '/summary').length, 1)
+      assert.equal((await source.loadBoxScore(game)).liveSource, 'nba')
+    } finally { globalThis.fetch = original }
+  }
+})
+
+Deno.test('a hanging NBA box hedges to ESPN and completes within the single per-game budget', async () => {
   const original = globalThis.fetch
   const calls: string[] = []
-  globalThis.fetch = async input => {
+  globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input)
     calls.push(url.pathname)
     if (url.hostname === 'nba.invalid') {
-      const payload = structuredClone(nba)
-      payload.meta.time = new Date(now - 500).toISOString()
-      payload.game.homeTeam.players[0].statistics.points = 0
-      return Response.json(payload)
+      return await new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal
+        if (signal?.aborted) { reject(signal.reason); return }
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
     }
     if (url.hostname === 'espn.invalid') return Response.json(structuredClone(summary))
     return Response.json(ids.map((id: string, index: number) => ({
@@ -228,8 +259,12 @@ Deno.test('an incomplete fresh NBA box whose player points disagree with the sco
     })))
   }
   try {
-    const source = await prepareLiveSources([game], scoreboard.events, [], now, new EspnLiveSource(() => now))
+    const started = performance.now()
+    const source = await prepareLiveSources([game], scoreboard.events, [], now, new EspnLiveSource(() => now), { budgetMs: 80, hedgeDelayMs: 20 })
+    const elapsed = performance.now() - started
+    const box = await source.loadBoxScore(game)
+    assert.equal(box.liveSource, 'espn')
     assert.equal(calls.filter(path => path === '/summary').length, 1)
-    assert.equal((await source.loadBoxScore(game)).liveSource, 'nba')
+    assert.ok(elapsed < 220, `Expected hedged fallback inside single budget, took ${elapsed}ms`)
   } finally { globalThis.fetch = original }
 })

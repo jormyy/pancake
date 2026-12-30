@@ -548,3 +548,129 @@ Deno.test('a multi-game checkpoint tick deduplicates scoreboards, start discover
     globalThis.clearInterval = original.clearInterval
   }
 })
+
+Deno.test('tick cache scopes ESPN start discovery by date and does not cache failed NBA scoreboards', async () => {
+  const original = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval }
+  const nbaFixture = JSON.parse(await Deno.readTextFile('tests/fixtures/live-espn/2026-10-30T01-00-50.022Z-nba-boxscore-0022600144.json')).payload
+  const espnBoard = JSON.parse(await Deno.readTextFile('tests/fixtures/live-espn/2026-10-30T01-00-49.445Z-scoreboard.json')).payload
+  const baseEvent = espnBoard.events.find((e: { id: string }) => e.id === '401909893')
+  const yesterdayGame = {
+    id: '00000000-0000-4000-8000-000000000201', nba_game_id: '0022600201', game_date: '2026-10-28',
+    season_year: 2027, week_number: 2, status: 'InProgress', game_time: null, started_at: null,
+    home_team: 'BOS', away_team: 'NYK', home_score: 0, away_score: 0, game_status_text: 'Q4',
+    stats_synced_at: null, checkpoint_at: null, checked_at: null, needs_final_check: false, needs_scoreboard: true, needs_stats: true,
+  }
+  const todayGame = {
+    id: '00000000-0000-4000-8000-000000000202', nba_game_id: '0022600202', game_date: '2026-10-29',
+    season_year: 2027, week_number: 2, status: 'InProgress', game_time: null, started_at: null,
+    home_team: 'ATL', away_team: 'CLE', home_score: 0, away_score: 0, game_status_text: 'Q2',
+    stats_synced_at: null, checkpoint_at: null, checked_at: null, needs_final_check: false, needs_scoreboard: true, needs_stats: true,
+  }
+  const checkpointGames = [yesterdayGame, todayGame]
+  const discoveredDates: string[] = []
+  let nbaBoardAttempts = 0
+  let workLoads = 0
+  Deno.env.set('LIVE_SNAPSHOT_BASE_URL', 'http://live.invalid')
+  globalThis.setTimeout = ((cb: () => void, ms?: number) => {
+    if (typeof ms === 'number' && ms > 20_000 && ms <= 30_000) { queueMicrotask(cb); return 1 }
+    return original.setTimeout.call(globalThis, cb, ms)
+  }) as unknown as typeof setTimeout
+  globalThis.setInterval = (() => 1) as unknown as typeof setInterval
+  globalThis.clearInterval = (() => {}) as unknown as typeof clearInterval
+  globalThis.fetch = async (input, init) => {
+    const req = new Request(input, init)
+    const url = new URL(req.url)
+    const name = url.pathname.split('/').at(-1)!
+    const freshIso = new Date().toISOString()
+    if (url.hostname === 'live.invalid') {
+      const date = name
+      return Response.json({
+        version: 1, mode: 'public', date, capturedAt: Date.now(),
+        games: checkpointGames.filter(g => g.game_date === date).map(g => ({
+          id: g.nba_game_id, nbaId: g.nba_game_id, espnId: null, status: 'InProgress', updatedAt: Date.now(),
+          home: { team: g.home_team, score: 39, players: [] }, away: { team: g.away_team, score: 37, players: [] },
+        })),
+      })
+    }
+    if (url.hostname === 'espn.invalid') {
+      if (name === 'scoreboard') {
+        const day = url.searchParams.get('dates')!
+        const ev = structuredClone(baseEvent)
+        ev.id = day === '20261028' ? '401909880' : '401909881'
+        ev.date = day === '20261028' ? '2026-10-28T23:30:00Z' : '2026-10-29T23:30:00Z'
+        ev.competitions[0].date = ev.date
+        // Include an unrelated live game on each day so discoverEspnGames queries nba_games for that date.
+        const extra = structuredClone(ev)
+        extra.id = day === '20261028' ? '401909882' : '401909883'
+        extra.competitions[0].competitors[0].team.abbreviation = 'LAL'
+        extra.competitions[0].competitors[1].team.abbreviation = 'GSW'
+        if (day === '20261028') {
+          ev.competitions[0].competitors[0].team.abbreviation = 'BOS'
+          ev.competitions[0].competitors[1].team.abbreviation = 'NYK'
+        }
+        return Response.json({ events: [ev, extra] })
+      }
+      return Response.json({}, { status: 500 })
+    }
+    if (url.hostname === 'nba.invalid') {
+      if (name === 'todaysScoreboard_00.json') {
+        nbaBoardAttempts++
+        if (nbaBoardAttempts === 1) return Response.json({}, { status: 503 })
+        return Response.json({
+          meta: { time: freshIso },
+          scoreboard: {
+            games: checkpointGames.map(g => ({
+              gameId: g.nba_game_id, gameStatus: 2, gameStatusText: 'Q2 2:17', period: 2, gameClock: 'PT02M17.00S',
+              homeTeam: { teamTricode: g.home_team, score: 39 }, awayTeam: { teamTricode: g.away_team, score: 37 },
+            })),
+          },
+        })
+      }
+      const g = checkpointGames.find(row => name === `boxscore_${row.nba_game_id}.json`)!
+      const payload = structuredClone(nbaFixture)
+      payload.meta.time = freshIso
+      payload.game.gameId = g.nba_game_id
+      payload.game.gameEt = `${g.game_date}T19:30:00-04:00`
+      payload.game.homeTeam.teamTricode = g.home_team
+      payload.game.awayTeam.teamTricode = g.away_team
+      return Response.json(payload)
+    }
+    if (name === 'try_live_poll_lease') return Response.json(holder)
+    if (name === 'release_live_poll_lease' || name === 'record_live_poll_attempts' || name === 'assert_nba_game_unambiguous' || name === 'record_live_checkpoint') return Response.json(null)
+    if (name === 'sync_runs') return Response.json({ id: holder })
+    if (name === 'get_live_checkpoint_work') return Response.json(++workLoads === 1 ? checkpointGames : [])
+    if (name === 'get_live_checkpoint_inputs') {
+      const body = await req.json() as { p_game_ids: string[] }
+      return Response.json(checkpointGames.filter(g => body.p_game_ids.includes(g.id)))
+    }
+    if (name === 'nba_games') {
+      const dateFilter = url.searchParams.get('game_date')
+      if (dateFilter) discoveredDates.push(dateFilter)
+      return Response.json([])
+    }
+    if (name === 'league_seasons') return Response.json([])
+    if (name === 'resolve_player_imports_atomic') {
+      const body = await req.json() as { p_records: { provider_id: string }[] }
+      return Response.json({
+        stale_draft_numbers_cleared: 0,
+        results: body.p_records.map((r, i) => ({ index: i, player_id: `00000000-0000-4000-8002-${String(r.provider_id).padStart(12, '0')}`, action: 'updated' })),
+      })
+    }
+    if (name === 'save_live_feed_snapshot_atomic') return Response.json(24)
+    throw new Error(`Unexpected request: ${url}`)
+  }
+  try {
+    const response = await runLivePoll(new Request('http://function.invalid'))
+    assert.equal(response.status, 200)
+    assert.equal(nbaBoardAttempts, 2, 'Failed NBA scoreboard on first game must not be cached for subsequent games')
+    assert.ok(discoveredDates.some(value => value.includes('2026-10-28')), 'Yesterday ESPN discovery must run')
+    assert.ok(discoveredDates.some(value => value.includes('2026-10-29')), 'Today ESPN discovery must not be suppressed by yesterday')
+  } finally {
+    Deno.env.delete('LIVE_SNAPSHOT_BASE_URL')
+    globalThis.fetch = original.fetch
+    globalThis.setTimeout = original.setTimeout
+    globalThis.clearTimeout = original.clearTimeout
+    globalThis.setInterval = original.setInterval
+    globalThis.clearInterval = original.clearInterval
+  }
+})

@@ -52,8 +52,13 @@ export async function fetchWithRetry(
     firstError = error
   }
 
-  if (init?.signal?.aborted) throw firstError ?? init.signal.reason
+  const signal = init?.signal
+  if (signal?.aborted) throw firstError ?? signal.reason
 
-  await new Promise((resolve) => setTimeout(resolve, delay()))
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => { clearTimeout(waitTimer); reject(firstError ?? signal!.reason) }
+    const waitTimer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve() }, delay())
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
   return (await attempt(url, init, timeoutMs)).response
 }

@@ -149,16 +149,25 @@ Deno.test('ESPN accepts blank displayClock at period breaks, halftime, and post-
     assert.equal(parsed.gameClock, expectedClock)
     assert.equal(parsed.gameStatusText, expectedText)
   }
-  const activeBlank = structuredClone(event.competitions[0])
-  activeBlank.status = { period: 2, displayClock: '', type: { state: 'in', detail: '2nd Quarter' } }
-  assert.throws(() => espnGame(event.id, activeBlank), /invalid clock/)
+  for (const [period, detail] of [
+    [2, '2nd Quarter'],
+    [2, 'End of 1st'],
+    [3, 'Halftime'],
+    [0, 'Halftime'],
+    [1, 'End of timeout'],
+  ] as const) {
+    const invalidBlank = structuredClone(event.competitions[0])
+    invalidBlank.status = { period, displayClock: '', type: { state: 'in', detail } }
+    assert.throws(() => espnGame(event.id, invalidBlank), /invalid clock/)
+  }
 
   const postEvent = structuredClone(event)
   postEvent.status = { period: 4, displayClock: '', type: { state: 'post', completed: true, detail: 'Final' } }
   postEvent.competitions[0].status = postEvent.status
   const postSummary = structuredClone(summary)
-  postSummary.header.competitions[0].status = { period: 4, displayClock: '', type: { state: 'post', completed: true, detail: 'Final' } }
+  postSummary.header.competitions[0].status = { period: 0, displayClock: '', type: { state: 'post', completed: true, detail: 'Final' } }
   const parsedPost = parseEspnSummary(postSummary, postEvent)
+  assert.equal(parsedPost.game.period, 4)
   assert.equal(parsedPost.game.gameClock, 'PT0M00S')
   assert.equal(parsedPost.game.gameStatusText, 'Awaiting final stats')
 })

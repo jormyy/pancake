@@ -110,8 +110,11 @@ it.each([
     expect(gameClockLabel({ status: 'InProgress', statusText: text })).toBe(expected)
 })
 
-it('rejects out-of-range sub-minute clocks and non-clock numbers', () => {
+it('rejects out-of-range sub-minute clocks, bare decimals without a period, and delay durations', () => {
     expect(feedClockText('Q4 :60.0')).toBeNull()
     expect(feedClockText('Q4 60.5')).toBeNull()
     expect(feedClockText('End Q1')).toBeNull()
+    expect(feedClockText('Weather delay 15.0 min')).toBeNull()
+    expect(feedClockText('15.0')).toBeNull()
+    expect(gameClockLabel({ status: 'InProgress', statusText: 'Weather delay 15.0 min' })).toBe('Delayed')
 })

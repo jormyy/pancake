@@ -10,7 +10,18 @@ Deno.test('game progress orders regulation and overtime across resets', () => {
 })
 
 Deno.test('missing or impossible live clocks fail closed', () => {
-  for (const game of [{ gameStatus: 2 }, { gameStatus: 2, period: 1, gameClock: 'invalid' }, { gameStatus: 2, period: 5, gameClock: 'PT12M00.00S' }, { gameStatus: 2, period: 0, gameClock: 'PT00M00.00S' }, { gameStatus: 2, period: 0, gameClock: '', gameStatusText: 'End Q1' }]) throws(() => gameElapsedSeconds(game))
+  for (const game of [
+    { gameStatus: 2 },
+    { gameStatus: 2, period: 1, gameClock: 'invalid' },
+    { gameStatus: 2, period: 5, gameClock: 'PT12M00.00S' },
+    { gameStatus: 2, period: 0, gameClock: 'PT00M00.00S' },
+    { gameStatus: 2, period: 0, gameClock: '', gameStatusText: 'End Q1' },
+    { gameStatus: 2, period: 2, gameClock: '', gameStatusText: 'End Q1' },
+    { gameStatus: 2, period: 3, gameClock: '', gameStatusText: 'Halftime' },
+    { gameStatus: 2, period: 4, gameClock: '', gameStatusText: 'End of OT' },
+    { gameStatus: 2, period: 2, gameClock: '', gameStatusText: 'End of timeout' },
+    { gameStatus: 2, period: 2, gameClock: '', gameStatusText: 'Weather delay 15.0 min' },
+  ]) throws(() => gameElapsedSeconds(game))
 })
 
 Deno.test('blank-clock period breaks and halftime compute exact elapsed seconds', () => {
@@ -21,10 +32,12 @@ Deno.test('blank-clock period breaks and halftime compute exact elapsed seconds'
   equal(gameElapsedSeconds({ gameStatus: 2, period: 5, gameClock: '', gameStatusText: 'End of OT' }), 3180)
 })
 
-Deno.test('sub-minute text clocks resolve to ISO durations without misreading tip times or out-of-range values', () => {
+Deno.test('sub-minute text clocks resolve to ISO durations without misreading tip times, delays, or out-of-range values', () => {
   equal(providerClock({ gameStatus: 2, period: 4, gameClock: '', gameStatusText: 'Q4 :45.2' }), 'PT0M45.2S')
   equal(providerClock({ gameStatus: 2, period: 4, gameClock: '', gameStatusText: 'Q4 45.2' }), 'PT0M45.2S')
   equal(providerClock({ gameStatus: 2, period: 4, gameClock: '', gameStatusText: '9.4 - 4th Quarter' }), 'PT0M9.4S')
   equal(providerClock({ gameStatus: 2, period: 4, gameClock: '', gameStatusText: 'Q4 :60.0' }), undefined)
   equal(providerClock({ gameStatus: 2, period: 1, gameClock: '', gameStatusText: '7:00 pm ET' }), undefined)
+  equal(providerClock({ gameStatus: 2, period: 2, gameClock: '', gameStatusText: 'Weather delay 15.0 min' }), undefined)
+  equal(providerClock({ gameStatus: 2, period: 2, gameClock: '', gameStatusText: '15.0' }), undefined)
 })
