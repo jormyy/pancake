@@ -25,6 +25,8 @@ const NativeDate = Date
 const day = (date: string, offset: number) => new NativeDate(NativeDate.parse(`${date}T12:00:00Z`) + offset * 86400000).toISOString().slice(0, 10)
 let clock = { simMs: NativeDate.now(), realMs: NativeDate.now(), rate: 0 }
 let clockInstalled = false
+let cronUnscheduled = false
+let skipRequestId = ''
 const adminDb = new URL(db)
 adminDb.username = 'supabase_admin'
 let cronJobs = ''
@@ -110,6 +112,18 @@ async function excludedSnapshot() {
       FROM standings s WHERE league_season_id='${season}' AND member_id IN (${ids})))`)
 }
 const readMatchups = () => q(supabase.from('matchups').select('*').eq('league_season_id', season).order('id'))
+async function hintRevision(topic: string): Promise<number> {
+  const row = await q(supabase.from('league_change_hints').select('revision').eq('league_id', league).eq('topic', topic).maybeSingle())
+  return Number(row?.revision ?? 0)
+}
+async function waitForHint(topic: string, minRevision: number, fromIndex: number, label: string) {
+  const until = performance.now() + 15000
+  while (!events.slice(fromIndex).some(event => event.new?.topic === topic && Number(event.new?.revision) >= minRevision)
+    && performance.now() < until) {
+    await new Promise(resolve => setTimeout(resolve, 25))
+  }
+  assert.ok(events.slice(fromIndex).some(event => event.new?.topic === topic && Number(event.new?.revision) >= minRevision), label)
+}
 const resultState = (row: any) => [row.id, row.home_member_id, row.away_member_id, row.home_points, row.away_points,
   row.home_max_possible_points, row.away_max_possible_points, row.winner_member_id, row.is_finalized, row.finalized_at]
 async function assertExcluded(week: number) {
@@ -180,6 +194,14 @@ try {
   if (login.error) throw login.error
   clock.simMs = NativeDate.parse(`${weeks[0].week_start}T12:00:00Z`)
   cronJobs = await sql("SELECT coalesce(jsonb_agg(to_jsonb(job) ORDER BY jobid),'[]') FROM cron.job job")
+  // Unschedule and drain in-flight pg_cron workers before clock.sql locks public tables; service_role has a 250ms lock_timeout.
+  await sql('SELECT cron.unschedule(jobid) FROM cron.job')
+  cronUnscheduled = true
+  const cronDrainUntil = performance.now() + 10_000
+  while (await sql("SELECT count(*) FROM pg_stat_activity WHERE application_name LIKE 'pg_cron%' AND state <> 'idle'") !== '0'
+    && performance.now() < cronDrainUntil) {
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
   const clockSource = await Deno.readTextFile('scripts/season-sim/clock.sql')
   await sql(clockSource.slice(clockSource.indexOf('BEGIN;')).replaceAll(":'sim_ms'", String(clock.simMs))
     .replaceAll(":'real_ms'", String(clock.realMs)).replaceAll(":'rate'", '0').replaceAll(":'cap_ms'", 'NULL'))
@@ -191,7 +213,10 @@ try {
     role: index ? 'manager' as const : 'commissioner' as const, team_name: `Persisted ${index}` }))))
   await q(supabase.from('league_seasons').insert({ id: season, league_id: league, season_year: year, is_current: true }))
   await q(supabase.from('season_weeks').insert(weeks.map(week => ({ ...week, season_year: year }))))
-  if (skipped) await q(client.rpc('update_league_settings_atomic', { p_league_id: league, p_settings: { skipped_weeks: [1] } }))
+  if (skipped) {
+    skipRequestId = crypto.randomUUID()
+    await q(client.rpc('update_league_settings_atomic', { p_league_id: league, p_settings: { skipped_weeks: [1] } }).setHeader('x-request-id', skipRequestId))
+  }
   await q(supabase.from('lineup_slot_templates').delete().eq('league_id', league))
   await q(supabase.from('lineup_slot_templates').insert({ league_id: league, slot_type: 'UTIL', slot_count: 1 }))
   await q(supabase.from('players').insert(players.map((id, index) => ({ id, nba_id: String(personIds[index]), first_name: 'Synthetic',
@@ -236,8 +261,10 @@ try {
   assert.equal(regularStandings.length, (19 - Number(skipped)) * 8)
   const lastGame = [...games.values()].sort((a, b) => a.date.localeCompare(b.date)).at(-1)!
   globalThis.Date = NativeDate
+  await client.realtime.setAuth(login.data.session!.access_token)
+  // public.matchups left supabase_realtime in 20261201000900_draft_only_realtime.sql; score writes publish via league_change_hints.
   channel = client.channel(`eliminated-${league}`, { config: { broadcast: { ack: true } } })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'matchups', filter: `league_season_id=eq.${season}` }, (payload: any) => events.push(payload))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'league_change_hints', filter: `league_id=eq.${league}` }, (payload: any) => events.push(payload))
   await new Promise<void>((resolve, reject) => {
     let joined = false, ready = false
     const streamStates: unknown[] = []
@@ -247,11 +274,12 @@ try {
     channel.subscribe((status: string) => { streamStates.push(status); if (status === 'SUBSCRIBED') { joined = true; done() } })
   })
   globalThis.Date = virtualDate(NativeDate, () => clock)
-  const firstPlayoff = (await readMatchups()).find((row: any) => row.week_number === 20)!
+  const scoreBeforeInit = await hintRevision('score')
   await syncScores(league, new Date(), { recoverStats: false })
-  const initialBarrierUntil = performance.now() + 15000
-  while (!events.some(event => event.new?.id === firstPlayoff.id && event.new?.home_points === 0) && performance.now() < initialBarrierUntil) await new Promise(resolve => setTimeout(resolve, 25))
-  assert.ok(events.some(event => event.new?.id === firstPlayoff.id && event.new?.home_points === 0), 'The first actual score publication drains earlier fixture events')
+  const scoreAfterInit = await hintRevision('score')
+  assert.ok(scoreAfterInit > scoreBeforeInit, 'The first playoff score publication advances the score hint')
+  await waitForHint('score', scoreAfterInit, 0, 'The first actual score publication drains earlier fixture events')
+  await waitForHint('version', await hintRevision('version'), 0, 'Initial league version drains before round 1')
   let previousWinners = seeds.slice(0, 2)
   for (const [round, start, end] of [[1, 20, 20], [2, 21, 22], [3, 23, 24]]) {
     excludedPrimary = await excludedSnapshot()
@@ -306,11 +334,13 @@ try {
     assert.equal(await sql(`SELECT count(*) FROM private.score_week_certificates WHERE league_season_id='${season}' AND week_number=${start}`), '1')
     assert.equal(await sql(`SELECT coalesce(jsonb_agg(to_jsonb(c)||jsonb_build_object('xmin',c.xmin::text) ORDER BY week_number),'[]') FROM private.score_week_certificates c WHERE league_season_id='${season}' AND week_number>=20 AND week_number<${start}`), frozenCertificates, 'Consumed-round certificates stay frozen')
     assert.equal(await sql(`SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY scope),'[]') FROM private.score_input_revisions r WHERE scope LIKE 'result:${season}:%' AND split_part(scope,':',3)::int>=20 AND split_part(scope,':',3)::int<${start}`), frozenRevisions, 'Consumed score revisions never advance')
-    const last = decided[0]
-    const until = performance.now() + 15000
-    while (!events.slice(marker).some(event => event.new?.id === last.id && event.new?.is_finalized) && performance.now() < until) await new Promise(resolve => setTimeout(resolve, 25))
-    assert.ok(events.slice(marker).some(event => event.new?.id === last.id && event.new?.is_finalized), 'Actual active-matchup changes provide a Realtime delivery barrier')
-    assert.deepEqual(events.slice(marker).filter(event => frozen.has(event.new?.id) || excluded.has(event.new?.home_member_id) || excluded.has(event.new?.away_member_id)), [], 'Realtime emits no changes for excluded members')
+    const finalizedScoreRev = await hintRevision('score')
+    await waitForHint('score', finalizedScoreRev, marker, 'Actual active-matchup changes provide a Realtime delivery barrier')
+    const roundScoreHints = events.slice(marker).filter(event => event.new?.topic === 'score')
+    assert.ok(roundScoreHints.length > 0, 'Active playoff round emits score hints')
+    for (const event of roundScoreHints) {
+      assert.deepEqual(event.new?.scopes, [{ season_id: season, week: start }], 'Realtime emits score hints only for the active playoff round')
+    }
     for (const row of decided) {
       excluded.add(row.winner_member_id === row.home_member_id ? row.away_member_id : row.home_member_id)
       frozen.set(row.id, resultState(row))
@@ -320,8 +350,11 @@ try {
       .eq('league_season_id', season).order('week_number').order('member_id'))
     assert.deepEqual(currentStandings, regularStandings, 'Eliminated and non-playoff lineups never change regular standings')
     await move(`${day(weeks[end - 1].week_end, 3)}T13:00:00Z`)
+    const boundaryMarker = events.length
     const actions = await boundary()
     assert.ok(actions.includes(round === 1 ? 'round-created' : round === 2 ? 'final-created' : 'season-advanced'), JSON.stringify(actions))
+    if (round < 3) await waitForHint('score', await hintRevision('score'), boundaryMarker, 'Next playoff round creation drains its score hint')
+    await waitForHint('version', await hintRevision('version'), boundaryMarker, 'Boundary transition drains its version hint')
     console.log(JSON.stringify({ provenance: 'SYNTHETIC', calendar: calendarYear, skipped, round, participants: participants.length,
       excluded: excluded.size, points: decided.map((row: any) => [row.home_points, row.away_points]), liveTicks, autoRows, explicitRows }))
   }
@@ -334,6 +367,7 @@ try {
   const afterFinal = await excludedSnapshot()
   const certificatesAfterFinal = await sql(`SELECT jsonb_agg(to_jsonb(c)||jsonb_build_object('xmin',c.xmin::text) ORDER BY week_number) FROM private.score_week_certificates c WHERE league_season_id='${season}'`)
   const revisionsAfterFinal = await sql(`SELECT jsonb_agg(to_jsonb(r) ORDER BY scope) FROM private.score_input_revisions r WHERE scope LIKE 'result:${season}:%'`)
+  const scoreRevAfterFinal = await hintRevision('score')
   const afterFinalEvents = events.length
   const loser = final.home_member_id === champion ? final.away_member_id : final.home_member_id
   const loserPlayer = members.indexOf(loser) * 2
@@ -344,11 +378,17 @@ try {
     await syncScores(league, new Date(), { recoverStats: false })
   }
   assert.equal((await q(supabase.from('player_game_stats').select('points').eq('game_id', active.id).eq('player_id', players[loserPlayer]).single())).points, 200000)
+  await waitForHint('stat', await hintRevision('stat'), afterFinalEvents, 'Realtime delivers global player stat hints after final-loser imports')
+  await waitForHint('version', await hintRevision('version'), afterFinalEvents, 'Realtime delivers post-final version hints before checking score silence')
   assert.equal(await channel.send({ type: 'broadcast', event: 'after-final', payload: { completed: true } }), 'ok', 'The actual subscription remains connected after final-loser imports')
   assert.equal(await excludedSnapshot(), afterFinal, 'The final loser cannot restart fantasy scoring after the champion is recorded')
+  assert.equal(await hintRevision('score'), scoreRevAfterFinal, 'Final-loser stat imports must not advance the score hint revision')
   assert.equal(await sql(`SELECT jsonb_agg(to_jsonb(c)||jsonb_build_object('xmin',c.xmin::text) ORDER BY week_number) FROM private.score_week_certificates c WHERE league_season_id='${season}'`), certificatesAfterFinal)
   assert.equal(await sql(`SELECT jsonb_agg(to_jsonb(r) ORDER BY scope) FROM private.score_input_revisions r WHERE scope LIKE 'result:${season}:%'`), revisionsAfterFinal)
-  assert.deepEqual(events.slice(afterFinalEvents), [], 'No old-season matchup event follows the final loser stat imports')
+  assert.deepEqual(events.slice(afterFinalEvents).filter(event => event.new?.topic === 'score'
+    || event.new?.topic === 'version' && Array.isArray(event.new?.details) && event.new.details.some((detail: any) =>
+      Array.isArray(detail?.scope?.tables) && detail.scope.tables.some((table: string) => ['matchups', 'standings'].includes(table)))),
+    [], 'No old-season score or matchup version event follows the final loser stat imports')
   assert.deepEqual(await q(supabase.from('weekly_lineups').select('*').eq('league_season_id', season).gte('week_number', 20).order('id')),
     persisted, 'Every playoff lineup remains persisted after elimination and champion finalization')
   console.log(JSON.stringify({ calendar: calendarYear, calendarProvenance: source.provenance,
@@ -359,14 +399,17 @@ try {
     champion, excluded: excluded.size, realtimeEvents: events.length }))
 } finally {
   if (channel) await client.removeChannel(channel)
+  client.realtime.disconnect()
   globalThis.Date = NativeDate
   globalThis.fetch = nativeFetch
   if (clockInstalled) {
     const restore = await Deno.readTextFile('scripts/season-sim/restore-clock.sql')
     await sql(restore.slice(restore.indexOf('BEGIN;')))
     assert.equal(await sql("SELECT prosrc FROM pg_proc WHERE oid='pg_catalog.clock_timestamp()'::regprocedure"), 'clock_timestamp')
+  }
+  if (cronUnscheduled) {
     const quote = (value: string) => `'${value.replaceAll("'", "''")}'`
-    await sql(`INSERT INTO cron.job SELECT * FROM jsonb_populate_recordset(NULL::cron.job,${quote(cronJobs)}::jsonb)`)
+    await sql(`INSERT INTO cron.job SELECT * FROM jsonb_populate_recordset(NULL::cron.job,${quote(cronJobs)}::jsonb) ON CONFLICT (jobid) DO NOTHING`)
     assert.equal(await sql("SELECT coalesce(jsonb_agg(to_jsonb(job) ORDER BY jobid),'[]') FROM cron.job job"), cronJobs,
       'Clock restoration preserves every original cron job field and ID')
   }
@@ -377,6 +420,7 @@ try {
   }
   await q(supabase.from('players').delete().in('id', players))
   if (year) await q(supabase.from('season_weeks').delete().eq('season_year', year))
+  if (skipRequestId) await sql(`DELETE FROM private.request_receipts WHERE request_id='${skipRequestId}'`)
   for (const user of users) { const { error } = await supabase.auth.admin.deleteUser(user); if (error) throw error }
   await client.auth.signOut()
   await provider.shutdown()

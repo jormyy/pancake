@@ -127,7 +127,7 @@ try {
   assert.equal(result.ticks, 2)
   assert.deepEqual(result.failures, [])
   assert.equal(result.scoreRetries, 1)
-  assert.deepEqual(publications.slice(0, 2).map(row => [row.status, row.points]), [[409, 11], [200, 777]])
+  assert.deepEqual(publications.map(row => [row.status, row.points]), [[409, 11], [200, 777], [200, 12]])
   const sameTickRecoveryMs = publications[1].at - rejectedAt
   assert.ok(sameTickRecoveryMs >= 0 && sameTickRecoveryMs < 18_000)
   assert.deepEqual(outcome, { worker_status: 'success', status_code: 200, reconciled: true,
@@ -136,8 +136,12 @@ try {
   assert.deepEqual(live, { home_points: 12, away_points: 1, is_finalized: false })
   assert.equal(await sql(`SELECT count(*) FROM private.score_week_certificates WHERE league_season_id='${season}'`), '0')
   assert.equal((await q(supabase.from('standings').select('id').eq('league_season_id', season)))?.length, 0)
-  const recoveryMs = Date.now() - rejectedAt
-  assert.ok(rejectedAt && recoveryMs >= 18_000 && recoveryMs < 25_000)
+  // LIVE_TICK_MS is 30s; measure the second tick's score publication rather than worker exit, because
+  // saveScoreboardGames defers Final status to syncLiveStatsGames so the loop exits on the following empty tick.
+  const recoveryMs = publications[2].at - rejectedAt
+  assert.ok(rejectedAt && recoveryMs >= 28_000 && recoveryMs < 36_000,
+    `Expected next-tick publication on the 30s live cadence, got ${recoveryMs}ms`)
+  assert.ok(result.elapsedMs < 70_000, `Expected worker exit after finalization, got ${result.elapsedMs}ms`)
   console.log(JSON.stringify({ provenance: 'SYNTHETIC', worker: 'actual runLivePoll', elapsedMs: Date.now() - started,
     recoveryMs, sameTickRecoveryMs, ticks: result.ticks, failures: result.failures.length, live, outcome }))
   const lastDayReference = new Date(`${day(5)}T16:00:00Z`)
