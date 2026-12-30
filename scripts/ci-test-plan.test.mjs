@@ -1,108 +1,125 @@
+// Intent: a pull request may skip only the tests its diff cannot affect, and runs them all when unsure.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { computeTestPlan } from './ci-test-plan.mjs'
+import { changedSince, computeTestPlan } from './ci-test-plan.mjs'
 
-test('selects transitive reverse importers and explicit fixture references while skipping unrelated tests', () => {
+const FILES = {
+    'lib/retry.ts': 'export const retry = () => 1\n',
+    'lib/sender.ts': "import { retry } from './retry'\nexport const send = () => retry()\n",
+    'lib/other.ts': 'export const other = 2\n',
+    'lib/untested.ts': 'export const untested = 3\n',
+    'components/base.module.css': '.view { display: flex }\n',
+    'components/Card.module.css': ".card { composes: view from './base.module.css' }\n",
+    'components/Card.tsx': "import styles from './Card.module.css'\nexport const Card = () => styles.card\n",
+    'core/src/index.ts': "export * from './year'\n",
+    'core/src/year.ts': 'export const year = 2026\n',
+    'core/cjs/index.js': "__exportStar(require('./year.js'), exports)\n",
+    'core/cjs/year.js': 'exports.year = 2026\n',
+    'scripts/tool.mjs': "import { spawnSync } from 'node:child_process'\nspawnSync('npm', ['run', 'lint'])\n",
+    'public/agents.md': '# Agents\n',
+    'tests/fixtures/games/first.json': '{}\n',
+    'package.json': '{}\n',
+    'tests/helpers/session.ts': 'export {}\n',
+    'tests/card.test.tsx': "import { Card } from '@/components/Card'\n",
+    'tests/core.test.ts': "import { year } from '@pancake/core'\n",
+    'tests/fixture.test.ts': 'const game = (name: string) => readFileSync(`tests/fixtures/games/${name}.json`)\n',
+    'tests/other.test.ts': "import { other } from '@/lib/other'\nimport './helpers/session'\nimport '../package.json'\n",
+    'tests/public.test.ts': 'const page = (name: string) => readFileSync(`public${name}`)\n',
+    'tests/retry.test.ts': "import { retry } from '@/lib/retry'\n",
+    'tests/sender.test.ts': "import { send } from '@/lib/sender'\n",
+    'tests/__snapshots__/other.test.ts.snap': '',
+    'tests/folder.test.ts': "for (const file of readdirSync('app')) check(file)\n",
+    'scripts/tool.test.mjs': "import './tool.mjs'\n",
+}
+const VITEST = ['card.test.tsx', 'core.test.ts', 'fixture.test.ts', 'folder.test.ts', 'other.test.ts', 'public.test.ts', 'retry.test.ts', 'sender.test.ts'].map((file) => `tests/${file}`)
+
+function withRepo(run) {
     const root = mkdtempSync(path.join(tmpdir(), 'pancake-ci-test-plan-'))
     try {
-        mkdirSync(path.join(root, 'lib'), { recursive: true })
-        mkdirSync(path.join(root, 'tests/lib'), { recursive: true })
-        mkdirSync(path.join(root, 'tests/fixtures'), { recursive: true })
-        mkdirSync(path.join(root, 'scripts'), { recursive: true })
-        mkdirSync(path.join(root, 'supabase/functions/fn-a'), { recursive: true })
-        mkdirSync(path.join(root, 'supabase/functions/fn-b'), { recursive: true })
-
-        writeFileSync(path.join(root, 'lib/retry.ts'), 'export const retry = () => 1\n')
-        writeFileSync(path.join(root, 'lib/sender.ts'), "import { retry } from './retry'\nexport const send = () => retry()\n")
-        writeFileSync(path.join(root, 'lib/unrelated.ts'), 'export const other = 2\n')
-        writeFileSync(path.join(root, 'tests/fixtures/sample.json'), '{"ok":true}\n')
-
-        writeFileSync(path.join(root, 'tests/lib/retry.test.ts'), "import { retry } from '@/lib/retry'\n")
-        writeFileSync(path.join(root, 'tests/lib/sender.test.ts'), "import { send } from '@/lib/sender'\n")
-        writeFileSync(path.join(root, 'tests/lib/unrelated.test.ts'), "import { other } from '@/lib/unrelated'\n")
-        writeFileSync(path.join(root, 'tests/lib/fixture-reader.test.ts'), "const f = 'tests/fixtures/sample.json'\n")
-        writeFileSync(path.join(root, 'tests/security-regression.test.ts'), 'export {}\n')
-        writeFileSync(path.join(root, 'scripts/ci-scope.test.mjs'), 'export {}\n')
-        writeFileSync(path.join(root, 'scripts/ci-test-plan.test.mjs'), 'export {}\n')
-        writeFileSync(path.join(root, 'supabase/functions/fn-a/index.ts'), 'export const a = 1\n')
-        writeFileSync(path.join(root, 'supabase/functions/fn-a/index.test.ts'), "import './index.ts'\n")
-        writeFileSync(path.join(root, 'supabase/functions/fn-b/index.ts'), 'export const b = 2\n')
-        writeFileSync(path.join(root, 'supabase/functions/fn-b/index.test.ts'), "import './index.ts'\n")
-
-        const retryPlan = computeTestPlan({
-            event: 'pull_request',
-            changedFiles: ['lib/retry.ts'],
-            root,
-            env: {},
-        })
-        assert.equal(retryPlan.mode, 'selected')
-        assert.deepEqual(retryPlan.vitestFiles, [
-            'tests/lib/retry.test.ts',
-            'tests/lib/sender.test.ts',
-            'tests/security-regression.test.ts',
-        ])
-        assert.equal(retryPlan.vitestFiles.includes('tests/lib/unrelated.test.ts'), false)
-
-        const fixturePlan = computeTestPlan({
-            event: 'pull_request',
-            changedFiles: ['tests/fixtures/sample.json'],
-            root,
-            env: {},
-        })
-        assert.equal(fixturePlan.mode, 'selected')
-        assert.ok(fixturePlan.vitestFiles.includes('tests/lib/fixture-reader.test.ts'))
-
-        const edgeFnPlan = computeTestPlan({
-            event: 'pull_request',
-            changedFiles: ['supabase/functions/fn-a/index.ts'],
-            root,
-            env: {},
-        })
-        assert.equal(edgeFnPlan.edgeMode, 'selected')
-        assert.deepEqual(edgeFnPlan.edgeFiles, ['supabase/functions/fn-a/index.test.ts'])
-        assert.deepEqual(edgeFnPlan.edgeEntrypoints, ['supabase/functions/fn-a/index.ts'])
+        for (const [file, source] of Object.entries(FILES)) {
+            mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+            writeFileSync(path.join(root, file), source)
+        }
+        return run(root)
     } finally {
         rmSync(root, { recursive: true, force: true })
     }
-})
+}
 
-test('fails open to full suite on main push, global triggers, missing diff, and escape hatch env var', () => {
-    for (const input of [
-        { event: 'push', changedFiles: null, env: {} },
-        { event: 'pull_request', changedFiles: null, env: {} },
-        { event: 'pull_request', changedFiles: ['package.json'], env: {} },
-        { event: 'pull_request', changedFiles: ['vitest.config.ts'], env: {} },
-        { event: 'pull_request', changedFiles: ['tests/helpers/dom-setup.ts'], env: {} },
-        { event: 'pull_request', changedFiles: ['lib/draft.ts'], env: { PANCAKE_CI_TEST_SELECTION: 'full' } },
-    ]) {
-        const plan = computeTestPlan(input)
-        assert.equal(plan.mode, 'full', `expected full mode for ${JSON.stringify(input)}`)
-        assert.equal(plan.vitestFiles.length, plan.inventoryCounts.vitest)
-        assert.equal(plan.nodeFiles.length, plan.inventoryCounts.node)
-        assert.equal(plan.edgeMode, 'full')
+test('selects the tests a change reaches, plus those that read whole folders or start programs', () => withRepo((root) => {
+    for (const [changed, reached] of Object.entries({
+        'lib/retry.ts': ['retry.test.ts', 'sender.test.ts'],
+        'components/base.module.css': ['card.test.tsx'],
+        'core/src/year.ts': ['core.test.ts'],
+        'core/cjs/year.js': ['core.test.ts'],
+        'tests/fixtures/games/first.json': ['fixture.test.ts'],
+        'public/agents.md': ['public.test.ts'],
+        'tests/__snapshots__/other.test.ts.snap': ['other.test.ts'],
+        'tests/other.test.ts': ['other.test.ts'],
+        'docs/notes.md': [],
+    })) {
+        const plan = computeTestPlan({ changedFiles: [changed], root, env: {} })
+        assert.equal(plan.mode, 'selected', changed)
+        assert.deepEqual(plan.vitestFiles, ['folder.test.ts', ...reached].map((file) => `tests/${file}`).sort(), changed)
+        assert.deepEqual(plan.nodeFiles, ['scripts/tool.test.mjs'], changed)
     }
-})
+}))
 
-test('explicit owners select migration, release, and Edge _shared full coverage on the real repo', () => {
-    const migrationPlan = computeTestPlan({
-        event: 'pull_request',
-        changedFiles: ['supabase/migrations/20270116000000_example.sql'],
-        env: {},
-    })
-    assert.equal(migrationPlan.mode, 'selected')
-    assert.ok(migrationPlan.vitestFiles.includes('tests/release-history-attestations.test.ts'))
-    assert.ok(migrationPlan.vitestFiles.includes('tests/release-edge-compatibility.test.ts'))
-    assert.ok(migrationPlan.vitestFiles.includes('tests/rls-grants.test.ts'))
-    assert.ok(migrationPlan.vitestFiles.length < migrationPlan.inventoryCounts.vitest)
+test('runs every test when it cannot tell what a change affects', () => withRepo((root) => {
+    for (const [reason, input] of Object.entries({
+        'push to main': { event: 'push', changedFiles: ['lib/other.ts'] },
+        'unreadable diff': { changedFiles: null },
+        'empty diff': { changedFiles: [] },
+        'file no test reaches': { changedFiles: ['lib/untested.ts'] },
+        'file no test reaches beside one that is reached': { changedFiles: ['lib/other.ts', 'lib/untested.ts'] },
+        'deleted file': { changedFiles: ['lib/gone.ts'] },
+        'root configuration': { changedFiles: ['package.json'] },
+        'workflow': { changedFiles: ['.github/workflows/ci.yml'] },
+        'shared test helper': { changedFiles: ['tests/helpers/session.ts'] },
+        'forced': { changedFiles: ['lib/other.ts'], env: { PANCAKE_CI_TEST_SELECTION: 'full' } },
+    })) {
+        const plan = computeTestPlan({ root, env: {}, ...input })
+        assert.equal(plan.mode, 'full', reason)
+        assert.deepEqual(plan.vitestFiles, VITEST, reason)
+        assert.deepEqual(plan.nodeFiles, ['scripts/tool.test.mjs'], reason)
+    }
+}))
 
-    const sharedEdgePlan = computeTestPlan({
-        event: 'pull_request',
-        changedFiles: ['supabase/functions/_shared/notifications.ts'],
-        env: {},
-    })
-    assert.equal(sharedEdgePlan.edgeMode, 'full')
-    assert.equal(sharedEdgePlan.edgeFiles.length, sharedEdgePlan.inventoryCounts.edge)
-})
+test('reads a renamed file as a deletion and an unknown commit as no diff', () => withRepo((root) => {
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: root, encoding: 'utf8' }).trim()
+    git('init', '-q')
+    git('add', '.')
+    git('commit', '-qm', 'base')
+    const base = git('rev-parse', 'HEAD')
+    git('mv', 'lib/other.ts', 'lib/é moved.ts')
+    git('commit', '-qm', 'rename')
+    const head = git('rev-parse', 'HEAD')
+
+    assert.deepEqual(changedSince(base, head, root), ['lib/other.ts', 'lib/é moved.ts'])
+    assert.equal(changedSince('0'.repeat(40), head, root), null)
+    assert.equal(changedSince('', head, root), null)
+}))
+
+test('fails when a selected Vitest, Node or Python test fails', () => withRepo((root) => {
+    const write = (file, source) => {
+        mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+        writeFileSync(path.join(root, file), source, { mode: 0o755 })
+    }
+    for (const file of ['ci-test-plan.mjs', 'run-checks.mjs']) copyFileSync(path.join(import.meta.dirname, file), path.join(root, 'scripts', file))
+    const run = ({ vitest = 0, node = 'true', python = 0 }) => {
+        write('node_modules/.bin/vitest', `#!/bin/sh\nexit ${vitest}\n`)
+        write('scripts/tool.test.mjs', `import assert from 'node:assert'\nimport { spawnSync } from 'node:child_process'\nassert(spawnSync && ${node})\n`)
+        write('package.json', JSON.stringify({ scripts: { 'test:python': `exit ${python}` } }))
+        // Node skips a nested test run that inherits NODE_TEST_CONTEXT.
+        const env = { ...process.env, PANCAKE_CI_TEST_SELECTION: '', NODE_TEST_CONTEXT: undefined }
+        return spawnSync(process.execPath, ['scripts/ci-test-plan.mjs', '--files', 'lib/other.ts', '--run'], { cwd: root, env, encoding: 'utf8' }).status
+    }
+    assert.equal(run({}), 0)
+    assert.equal(run({ vitest: 1 }), 1)
+    assert.equal(run({ node: 'false' }), 1)
+    assert.equal(run({ python: 1 }), 1)
+}))

@@ -48,7 +48,6 @@ jobs:
     timeout-minutes: 15
     env:
       PANCAKE_REQUIRE_BUN: '1'
-      DENO_DIR: ${{ runner.temp }}/deno-cache
     steps:
       - uses: actions/checkout@v7
         with:
@@ -63,10 +62,6 @@ jobs:
         with:
           node-version: '26'
           cache: npm
-      - uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/deno-cache
-          key: deno-v2.7.14-${{ hashFiles('deno.lock') }}
       - run: npm ci
       - run: npm run check:quality
       - run: npm run check:agent-docs
@@ -84,6 +79,10 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+      # The release tests bundle Edge functions.
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.7.14
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
@@ -92,7 +91,6 @@ jobs:
       - if: github.event_name == 'pull_request'
         run: >-
           node scripts/ci-test-plan.mjs
-          --event pull_request
           --base "${{ github.event.pull_request.base.sha }}"
           --head "${{ github.event.pull_request.head.sha }}"
           --run
@@ -105,7 +103,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      DENO_DIR: ${{ runner.temp }}/deno-cache
       PANCAKE_EDGE_TEST_FILES: ${{ needs.scope.outputs.edge_mode == 'selected' && needs.scope.outputs.edge_files || '' }}
       PANCAKE_EDGE_ENTRYPOINTS: ${{ needs.scope.outputs.edge_mode == 'selected' && needs.scope.outputs.edge_entrypoints || '' }}
     steps:
@@ -118,11 +115,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
-      - uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/deno-cache
-          key: deno-v2.7.14-${{ hashFiles('deno.lock') }}
-      # Quality already checks all 62 Deno evidence recipes via check:edge-function-inventory.
+          cache: npm
+      - run: npm ci
+      # The quality job type-checks the Deno evidence recipes.
       - run: npm run check:edge-functions -- --skip-recipes
       - run: npm run test:pick-workers
 
@@ -135,7 +130,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      DENO_DIR: ${{ runner.temp }}/deno-runtime-cache
       PANCAKE_EDGE_TEST_FILES: ${{ needs.scope.outputs.edge_mode == 'selected' && needs.scope.outputs.edge_files || '' }}
     steps:
       - uses: actions/checkout@v7
@@ -147,10 +141,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
-      - uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/deno-runtime-cache
-          key: deno-v2.1.4-${{ hashFiles('deno.lock') }}
       - run: npm run test:edge-runtime
 
   formal:

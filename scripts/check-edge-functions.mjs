@@ -84,12 +84,12 @@ async function run() {
     ? entrypoints.filter((file) => entrypointsArg.split(',').map((item) => item.trim()).includes(relative(file)))
     : entrypoints
 
-  if (selectedEntrypoints.length) {
-    execFileSync('deno', ['check', ...selectedEntrypoints.map(relative)], { cwd: ROOT, stdio: 'inherit' })
-  }
-
   const activeTests = scopedSet ? tests.filter((file) => scopedSet.has(relative(file))) : tests
   const liveTests = activeTests.filter(file => readFileSync(file, 'utf8').includes("Deno.env.get('SUPABASE_DB_URL')"))
+  // Without a database nothing below loads the live tests, so check their types here.
+  const checked = [...selectedEntrypoints, ...liveTests].map(relative)
+  if (checked.length) execFileSync('deno', ['check', ...checked], { cwd: ROOT, stdio: 'inherit' })
+
   const unitTests = activeTests.filter(file => !liveTests.includes(file))
   const unitEnvironment = { ...process.env }
   delete unitEnvironment.SUPABASE_DB_URL
@@ -104,8 +104,7 @@ async function run() {
     if (status !== 0) process.exit(status)
   }
 
-  // Only invoke DB-backed Edge tests when SUPABASE_DB_URL is set; otherwise every
-  // test inside these files is unconditionally ignored and spawning 7 Deno VMs adds ~14s.
+  // Every test in these files ignores itself without a database.
   if (process.env.SUPABASE_DB_URL) {
     for (const file of liveTests) {
       execFileSync('deno', ['test', '--v8-flags=--expose-gc', '--allow-env', '--allow-net', '--allow-read', '--allow-run=psql', relative(file)], { cwd: ROOT, stdio: 'inherit' })

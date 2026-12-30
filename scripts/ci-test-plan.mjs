@@ -1,727 +1,207 @@
 #!/usr/bin/env node
-import { spawn, spawnSync } from 'node:child_process'
+// Picks the Vitest and Node tests a pull request can affect. Whatever it cannot place runs everything:
+// a changed file no test reaches, a deleted file, a shared test input, or a diff it cannot read.
+import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { runChecks } from './run-checks.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const SCRIPT_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.json']
-const CODE_EXTENSION_PATTERN = /\.(?:ts|tsx|mts|cts|js|mjs|cjs)$/
+const EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.json']
+const SOURCE = /\.(?:[cm]?[jt]s|[jt]sx|css)$/
+const TEST_FILE = /\.test\.(?:tsx?|mjs)$/
+// These open repository files by path; app code reaches them only through imports.
+const TOOLING = /^(?:tests|core\/tests|scripts|tools|eslint|packages|assets)\//
+const SHARED_INPUT = /^(?:\.github\/|tests\/helpers\/|core\/[^/]+$|scripts\/(?:ci-scope|ci-test-plan|run-checks|fast-tool)\.mjs$|[^/]+$)/
+// These read whatever a folder, Git, a compiler or another program opens, so no list of paths says
+// which change affects them.
+const READS_ANYTHING = /\b(?:readdir|readDir|glob)(?:Sync)?\s*\(|\bimport\.meta\.glob\b|\bchild_process\b|\bDeno\.Command\b|\bnew ESLint\b|\bts\.createProgram\b|\breadConfigFile\b/
 
-const toPosix = (filePath) => filePath.split(path.sep).join('/').replace(/^\.\//, '')
-const isWithin = (relPath, prefix) => {
-    const cleanPrefix = prefix.replace(/\/+$/, '')
-    return relPath === cleanPrefix || relPath.startsWith(`${cleanPrefix}/`)
+const SETUP_FILES = ['tests/helpers/vector-icons-mock.ts', 'tests/helpers/dom-setup.ts', 'vitest.config.ts']
+
+export const toPosix = (filePath) => filePath.split(path.sep).join('/').replace(/^\.\//, '')
+const isDocument = (file) => file.endsWith('.md')
+
+const isFile = (file) => existsSync(file) && statSync(file).isFile()
+
+export function listFiles(root, folder) {
+    const absolute = path.join(root, folder)
+    if (!existsSync(absolute)) return []
+    return readdirSync(absolute, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => toPosix(path.relative(root, path.join(entry.parentPath, entry.name))))
+        .filter((file) => !file.includes('node_modules/'))
+        .sort()
 }
 
-// Inputs whose change can affect any test across the repository; editing any of these
-// forces the full suite (fail-open) rather than a narrowed PR selection.
-export const GLOBAL_FULL_SUITE_FILES = new Set([
-    'package.json',
-    'package-lock.json',
-    'core/package.json',
-    'vitest.config.ts',
-    'vite.config.mts',
-    'knip.json',
-    'eslint.config.js',
-    'eslint-suppressions.json',
-    'tsconfig.json',
-    'tsconfig.tests.json',
-    'tsconfig.e2e.json',
-    'tsconfig.harness-boundaries.json',
-    'tsconfig.live.json',
-    'core/tsconfig.json',
-    '.github/workflows/ci.yml',
-    'scripts/ci-scope.mjs',
-    'scripts/ci-test-plan.mjs',
-    'scripts/run-checks.mjs',
-    'scripts/fast-tool.mjs',
-])
-
-export const GLOBAL_FULL_SUITE_PREFIXES = [
-    'tests/helpers',
-]
-
-// Edge inputs that require the full 141-file Edge suite rather than per-function scoping.
-export const EDGE_FULL_SUITE_FILES = new Set([
-    'supabase/config.toml',
-    'deno.lock',
-    'deno.json',
-    'deno.jsonc',
-    'package.json',
-    'package-lock.json',
-    'types/database.ts',
-    'scripts/check-edge-functions.mjs',
-    'scripts/run-deno-tests.mjs',
-    'scripts/db-local-guard.mjs',
-    'scripts/generate-edge-shared.mjs',
-    '.github/workflows/ci.yml',
-    'scripts/ci-scope.mjs',
-    'scripts/ci-test-plan.mjs',
-])
-
-export const EDGE_FULL_SUITE_PREFIXES = [
-    'supabase/functions/_shared',
-    'supabase/shared-src',
-    'core/src',
-]
-
-// Fast invariant tests kept on every PR selection regardless of diff.
-const FIXED_VITEST_SMOKE = [
-    'tests/security-regression.test.ts',
-]
-
-const FIXED_NODE_SMOKE = [
-    'scripts/ci-scope.test.mjs',
-    'scripts/ci-test-plan.test.mjs',
-]
-
-// Explicit owners for non-import boundaries (migrations, canonical SQL, ESLint rules, docs, design tokens).
-const EXPLICIT_OWNER_RULES = [
-    {
-        reason: 'explicit-owner:migrations',
-        match: (file) => isWithin(file, 'supabase/migrations'),
-        vitest: [
-            'tests/release-history-attestations.test.ts',
-            'tests/release-edge-compatibility.test.ts',
-            'tests/migration-deployment-safety.test.ts',
-            'tests/e2e-attestation-head.test.ts',
-            'tests/rls-grants.test.ts',
-            'tests/db-security-catalog-contract.test.ts',
-            'tests/db-source-rules.test.ts',
-            'tests/db-function-source-parity.test.ts',
-            'tests/realtime-publication.test.ts',
-            'tests/security-regression.test.ts',
-            'tests/database-types-parity.test.ts',
-        ],
-        node: [],
-    },
-    {
-        reason: 'explicit-owner:sql-sources',
-        match: (file) => isWithin(file, 'supabase/sql'),
-        vitest: [
-            'tests/db-source-rules.test.ts',
-            'tests/db-function-source-parity.test.ts',
-            'tests/release-edge-compatibility.test.ts',
-            'tests/rls-grants.test.ts',
-            'tests/db-security-catalog-contract.test.ts',
-        ],
-        node: [],
-    },
-    {
-        reason: 'explicit-owner:release-notes',
-        match: (file) => file === 'supabase/RELEASE-DB.md' || isWithin(file, 'scripts/release'),
-        vitest: [
-            'tests/release-edge-compatibility.test.ts',
-            'tests/e2e-release-contracts.test.ts',
-            'tests/release-script.test.ts',
-        ],
-        node: [],
-    },
-    {
-        reason: 'explicit-owner:database-types',
-        match: (file) => file === 'types/database.ts' || file === 'scripts/generate-database-types.mjs',
-        vitest: [
-            'tests/database-types-parity.test.ts',
-            'tests/e2e-database-type-generator.test.ts',
-        ],
-        node: [],
-    },
-    {
-        reason: 'explicit-owner:design-tokens',
-        match: (file) =>
-            file === 'constants/tokens.ts'
-            || file === 'constants/boot-shell.ts'
-            || file === 'scripts/check-design-system.mjs',
-        vitest: [
-            'tests/ui/design-system.test.ts',
-        ],
-        node: [],
-    },
-    {
-        reason: 'explicit-owner:eslint-rules',
-        match: (file) => isWithin(file, 'eslint'),
-        vitestPrefix: ['tests/guards', 'tests/lint', 'tests/eslint'],
-        vitestPattern: /(?:eslint|lint|source-text|eastern-day|game-phase|lifecycle-owner|paged-reads|pick-years|roster-capacity|runtime-boundaries|scoped-resource|game-lock)/,
-        node: [],
-    },
-    {
-        reason: 'explicit-owner:docs',
-        match: (file) => isWithin(file, 'docs') || file === 'AGENTS.md' || file === 'README.md',
-        vitest: [
-            'tests/e2e-release-contracts.test.ts',
-            'tests/release-edge-compatibility.test.ts',
-        ],
-        node: [],
-    },
-    {
-        reason: 'explicit-owner:formal',
-        match: (file) => isWithin(file, 'tools/formal'),
-        vitestPrefix: ['tests/guards'],
-        nodePrefix: ['tools/formal'],
-    },
-    {
-        reason: 'explicit-owner:assets-fonts',
-        match: (file) => isWithin(file, 'assets/fonts'),
-        vitestPattern: /(?:icon|font|document|web)/i,
-        node: [],
-    },
-]
-
-const DOC_OR_MEDIA_ONLY = (file) =>
-    /\.(?:md|txt|png|jpe?g|webp|svg|ico|woff2?)$/i.test(file)
-    || isWithin(file, '.claude')
-
-function walkFiles(dir, out = []) {
-    if (!existsSync(dir)) return out
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'dist') continue
-        const full = path.join(dir, entry.name)
-        if (entry.isDirectory()) walkFiles(full, out)
-        else out.push(full)
-    }
-    return out
+function moduleBase(root, fromFile, specifier) {
+    if (specifier.startsWith('@/')) return path.join(root, specifier.slice(2))
+    return /^\.\.?\//.test(specifier) ? path.resolve(root, path.dirname(fromFile), specifier) : null
 }
 
-export function discoverTestInventory(root = ROOT) {
-    const vitest = []
-    for (const base of ['tests', 'core/tests']) {
-        for (const full of walkFiles(path.join(root, base))) {
-            const rel = toPosix(path.relative(root, full))
-            if (/\.(?:test)\.(?:ts|tsx)$/.test(rel)) vitest.push(rel)
-        }
-    }
-
-    const nodeSet = new Set()
-    for (const base of ['scripts', 'tools', 'tests']) {
-        for (const full of walkFiles(path.join(root, base))) {
-            const rel = toPosix(path.relative(root, full))
-            if (rel.endsWith('.test.mjs')) nodeSet.add(rel)
-        }
-    }
-
-    const edge = []
-    for (const full of walkFiles(path.join(root, 'supabase/functions'))) {
-        const rel = toPosix(path.relative(root, full))
-        if (rel.endsWith('.test.ts')) edge.push(rel)
-    }
-
-    return {
-        vitest: [...new Set(vitest)].sort(),
-        node: [...nodeSet].sort(),
-        edge: [...new Set(edge)].sort(),
-    }
-}
-
-function resolveModuleFile(root, fromFile, specifier) {
-    let base
-    if (specifier.startsWith('@/')) {
-        base = path.join(root, specifier.slice(2))
-    } else if (specifier === '@pancake/core') {
-        base = path.join(root, 'core/src/index')
-    } else if (specifier.startsWith('@pancake/core/')) {
-        base = path.join(root, 'core/src', specifier.slice('@pancake/core/'.length))
-    } else if (specifier.startsWith('./') || specifier.startsWith('../')) {
-        base = path.resolve(path.dirname(fromFile), specifier)
-    } else {
-        return null
-    }
-
-    const stripped = base.replace(/\.(?:js|mjs|cjs)$/, '')
-    const bases = stripped !== base ? [base, stripped] : [base]
-    for (const target of bases) {
-        const candidates = [
-            target,
-            ...SCRIPT_EXTENSIONS.map((ext) => `${target}${ext}`),
-            ...SCRIPT_EXTENSIONS.map((ext) => path.join(target, `index${ext}`)),
-        ]
-        for (const candidate of candidates) {
-            if (!existsSync(candidate)) continue
-            try {
-                if (!statSync(candidate).isFile()) continue
-            } catch {
-                continue
-            }
-            const rel = toPosix(path.relative(root, candidate))
-            if (!rel.startsWith('..')) return { abs: candidate, rel }
-        }
+export function resolveModuleFile(root, fromFile, specifier) {
+    const base = moduleBase(root, fromFile, specifier)
+    if (!base) return null
+    for (const target of new Set([base, base.replace(/\.[cm]?js$/, '')])) {
+        const found = [target, ...EXTENSIONS.map((ext) => target + ext), ...EXTENSIONS.map((ext) => path.join(target, `index${ext}`))].find(isFile)
+        const relative = found && toPosix(path.relative(root, found))
+        if (relative && !relative.startsWith('..')) return relative
     }
     return null
 }
 
 function extractSpecifiers(source) {
-    const specifiers = []
-    const patterns = [
-        /\bfrom\s+['"]([^'"]+)['"]/g,
-        /(?:^|[\n;])\s*import\s+['"]([^'"]+)['"]/g,
-        /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-        /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-        /\bvi\.(?:mock|doMock|importActual)\s*\(\s*['"]([^'"]+)['"]/g,
+    return [
+        /\bfrom\s*['"]([^'"]+)['"]/g,
+        /(?:^|[\n;])\s*import\s*['"]([^'"]+)['"]/g,
+        /\b(?:import|require|require\.resolve|vi\.(?:mock|doMock|importActual))\s*(?:<[^()]*>)?\s*\(\s*['"]([^'"]+)['"]/g,
         /\bnew\s+URL\s*\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g,
-    ]
-    for (const pattern of patterns) {
-        for (const match of source.matchAll(pattern)) specifiers.push(match[1])
-    }
-    return specifiers
+    ].flatMap((pattern) => [...source.matchAll(pattern)].map((match) => match[1]))
 }
 
-// Capture explicit repo-relative file path literals read from disk by tests
-// (e.g., readFileSync('supabase/RELEASE-DB.md'), 'scripts/generate-database-types.mjs', 'tests/fixtures/...').
-const REPO_ROOT_SEGMENTS = '(?:app|assets|components|constants|contexts|core|docs|eslint|hooks|lib|public|scripts|server|supabase|tests|tools|types|web|api)'
-const REPO_PATH_LITERAL = new RegExp(`['"\`](${REPO_ROOT_SEGMENTS}/[A-Za-z0-9._/@\\-]+\\.[A-Za-z0-9]+)['"\`]`, 'g')
-
-function extractRepoPathLiterals(root, source) {
-    const found = []
-    for (const match of source.matchAll(REPO_PATH_LITERAL)) {
-        const candidate = toPosix(match[1])
-        const full = path.join(root, candidate)
-        if (existsSync(full)) found.push(candidate)
+// Any path in the text counts, comments included: a spare match only runs one more test.
+function mentionedPaths(root, fromFile, source) {
+    const joined = [...source.matchAll(/\b(?:join|resolve)\(([^()]*)\)/g)]
+        .map((match) => [...match[1].matchAll(/['"`]([^'"`]*)['"`]/g)].map((part) => part[1]).join('/'))
+    // The rest of the name is only known at run time, so the folder it starts in counts.
+    const computed = [...source.matchAll(/`([\w@.()/-]+)\$\{/g)].map((match) => match[1].replace(/\/[^/]*$/, ''))
+    const written = [...source.matchAll(/(?:\.{1,2}\/)*[\w@.()[\]-]+(?:\/[\w@.()[\]-]+)+/g)].map((match) => match[0])
+    const found = new Set()
+    for (const mention of new Set([...joined, ...computed, ...written])) {
+        for (const candidate of [path.join(root, mention), path.resolve(root, path.dirname(fromFile), mention)]) {
+            const relative = toPosix(path.relative(root, candidate))
+            if (relative && !relative.startsWith('..') && existsSync(candidate)) found.add(relative)
+        }
+        const module = resolveModuleFile(root, fromFile, mention)
+        if (module) found.add(module)
     }
     return found
 }
 
-function buildReverseIndex(root, testFiles) {
-    // Map each dependency file -> Set of test files that transitively import or reference it.
-    const reverse = new Map()
-    const directDepsCache = new Map()
-
-    const getDirectDeps = (rel) => {
-        if (directDepsCache.has(rel)) return directDepsCache.get(rel)
-        const abs = path.join(root, rel)
-        if (!existsSync(abs) || !CODE_EXTENSION_PATTERN.test(rel)) {
-            directDepsCache.set(rel, [])
-            return []
-        }
-        const source = readFileSync(abs, 'utf8')
-        const deps = new Set()
-        for (const spec of extractSpecifiers(source)) {
-            const resolved = resolveModuleFile(root, abs, spec)
-            if (resolved) deps.add(resolved.rel)
-        }
-        for (const literal of extractRepoPathLiterals(root, source)) {
-            deps.add(literal)
-        }
-        const list = [...deps]
-        directDepsCache.set(rel, list)
-        return list
-    }
-
-    for (const testFile of testFiles) {
-        const visited = new Set([testFile])
-        const queue = [testFile]
-        while (queue.length > 0) {
-            const current = queue.shift()
-            for (const dep of getDirectDeps(current)) {
-                let owners = reverse.get(dep)
-                if (!owners) {
-                    owners = new Set()
-                    reverse.set(dep, owners)
-                }
-                owners.add(testFile)
-                if (!visited.has(dep)) {
-                    visited.add(dep)
-                    queue.push(dep)
-                }
+export function dependencyGraph(root) {
+    const direct = new Map()
+    const read = (file) => {
+        if (direct.has(file)) return direct.get(file)
+        const entry = { files: new Set(), scans: false }
+        direct.set(file, entry)
+        const absolute = path.join(root, file)
+        if (!SOURCE.test(file) || !isFile(absolute)) return entry
+        const source = readFileSync(absolute, 'utf8')
+        for (const specifier of extractSpecifiers(source)) {
+            const resolved = resolveModuleFile(root, file, specifier)
+            if (resolved) entry.files.add(resolved)
+            else {
+                // An import of a deleted file still depends on it, under any name it may have had.
+                const missing = moduleBase(root, file, specifier)
+                if (missing) for (const ext of ['', ...EXTENSIONS]) entry.files.add(toPosix(path.relative(root, missing + ext)))
             }
         }
+        // Its types come from core/src and what runs comes from core/cjs.
+        if (source.includes('@pancake/core')) entry.files.add('core/src/index.ts').add('core/cjs/index.js')
+        if (TOOLING.test(file) || TEST_FILE.test(file)) {
+            entry.scans = READS_ANYTHING.test(source)
+            for (const mention of mentionedPaths(root, file, source)) entry.files.add(mention)
+        }
+        return entry
     }
-
-    return reverse
+    return (...entries) => {
+        const files = new Set(entries)
+        let scans = false
+        for (const file of files) {
+            const entry = read(file)
+            scans ||= entry.scans
+            for (const next of entry.files) files.add(next)
+        }
+        return { files, scans, reaches: (file) => files.has(file) || [...parents(file)].some((folder) => files.has(folder)) }
+    }
 }
 
-function diffChangedFiles(base, head, root = ROOT) {
-    if (!base || !head) return null
-    const baseOk = spawnSync('git', ['cat-file', '-e', `${base}^{commit}`], { cwd: root }).status === 0
-    const headOk = spawnSync('git', ['cat-file', '-e', `${head}^{commit}`], { cwd: root }).status === 0
-    if (!baseOk || !headOk) return null
-    const result = spawnSync('git', ['diff', '--name-status', `${base}...${head}`], {
-        cwd: root,
-        encoding: 'utf8',
-    })
-    if (result.status !== 0) return null
-    const changed = new Set()
-    for (const line of result.stdout.split('\n')) {
-        const trimmed = line.trim()
-        if (!trimmed) continue
-        const parts = trimmed.split('\t')
-        // Include both old and new paths on renames/copies so callers of removed paths stay covered.
-        for (const rel of parts.slice(1)) {
-            if (rel) changed.add(toPosix(rel))
-        }
-    }
-    return [...changed].sort()
+// A test that names a folder depends on everything inside it.
+function* parents(file) {
+    for (let folder = path.posix.dirname(file); folder !== '.'; folder = path.posix.dirname(folder)) yield folder
 }
 
-function localChangedFiles(root = ROOT) {
-    const changed = new Set()
-    const baseCheck = spawnSync('git', ['rev-parse', '--verify', 'origin/main'], { cwd: root })
-    if (baseCheck.status === 0) {
-        const diff = diffChangedFiles('origin/main', 'HEAD', root)
-        if (diff) diff.forEach((file) => changed.add(file))
+export function computeTestPlan({ event = 'pull_request', changedFiles = null, root = ROOT, env = process.env } = {}) {
+    const inventory = {
+        vitest: ['tests', 'core/tests'].flatMap((folder) => listFiles(root, folder)).filter((file) => /\.test\.tsx?$/.test(file)),
+        node: ['scripts', 'tests', 'tools'].flatMap((folder) => listFiles(root, folder)).filter((file) => file.endsWith('.test.mjs')),
     }
-    const status = spawnSync('git', ['status', '--porcelain=v1', '-uall'], { cwd: root, encoding: 'utf8' })
-    if (status.status === 0) {
-        for (const line of status.stdout.split('\n')) {
-            if (line.length < 4) continue
-            const entry = line.slice(3).trim()
-            if (entry.includes(' -> ')) {
-                for (const part of entry.split(' -> ')) changed.add(toPosix(part.trim()))
-            } else if (entry) {
-                changed.add(toPosix(entry))
-            }
-        }
-    }
-    return [...changed].sort()
-}
-
-function edgeFunctionName(rel) {
-    const match = rel.match(/^supabase\/functions\/([^/]+)\//)
-    if (!match || match[1].startsWith('_')) return null
-    return match[1]
-}
-
-export function computeTestPlan({
-    event = 'pull_request',
-    changedFiles = null,
-    root = ROOT,
-    env = process.env,
-} = {}) {
-    const inventory = discoverTestInventory(root)
-    const vitestSet = new Set(inventory.vitest)
-    const nodeSet = new Set(inventory.node)
-    const edgeSet = new Set(inventory.edge)
-
-    const fullPlan = (reason) => ({
-        mode: 'full',
-        vitestMode: 'full',
-        nodeMode: 'full',
-        edgeMode: 'full',
-        vitestFiles: inventory.vitest,
-        nodeFiles: inventory.node,
-        edgeFiles: inventory.edge,
-        edgeEntrypoints: null,
-        inventoryCounts: {
-            vitest: inventory.vitest.length,
-            node: inventory.node.length,
-            edge: inventory.edge.length,
-        },
-        reasons: [reason],
-    })
-
-    if (env.PANCAKE_CI_TEST_SELECTION === 'full') {
-        return fullPlan('fail-open:PANCAKE_CI_TEST_SELECTION=full')
-    }
-    if (event !== 'pull_request' && event !== 'local') {
-        return fullPlan(`event=${event}:full-coverage`)
-    }
-    if (!Array.isArray(changedFiles)) {
-        return fullPlan('fail-open:changed-files-unavailable')
-    }
-
-    const normalized = [...new Set(changedFiles.map(toPosix).filter(Boolean))].sort()
-    if (normalized.length === 0) {
-        return {
-            mode: 'selected',
-            vitestMode: 'selected',
-            nodeMode: 'selected',
-            edgeMode: 'selected',
-            vitestFiles: FIXED_VITEST_SMOKE.filter((file) => vitestSet.has(file)),
-            nodeFiles: FIXED_NODE_SMOKE.filter((file) => nodeSet.has(file)),
-            edgeFiles: [],
-            edgeEntrypoints: [],
-            inventoryCounts: {
-                vitest: inventory.vitest.length,
-                node: inventory.node.length,
-                edge: inventory.edge.length,
-            },
-            reasons: ['no-changed-files:fixed-smoke-only'],
-        }
-    }
-
-    const globalHits = normalized.filter(
-        (file) =>
-            GLOBAL_FULL_SUITE_FILES.has(file)
-            || GLOBAL_FULL_SUITE_PREFIXES.some((prefix) => isWithin(file, prefix))
-            || (!file.includes('/') && !DOC_OR_MEDIA_ONLY(file)),
-    )
-    if (globalHits.length > 0) {
-        return fullPlan(`fail-open:global-trigger(${globalHits.slice(0, 5).join(', ')})`)
-    }
-
-    const selectedVitest = new Set()
-    const selectedNode = new Set()
-    const selectedEdge = new Set()
-    const reasons = []
-
-    const addVitest = (file, why) => {
-        if (!vitestSet.has(file)) return
-        if (!selectedVitest.has(file)) {
-            selectedVitest.add(file)
-            if (reasons.length < 40) reasons.push(`${why}:${file}`)
-        }
-    }
-    const addNode = (file, why) => {
-        if (!nodeSet.has(file)) return
-        if (!selectedNode.has(file)) {
-            selectedNode.add(file)
-            if (reasons.length < 40) reasons.push(`${why}:${file}`)
-        }
-    }
-    const addEdge = (file, why) => {
-        if (!edgeSet.has(file)) return
-        if (!selectedEdge.has(file)) {
-            selectedEdge.add(file)
-            if (reasons.length < 40) reasons.push(`${why}:${file}`)
-        }
-    }
-
-    for (const file of FIXED_VITEST_SMOKE) addVitest(file, 'fixed-smoke')
-    for (const file of FIXED_NODE_SMOKE) addNode(file, 'fixed-smoke')
-
-    const reverseVitest = buildReverseIndex(root, inventory.vitest)
-    const reverseNode = buildReverseIndex(root, inventory.node)
-    const reverseEdge = buildReverseIndex(root, inventory.edge)
-
-    let edgeFullReason = null
-    const touchedEdgeFunctions = new Set()
-    let failOpenMainReason = null
-
-    for (const file of normalized) {
-        let matchedAny = false
-
-        // 1. Changed test files always run themselves.
-        if (vitestSet.has(file)) { addVitest(file, 'changed-test'); matchedAny = true }
-        if (nodeSet.has(file)) { addNode(file, 'changed-test'); matchedAny = true }
-        if (edgeSet.has(file)) { addEdge(file, 'changed-test'); matchedAny = true }
-
-        // 2. Transitive reverse imports & explicit repo-path references.
-        for (const testFile of reverseVitest.get(file) ?? []) {
-            addVitest(testFile, `reverse-dep(${file})`)
-            matchedAny = true
-        }
-        for (const testFile of reverseNode.get(file) ?? []) {
-            addNode(testFile, `reverse-dep(${file})`)
-            matchedAny = true
-        }
-        for (const testFile of reverseEdge.get(file) ?? []) {
-            addEdge(testFile, `reverse-dep(${file})`)
-            matchedAny = true
-        }
-
-        // 3. Explicit non-import boundary owners.
-        for (const rule of EXPLICIT_OWNER_RULES) {
-            if (!rule.match(file)) continue
-            matchedAny = true
-            for (const candidate of rule.vitest ?? []) addVitest(candidate, rule.reason)
-            for (const candidate of rule.node ?? []) addNode(candidate, rule.reason)
-            for (const prefix of rule.vitestPrefix ?? []) {
-                for (const candidate of inventory.vitest) {
-                    if (isWithin(candidate, prefix)) addVitest(candidate, rule.reason)
-                }
-            }
-            for (const prefix of rule.nodePrefix ?? []) {
-                for (const candidate of inventory.node) {
-                    if (isWithin(candidate, prefix)) addNode(candidate, rule.reason)
-                }
-            }
-            if (rule.vitestPattern) {
-                for (const candidate of inventory.vitest) {
-                    if (rule.vitestPattern.test(candidate)) addVitest(candidate, rule.reason)
-                }
-            }
-        }
-
-        // 4. Edge function scoping.
-        if (
-            EDGE_FULL_SUITE_FILES.has(file)
-            || EDGE_FULL_SUITE_PREFIXES.some((prefix) => isWithin(file, prefix))
-        ) {
-            edgeFullReason ??= `edge-full(${file})`
-        } else {
-            const fnName = edgeFunctionName(file)
-            if (fnName) {
-                touchedEdgeFunctions.add(fnName)
-                const prefix = `supabase/functions/${fnName}`
-                for (const candidate of inventory.edge) {
-                    if (isWithin(candidate, prefix)) {
-                        addEdge(candidate, `edge-function(${fnName})`)
-                        matchedAny = true
-                    }
-                }
-            }
-        }
-
-        // 5. Same-directory fallback for deleted or newly added non-doc files with no reverse imports yet.
-        if (!matchedAny && !DOC_OR_MEDIA_ONLY(file)) {
-            const dir = path.posix.dirname(file)
-            const stem = path.posix.basename(file, path.posix.extname(file))
-            let siblingMatched = false
-            for (const candidate of inventory.vitest) {
-                if (candidate.includes(`/${stem}.`) || path.posix.dirname(candidate) === dir) {
-                    addVitest(candidate, `sibling-fallback(${file})`)
-                    siblingMatched = true
-                }
-            }
-            for (const candidate of inventory.node) {
-                if (candidate.includes(`/${stem}.`) || path.posix.dirname(candidate) === dir) {
-                    addNode(candidate, `sibling-fallback(${file})`)
-                    siblingMatched = true
-                }
-            }
-            // If an edited code file outside known doc/UI/test directories still has no owner, fail open.
-            const isKnownAppOrScriptTree =
-                isWithin(file, 'app')
-                || isWithin(file, 'components')
-                || isWithin(file, 'hooks')
-                || isWithin(file, 'contexts')
-                || isWithin(file, 'web')
-                || isWithin(file, 'tests')
-                || isWithin(file, 'supabase/functions')
-                || isWithin(file, 'supabase/tests')
-                || isWithin(file, 'scripts')
-                || isWithin(file, 'tools')
-            if (!siblingMatched && !isKnownAppOrScriptTree) {
-                failOpenMainReason ??= `fail-open:unmapped-file(${file})`
-            }
-        }
-    }
-
-    if (failOpenMainReason) {
-        return fullPlan(failOpenMainReason)
-    }
-
-    const vitestFiles = [...selectedVitest].sort()
-    const nodeFiles = [...selectedNode].sort()
-    const edgeMode = edgeFullReason || selectedEdge.size === 0 ? 'full' : 'selected'
-    const edgeFiles = edgeMode === 'full' ? inventory.edge : [...selectedEdge].sort()
-    const edgeEntrypoints = edgeMode === 'full'
-        ? null
-        : [...touchedEdgeFunctions]
-            .map((name) => `supabase/functions/${name}/index.ts`)
-            .filter((rel) => existsSync(path.join(root, rel)))
-            .sort()
-
-    if (edgeFullReason) reasons.push(edgeFullReason)
-
-    return {
-        mode: 'selected',
-        vitestMode: 'selected',
-        nodeMode: 'selected',
-        edgeMode,
-        vitestFiles,
-        nodeFiles,
-        edgeFiles,
-        edgeEntrypoints,
-        inventoryCounts: {
-            vitest: inventory.vitest.length,
-            node: inventory.node.length,
-            edge: inventory.edge.length,
-        },
+    const plan = (mode, keep, reasons) => ({
+        mode,
+        vitestFiles: inventory.vitest.filter(keep),
+        nodeFiles: inventory.node.filter(keep),
+        inventoryCounts: { vitest: inventory.vitest.length, node: inventory.node.length },
         reasons,
+    })
+    const full = (reason) => plan('full', () => true, [reason])
+
+    if (env.PANCAKE_CI_TEST_SELECTION === 'full') return full('PANCAKE_CI_TEST_SELECTION=full')
+    if (event !== 'pull_request' && event !== 'local') return full(`${event} runs everything`)
+    if (!changedFiles?.length) return full('no readable diff')
+
+    const trace = dependencyGraph(root)
+    const snapshotOf = (file) => path.posix.join(path.posix.dirname(file), '__snapshots__', `${path.posix.basename(file)}.snap`)
+    const tests = [...inventory.vitest, ...inventory.node].map((file) => ({ file, ...trace(file, snapshotOf(file)) }))
+    const setup = trace(...SETUP_FILES)
+    const selected = new Set(tests.filter((test) => test.scans).map((test) => test.file))
+    const reasons = [`${selected.size} tests that scan folders or Git always run`]
+
+    for (const file of new Set(changedFiles.map(toPosix))) {
+        if (isDocument(file) || TEST_FILE.test(file)) {
+            // The scanning tests cover a deleted test and a document no test names.
+        } else if (SHARED_INPUT.test(file) || setup.reaches(file)) return full(`shared test input: ${file}`)
+        else if (!isFile(path.join(root, file))) return full(`deleted file: ${file}`)
+        const owners = tests.filter((test) => test.reaches(file))
+        if (!owners.length && !isDocument(file) && isFile(path.join(root, file))) return full(`no test reaches ${file}`)
+        for (const owner of owners) selected.add(owner.file)
+        reasons.push(`${file}: ${owners.length} tests`)
     }
+    return plan('selected', (file) => selected.has(file), reasons)
 }
 
-const runCommand = (bin, args, cwd = ROOT) =>
-    new Promise((resolve) => {
-        const child = spawn(bin, args, { cwd, stdio: 'inherit' })
-        child.on('error', (error) => {
-            console.error(error.message)
-            resolve(1)
-        })
-        child.on('close', (code) => resolve(code ?? 1))
-    })
+const git = (root, ...args) => {
+    const result = spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    return result.status === 0 ? result.stdout : null
+}
 
-async function executePlan(plan, root = ROOT) {
-    console.log(
-        `CI test plan (${plan.mode}): vitest ${plan.vitestFiles.length}/${plan.inventoryCounts.vitest} (${plan.vitestMode}), `
-        + `node ${plan.nodeFiles.length}/${plan.inventoryCounts.node} (${plan.nodeMode}), python 1/1`,
-    )
-    for (const reason of plan.reasons.slice(0, 20)) console.log(`  - ${reason}`)
-    if (plan.reasons.length > 20) console.log(`  - ... (+${plan.reasons.length - 20} more)`)
+// Without rename detection a moved file shows as a deletion too, so its old importers count.
+export function changedSince(base, head, root = ROOT) {
+    if (!base || !head) return null
+    return git(root, 'diff', '--name-only', '--no-renames', '-z', `${base}...${head}`)?.split('\0').filter(Boolean) ?? null
+}
 
+function changedLocally(root = ROOT) {
+    const mergeBase = git(root, 'merge-base', 'origin/main', 'HEAD')?.trim()
+    const tracked = mergeBase && git(root, 'diff', '--name-only', '--no-renames', '-z', mergeBase)
+    const untracked = git(root, 'ls-files', '--others', '--exclude-standard', '-z')
+    if (typeof tracked !== 'string' || untracked === null) return null
+    return [...tracked.split('\0'), ...untracked.split('\0')].filter(Boolean)
+}
+
+async function main(argv) {
+    const option = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : '') ?? ''
+    const local = argv.includes('--local')
+    const changedFiles = argv.includes('--files') ? option('--files').split(',').filter(Boolean)
+        : local ? changedLocally() : changedSince(option('--base'), option('--head'))
+    if (local && changedFiles?.length === 0) return console.log('No changed files.')
+
+    const plan = computeTestPlan({ event: local ? 'local' : 'pull_request', changedFiles })
+    console.log(`Test plan (${plan.mode}): Vitest ${plan.vitestFiles.length}/${plan.inventoryCounts.vitest}, Node ${plan.nodeFiles.length}/${plan.inventoryCounts.node}, Python 1/1`)
+    for (const reason of plan.reasons) console.log(`  ${reason}`)
+    if (!argv.includes('--run')) return
     if (plan.mode === 'full') {
-        return runChecks(['test:vitest', 'test:python', 'test:node'])
-    }
-
-    const tasks = []
-    if (plan.vitestFiles.length > 0) {
-        tasks.push({
-            label: `vitest (${plan.vitestFiles.length} files)`,
-            run: () => runCommand(path.join(root, 'node_modules/.bin/vitest'), ['run', ...plan.vitestFiles], root),
-        })
-    }
-    if (plan.nodeFiles.length > 0) {
-        tasks.push({
-            label: `node (${plan.nodeFiles.length} files)`,
-            run: () => runCommand(process.execPath, ['--test', ...plan.nodeFiles], root),
-        })
-    }
-    tasks.push({
-        label: 'python',
-        run: () => runCommand('python3', ['-m', 'unittest', 'discover', '-s', 'scripts/mutation/live', '-p', 'test_*.py'], root),
-    })
-
-    let exitCode = 0
-    for (const task of tasks) {
-        console.log(`RUN ${task.label}`)
-        const status = await task.run()
-        console.log(status === 0 ? `PASS ${task.label}` : `FAIL ${task.label} (exit ${status})`)
-        if (status !== 0) exitCode = status
-    }
-    return exitCode
-}
-
-function parseCliArgs(argv) {
-    const options = { event: 'pull_request', base: '', head: '', files: null, local: false, run: false, json: false, edgeOnly: false }
-    for (let index = 0; index < argv.length; index += 1) {
-        const token = argv[index]
-        if (token === '--event') { options.event = argv[++index] ?? '' }
-        else if (token === '--base') { options.base = argv[++index] ?? '' }
-        else if (token === '--head') { options.head = argv[++index] ?? '' }
-        else if (token === '--files') {
-            options.files = (argv[++index] ?? '').split(',').map((item) => item.trim()).filter(Boolean)
-        }
-        else if (token === '--local') { options.local = true; options.event = 'local' }
-        else if (token === '--run') { options.run = true }
-        else if (token === '--json') { options.json = true }
-        else if (token === '--edge-only') { options.edgeOnly = true }
-    }
-    return options
-}
-
-async function main() {
-    const options = parseCliArgs(process.argv.slice(2))
-    const changedFiles = options.files
-        ?? (options.local
-            ? localChangedFiles(ROOT)
-            : options.event === 'pull_request'
-                ? diffChangedFiles(options.base, options.head, ROOT)
-                : null)
-    const plan = computeTestPlan({ event: options.event, changedFiles, root: ROOT })
-
-    if (options.json) {
-        console.log(JSON.stringify(plan, null, 2))
+        process.exitCode = await runChecks(['test:vitest', 'test:python', 'test:node'])
         return
     }
-    if (options.edgeOnly) {
-        console.log(JSON.stringify({
-            edgeMode: plan.edgeMode,
-            edgeFiles: plan.edgeFiles,
-            edgeEntrypoints: plan.edgeEntrypoints,
-        }))
-        return
+    const run = (command, args) => {
+        const result = spawnSync(command, args, { cwd: ROOT, stdio: 'inherit' })
+        if (result.error) console.error(result.error.message)
+        if (result.status !== 0) process.exitCode = 1
     }
-    if (options.run) {
-        process.exitCode = await executePlan(plan, ROOT)
-        return
-    }
-    console.log(
-        `CI test plan (${plan.mode}): vitest=${plan.vitestFiles.length}/${plan.inventoryCounts.vitest} node=${plan.nodeFiles.length}/${plan.inventoryCounts.node} edge=${plan.edgeFiles.length}/${plan.inventoryCounts.edge} (${plan.edgeMode})`,
-    )
-    for (const reason of plan.reasons) console.log(`  - ${reason}`)
+    if (plan.vitestFiles.length) run('node_modules/.bin/vitest', ['run', ...plan.vitestFiles])
+    if (plan.nodeFiles.length) run(process.execPath, ['--test', ...plan.nodeFiles])
+    run('npm', ['run', 'test:python'])
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-    await main()
-}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.slice(2))

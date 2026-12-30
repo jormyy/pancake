@@ -19,44 +19,15 @@ const REACT_COMPILER_EXCLUDE = [
     /(?:^|\/)components\/screens\/tabs\/(?:league|players)\.tsx$/,
 ]
 
-// Kept as a literal include list for tests/guards/test-wiring.test.ts; each project below
-// owns a disjoint subset of these exact files so every test runs once.
-const TEST_ROOT_SCOPE = {
-    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', 'core/tests/**/*.test.ts'],
-}
-void TEST_ROOT_SCOPE
-
 // Files that mock modules, use happy-dom/jsdom, or touch shared session/browser singletons
 // run in the isolated worker lane; pure unit tests reuse warm workers (isolate: false).
 const ISOLATION_SIGNAL = /@vitest-environment\s+(?:happy-dom|jsdom)|\bvi\.(?:mock|doMock|unmock|stubGlobal|stubEnv|resetModules)\s*\(|\bsetSessionOwner\b|\bclearSessionCaches\b|\bconfigureMutationReplay\b|\bresetScreenViewCache\b/
 
-function partitionTestFiles(rootDir: string): { fast: string[]; isolated: string[] } {
-    const fast: string[] = []
-    const isolated: string[] = []
-    const walk = (dir: string) => {
-        for (const entry of readdirSync(dir, { withFileTypes: true })) {
-            const full = path.join(dir, entry.name)
-            if (entry.isDirectory()) {
-                walk(full)
-                continue
-            }
-            if (!/\.test\.tsx?$/.test(entry.name)) continue
-            const rel = path.relative(rootDir, full).split(path.sep).join('/')
-            if (rel.endsWith('.tsx')) {
-                isolated.push(rel)
-                continue
-            }
-            const source = readFileSync(full, 'utf8')
-            if (ISOLATION_SIGNAL.test(source)) isolated.push(rel)
-            else fast.push(rel)
-        }
-    }
-    walk(path.join(rootDir, 'tests'))
-    walk(path.join(rootDir, 'core/tests'))
-    return { fast: fast.sort(), isolated: isolated.sort() }
-}
-
-const { fast, isolated } = partitionTestFiles(__dirname)
+const fast = ['tests', 'core/tests']
+    .flatMap(folder => readdirSync(path.join(__dirname, folder), { recursive: true, encoding: 'utf8' })
+        .map(file => `${folder}/${file.split(path.sep).join('/')}`))
+    .filter(file => file.endsWith('.test.ts') && !ISOLATION_SIGNAL.test(readFileSync(path.join(__dirname, file), 'utf8')))
+    .sort()
 
 const sharedPlugins = [babel({
     include: REACT_COMPILER_INCLUDE,
@@ -71,6 +42,8 @@ const sharedResolve = {
 }
 
 const projectTestDefaults = {
+    // The isolated lane keeps this whole list minus the fast files, so a file neither lane names still runs.
+    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', 'core/tests/**/*.test.ts'],
     globals: true,
     setupFiles: ['tests/helpers/vector-icons-mock.ts', 'tests/helpers/dom-setup.ts'],
     environment: 'node' as const,
@@ -93,7 +66,7 @@ export default defineConfig({
                     ...projectTestDefaults,
                     name: 'fast',
                     include: fast,
-                    exclude: ['node_modules/**', ...isolated],
+                    exclude: ['node_modules/**'],
                     isolate: false,
                 },
             },
@@ -103,7 +76,6 @@ export default defineConfig({
                 test: {
                     ...projectTestDefaults,
                     name: 'isolated',
-                    include: isolated,
                     exclude: ['node_modules/**', ...fast],
                     isolate: true,
                 },

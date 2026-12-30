@@ -150,3 +150,43 @@ test('discovers transitive imports past export statements and fails open for unk
         rmSync(root, { recursive: true, force: true })
     }
 })
+
+test('scopes a change inside one Edge function to its importers and runs every Edge check otherwise', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'pancake-ci-edge-'))
+    try {
+        for (const [file, source] of Object.entries({
+            'supabase/functions/lineup/index.ts': "import { place } from './place.ts'\nplace()\n",
+            'supabase/functions/lineup/place.ts': 'export const place = () => 1\n',
+            'supabase/functions/lineup/place.test.ts': "import { place } from './place.ts'\n",
+            'supabase/functions/lineup/unused.ts': 'export {}\n',
+            'supabase/functions/waivers/index.ts': "import { place } from '../lineup/place.ts'\nplace()\n",
+            'supabase/functions/waivers/index.test.ts': "import './index.ts'\n",
+            'supabase/functions/scores/index.ts': "import { retry } from '../_shared/retry.ts'\nimport { gone } from '../../../lib/gone.ts'\n",
+            'supabase/functions/scores/index.test.ts': "import './index.ts'\nconst day = (name: string) => Deno.readTextFile(`tests/fixtures/scores/${name}.json`)\n",
+            'supabase/functions/_shared/retry.ts': 'export const retry = () => 1\n',
+            'tests/fixtures/scores/day.json': '{}\n',
+        })) {
+            mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+            writeFileSync(path.join(root, file), source)
+        }
+        const scope = (changedFiles, env = {}) => computeCiScope({ changedFiles, root, env })
+
+        const shared = scope(['supabase/functions/lineup/place.ts', 'app/index.tsx'])
+        assert.equal(shared.edgeMode, 'selected')
+        assert.deepEqual(shared.edgeFiles, ['supabase/functions/lineup/place.test.ts', 'supabase/functions/waivers/index.test.ts'])
+        assert.deepEqual(shared.edgeEntrypoints, ['supabase/functions/lineup/index.ts', 'supabase/functions/waivers/index.ts'])
+
+        for (const changed of [
+            ['supabase/functions/_shared/retry.ts'],
+            ['supabase/functions/lineup/place.ts', 'supabase/functions/lineup/unused.ts'],
+            ['supabase/functions/lineup/deleted.ts'],
+            ['supabase/functions/lineup/place.ts', 'supabase/config.toml'],
+            ['tests/fixtures/scores/day.json'],
+            ['lib/gone.ts'],
+        ]) assert.deepEqual([scope(changed).edge, scope(changed).edgeMode], [true, 'full'], changed.join(', '))
+        assert.equal(scope(['supabase/functions/lineup/place.ts'], { PANCAKE_CI_TEST_SELECTION: 'full' }).edgeMode, 'full')
+        assert.equal(scope(['app/index.tsx']).edge, false)
+    } finally {
+        rmSync(root, { recursive: true, force: true })
+    }
+})
