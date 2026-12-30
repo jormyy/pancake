@@ -332,12 +332,35 @@ async function getLatestDynastyAges(playerIds: string[]): Promise<Map<string, nu
     return ages
 }
 
+type StartDraftResponse = {
+    draft: {
+        id: string
+        league_id: string
+        status: Draft['status']
+        draft_type?: Draft['draftType'] | null
+        is_mock?: boolean | null
+        current_nomination_order: number
+        nomination_order_mode?: NominationOrderMode | null
+        budget_per_team: number
+        scheduled_at?: string | null
+        room_name?: string | null
+        created_by_member_id?: string | null
+        pick_timer_seconds?: number | null
+        timer_expiry_behavior?: DraftTimerExpiryBehavior | null
+        rounds?: number | null
+        started_at: string | null
+        pause_reason?: string | null
+        paused_at?: string | null
+        timer_paused_remaining_seconds?: number | null
+    }
+}
+
 export async function startDraft(
     leagueId: string,
     nominationOrderMode: NominationOrderMode = 'user_nominated',
     options: AuctionDraftStartOptions = {},
 ): Promise<Draft> {
-    const json = await sharedApiPost<any>('/draft/start', {
+    const json = await sharedApiPost<StartDraftResponse>('/draft/start', {
         leagueId,
         nominationOrderMode,
         isMock: options.isMock === true,

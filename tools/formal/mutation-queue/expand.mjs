@@ -9,8 +9,11 @@ const replay = async steps => {
 }
 const children = []
 for (const steps of paths) {
-    for (const op of enabled(await replay(steps))) {
-        const world = await replay(steps)
+    const base = await replay(steps)
+    const ops = enabled(base)
+    for (let index = 0; index < ops.length; index++) {
+        const op = ops[index]
+        const world = index === 0 ? base : await replay(steps)
         const violation = await apply(world, op)
         children.push({ steps: [...steps, op], key: violation ? null : fingerprint(world), violation })
         if (violation) break

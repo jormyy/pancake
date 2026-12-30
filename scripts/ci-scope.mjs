@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { computeTestPlan } from './ci-test-plan.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SCRIPT_EXTENSIONS = ['.ts', '.tsx', '.mts', '.js', '.mjs', '.cjs', '.json']
@@ -114,6 +115,7 @@ function discoverEdgeDependencies(root) {
         'package.json',
         'package-lock.json',
         'scripts/check-edge-functions.mjs',
+        'scripts/run-deno-tests.mjs',
         'scripts/db-local-guard.mjs',
         'scripts/generate-edge-shared.mjs',
     ])
@@ -209,6 +211,9 @@ export function computeCiScope({ event = 'pull_request', changedFiles = null, ro
     if (event !== 'pull_request') {
         return {
             edge: true,
+            edgeMode: 'full',
+            edgeFiles: [],
+            edgeEntrypoints: [],
             formal: allSuiteNames.length > 0,
             formalSuites: allSuiteNames,
             formalNeedsJava: anyJava,
@@ -220,6 +225,9 @@ export function computeCiScope({ event = 'pull_request', changedFiles = null, ro
     if (!Array.isArray(changedFiles)) {
         return {
             edge: true,
+            edgeMode: 'full',
+            edgeFiles: [],
+            edgeEntrypoints: [],
             formal: allSuiteNames.length > 0,
             formalSuites: allSuiteNames,
             formalNeedsJava: anyJava,
@@ -229,11 +237,20 @@ export function computeCiScope({ event = 'pull_request', changedFiles = null, ro
     }
 
     const normalized = [...new Set(changedFiles.map(toPosix).filter(Boolean))].sort()
-    const globalTriggers = ['.github/workflows/ci.yml', 'scripts/ci-scope.mjs']
+    const globalTriggers = [
+        '.github/workflows/ci.yml',
+        'scripts/ci-scope.mjs',
+        'scripts/ci-test-plan.mjs',
+        'scripts/run-deno-tests.mjs',
+        'scripts/fast-tool.mjs',
+    ]
     const globalHits = normalized.filter((file) => globalTriggers.includes(file))
     if (globalHits.length > 0) {
         return {
             edge: true,
+            edgeMode: 'full',
+            edgeFiles: [],
+            edgeEntrypoints: [],
             formal: allSuiteNames.length > 0,
             formalSuites: allSuiteNames,
             formalNeedsJava: anyJava,
@@ -246,7 +263,19 @@ export function computeCiScope({ event = 'pull_request', changedFiles = null, ro
     const edgeDeps = discoverEdgeDependencies(root)
     const edgeHits = matchesTarget(normalized, edgeDeps)
     const edge = edgeHits.length > 0
-    if (edge) reasons.push(`edge matched: ${edgeHits.slice(0, 5).join(', ')}`)
+    let edgeMode = 'full'
+    let edgeFiles = []
+    let edgeEntrypoints = []
+    if (edge) {
+        reasons.push(`edge matched: ${edgeHits.slice(0, 5).join(', ')}`)
+        const edgePlan = computeTestPlan({ event, changedFiles: normalized, root })
+        edgeMode = edgePlan.edgeMode
+        if (edgeMode === 'selected') {
+            edgeFiles = edgePlan.edgeFiles
+            edgeEntrypoints = edgePlan.edgeEntrypoints ?? []
+            reasons.push(`edge scoped: ${edgeFiles.length}/${edgePlan.inventoryCounts.edge} test files`)
+        }
+    }
 
     const formalRunnerHit = normalized.includes('tools/formal/check-all.mjs')
     const selectedSuites = []
@@ -283,6 +312,9 @@ export function computeCiScope({ event = 'pull_request', changedFiles = null, ro
     const selectedNames = selectedSuites.map((suite) => suite.name)
     return {
         edge,
+        edgeMode,
+        edgeFiles,
+        edgeEntrypoints,
         formal: selectedNames.length > 0,
         formalSuites: selectedNames,
         formalNeedsJava: selectedSuites.some((suite) => suite.needsJava),
@@ -332,6 +364,9 @@ function main() {
     if (options.githubOutput) {
         const lines = [
             `edge=${scope.edge}`,
+            `edge_mode=${scope.edgeMode}`,
+            `edge_files=${scope.edgeMode === 'selected' ? scope.edgeFiles.join(',') : ''}`,
+            `edge_entrypoints=${scope.edgeMode === 'selected' ? scope.edgeEntrypoints.join(',') : ''}`,
             `formal=${scope.formal}`,
             `formal_suites=${scope.formalSuites.join(',')}`,
             `formal_needs_java=${scope.formalNeedsJava}`,

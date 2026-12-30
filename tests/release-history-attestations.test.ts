@@ -10,24 +10,41 @@ import {
 
 const attestation = JSON.parse(readFileSync('tests/e2e/release-history-attestations.json', 'utf8'))
 const aliasVersions: string[] = attestation.aliases.map((alias: { version: string }) => alias.version)
+const aliasesByVersion = new Map<string, { version: string; deployedName: string; statementCount: number; statementsSha256: string }>(
+  attestation.aliases.map((entry: { version: string; deployedName: string; statementCount: number; statementsSha256: string }) => [entry.version, entry]),
+)
+const approvedByVersion = new Map<string, { version: string; statementCount: number; statementsSha256: string }>(
+  attestation.approvedMigrations.map((entry: { version: string; statementCount: number; statementsSha256: string }) => [entry.version, entry]),
+)
 const files = attestedMigrationFiles
-const fixture = (applied = 0) => ({
-  history: files.slice(0, attestation.baselineCount + applied).map(({ filename }) => {
-    const version = filename.split('_')[0]
-    const name = filename.slice(version.length + 1, -4)
-    const alias = attestation.aliases.find((entry: { version: string }) => entry.version === version)
-    const fingerprint = alias ?? attestation.approvedMigrations.find((entry: { version: string }) => entry.version === version)
-    return {
-      version,
-      name: alias?.deployedName ?? name,
-      statementCount: fingerprint?.statementCount ?? 0,
-      statementsSha256: fingerprint?.statementsSha256 ?? '',
-    }
-  }),
-  functions: convergenceAfter(files.slice(0, attestation.baselineCount + applied).map(({ filename }) => filename.split('_')[0])),
-  oldHelperCount: 0,
-  oldHelperReferenceCount: 0,
+type HistoryFixtureRow = {
+  version: string
+  name: string
+  statementCount: number
+  statementsSha256: string
+}
+const allHistoryRows: HistoryFixtureRow[] = files.map(({ filename }) => {
+  const version = filename.split('_')[0]
+  const name = filename.slice(version.length + 1, -4)
+  const alias = aliasesByVersion.get(version)
+  const fingerprint = alias ?? approvedByVersion.get(version)
+  return {
+    version,
+    name: alias?.deployedName ?? name,
+    statementCount: fingerprint?.statementCount ?? 0,
+    statementsSha256: fingerprint?.statementsSha256 ?? '',
+  }
 })
+const allVersions = allHistoryRows.map((row) => row.version)
+const fixture = (applied = 0) => {
+  const count = attestation.baselineCount + applied
+  return {
+    history: allHistoryRows.slice(0, count).map((row) => ({ ...row })),
+    functions: convergenceAfter(allVersions.slice(0, count)),
+    oldHelperCount: 0,
+    oldHelperReferenceCount: 0,
+  }
+}
 const redefinitionCases: [string, string][] = attestation.convergenceRedefinitions
   .map((row: { version: string, name: string }) => [row.version, row.name])
 const approvedIndex = (version: string) => attestation.approvedMigrations.findIndex((row: { version: string }) => row.version === version)
@@ -70,10 +87,14 @@ describe('attested production migration history', () => {
   })
 
   it.each([...attestation.approvedMigrations.keys()])('rejects altered or absent stored SQL for approved migration %i', (index) => {
-    for (const field of ['statementCount', 'statementsSha256'] as const) {
-      for (const value of [undefined, field === 'statementCount' ? -1 : '0'.repeat(64)]) {
+    for (const [field, values] of [
+      ['statementCount', [undefined, -1]],
+      ['statementsSha256', [undefined, '0'.repeat(64)]],
+    ] as const) {
+      for (const value of values) {
         const snapshot = fixture(index + 1)
-        snapshot.history[attestation.baselineCount + index][field] = value
+        const target = snapshot.history[attestation.baselineCount + index] as Record<string, unknown>
+        target[field] = value
         expect(() => planAttestedProductionMigrations(files, snapshot, attestation.projectRef))
           .toThrow(`Approved production migration attestation failed at row ${attestation.baselineCount + index + 1}`)
       }
@@ -105,7 +126,7 @@ describe('attested production migration history', () => {
   it('rejects missing SQL fingerprints and changed statement counts', () => {
     for (const field of ['statementCount', 'statementsSha256'] as const) {
       const snapshot = fixture()
-      const row = snapshot.history.find((entry) => entry.version === attestation.aliases[0].version)!
+      const row = snapshot.history.find((entry) => entry.version === attestation.aliases[0].version)! as Record<string, unknown>
       row[field] = undefined
       expect(() => planAttestedProductionMigrations(files, snapshot, attestation.projectRef)).toThrow('attestation failed')
     }
@@ -142,10 +163,11 @@ describe('attested production migration history', () => {
   it('rejects an extra pending migration and changed approved migration SQL', () => {
     const extra = [...files, { filename: '20260922000001_unreviewed.sql', sha256: 'a'.repeat(64) }]
     expect(() => planAttestedProductionMigrations(extra, fixture(), attestation.projectRef)).toThrow('audited migration range')
+    const baseSnapshot = fixture()
     for (let index = attestation.baselineCount; index < files.length; index++) {
-      const changed = structuredClone(files)
-      changed[index].sha256 = 'f'.repeat(64)
-      expect(() => planAttestedProductionMigrations(changed, fixture(), attestation.projectRef)).toThrow('Unexpected production migration range or SQL')
+      const changed = files.slice()
+      changed[index] = { ...files[index], sha256: 'f'.repeat(64) }
+      expect(() => planAttestedProductionMigrations(changed, baseSnapshot, attestation.projectRef)).toThrow('Unexpected production migration range or SQL')
     }
   }, 30_000)
 

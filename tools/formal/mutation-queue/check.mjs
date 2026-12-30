@@ -37,7 +37,10 @@ const depthFlag = process.argv.indexOf('--depth')
 const depth = depthFlag > 0 ? Number(process.argv[depthFlag + 1]) : plan.search.depth
 const { budget } = plan.search
 const initial = { ...plan.initial, budget }
-const workers = Math.max(1, availableParallelism() - 1)
+const envJobs = Number.parseInt(process.env.PANCAKE_FORMAL_JOBS ?? '', 10)
+const workers = Math.max(1, Number.isFinite(envJobs) && envJobs > 0 ? envJobs : availableParallelism())
+// Recycle each worker after one chunk so V8 releases vm.SourceTextModule native contexts,
+// while utilizing all available CPU cores and avoiding duplicate replay of op[0] inside expand.mjs.
 const expand = paths => new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./expand.mjs', import.meta.url), { workerData: { repo, initial, paths } })
     worker.once('message', resolve)
@@ -48,10 +51,10 @@ let frontier = [[]]
 let states = 0
 let counterexample = null
 for (let level = 0; level < depth && frontier.length && !counterexample; level++) {
-    const size = Math.max(1, Math.min(150, Math.ceil(frontier.length / workers)))
+    const size = Math.max(1, Math.min(200, Math.ceil(frontier.length / workers)))
     const chunks = []
     for (let start = 0; start < frontier.length; start += size) chunks.push(frontier.slice(start, start + size))
-    const results = []
+    const results = new Array(chunks.length)
     let taken = 0
     await Promise.all(Array.from({ length: Math.min(workers, chunks.length) }, async () => {
         while (taken < chunks.length) {

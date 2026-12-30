@@ -5,6 +5,39 @@ import path from 'node:path'
 import { isMainModule } from './is-main-module.mjs'
 
 const attestations = JSON.parse(readFileSync(new URL('./release-history-attestations.json', import.meta.url), 'utf8'))
+const asciiCompare = (left, right) => (left < right ? -1 : left > right ? 1 : 0)
+const attestedAliases = new Map(attestations.aliases.map((entry) => [entry.version, entry]))
+const attestedApprovedByVersion = new Map(attestations.approvedMigrations.map((entry) => [entry.version, entry]))
+const attestedApprovedVersions = new Set(attestations.approvedMigrations.map(({ version }) => version))
+const attestedConvergenceIndex = new Set(
+  attestations.convergence.map((entry) => `${entry.name}\0${entry.identityArguments}`),
+)
+const attestedRedefinitions = attestations.convergenceRedefinitions ?? []
+const attestedRedefinitionsValidated = (() => {
+  for (const [index, redefinition] of attestedRedefinitions.entries()) {
+    const keys = Object.keys(redefinition).sort().join(',')
+    if (keys !== 'bodySha256,identityArguments,name,version' || !attestedApprovedVersions.has(redefinition.version) ||
+        !/^[a-f0-9]{64}$/.test(redefinition.bodySha256) ||
+        (index > 0 && attestedRedefinitions[index - 1].version > redefinition.version) ||
+        !attestedConvergenceIndex.has(`${redefinition.name}\0${redefinition.identityArguments}`)) {
+      return `Production helper convergence redefinition ${index + 1} is not attested`
+    }
+  }
+  return null
+})()
+const redefinitionsByHelper = new Map()
+for (const redefinition of attestedRedefinitions) {
+  const key = `${redefinition.name}\0${redefinition.identityArguments}`
+  const list = redefinitionsByHelper.get(key)
+  if (list) list.push(redefinition)
+  else redefinitionsByHelper.set(key, [redefinition])
+}
+const convergenceEntries = attestations.convergence.map((expected) => ({
+  expected,
+  key: `${expected.name}\0${expected.identityArguments}`,
+  fields: Object.entries(expected).map(([field, value]) => [field, JSON.stringify(value)]),
+}))
+const attestedAliasSummary = attestations.aliases.map(({ version, difference }) => ({ version, difference }))
 
 const migration = (filename) => {
   const match = filename.match(/^(\d+)_.*\.sql$/)
@@ -13,7 +46,7 @@ const migration = (filename) => {
 }
 
 const repositoryMigrations = (filenames) => {
-  const migrations = filenames.map(migration).toSorted((left, right) => left.version.localeCompare(right.version))
+  const migrations = filenames.map(migration).toSorted((left, right) => asciiCompare(left.version, right.version))
   if (migrations.length === 0) throw new Error('Repository contains no migrations')
   const versions = migrations.map(({ version }) => version)
   if (new Set(versions).size !== versions.length) throw new Error('Repository contains duplicate migration versions')
@@ -69,26 +102,15 @@ export const planReleaseMigrationsFromHistory = (filenames, deployedRows) => {
 }
 
 export const expectedConvergence = (appliedVersions) => {
-  const approvedVersions = new Set(attestations.approvedMigrations.map(({ version }) => version))
-  const redefinitions = attestations.convergenceRedefinitions ?? []
-  for (const [index, redefinition] of redefinitions.entries()) {
-    const keys = Object.keys(redefinition).sort().join(',')
-    if (keys !== 'bodySha256,identityArguments,name,version' || !approvedVersions.has(redefinition.version) ||
-        !/^[a-f0-9]{64}$/.test(redefinition.bodySha256) ||
-        (index > 0 && redefinitions[index - 1].version > redefinition.version) ||
-        !attestations.convergence.some((entry) =>
-          entry.name === redefinition.name && entry.identityArguments === redefinition.identityArguments)) {
-      throw new Error(`Production helper convergence redefinition ${index + 1} is not attested`)
+  if (attestedRedefinitionsValidated) throw new Error(attestedRedefinitionsValidated)
+  return convergenceEntries.map(({ expected, key }) => {
+    const list = redefinitionsByHelper.get(key)
+    if (!list) return expected
+    let bodySha256 = null
+    for (const redefinition of list) {
+      if (appliedVersions.has(redefinition.version)) bodySha256 = redefinition.bodySha256
     }
-  }
-  return attestations.convergence.map((expected) => {
-    let current = expected
-    for (const { version, name, identityArguments, bodySha256 } of redefinitions) {
-      if (name === expected.name && identityArguments === expected.identityArguments && appliedVersions.has(version)) {
-        current = { ...current, bodySha256 }
-      }
-    }
-    return current
+    return bodySha256 === null ? expected : { ...expected, bodySha256 }
   })
 }
 
@@ -99,7 +121,7 @@ export const planAttestedProductionMigrations = (repositoryFiles, snapshot, proj
   }
   const { history } = snapshot
   const approved = attestations.approvedMigrations
-  const files = repositoryFiles.toSorted((left, right) => left.filename.localeCompare(right.filename))
+  const files = repositoryFiles.toSorted((left, right) => asciiCompare(left.filename, right.filename))
   if (files.length !== attestations.baselineCount + approved.length ||
       history.length < attestations.baselineCount) {
     throw new Error('Production history is outside the audited migration range')
@@ -114,15 +136,13 @@ export const planAttestedProductionMigrations = (repositoryFiles, snapshot, proj
     throw new Error('Unexpected production migration baseline')
   }
 
-  const aliases = new Map(attestations.aliases.map((entry) => [entry.version, entry]))
-  const approvedByVersion = new Map(approved.map((entry) => [entry.version, entry]))
   const canonicalRows = history.map((row, index) => {
-    const applied = approvedByVersion.get(row?.version)
+    const applied = attestedApprovedByVersion.get(row?.version)
     if (applied && (row.statementCount !== applied.statementCount ||
         row.statementsSha256 !== applied.statementsSha256)) {
       throw new Error(`Approved production migration attestation failed at row ${index + 1}`)
     }
-    const alias = aliases.get(row?.version)
+    const alias = attestedAliases.get(row?.version)
     if (!alias) return row
     const file = files[index]
     if (row.name !== alias.deployedName || row.statementCount !== alias.statementCount ||
@@ -138,17 +158,36 @@ export const planAttestedProductionMigrations = (repositoryFiles, snapshot, proj
       snapshot.functions.length !== attestations.convergence.length) {
     throw new Error('Production helper convergence is incomplete')
   }
+  if (attestedRedefinitionsValidated) throw new Error(attestedRedefinitionsValidated)
   const appliedVersions = new Set(canonicalRows.map(({ version }) => version))
-  for (const [index, expected] of expectedConvergence(appliedVersions).entries()) {
+  for (const [index, { key, fields }] of convergenceEntries.entries()) {
     const actual = snapshot.functions[index]
-    if (Object.entries(expected).some(([key, value]) => JSON.stringify(actual?.[key]) !== JSON.stringify(value))) {
-      throw new Error(`Production helper convergence failed at function ${index + 1}`)
+    const list = redefinitionsByHelper.get(key)
+    let overriddenBody = null
+    if (list) {
+      for (const redefinition of list) {
+        if (appliedVersions.has(redefinition.version)) overriddenBody = redefinition.bodySha256
+      }
+    }
+    for (const [field, expectedJson] of fields) {
+      const actualValue = actual?.[field]
+      if (field === 'bodySha256' && overriddenBody !== null) {
+        if (actualValue !== overriddenBody) {
+          throw new Error(`Production helper convergence failed at function ${index + 1}`)
+        }
+      } else if (typeof actualValue === 'string' && expectedJson[0] === '"') {
+        if (JSON.stringify(actualValue) !== expectedJson) {
+          throw new Error(`Production helper convergence failed at function ${index + 1}`)
+        }
+      } else if (JSON.stringify(actualValue) !== expectedJson) {
+        throw new Error(`Production helper convergence failed at function ${index + 1}`)
+      }
     }
   }
   return {
     ...plan,
     deployedHistory: history.map(({ version, name }) => ({ version, name })),
-    attestedAliases: attestations.aliases.map(({ version, difference }) => ({ version, difference })),
+    attestedAliases: attestedAliasSummary.map((entry) => ({ ...entry })),
     projectRef,
   }
 }

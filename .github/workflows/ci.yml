@@ -18,6 +18,9 @@ jobs:
     timeout-minutes: 5
     outputs:
       edge: ${{ steps.plan.outputs.edge }}
+      edge_mode: ${{ steps.plan.outputs.edge_mode }}
+      edge_files: ${{ steps.plan.outputs.edge_files }}
+      edge_entrypoints: ${{ steps.plan.outputs.edge_entrypoints }}
       formal: ${{ steps.plan.outputs.formal }}
       formal_suites: ${{ steps.plan.outputs.formal_suites }}
       formal_needs_java: ${{ steps.plan.outputs.formal_needs_java }}
@@ -31,6 +34,8 @@ jobs:
         with:
           node-version: '26'
       - id: plan
+        env:
+          PANCAKE_CI_TEST_SELECTION: ${{ vars.PANCAKE_CI_TEST_SELECTION }}
         run: >-
           node scripts/ci-scope.mjs
           --event "${{ github.event_name }}"
@@ -41,8 +46,16 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      PANCAKE_REQUIRE_BUN: '1'
+      DENO_DIR: ${{ runner.temp }}/deno-cache
     steps:
       - uses: actions/checkout@v7
+        with:
+          filter: blob:none
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.5.0'
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.7.14
@@ -50,6 +63,10 @@ jobs:
         with:
           node-version: '26'
           cache: npm
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/deno-cache
+          key: deno-v2.7.14-${{ hashFiles('deno.lock') }}
       - run: npm ci
       - run: npm run check:quality
       - run: npm run check:agent-docs
@@ -60,10 +77,40 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      PANCAKE_CI_TEST_SELECTION: ${{ vars.PANCAKE_CI_TEST_SELECTION }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - if: github.event_name == 'pull_request'
+        run: >-
+          node scripts/ci-test-plan.mjs
+          --event pull_request
+          --base "${{ github.event.pull_request.base.sha }}"
+          --head "${{ github.event.pull_request.head.sha }}"
+          --run
+      - if: github.event_name != 'pull_request'
+        run: npm run test
+
+  edge:
+    needs: scope
+    if: needs.scope.outputs.edge == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DENO_DIR: ${{ runner.temp }}/deno-cache
+      PANCAKE_EDGE_TEST_FILES: ${{ needs.scope.outputs.edge_mode == 'selected' && needs.scope.outputs.edge_files || '' }}
+      PANCAKE_EDGE_ENTRYPOINTS: ${{ needs.scope.outputs.edge_mode == 'selected' && needs.scope.outputs.edge_entrypoints || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
           filter: blob:none
       - uses: denoland/setup-deno@v2
         with:
@@ -71,26 +118,12 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
-          cache: npm
-      - run: npm ci
-      - run: npm run test
-
-  edge:
-    needs: scope
-    if: needs.scope.outputs.edge == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: denoland/setup-deno@v2
+      - uses: actions/cache@v6
         with:
-          deno-version: v2.7.14
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '26'
-          cache: npm
-      - run: npm ci
-      - run: npm run check:edge-functions
+          path: ${{ runner.temp }}/deno-cache
+          key: deno-v2.7.14-${{ hashFiles('deno.lock') }}
+      # Quality already checks all 62 Deno evidence recipes via check:edge-function-inventory.
+      - run: npm run check:edge-functions -- --skip-recipes
       - run: npm run test:pick-workers
 
   edge-runtime:
@@ -101,11 +134,23 @@ jobs:
     if: needs.scope.outputs.edge == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      DENO_DIR: ${{ runner.temp }}/deno-runtime-cache
+      PANCAKE_EDGE_TEST_FILES: ${{ needs.scope.outputs.edge_mode == 'selected' && needs.scope.outputs.edge_files || '' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          filter: blob:none
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.1.4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/deno-runtime-cache
+          key: deno-v2.1.4-${{ hashFiles('deno.lock') }}
       - run: npm run test:edge-runtime
 
   formal:

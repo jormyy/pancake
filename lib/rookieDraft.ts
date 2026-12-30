@@ -173,7 +173,7 @@ export async function startRookieDraft(leagueId: string, options: RookieDraftSta
 }
 
 export async function makeSnakePick(draftId: string, memberId: string, playerId: string, toTaxi = false) {
-    return sharedApiPost<any>(`/draft/${draftId}/snake-pick`, { memberId, playerId, toTaxi })
+    return sharedApiPost<{ rosterOverflow?: boolean; taxiSlotsAvailable: boolean }>(`/draft/${draftId}/snake-pick`, { memberId, playerId, toTaxi })
 }
 
 export async function makeRookieSelection(draftId: string, selection: {
@@ -190,19 +190,19 @@ export async function makeRookieSelection(draftId: string, selection: {
 }
 
 export async function commissionerSnakePick(draftId: string, memberId: string, playerId: string, toTaxi = false) {
-    return sharedApiPost<any>(`/draft/${draftId}/commissioner-pick`, { memberId, playerId, toTaxi })
+    return sharedApiPost<Record<string, unknown>>(`/draft/${draftId}/commissioner-pick`, { memberId, playerId, toTaxi })
 }
 
 export async function processExpiredSnakePick(draftId: string, memberId: string) {
-    return sharedApiPost<any>(`/draft/${draftId}/process-expired-pick`, { memberId })
+    return sharedApiPost<{ processed?: boolean }>(`/draft/${draftId}/process-expired-pick`, { memberId })
 }
 
 export async function reseedRookieDraftPicks(draftId: string) {
-    return sharedApiPost<any>(`/draft/${draftId}/reseed-picks`, {})
+    return sharedApiPost<Record<string, unknown>>(`/draft/${draftId}/reseed-picks`, {})
 }
 
 export async function advanceSeason(leagueId: string) {
-    return sharedApiPost<any>('/league/advance-season', { leagueId })
+    return sharedApiPost<Record<string, unknown>>('/league/advance-season', { leagueId })
 }
 
 export function subscribeToRookieDraft(draftId: string, onChange: () => void, onReconnect?: () => Promise<boolean>): TableChangeHandle {

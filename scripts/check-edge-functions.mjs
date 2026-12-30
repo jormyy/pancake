@@ -62,27 +62,60 @@ export function checkedDenoRecipes(scripts) {
   }))].sort()
 }
 
-function run() {
+async function run() {
   const { entrypoints, tests } = checkInventory()
   console.log(`Edge inventory: ${entrypoints.length} entrypoints, ${tests.length} test files`)
-  const recipes = checkedDenoRecipes(JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts)
-  if (recipes.length) execFileSync('deno', ['check', '--no-lock', ...recipes], { cwd: ROOT, stdio: 'inherit' })
-  console.log(`Deno evidence recipes: ${recipes.length} entrypoints checked`)
+  const skipRecipes = process.argv.includes('--skip-recipes')
+  if (!skipRecipes) {
+    const recipes = checkedDenoRecipes(JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts)
+    if (recipes.length) execFileSync('deno', ['check', '--no-lock', ...recipes], { cwd: ROOT, stdio: 'inherit' })
+    console.log(`Deno evidence recipes: ${recipes.length} entrypoints checked`)
+  }
   if (process.argv.includes('--inventory-only')) return
 
-  execFileSync('deno', ['check', ...entrypoints.map(relative)], { cwd: ROOT, stdio: 'inherit' })
-  const liveTests = tests.filter(file => readFileSync(file, 'utf8').includes("Deno.env.get('SUPABASE_DB_URL')"))
+  const filesArg = process.argv.find((arg) => arg.startsWith('--files='))?.slice(8)
+    ?? process.env.PANCAKE_EDGE_TEST_FILES
+  const scopedSet = filesArg
+    ? new Set(filesArg.split(',').map((item) => item.trim()).filter(Boolean))
+    : null
+  const entrypointsArg = process.argv.find((arg) => arg.startsWith('--entrypoints='))?.slice(14)
+    ?? process.env.PANCAKE_EDGE_ENTRYPOINTS
+  const selectedEntrypoints = entrypointsArg
+    ? entrypoints.filter((file) => entrypointsArg.split(',').map((item) => item.trim()).includes(relative(file)))
+    : entrypoints
+
+  if (selectedEntrypoints.length) {
+    execFileSync('deno', ['check', ...selectedEntrypoints.map(relative)], { cwd: ROOT, stdio: 'inherit' })
+  }
+
+  const activeTests = scopedSet ? tests.filter((file) => scopedSet.has(relative(file))) : tests
+  const liveTests = activeTests.filter(file => readFileSync(file, 'utf8').includes("Deno.env.get('SUPABASE_DB_URL')"))
+  const unitTests = activeTests.filter(file => !liveTests.includes(file))
   const unitEnvironment = { ...process.env }
   delete unitEnvironment.SUPABASE_DB_URL
-  const argumentsFor = files => ['test', '--v8-flags=--expose-gc', '--allow-env', '--allow-net', '--allow-read',
-    ...(process.env.SUPABASE_DB_URL ? ['--allow-run=psql'] : []), ...files.map(relative)]
-  execFileSync('deno', argumentsFor(tests.filter(file => !liveTests.includes(file))), { cwd: ROOT, env: unitEnvironment, stdio: 'inherit' })
-  for (const file of liveTests) execFileSync('deno', argumentsFor([file]), { cwd: ROOT, stdio: 'inherit' })
+
+  if (unitTests.length) {
+    const { defaultEdgeJobs, runDenoTestBatches } = await import('./run-deno-tests.mjs')
+    const status = await runDenoTestBatches(
+      unitTests.map(relative),
+      ['test', '--v8-flags=--expose-gc', '--allow-env', '--allow-net', '--allow-read'],
+      { cwd: ROOT, env: unitEnvironment, jobs: defaultEdgeJobs(process.env) },
+    )
+    if (status !== 0) process.exit(status)
+  }
+
+  // Only invoke DB-backed Edge tests when SUPABASE_DB_URL is set; otherwise every
+  // test inside these files is unconditionally ignored and spawning 7 Deno VMs adds ~14s.
+  if (process.env.SUPABASE_DB_URL) {
+    for (const file of liveTests) {
+      execFileSync('deno', ['test', '--v8-flags=--expose-gc', '--allow-env', '--allow-net', '--allow-read', '--allow-run=psql', relative(file)], { cwd: ROOT, stdio: 'inherit' })
+    }
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    run()
+    await run()
   } catch (error) {
     console.error(error instanceof Error ? error.message : error)
     process.exitCode = 1

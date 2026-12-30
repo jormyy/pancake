@@ -14,13 +14,25 @@ export const attestedMigrationFiles = readdirSync('supabase/migrations')
 type ConvergedHelper = { name: string, identityArguments: string, bodySha256: string } & Record<string, unknown>
 type Redefinition = ConvergedHelper & { version: string }
 
+const redefinitionsByHelper = new Map<string, Redefinition[]>()
+for (const row of (attestation.convergenceRedefinitions ?? []) as Redefinition[]) {
+  const key = `${row.name}\0${row.identityArguments}`
+  const list = redefinitionsByHelper.get(key)
+  if (list) list.push(row)
+  else redefinitionsByHelper.set(key, [row])
+}
+
 export function convergenceAfter(appliedVersions: Iterable<string>): ConvergedHelper[] {
   const applied = new Set(appliedVersions)
-  const redefinitions: Redefinition[] = attestation.convergenceRedefinitions ?? []
-  return attestation.convergence.map((helper: ConvergedHelper) => {
-    const latest = redefinitions.filter((row) => row.name === helper.name &&
-      row.identityArguments === helper.identityArguments && applied.has(row.version)).at(-1)
-    return latest ? { ...structuredClone(helper), bodySha256: latest.bodySha256 } : structuredClone(helper)
+  return (attestation.convergence as ConvergedHelper[]).map((helper) => {
+    const list = redefinitionsByHelper.get(`${helper.name}\0${helper.identityArguments}`)
+    let latestBody: string | undefined
+    if (list) {
+      for (const row of list) {
+        if (applied.has(row.version)) latestBody = row.bodySha256
+      }
+    }
+    return latestBody !== undefined ? { ...helper, bodySha256: latestBody } : { ...helper }
   })
 }
 
