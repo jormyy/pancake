@@ -6,11 +6,12 @@ import { predictPickFinishes } from '../../../supabase/functions/_shared/pickPre
 import { loadWorld, runLeague } from '../pick-slots/backtest.mjs'
 import { replayWeek } from './matchups.mjs'
 import { Measurements } from './metrics.mjs'
-import { seasonInputs, sleeper } from './players.mjs'
+import { seasonInputs, sleeper, SOURCES } from './players.mjs'
+import { sleeperArchive } from './sleeper-archive.mjs'
 
 const { projectPickSlots, slotOddsToThirds } = createRequire(import.meta.url)('@pancake/core')
-const [directory, split, referenceFile] = process.argv.slice(2)
-if (!directory || !['fit', 'holdout', 'confirm', 'automatic'].includes(split)) throw new Error('Usage: node scripts/backtest/forecasts/audit.mjs DATA_DIR fit|holdout|confirm|automatic [REFERENCE_COMPUTE_TS]')
+const [directory, split, referenceFile, source = 'season'] = process.argv.slice(2)
+if (!directory || !['fit', 'holdout', 'confirm', 'automatic'].includes(split) || !SOURCES.includes(source)) throw new Error('Usage: node scripts/backtest/forecasts/audit.mjs DATA_DIR fit|holdout|confirm|automatic [REFERENCE_COMPUTE_TS [season|internal|sleeper|sleeper-prior]]')
 const fit = split === 'fit', automatic = split === 'automatic'
 const reference = referenceFile ? (await import(pathToFileURL(referenceFile).href)).computeForecast : null
 /** @type {import('vite').InlineConfig} */
@@ -22,7 +23,7 @@ const { module: { normalizeFantasyProsTeam } } = await runnerImport('supabase/fu
 const dir = path.resolve(directory), world = loadWorld(dir)
 const metrics = new Measurements()
 const seasons = fit ? [2022, 2023, 2024] : [2025, 2026]
-const inputs = new Map(seasons.map(season => [season, seasonInputs(dir, world, season, metrics)]))
+const inputs = new Map(seasons.map(season => [season, { ...seasonInputs(dir, world, season, metrics), archive: source.startsWith('sleeper') ? sleeperArchive(dir, season) : null }]))
 const coverage = fit ? null : sleeper(dir, metrics, sleeperProjectionPoints, parseSleeperProjections, normalizeFantasyProsTeam)
 
 function standings(teams) {
@@ -58,7 +59,7 @@ function evaluateLeague(league) {
         }
     }, {
         week(season, week, active, pairs) {
-            if (inputs.has(season)) replayWeek(world, season, week, active, pairs, inputs.get(season), metrics, { fit, reference, automatic, prepared: split === 'confirm' })
+            if (inputs.has(season)) replayWeek(world, season, week, active, pairs, inputs.get(season), metrics, { reference, automatic, source })
         },
         finish(season, record) {
             // The draft and playoff orders break equal records differently: both
@@ -97,4 +98,4 @@ function evaluateLeague(league) {
 const leagues = fit || automatic ? 20 : 100
 const offset = automatic ? 400 : split === 'confirm' ? 200 : 0
 for (let i = 1; i <= leagues; i++) evaluateLeague(2 * i - Number(fit) + offset)
-console.log(JSON.stringify({ split, leagues, matchupSeasons: seasons, coverage, ...metrics.report() }, null, 2))
+console.log(JSON.stringify({ split, source, leagues, matchupSeasons: seasons, coverage, ...metrics.report() }, null, 2))

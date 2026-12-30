@@ -211,6 +211,16 @@ Send `{"mode":"rookiePreparation"}` without a draft ID. An optional `seasonId` m
 
 Check `tests/db/rookie-draft-preparation.sql` on a private stack. Verify the deployed function remains stable, uses definer rights with an empty search path and matches the reviewed definition. To roll back, restore `public.view_draft_room` from `20261231180000_perf_views_and_redundant_indexes.sql` in a forward migration.
 
+### Forecast scoring history retired
+
+`20270115094000_forecast_history_retired.sql` follows `20270115091000`, for 863 migrations. It drops `private.forecast_player_history`, its retention row and `public.idx_pgs_forecast_history`, and removes scoring history from `public.prepare_matchup_forecast_inputs`, `public.get_compact_matchup_forecast_context`, `private.matchup_forecast_inputs_ready`, `private.compute_matchup_forecast_context` and `private.read_matchup_forecast_context`, with unchanged signatures and grants. `private.screen_statistics_targets` stops analyzing the dropped table. The table held only values derived from box scores.
+
+**Deploy `matchup-forecast` before applying it**, the reverse of the usual order. The new worker accepts input with or without scoring history. The worker before it rejects input without it and saves nothing, so forecasts would stay at their last values until the deploy. No frontend change is needed. The worker alone delivers the new odds; the migration only removes work it no longer uses, so it can wait for a later release.
+
+After the deploy, each matchup takes the new odds at its next calculation, at the latest after midnight Eastern. The release passes once `public.matchup_forecasts` has a row with `calculated_at` after the deploy and `forecast->>'modelVersion' = 'league-spread-v3'`. When this ships together with the group above, that version replaces `season-variance-v2` in its check.
+
+Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average` on an isolated stack. To roll back, first use a forward migration that restores the table from `20261115000600_precomputed_forecast_inputs.sql`, the index from `20261211000300_forecast_inputs_bound.sql`, the retention row from `20261119001600_complete_public_read_retention.sql`, the five forecast functions from `20261215230000_game_availability_single_rule.sql` and `private.screen_statistics_targets` from `20261201000100_daily_screen_statistics.sql`. Then restore the previous worker.
+
 ### Earlier league roster policy release
 
 The numbered steps below belong to the earlier league roster policy release, not to this group.

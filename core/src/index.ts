@@ -121,7 +121,7 @@ export type {
 
 export { chooseBestAssignments } from './lineup/assignments'
 export type { AssignablePlayer } from './lineup/assignments'
-export { estimateMatchup, sampleScoringVariation, MATCHUP_FORECAST_VERSION } from './forecast/matchup'
+export { estimateMatchup, MATCHUP_FORECAST_VERSION } from './forecast/matchup'
 export type { ForecastGame, ForecastTeam, MatchupEstimate } from './forecast/matchup'
 export { lastTaxiYear, projectPickSlots, slotOddsToThirds, SLOT_PROJECTION_VERSION } from './picks/projectedSlots'
 export type { SlotPlayerInjury, SlotProjectionResult, SlotProjectionSnapshot, SlotSnapshotFreeAgent, SlotSnapshotPlayer, SlotSnapshotWeek, TaxiTenure } from './picks/projectedSlots'

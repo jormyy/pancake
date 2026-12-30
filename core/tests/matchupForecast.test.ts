@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { estimateMatchup, sampleScoringVariation, type ForecastGame } from '../src/forecast/matchup'
+import { estimateMatchup, type ForecastGame } from '../src/forecast/matchup'
 
 const scores = [{ memberId: 'home', currentPoints: 100 }, { memberId: 'away', currentPoints: 95 }]
 const game = (changes: Partial<ForecastGame> = {}): ForecastGame => ({
@@ -50,14 +50,5 @@ describe('matchup forecasts', () => {
         expect(() => estimateMatchup(scores, [game({ variance: -1 })])).toThrow(/valid numbers/)
         expect(() => estimateMatchup(scores, [game({ expectedPoints: NaN })])).toThrow(/valid numbers/)
         expect(() => estimateMatchup([scores[0], scores[0]], [])).toThrow(/distinct/)
-    })
-})
-
-describe('historical variation', () => {
-    it('requires sufficient observations and uses sample variance', () => {
-        expect(sampleScoringVariation([10, 20, 30, 40])).toBeNull()
-        expect(sampleScoringVariation([10, 20, 30, 40, 50])).toEqual({ mean: 30, variance: 250, samples: 5 })
-        expect(sampleScoringVariation([0, 0, 0, 0, 0])).toEqual({ mean: 0, variance: 0, samples: 5 })
-        expect(() => sampleScoringVariation([1, 2, 3, 4, Infinity])).toThrow(/finite/)
     })
 })

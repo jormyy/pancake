@@ -2,7 +2,6 @@
 BEGIN;
 \if :{?original}
 \i :original
-DROP INDEX IF EXISTS public.idx_pgs_forecast_history;
 \endif
 SET LOCAL statement_timeout='60s';
 SET LOCAL client_min_messages=notice;
@@ -84,7 +83,7 @@ BEGIN
     IF cardinality(dates)<2 THEN RAISE EXCEPTION 'At least two projection dates are required'; END IF;
     FOR iteration IN 1..current_setting('forecast_bench.samples')::integer LOOP
       PERFORM set_config('auto_explain.log_min_duration','-1',true);
-      TRUNCATE private.forecast_player_history,private.forecast_season_points,private.forecast_projection_inputs;
+      TRUNCATE private.forecast_season_points,private.forecast_projection_inputs;
       PERFORM set_config('auto_explain.log_min_duration',CASE WHEN iteration=1 THEN '0' ELSE '-1' END,true);
       PERFORM pg_temp.forecast_measure(matchup.id,iteration,'prepare_cold',format('SELECT public.prepare_matchup_forecast_inputs(%L)',matchup.id));
       FOREACH game_day IN ARRAY dates LOOP
@@ -102,7 +101,7 @@ BEGIN
       PERFORM set_config('auto_explain.log_min_duration','-1',true);
       IF iteration=1 THEN
         value:=public.get_prepared_matchup_forecast_context(matchup.id);
-        IF jsonb_array_length(value->'history')<20 THEN RAISE EXCEPTION 'Production player history is required'; END IF;
+        IF jsonb_array_length(value->'seasonAverages')<20 THEN RAISE EXCEPTION 'Production season averages are required'; END IF;
         INSERT INTO forecast_bound_parity VALUES(matchup.id,'context',value::text);
         FOREACH game_day IN ARRAY dates LOOP
           FOREACH view_name IN ARRAY ARRAY['today','week_avg','week_total'] LOOP

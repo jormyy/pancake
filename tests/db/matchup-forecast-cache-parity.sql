@@ -9,7 +9,7 @@ SET LOCAL app.supabase_url='http://127.0.0.1:1';
 SET LOCAL app.edge_internal_token='local-forecast-cache-probe';
 CREATE TEMP TABLE forecast_probe AS SELECT :'matchup_id'::uuid AS id;
 DO $$
-DECLARE v_id uuid; v_expected jsonb; v_actual jsonb; v_date jsonb; v_stat uuid; v_player uuid;
+DECLARE v_id uuid; v_expected jsonb; v_actual jsonb; v_averages jsonb; v_date jsonb; v_stat uuid; v_player uuid;
   v_before text[]; v_after text[]; v_rejected boolean;
 BEGIN
   SELECT id INTO STRICT v_id FROM forecast_probe;
@@ -20,13 +20,17 @@ BEGIN
   END LOOP;
   v_actual:=public.get_prepared_matchup_forecast_context(v_id)-'seasonAverages';
   IF v_actual IS DISTINCT FROM v_expected THEN RAISE EXCEPTION 'Cached context differs from the original context'; END IF;
-  SELECT array_agg(h.ctid::text ORDER BY h.player_id) INTO v_before FROM private.forecast_player_history h;
+  SELECT array_agg(h.ctid::text ORDER BY h.player_id) INTO v_before FROM private.forecast_season_points h;
   IF public.prepare_matchup_forecast_inputs(v_id)<>'[]'::jsonb THEN RAISE EXCEPTION 'Warm projections are recomputed'; END IF;
-  SELECT array_agg(h.ctid::text ORDER BY h.player_id) INTO v_after FROM private.forecast_player_history h;
-  IF v_before IS DISTINCT FROM v_after THEN RAISE EXCEPTION 'Warm player histories are rewritten'; END IF;
+  SELECT array_agg(h.ctid::text ORDER BY h.player_id) INTO v_after FROM private.forecast_season_points h;
+  IF v_before IS DISTINCT FROM v_after THEN RAISE EXCEPTION 'Warm season averages are rewritten'; END IF;
   UPDATE private.forecast_season_points SET source_revision='stale'
     WHERE league_id=(SELECT league_id FROM public.matchups WHERE id=v_id);
   IF private.matchup_forecast_inputs_ready(v_id) THEN RAISE EXCEPTION 'Changed season totals pass their source fence'; END IF;
+  v_rejected:=false;
+  BEGIN PERFORM public.get_prepared_matchup_forecast_context(v_id);
+  EXCEPTION WHEN SQLSTATE 'PT409' THEN v_rejected:=true; END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'Prepared reads accept changed inputs'; END IF;
   IF public.prepare_matchup_forecast_inputs(v_id)<>'[]'::jsonb THEN RAISE EXCEPTION 'Season total repair rebuilds unrelated projection dates'; END IF;
   IF public.get_prepared_matchup_forecast_context(v_id)-'seasonAverages' IS DISTINCT FROM v_expected THEN RAISE EXCEPTION 'Season total repair changes results'; END IF;
   SELECT s.id INTO v_stat FROM public.player_game_stats s JOIN public.nba_games g ON g.id=s.game_id
@@ -35,24 +39,19 @@ BEGIN
     AND r.member_id IN(m.home_member_id,m.away_member_id) AND r.player_id=s.player_id
   WHERE NOT s.did_not_play AND g.status='Final' AND public.is_regular_season_game_id(g.nba_game_id)
     AND s.game_date<(now() AT TIME ZONE 'America/New_York')::date
-    AND s.season_year BETWEEN season.season_year-1 AND season.season_year
+    AND s.season_year=season.season_year
   ORDER BY s.game_date DESC,s.id LIMIT 1;
   IF v_stat IS NULL THEN RAISE EXCEPTION 'Historical appearances are required'; END IF;
-  UPDATE public.player_game_stats SET points=COALESCE(points,0)+1 WHERE id=v_stat;
-  IF private.matchup_forecast_inputs_ready(v_id) THEN RAISE EXCEPTION 'A historical correction leaves cached history current'; END IF;
-  v_rejected:=false;
-  BEGIN PERFORM public.get_prepared_matchup_forecast_context(v_id);
-  EXCEPTION WHEN SQLSTATE 'PT409' THEN v_rejected:=true; END;
-  IF NOT v_rejected THEN RAISE EXCEPTION 'Prepared reads accept changed inputs'; END IF;
+  v_averages:=public.get_prepared_matchup_forecast_context(v_id)->'seasonAverages';
+  UPDATE public.player_game_stats SET points=COALESCE(points,0)+20 WHERE id=v_stat;
+  IF NOT private.matchup_forecast_inputs_ready(v_id) THEN RAISE EXCEPTION 'A corrected box score rebuilds forecast inputs'; END IF;
+  v_actual:=public.get_prepared_matchup_forecast_context(v_id);
+  IF v_actual->'seasonAverages' IS NOT DISTINCT FROM v_averages THEN RAISE EXCEPTION 'A corrected box score leaves the old season average'; END IF;
+  DELETE FROM private.forecast_season_points WHERE league_id=(SELECT league_id FROM public.matchups WHERE id=v_id);
+  PERFORM public.prepare_matchup_forecast_inputs(v_id);
+  IF public.get_prepared_matchup_forecast_context(v_id) IS DISTINCT FROM v_actual THEN RAISE EXCEPTION 'A corrected season average differs from a rebuilt one'; END IF;
   v_expected:=private.compute_matchup_forecast_context(v_id);
   IF public.get_matchup_forecast_context(v_id)-'seasonAverages' IS DISTINCT FROM v_expected THEN RAISE EXCEPTION 'Legacy readers lose current corrections'; END IF;
-  FOR v_date IN SELECT value FROM jsonb_array_elements(public.prepare_matchup_forecast_inputs(v_id)) LOOP
-    PERFORM public.prepare_matchup_forecast_inputs(v_id,(v_date#>>'{}')::date);
-  END LOOP;
-  v_actual:=public.get_prepared_matchup_forecast_context(v_id)-'seasonAverages';
-  IF v_actual IS DISTINCT FROM v_expected THEN
-    RAISE EXCEPTION 'Prepared corrections differ in %',(SELECT array_agg(e.key) FROM jsonb_each(v_expected) e WHERE e.value IS DISTINCT FROM v_actual->e.key);
-  END IF;
   v_player:=(v_expected->'projections'->0->>'player_id')::uuid;
   INSERT INTO public.player_projections(player_id,season_year,week_number,projected_stat_points,fetched_at)
     SELECT v_player,s.season_year,m.week_number,99,now() FROM public.matchups m JOIN public.league_seasons s ON s.id=m.league_season_id WHERE m.id=v_id
@@ -76,7 +75,7 @@ BEGIN
   IF public.get_prepared_matchup_forecast_context(v_id)-'seasonAverages' IS DISTINCT FROM v_expected THEN RAISE EXCEPTION 'Projection refresh changes current results'; END IF;
   IF has_function_privilege('authenticated','public.prepare_matchup_forecast_inputs(uuid,date)','EXECUTE')
     OR has_function_privilege('authenticated','public.get_prepared_matchup_forecast_context(uuid)','EXECUTE')
-    OR has_table_privilege('authenticated','private.forecast_player_history','SELECT') THEN
+    OR has_table_privilege('authenticated','private.forecast_season_points','SELECT') THEN
     RAISE EXCEPTION 'Clients can access private forecast inputs';
   END IF;
 END;

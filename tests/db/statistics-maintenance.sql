@@ -7,7 +7,7 @@ SET LOCAL app.edge_internal_token='statistics-fixture';
 DO $$
 DECLARE result jsonb; work_id bigint; token uuid:=gen_random_uuid(); source text; job_id bigint;
 BEGIN
-  PERFORM pg_temp.check_rules(cardinality(private.screen_statistics_targets())=15,'all screen statistics targets remain registered');
+  PERFORM pg_temp.check_rules(cardinality(private.screen_statistics_targets())=14,'all screen statistics targets remain registered');
   PERFORM pg_temp.check_rules(NOT EXISTS(
     SELECT FROM unnest(private.screen_statistics_targets()) relation
     JOIN pg_class parent ON parent.oid=relation
@@ -43,10 +43,10 @@ BEGIN
       AND p.oid<>'private.refresh_screen_statistics()'::regprocedure
       AND p.prosrc ~* $maintenance$(^|[[:space:];'"])(ANALYZE|VACUUM|REINDEX)([[:space:](;]|$)$maintenance$),'only the independent job contains database maintenance');
   result:=private.refresh_screen_statistics();
-  PERFORM pg_temp.check_rules(jsonb_array_length(result)=15,'the separate job visits each target once');
+  PERFORM pg_temp.check_rules(jsonb_array_length(result)=14,'the separate job visits each target once');
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT FROM jsonb_array_elements(result) row WHERE row->>'status' NOT IN ('analyzed','fresh')),'every unlocked target has current statistics');
   result:=private.refresh_screen_statistics();
-  PERFORM pg_temp.check_rules(jsonb_array_length(result)=15 AND NOT EXISTS(SELECT FROM jsonb_array_elements(result) row WHERE row->>'status'<>'fresh'),'unchanged targets do not repeat analysis');
+  PERFORM pg_temp.check_rules(jsonb_array_length(result)=14 AND NOT EXISTS(SELECT FROM jsonb_array_elements(result) row WHERE row->>'status'<>'fresh'),'unchanged targets do not repeat analysis');
 END;
 $$;
 SELECT count(*) AS passed_checks FROM rules_checks;

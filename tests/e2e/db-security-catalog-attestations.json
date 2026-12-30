@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115091000",
+  "candidateVersion": "20270115094000",
   "common": {
     "functions": [
       {
@@ -3064,6 +3064,10 @@
     {
       "filename": "20270115091000_rookie_draft_preparation.sql",
       "sha256": "a8b22c0d4a15c435d91972d521d998ed9280f6c8d6418be04b0ade8ededbaf50"
+    },
+    {
+      "filename": "20270115094000_forecast_history_retired.sql",
+      "sha256": "222e1efd2484014a807fd3027cec01ecbdb13d843893e8d639c72f7f84588031"
     }
   ],
   "preMigration": {

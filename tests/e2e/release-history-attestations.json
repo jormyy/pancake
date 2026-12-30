@@ -4187,6 +4187,13 @@
       "statementCount": 3,
       "statementsSha256": "398796ef15028b0993727bf3b44f71a252d2a7cb0205467484b06e5905c943d2",
       "sha256": "a8b22c0d4a15c435d91972d521d998ed9280f6c8d6418be04b0ade8ededbaf50"
+    },
+    {
+      "name": "forecast_history_retired",
+      "version": "20270115094000",
+      "statementCount": 11,
+      "statementsSha256": "ffdcfa893b618187fecf4b960e2bbf82c40910f409573c56e1c3e0c3db839290",
+      "sha256": "222e1efd2484014a807fd3027cec01ecbdb13d843893e8d639c72f7f84588031"
     }
   ]
 }

@@ -3,7 +3,7 @@ import { deepStrictEqual, equal, rejects, throws } from 'node:assert/strict'
 Deno.env.set('SUPABASE_URL', 'http://127.0.0.1:56221')
 Deno.env.set('PANCAKE_SUPABASE_SECRET_KEY', 'synthetic-unit-test')
 const { loadForecastContext } = await import('./context.ts')
-const packed=()=>({wireVersion:1,matchupId:'matchup',observedAt:'2026-11-01T12:00:00Z',today:'2026-11-01',weekEnd:'2026-11-07',isFinalized:false,teams:[],roster:[],games:[],history:[],projections:[],lineups:[],templates:[],seasonAverages:[],automaticMembers:[],previous:null})
+const packed=()=>({wireVersion:1,matchupId:'matchup',observedAt:'2026-11-01T12:00:00Z',today:'2026-11-01',weekEnd:'2026-11-07',isFinalized:false,teams:[],roster:[],games:[],projections:[],lineups:[],templates:[],seasonAverages:[],automaticMembers:[],previous:null})
 
 type RpcCall = { name: string; args: Record<string, string | undefined> }
 

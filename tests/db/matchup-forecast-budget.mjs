@@ -30,8 +30,6 @@ for (const id of matchupIds) {
   const context = query(`SELECT public.get_prepared_matchup_forecast_context('${id}')`)
   assert.ok(context?.roster.length >= 40, 'Use a populated matchup with two production-sized rosters')
   assert.ok(context.games.length > 0, 'Use a matchup with remaining NBA games')
-  assert.ok(context.history.length >= 20, 'Use players with production-sized game histories')
-  assert.ok(context.history.every(player => player.scores.length > 0 && player.scores.length <= 30))
   const samples = []
   for (let sample = 0; sample < 3; sample++) {
     const [plan] = query(`EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) SELECT public.get_prepared_matchup_forecast_context('${id}')`)
@@ -40,5 +38,5 @@ for (const id of matchupIds) {
   }
   console.log(JSON.stringify({ matchupId: id, roster: context.roster.length, prepareElapsedMs, samples }))
   assert.ok(samples.every(sample => sample.elapsedMs < 300), 'Prepared forecast reads must finish within 300 ms')
-  assert.ok(samples.every(sample => sample.buffers < 5000 + context.roster.length * 30), 'Forecast reads must use prepared history and projection inputs')
+  assert.ok(samples.every(sample => sample.buffers < 5000 + context.roster.length * 30), 'Forecast reads must use prepared projection inputs')
 }

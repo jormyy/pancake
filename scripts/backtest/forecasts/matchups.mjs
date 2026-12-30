@@ -2,14 +2,15 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { computeForecast } from '../../../supabase/functions/matchup-forecast/compute.ts'
 import { SLOTS } from '../pick-slots/backtest.mjs'
+import { averageRows, projectionRow } from './players.mjs'
 
-const { chooseBestAssignments, estimateMatchup, sampleScoringVariation } = createRequire(import.meta.url)('@pancake/core')
+const { chooseBestAssignments } = createRequire(import.meta.url)('@pancake/core')
 
 const templates = [...new Set(SLOTS)].map(slot_type => ({ slot_type, slot_count: SLOTS.filter(slot => slot === slot_type).length }))
 
 // The roster and injury proxy freeze on Monday. Manual managers also lock starts
-// then; automatic managers fill them each morning from production so far.
-export function lineup(year, ids, memberId, dates, inputs, automatic) {
+// then; automatic managers fill them each morning from that morning's projections.
+export function lineup(year, ids, memberId, dates, inputs, automatic, source = 'season') {
     const start = dates[0], values = inputs.byDate.get(start)
     const roster = [], lineups = []
     for (const id of ids) {
@@ -24,10 +25,10 @@ export function lineup(year, ids, memberId, dates, inputs, automatic) {
     for (const date of dates) {
         const games = inputs.games.get(date) ?? []
         if (!games.length) continue
-        const projections = automatic ? inputs.byDate.get(date) : values
+        const projected = id => automatic ? projectionRow(inputs, source, id, date, date).projection_fantasy_points : values.get(id)
         const available = roster.filter(p => games.some(g => g.home_team === p.nba_team || g.away_team === p.nba_team))
         const assignments = chooseBestAssignments(SLOTS, available.map(p => ({ playerId: p.player_id, eligiblePositions: p.eligible_positions,
-            projected: projections.get(p.player_id), avoidInLineup: false })), () => true, 'projection')
+            projected: projected(p.player_id), avoidInLineup: false })), () => true, 'projection')
         for (const { playerId, slotType } of assignments) {
             lineups.push({ member_id: memberId, player_id: playerId, game_date: date, slot_type: slotType, is_auto_set: false })
         }
@@ -35,6 +36,7 @@ export function lineup(year, ids, memberId, dates, inputs, automatic) {
     return { roster, lineups }
 }
 
+// The reference worker may still read each player's scoring history.
 export function priorScores(world, season, id, date) {
     const scores = []
     for (const year of [season - 1, season]) {
@@ -46,10 +48,10 @@ export function priorScores(world, season, id, date) {
     return scores.slice(-30)
 }
 
-export function replayWeek(world, season, week, active, pairs, inputs, metrics, { fit, reference, automatic, prepared }) {
+export function replayWeek(world, season, week, active, pairs, inputs, metrics, { reference, automatic, source }) {
     const year = world.seasons[season], dates = year.weeks[week]
     if (!inputs.byDate.has(dates[0])) return
-    const teams = active.map((ids, t) => lineup(year, ids, String(t), dates, inputs, automatic))
+    const teams = active.map((ids, t) => lineup(year, ids, String(t), dates, inputs, automatic, source))
     for (const pair of pairs) {
         const lineups = pair.flatMap(t => teams[t].lineups)
         const roster = pair.flatMap(t => teams[t].roster)
@@ -60,23 +62,20 @@ export function replayWeek(world, season, week, active, pairs, inputs, metrics, 
         const final = pair.map(t => score(t, '9999-12-31'))
         const outcome = final[0] === final[1] ? 0.5 : Number(final[0] > final[1])
         for (const [day, today] of dates.entries()) {
-            const values = inputs.byDate.get(today)
-            if (!values || (!automatic && !lineups.some(row => row.game_date >= today))) continue
+            if (!inputs.byDate.has(today) || (!automatic && !lineups.some(row => row.game_date >= today))) continue
+            // Never show a later automatic decision to an earlier forecast.
+            const open = automatic ? [] : lineups.filter(row => row.game_date >= today)
+            const wanted = automatic ? roster.flatMap(({ player_id }) => dates.slice(day).map(game_date => ({ player_id, game_date }))) : open
             const context = {
                 matchupId: `${season}:${week}:${pair.join(':')}`, today, weekEnd: dates.at(-1), observedAt: `${today}T10:00:00Z`, isFinalized: false,
                 teams: pair.map(t => ({ memberId: String(t), currentPoints: score(t, today) })),
-                // Never show a later automatic decision to an earlier forecast.
-                roster, lineups: automatic ? [] : lineups.filter(row => row.game_date >= today),
+                roster, lineups: open,
                 templates: automatic ? templates : [], automaticMembers: automatic ? pair.map(String) : [],
-                games: dates.slice(day).flatMap(date => inputs.games.get(date) ?? []), previous: null, projections: [],
-                seasonAverages: roster.map(({ player_id }) => ({ player_id, avg_fantasy_points: values.get(player_id) })),
+                games: dates.slice(day).flatMap(date => inputs.games.get(date) ?? []), previous: null,
+                projections: wanted.map(row => projectionRow(inputs, source, row.player_id, today, row.game_date)),
+                seasonAverages: averageRows(inputs, roster, today),
                 history: roster.map(({ player_id }) => ({ player_id, scores: priorScores(world, season, player_id, today) })),
             }
-            if (prepared) context.projections = context.lineups.map(row => ({
-                player_id: row.player_id, requested_date: row.game_date, projection_date: row.game_date,
-                projection_source_label: 'Season Avg', projection_fetched_at: null, projection_is_fresh: true,
-                projection_fantasy_points: values.get(row.player_id),
-            }))
             const measure = () => metrics.time('reference', () => reference(context))
             // Alternate the call order so that one version doesn't always get warm inputs.
             const first = reference && (week + day) % 2 ? measure() : null
@@ -100,23 +99,11 @@ export function replayWeek(world, season, week, active, pairs, inputs, metrics, 
             record(`season ${season}`, p)
             forecast.teams.forEach((team, i) => metrics.points('team points', team.projectedFinal, final[i]))
             if (baseline) {
-                assert.deepEqual(forecast.teams.map(t => t.projectedFinal), baseline.teams.map(t => t.projectedFinal))
                 const old = baseline.tieProbability === 1 ? 0.5 : baseline.teams[0].winProbability
                 record('reference', old)
                 record(`reference season ${season}`, old)
                 record(`reference day ${day + 1}`, old)
-                if (!fit) continue
-            }
-            // Re-score the same margin with the production CDF. Only the development
-            // split can choose a variance scale; no change to starters or labels.
-            const totals = forecast.teams.map(t => ({ memberId: t.memberId, currentPoints: t.projectedFinal }))
-            const raw = new Map(context.history.map(row => [row.player_id, sampleScoringVariation(row.scores)?.variance ?? 0]))
-            const games = forecast.games.map(game => ({ ...game, eligible: true, completed: false, expectedPoints: 0, variance: raw.get(game.playerId) }))
-            for (const factor of fit ? [1, 1.25, 1.5, 2, 2.5, 3, 4] : [1]) {
-                const rescaled = estimateMatchup(totals, games.map(game => ({ ...game, variance: game.variance * factor })))
-                const probability = rescaled.tieProbability === 1 ? 0.5 : rescaled.teams[0].winProbability
-                record(`variance ×${factor}`, probability)
-                record(`day ${day + 1} ×${factor}`, probability)
+                baseline.teams.forEach((team, i) => metrics.points('reference team points', team.projectedFinal, final[i]))
             }
         }
     }
