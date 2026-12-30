@@ -35,6 +35,7 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, sendBlock
     value?: ReactNode
 }) {
     const scrollRef = useRef<VirtualListRef>(null)
+    const latestScrollPosition = useRef(scrollPosition)
     const viewportHeight = useRef(0)
     const contentHeight = useRef(0)
     const lastOffset = useRef(0)
@@ -55,8 +56,8 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, sendBlock
         if (restoreDone.current) return
         restoreDone.current = true
         restoreTarget.current = null
-        if (sawScroll.current && scrollPosition) scrollPosition.current = lastOffset.current
-    }, [scrollPosition])
+        if (sawScroll.current && latestScrollPosition.current) latestScrollPosition.current.current = lastOffset.current
+    }, [])
     const handleViewportResize = useCallback((height: number) => {
         viewportHeight.current = height
         applyRestore()
@@ -67,6 +68,7 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, sendBlock
     }, [applyRestore])
     useLayoutEffect(() => {
         if (!scrollPosition) return
+        latestScrollPosition.current = scrollPosition
         if (!restoreDone.current) {
             if (restoreTarget.current === null) {
                 if (scrollPosition.current > 0) restoreTarget.current = scrollPosition.current
@@ -83,7 +85,8 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, sendBlock
     const [action, progress] = mode === 'propose' ? ['Send', 'Sending…']
         : trade.status === 'accepted' ? ['Save', 'Saving…'] : ['Accept', 'Accepting…']
     return <div className={styles.root} data-testid="trade-legality-screen"
-        onKeyDown={cancelRestore} onPointerDown={cancelRestore} onWheel={cancelRestore}>
+        onKeyDown={cancelRestore} onPointerDown={cancelRestore} onWheel={cancelRestore}
+        onFocus={event => { if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) cancelRestore() }}>
         <PageHeader title="Review trade" onBack={onClose} backLabel="Close trade review"
             actions={<button type="button" onClick={onSubmit} disabled={!ready} className={ready ? styles.submit : styles.submitDisabled}
                 aria-label={action} aria-busy={saving}
@@ -95,7 +98,7 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, sendBlock
             onScroll={({ offset }) => {
                 sawScroll.current = true
                 lastOffset.current = offset
-                if (restoreDone.current && scrollPosition) scrollPosition.current = offset
+                if (restoreDone.current && latestScrollPosition.current) latestScrollPosition.current.current = offset
             }}
             onContentResize={handleContentResize}>
             <TradeCard trade={trade} myMemberId={memberId} tab="offers" acting={saving} reviewMode={mode}

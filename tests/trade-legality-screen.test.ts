@@ -65,7 +65,7 @@ it('restores a saved scroll position once without overriding later keyboard or c
         editor: { incoming: [], roster: [], value: { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] }, onChange: vi.fn() },
     }
 
-    // Fresh review: programmatic scrollIntoView during legality check must survive reviewReady returning and content resize.
+    // Fresh review: keyboard scroll during a legality check keeps scrollPosition current during the check and survives settlement + content resize.
     const freshTop = { current: 0 }
     let view!: RenderResult
     await act(async () => { view = render(React.createElement(TradeLegalityScreen, { ...baseProps, scrollPosition: freshTop })) })
@@ -78,13 +78,14 @@ it('restores a saved scroll position once without overriding later keyboard or c
     await act(async () => view.rerender(React.createElement(TradeLegalityScreen, { ...baseProps, scrollPosition: undefined, loading: true })))
     scroller.scrollTop = 1400
     await act(async () => { fireEvent.scroll(scroller) })
+    expect(freshTop.current).toBe(1400)
     await act(async () => view.rerender(React.createElement(TradeLegalityScreen, { ...baseProps, scrollPosition: freshTop, loading: false })))
     await act(async () => { triggerResize(content) })
     expect(scroller.scrollTop).toBe(1400)
     expect(freshTop.current).toBe(1400)
     await act(async () => view.unmount())
 
-    // Returning review: restores saved scrollTop once when content is tall enough, then never overrides later keyboard scroll.
+    // Returning review: grows in steps without clobbering savedTop on short initial height, restores once when tall enough, then stays at later keyboard scroll.
     observers.length = 0
     const savedTop = { current: 600 }
     await act(async () => { view = render(React.createElement(TradeLegalityScreen, { ...baseProps, scrollPosition: undefined })) })
@@ -92,12 +93,18 @@ it('restores a saved scroll position once without overriding later keyboard or c
     const scroller2 = root2.lastElementChild as HTMLElement
     const content2 = scroller2.firstElementChild as HTMLElement
     Object.defineProperty(scroller2, 'clientHeight', { configurable: true, value: 800 })
-    Object.defineProperty(content2, 'offsetHeight', { configurable: true, value: 2200 })
+    Object.defineProperty(content2, 'offsetHeight', { configurable: true, value: 500 })
     await act(async () => {
         triggerResize(scroller2)
         triggerResize(content2)
     })
     await act(async () => view.rerender(React.createElement(TradeLegalityScreen, { ...baseProps, scrollPosition: savedTop })))
+    scroller2.scrollTop = 0
+    await act(async () => { fireEvent.scroll(scroller2) })
+    expect(savedTop.current).toBe(600)
+
+    Object.defineProperty(content2, 'offsetHeight', { configurable: true, value: 2200 })
+    await act(async () => { triggerResize(content2) })
     expect(scroller2.scrollTop).toBe(600)
 
     await act(async () => { fireEvent.keyDown(root2, { key: ' ' }) })
