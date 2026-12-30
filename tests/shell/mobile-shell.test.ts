@@ -266,3 +266,32 @@ it('returns from another matchup to the own matchup through Home', async () => {
     expect(state.dismissTo).toHaveBeenCalledExactlyOnceWith('/')
     expect(state.push).not.toHaveBeenCalled()
 })
+
+it('publishes the measured bottom navigation height so wrapped large-text bars clear content', async () => {
+    let height = 64
+    const callbacks: (() => void)[] = []
+    class FakeResizeObserver {
+        constructor(callback: () => void) { callbacks.push(callback) }
+        observe() {}
+        disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+        configurable: true,
+        get() { return this.getAttribute('role') === 'navigation' ? height : 56 },
+    })
+    try {
+        await render()
+        expect(document.documentElement.style.getPropertyValue('--pancake-mobile-bottom-nav-height')).toBe('64px')
+        height = 128
+        await act(async () => { for (const callback of callbacks) callback() })
+        expect(document.documentElement.style.getPropertyValue('--pancake-mobile-bottom-nav-height')).toBe('128px')
+        await act(async () => screen.unmount())
+        expect(document.documentElement.style.getPropertyValue('--pancake-mobile-bottom-nav-height')).toBe('')
+    } finally {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', descriptor)
+        else Reflect.deleteProperty(HTMLElement.prototype, 'offsetHeight')
+        vi.unstubAllGlobals()
+    }
+})
