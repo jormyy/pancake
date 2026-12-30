@@ -1,3 +1,4 @@
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useTradePlayerNavigation } from '@/components/trades/TradePlayerLink'
 import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { readAssetLocks } from '@/lib/locked-assets'
@@ -10,7 +11,16 @@ import { cx } from '@/lib/cx'
 import { rosterLocation } from '@/lib/roster-capacity'
 import styles from './TradeRosterPlanEditor.module.css'
 
-export function TradeRosterPlanEditor({ incoming, roster, value, onChange, disabled = false, allowIR = true, allowTaxi = true, unavailableMoves = {}, unavailableDestinations = {}, avgMap, avgStatsMap }: {
+type Destination = 'active' | 'ir' | 'taxi' | 'drop'
+type PendingFocus = {
+    playerId: string
+    destination: Destination
+    applied: boolean
+    sawDisabled: boolean
+    startPreview: TradeRosterPreview | undefined
+}
+
+export function TradeRosterPlanEditor({ incoming, roster, value, onChange, preview, disabled = false, allowIR = true, allowTaxi = true, unavailableMoves = {}, unavailableDestinations = {}, avgMap, avgStatsMap }: {
     incoming: TradeItem[]
     avgMap?: ReadonlyMap<string, number>
     avgStatsMap?: ReadonlyMap<string, { avg_minutes_played: number | null }>
@@ -25,6 +35,25 @@ export function TradeRosterPlanEditor({ incoming, roster, value, onChange, disab
     unavailableDestinations?: Record<string, Partial<Record<'ir' | 'taxi', string>>>
 }) {
     const openPlayer = useTradePlayerNavigation()
+    const choiceRefs = useRef(new Map<string, HTMLButtonElement>())
+    const pendingFocus = useRef<PendingFocus | null>(null)
+    useEffect(() => {
+        if (typeof document === 'undefined') return
+        const clearIfOther = (target: EventTarget | null) => {
+            const pending = pendingFocus.current
+            if (!pending) return
+            const expected = choiceRefs.current.get(`${pending.playerId}:${pending.destination}`)
+            if (target instanceof Node && target !== expected && !expected?.contains(target)) pendingFocus.current = null
+        }
+        const onFocusIn = (event: FocusEvent) => clearIfOther(event.target)
+        const onPointerDown = (event: PointerEvent) => clearIfOther(event.target)
+        document.addEventListener('focusin', onFocusIn, true)
+        document.addEventListener('pointerdown', onPointerDown, true)
+        return () => {
+            document.removeEventListener('focusin', onFocusIn, true)
+            document.removeEventListener('pointerdown', onPointerDown, true)
+        }
+    }, [])
     const rows = [
         ...roster.map(row => ({ id: row.players.id, name: row.players.display_name, injury: row.players.injury_status,
             player: { name: row.players.display_name, playerId: row.players.id, nbaId: row.players.nba_id, team: row.players.nba_team, positions: row.players.eligible_positions, birthdate: row.players.birthdate, yearsExp: row.players.years_exp, careerGames: row.players.career_regular_season_games, injuryStatus: row.players.injury_status },
@@ -50,6 +79,36 @@ export function TradeRosterPlanEditor({ incoming, roster, value, onChange, disab
     const selectedFor = (row: typeof rows[number]) => row.fixedTaxi ? 'taxi' : value.dropPlayerIds.includes(row.id) ? 'drop'
         : row.incoming ? value.irPlayerIds.includes(row.id) ? 'ir' : value.taxiPlayerIds.includes(row.id) ? 'taxi' : 'active'
             : value.rosterMoves?.find(move => move.playerId === row.id)?.destination ?? row.current
+    // Re-focuses the moved radio button across section remounts and any legality-check disable cycle.
+    useLayoutEffect(() => {
+        const pending = pendingFocus.current
+        if (!pending || typeof document === 'undefined') return
+        const targetRow = rows.find(row => row.id === pending.playerId)
+        if (!targetRow || selectedFor(targetRow) !== pending.destination) {
+            if (pending.applied) pendingFocus.current = null
+            return
+        }
+        pending.applied = true
+        const target = choiceRefs.current.get(`${pending.playerId}:${pending.destination}`)
+        if (!target) return
+        if (target.disabled) {
+            pending.sawDisabled = true
+            return
+        }
+        const active = document.activeElement
+        let frame: number | undefined
+        if (!active || active === document.body || active === document.documentElement) {
+            target.focus()
+            target.scrollIntoView?.({ block: 'nearest' })
+            if (typeof requestAnimationFrame === 'function') {
+                frame = requestAnimationFrame(() => {
+                    if (document.activeElement === target) target.scrollIntoView?.({ block: 'nearest' })
+                })
+            }
+        }
+        if (pending.sawDisabled || (preview && preview !== pending.startPreview)) pendingFocus.current = null
+        return () => { if (frame !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame) }
+    })
     return <div className={styles.root}>
         {(['active', 'ir', 'taxi', 'drop'] as const).filter(section => rows.some(row => selectedFor(row) === section)).map(section => <div key={section} className={styles.section}>
             <RosterSectionBand label={section === 'active' ? 'Regular' : section === 'ir' ? 'IR' : section === 'taxi' ? 'Taxi' : 'Planned drops'} />
@@ -78,9 +137,23 @@ export function TradeRosterPlanEditor({ incoming, roster, value, onChange, disab
                         const checked = destination === selected
                         const label = destination === 'drop' ? `Drop ${row.name} at completion` : `${row.name}: ${destination}`
                         return [<button type="button" key={destination} role="radio" aria-checked={checked}
+                            ref={node => {
+                                const key = `${row.id}:${destination}`
+                                if (node) choiceRefs.current.set(key, node)
+                                else {
+                                    const current = choiceRefs.current.get(key)
+                                    if (current && !current.isConnected) choiceRefs.current.delete(key)
+                                }
+                            }}
                             aria-label={label} disabled={unavailable}
                             className={cx(styles.choice, checked && styles.selected, unavailable && styles.unavailable)}
-                            onClick={() => { if (!unavailable && !checked) change(row, destination) }}>
+                            onClick={event => {
+                                if (unavailable || checked) return
+                                if (event.detail === 0 || (typeof document !== 'undefined' && document.activeElement === event.currentTarget)) {
+                                    pendingFocus.current = { playerId: row.id, destination, applied: false, sawDisabled: false, startPreview: preview }
+                                }
+                                change(row, destination)
+                            }}>
                             <span className={cx(styles.choiceText, destination === 'drop' && checked && styles.dropChecked)}>
                                 {destination === 'active' ? 'Regular' : destination === 'ir' ? 'IR' : destination === 'taxi' ? 'Taxi' : 'Drop'}
                             </span>
