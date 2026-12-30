@@ -258,6 +258,10 @@ function gameAvailable(game) {
 
 // supabase/functions/_shared/gameProgress.ts
 var isoClock = /^PT(?:(\d+)M)?(\d+(?:\.\d+)?)S$/;
+function isPeriodBreakStatus(text) {
+  const trimmed = text?.trim() ?? "";
+  return /^half(?:time)?$/i.test(trimmed) || /^end(?:\s+of)?\b/i.test(trimmed);
+}
 function providerClock(game) {
   const raw = game.gameClock?.trim();
   if (raw || game.gameStatus !== 2)
@@ -266,15 +270,26 @@ function providerClock(game) {
   if (/\b(?:am|pm)\b/i.test(text))
     return;
   const match = /(?:^|\s)(\d{1,2}):(\d{2}(?:\.\d+)?)(?=\s|$)/.exec(text);
-  return match ? `PT${match[1]}M${match[2]}S` : undefined;
+  if (match)
+    return `PT${match[1]}M${match[2]}S`;
+  const subMinute = /(?:^|\s):(\d{1,2}(?:\.\d+)?)(?=\s|$)/.exec(text) ?? /(?:^|\s)(\d{1,2}\.\d+)(?=\s|$)/.exec(text);
+  if (subMinute && Number(subMinute[1]) < 60)
+    return `PT0M${subMinute[1]}S`;
+  return;
 }
 function gameElapsedSeconds(game) {
   if (game.gameStatus === 1)
     return 0;
   const period = game.period ?? 0;
   const raw = providerClock(game);
-  if (!raw && game.gameStatus === 2 && /^halftime$/i.test(game.gameStatusText?.trim() ?? ""))
-    return 1440;
+  const text = game.gameStatusText?.trim() ?? "";
+  if (!raw && game.gameStatus === 2) {
+    if (/^half(?:time)?$/i.test(text))
+      return 1440;
+    if (/^end(?:\s+of)?\b/i.test(text) && Number.isInteger(period) && period >= 1) {
+      return Math.min(period, 4) * 720 + Math.max(period - 4, 0) * 300;
+    }
+  }
   const clock = isoClock.exec(raw ?? "");
   if (!Number.isInteger(period) || period < 1 || !clock)
     throw new Error("Live game progress is missing or invalid");
@@ -422,15 +437,19 @@ function espnGame(id, competition) {
   const status = competition.status;
   if (!home || !away || !["in", "post"].includes(status.type.state))
     throw new Error(`ESPN ${id}: live sides/status missing`);
-  const clock = /^(?:(\d+):)?(\d{1,2})(?:\.(\d+))?$/.exec(status.displayClock);
-  if (!clock)
+  const detail = firstText(status.type.detail, status.type.shortDetail, status.type.description);
+  const rawClock = typeof status.displayClock === "string" ? status.displayClock.trim() : "";
+  const clock = rawClock ? /^(?:(\d+):)?(\d{1,2})(?:\.(\d+))?$/.exec(rawClock) : null;
+  const blankBreak = !rawClock && (status.type.state === "post" || isPeriodBreakStatus(detail));
+  if (!clock && !blankBreak)
     throw new Error(`ESPN ${id}: invalid clock`);
+  const period = !status.period && /^half(?:time)?$/i.test(detail ?? "") ? 2 : status.period;
   const game = {
     gameId: id,
     gameStatus: 2,
-    period: status.period,
-    gameClock: `PT${clock[1] ?? "0"}M${clock[2].padStart(2, "0")}${clock[3] ? "." + clock[3] : ""}S`,
-    gameStatusText: status.type.state === "post" ? "Awaiting final stats" : firstText(status.type.detail) ?? `${status.displayClock} Q${status.period}`,
+    period,
+    gameClock: clock ? `PT${clock[1] ?? "0"}M${clock[2].padStart(2, "0")}${clock[3] ? "." + clock[3] : ""}S` : "PT0M00S",
+    gameStatusText: status.type.state === "post" ? "Awaiting final stats" : firstText(status.type.detail) ?? (rawClock ? `${rawClock} Q${period}` : detail ?? `Q${period}`),
     homeTeam: { teamTricode: teamCode(home.team.abbreviation), score: Number(home.score) },
     awayTeam: { teamTricode: teamCode(away.team.abbreviation), score: Number(away.score) }
   };
@@ -455,7 +474,7 @@ function parseEspnSummary(summary, event) {
   if (summary.header.id !== event.id || summary.header.season.type !== 2 || summary.header.season.year !== event.season?.year)
     throw new Error(`ESPN ${event.id}: summary identity changed`);
   const header = summary.header.competitions[0];
-  const final = header.status.type.state === "post" && header.status.displayClock == null;
+  const final = header.status.type.state === "post" && !firstText(header.status.displayClock) && Boolean(firstText(event.status.displayClock));
   const game = espnGame(event.id, final ? { ...header, status: { ...event.status, type: header.status.type } } : header);
   const reference = espnGame(event.id, { ...event.competitions[0], status: event.status });
   if (game.homeTeam.teamTricode !== reference.homeTeam.teamTricode || game.awayTeam.teamTricode !== reference.awayTeam.teamTricode)
@@ -621,10 +640,11 @@ function statusTextFor(box, board, event) {
   return firstText2(box.gameStatusText, board?.gameStatusText, event?.status.type.detail);
 }
 function elapsedSeconds(game, statusText) {
+  const input = statusText && !game.gameStatusText?.trim() ? { ...game, gameStatusText: statusText } : game;
   try {
-    return gameElapsedSeconds(game);
+    return gameElapsedSeconds(input);
   } catch {}
-  return game.gameStatus === 2 && firstText2(statusText) === "Halftime" ? 1440 : -1;
+  return game.gameStatus === 2 && /^half(?:time)?$/i.test(firstText2(statusText) ?? "") ? 1440 : -1;
 }
 function newerNba(nba, espn, board, event) {
   if (nba.gameStatus === 3)
@@ -639,7 +659,7 @@ function reuseWindow(game) {
     return Infinity;
   if (game.completionPending)
     return 300000;
-  if (firstText2(game.statusText) === "Halftime")
+  if (isPeriodBreakStatus(game.statusText))
     return 0;
   const remaining = clockSeconds(game.clock);
   return remaining !== null && remaining <= 10 ? 0 : 60000;
@@ -697,8 +717,9 @@ function compactPlayer(player, id = String(player.personId === 196295686 ? 16417
 function compactBox(box, board, event, observedAt, ids) {
   if (![2, 3].includes(box.gameStatus))
     throw new Error("Provider box has not started");
-  if (box.gameStatus !== 3 && statusTextFor(box, board, event) !== "Halftime")
-    gameElapsedSeconds(box);
+  const resolvedText = statusTextFor(box, board, event);
+  if (box.gameStatus !== 3)
+    gameElapsedSeconds(box.gameStatusText?.trim() ? box : { ...box, gameStatusText: resolvedText ?? "" });
   const updatedAt = Date.parse(box.liveSourceUpdatedAt ?? box.sourceUpdatedAt ?? board?.sourceUpdatedAt ?? "");
   if (!Number.isFinite(updatedAt) || updatedAt > observedAt + 5000)
     throw new Error("Provider snapshot has an invalid source timestamp");
@@ -715,7 +736,7 @@ function compactBox(box, board, event, observedAt, ids) {
   const timing = ahead ? boardGame : box;
   const statusText = ahead ? firstText2(boardGame.gameStatusText) : statusTextFor(box, board, event);
   const clock = providerClock(timing);
-  const paused = box.gameStatus === 3 || completionPending || clockSeconds(clock) === 0 || /half|end of|delay|suspend|postpon|cancel/i.test(statusText ?? "");
+  const paused = box.gameStatus === 3 || completionPending || clockSeconds(clock) === 0 || /\b(?:half|end(?:\s+of)?\b|delay|suspend|postpon|cancel)/i.test(statusText ?? "");
   const onCourt = paused ? [] : [box.homeTeam, box.awayTeam].flatMap((side) => side.players.filter((player) => String(player.oncourt) === "1" && String(player.played) !== "0").map((player) => ids?.get(player) ?? String(player.personId === 196295686 ? 1641794 : player.personId)));
   if (new Set(identities).size !== identities.length)
     throw new Error("Provider player appears on both sides");

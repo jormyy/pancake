@@ -41,6 +41,8 @@ const contextListeners = new Set<() => void>()
 const revisions = new Map<string, number>()
 const forecastReads = new Set<string>()
 const scoreReads = new Set<string>()
+// Tracks Home entries dirtied only by a realtime score/game/stat hint so an immediately following score-only version keeps section='scores'.
+const scoreHintDirty = new Set<string>()
 const entryBytes = new Map<string, number>()
 const serializedEntries = new Map<string, string>()
 const scopeKeyByLookup = new Map<string, string>()
@@ -389,7 +391,7 @@ function invalidateOlderLeagueEntries(leagueId: string, version: string, exceptK
     for (const [key, entry] of entries) {
         if (key === exceptKey || entry.scope.leagueId !== leagueId || entry.dirty) continue
         if (!/^\d+$/.test(entry.version) || compareLeagueVersions(entry.version, version) >= 0) continue
-        forecastReads.delete(key); scoreReads.delete(key)
+        forecastReads.delete(key); scoreReads.delete(key); scoreHintDirty.delete(key)
         entry.dirty = true
         revisions.set(key, (revisions.get(key) ?? 0) + 1)
         persistEntryDirty(local, key, entry)
@@ -411,7 +413,7 @@ function invalidateOlderLeagueEntries(leagueId: string, version: string, exceptK
                 if (parsed && parsed.schema === 2 && !parsed.dirty) { parsed.dirty = true; local.setItem(key, JSON.stringify(parsed)) }
             }
         } catch { continue }
-        forecastReads.delete(key); scoreReads.delete(key)
+        forecastReads.delete(key); scoreReads.delete(key); scoreHintDirty.delete(key)
         revisions.set(key, (revisions.get(key) ?? 0) + 1)
         publish(key)
     }
@@ -447,7 +449,7 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
     const key = screenCacheKey(scope)
     if (!entries.has(key) && local) restoreLookup(local, scope, key)
     const previous = entries.get(key)
-    forecastReads.delete(key); scoreReads.delete(key)
+    forecastReads.delete(key); scoreReads.delete(key); scoreHintDirty.delete(key)
     const partial = !replace && scope.screen === 'players' && typeof scope.params?.limit === 'number' && !scope.params.offset && previous
         && playerPageOffset(previous.value as PlayerPages) > playerPageOffset(value as PlayerPages)
     if (partial) value = mergePlayerPage(previous.value as PlayerPages, value as PlayerPages, 0) as T
@@ -610,7 +612,7 @@ function applyVersion(leagueId: string, snapshot: LeagueVersionSnapshot): void {
             const aboveVersion = compareLeagueVersions(entry.version, snapshot.version) > 0
             if (!entry.dirty || aboveVersion) {
                 if (aboveVersion) entry.version = snapshot.version
-                forecastReads.delete(key); scoreReads.delete(key)
+                forecastReads.delete(key); scoreReads.delete(key); scoreHintDirty.delete(key)
                 entry.dirty = true
                 revisions.set(key, (revisions.get(key) ?? 0) + 1)
                 serializedEntries.delete(key)
@@ -633,9 +635,9 @@ function applyVersion(leagueId: string, snapshot: LeagueVersionSnapshot): void {
                 && changes.every((change, index) => BigInt(change.version) === BigInt(entry.version) + BigInt(index + 1) && homeForecastOnly(change))
             const onlyScores = entry.scope.screen === 'home' && changes.length > 0
                 && changes.every((change, index) => BigInt(change.version) === BigInt(entry.version) + BigInt(index + 1) && homeScoresOnly(change))
-            if (onlyForecast && (!entry.dirty || forecastReads.has(key))) forecastReads.add(key)
-            else if (onlyScores && (!entry.dirty || scoreReads.has(key))) scoreReads.add(key)
-            else { forecastReads.delete(key); scoreReads.delete(key) }
+            if (onlyForecast && (!entry.dirty || forecastReads.has(key))) { forecastReads.add(key); scoreReads.delete(key); scoreHintDirty.delete(key) }
+            else if (onlyScores && (!entry.dirty || scoreReads.has(key) || scoreHintDirty.has(key))) { scoreReads.add(key); forecastReads.delete(key); scoreHintDirty.delete(key) }
+            else { forecastReads.delete(key); scoreReads.delete(key); scoreHintDirty.delete(key) }
             const wasDirty = entry.dirty
             entry.dirty = true
             revisions.set(key, (revisions.get(key) ?? 0) + 1)
@@ -656,14 +658,19 @@ function applyVersion(leagueId: string, snapshot: LeagueVersionSnapshot): void {
     }
 }
 
-export function invalidateScreenViews(leagueId?: string, matches?: (entry: ScreenEnvelope<unknown>) => boolean): void {
+export function invalidateScreenViews(leagueId?: string, matches?: (entry: ScreenEnvelope<unknown>) => boolean, options?: { scoreHint?: boolean }): void {
     const local = storage()
     if (matches) {
         restore()
         for (const [key, entry] of entries) {
             if (leagueId && entry.scope.leagueId !== leagueId) continue
             if (!matches(entry)) continue
-            forecastReads.delete(key); scoreReads.delete(key)
+            if (options?.scoreHint && entry.scope.screen === 'home' && (!entry.dirty || scoreReads.has(key) || scoreHintDirty.has(key))) {
+                forecastReads.delete(key)
+                if (!scoreReads.has(key)) scoreHintDirty.add(key)
+            } else {
+                forecastReads.delete(key); scoreReads.delete(key); scoreHintDirty.delete(key)
+            }
             const wasDirty = entry.dirty
             entry.dirty = true
             revisions.set(key, (revisions.get(key) ?? 0) + 1)
@@ -674,7 +681,7 @@ export function invalidateScreenViews(leagueId?: string, matches?: (entry: Scree
     }
     for (const [key, entry] of entries) {
         if (leagueId && entry.scope.leagueId !== leagueId) continue
-        forecastReads.delete(key); scoreReads.delete(key)
+        forecastReads.delete(key); scoreReads.delete(key); scoreHintDirty.delete(key)
         const wasDirty = entry.dirty
         entry.dirty = true
         revisions.set(key, (revisions.get(key) ?? 0) + 1)
@@ -701,7 +708,7 @@ export function invalidateScreenViews(leagueId?: string, matches?: (entry: Scree
                     }
                 }
             } catch {}
-            forecastReads.delete(k); scoreReads.delete(k)
+            forecastReads.delete(k); scoreReads.delete(k); scoreHintDirty.delete(k)
             revisions.set(k, (revisions.get(k) ?? 0) + 1)
             publish(k)
         }
@@ -711,7 +718,7 @@ export function invalidateScreenViews(leagueId?: string, matches?: (entry: Scree
 export function invalidateScreenView(scope: ScreenScope): void {
     const key = screenCacheKey(scope)
     const entry = cachedScreenView(scope)
-    forecastReads.delete(key); scoreReads.delete(key)
+    forecastReads.delete(key); scoreReads.delete(key); scoreHintDirty.delete(key)
     revisions.set(key, (revisions.get(key) ?? 0) + 1)
     if (entry) {
         const wasDirty = entry.dirty
@@ -745,6 +752,7 @@ export function clearScreenViews(): void {
     revisions.clear()
     forecastReads.clear()
     scoreReads.clear()
+    scoreHintDirty.clear()
     const local = storage()
     for (const key of savedKeys()) { try { local?.removeItem(key) } catch {} }
     if (local) {
@@ -868,7 +876,7 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
                 if (partialSection) {
                     const merged = partialSection === 'forecast' ? mergeHomeForecast(partialBase, view, version)
                         : mergeHomeScores(partialBase, view, version)
-                    if (merged === undefined) { partialSection = undefined; forecastReads.delete(key); scoreReads.delete(key); continue }
+                    if (merged === undefined) { partialSection = undefined; forecastReads.delete(key); scoreReads.delete(key); scoreHintDirty.delete(key); continue }
                     value = merged as T
                 } else value = view
                 if (!paginated) break

@@ -97,3 +97,21 @@ it('derives a period from the structured period when the text is empty', () => {
     expect(gamePeriodLabel('', 6)).toBe('2OT')
     expect(gamePeriodLabel(null, null)).toBeNull()
 })
+
+it.each([
+    ['Game delay', 'Delayed'],
+    ['Weather delay', 'Delayed'],
+    ['Q4 :45.2', 'Q4 0:45'],
+    ['Q4 :09.4', 'Q4 0:09'],
+    ['45.2 - 4th Quarter', 'Q4 0:45'],
+    ['9.4 - 4th Quarter', 'Q4 0:09'],
+    ['Q4 45.2', 'Q4 0:45'],
+])('formats delay and sub-minute live status %s as %s', (text, expected) => {
+    expect(gameClockLabel({ status: 'InProgress', statusText: text })).toBe(expected)
+})
+
+it('rejects out-of-range sub-minute clocks and non-clock numbers', () => {
+    expect(feedClockText('Q4 :60.0')).toBeNull()
+    expect(feedClockText('Q4 60.5')).toBeNull()
+    expect(feedClockText('End Q1')).toBeNull()
+})

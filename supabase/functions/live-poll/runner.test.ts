@@ -416,3 +416,135 @@ Deno.test('selected recovery does not restart an exhausted receipt budget',async
     assert.fail(`Unexpected ${name}`)
   })
 })
+
+Deno.test('a multi-game checkpoint tick deduplicates scoreboards, start discovery, and score sync', async () => {
+  const original = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval }
+  const nbaFixture = JSON.parse(await Deno.readTextFile('tests/fixtures/live-espn/2026-10-30T01-00-50.022Z-nba-boxscore-0022600144.json')).payload
+  const espnBoard = JSON.parse(await Deno.readTextFile('tests/fixtures/live-espn/2026-10-30T01-00-49.445Z-scoreboard.json')).payload
+  const baseEvent = espnBoard.events.find((e: { id: string }) => e.id === '401909893')
+  const teamPairs = [['ATL', 'CLE'], ['BOS', 'NYK'], ['LAL', 'GSW']] as const
+  const checkpointGames = teamPairs.map(([home_team, away_team], i) => ({
+    id: `00000000-0000-4000-8000-00000000010${i}`,
+    nba_game_id: `002260014${i}`,
+    game_date: '2026-10-29',
+    season_year: 2027,
+    week_number: 2,
+    status: 'InProgress',
+    game_time: null,
+    started_at: null,
+    home_team,
+    away_team,
+    home_score: 0,
+    away_score: 0,
+    game_status_text: 'Q1',
+    stats_synced_at: null,
+    checkpoint_at: null,
+    checked_at: null,
+    needs_final_check: false,
+    needs_scoreboard: true,
+    needs_stats: true,
+  }))
+  const counts: Record<string, number> = {}
+  const bump = (key: string) => { counts[key] = (counts[key] ?? 0) + 1 }
+  let workLoads = 0
+  Deno.env.set('LIVE_SNAPSHOT_BASE_URL', 'http://live.invalid')
+  globalThis.setTimeout = ((cb: () => void, ms?: number) => {
+    if (typeof ms === 'number' && ms > 20_000 && ms <= 30_000) { queueMicrotask(cb); return 1 }
+    return original.setTimeout.call(globalThis, cb, ms)
+  }) as unknown as typeof setTimeout
+  globalThis.setInterval = (() => 1) as unknown as typeof setInterval
+  globalThis.clearInterval = (() => {}) as unknown as typeof clearInterval
+  globalThis.fetch = async (input, init) => {
+    const req = new Request(input, init)
+    const url = new URL(req.url)
+    const name = url.pathname.split('/').at(-1)!
+    const freshIso = new Date().toISOString()
+    if (url.hostname === 'live.invalid') {
+      bump('public_snapshot')
+      return Response.json({
+        version: 1, mode: 'public', date: '2026-10-29', capturedAt: Date.now(),
+        games: checkpointGames.map(g => ({
+          id: g.nba_game_id, nbaId: g.nba_game_id, espnId: null, status: 'InProgress', updatedAt: Date.now(),
+          home: { team: g.home_team, score: 39, players: [] }, away: { team: g.away_team, score: 37, players: [] },
+        })),
+      })
+    }
+    if (url.hostname === 'espn.invalid') {
+      if (name === 'scoreboard') {
+        bump('espn_scoreboard')
+        const events = checkpointGames.map((g, i) => {
+          const ev = structuredClone(baseEvent)
+          ev.id = `40190989${i}`
+          ev.competitions[0].competitors[0].team.abbreviation = g.home_team
+          ev.competitions[0].competitors[1].team.abbreviation = g.away_team
+          return ev
+        })
+        return Response.json({ events })
+      }
+      bump('espn_summary')
+      return Response.json({}, { status: 500 })
+    }
+    if (url.hostname === 'nba.invalid') {
+      if (name === 'todaysScoreboard_00.json') {
+        bump('nba_scoreboard')
+        return Response.json({
+          meta: { time: freshIso },
+          scoreboard: {
+            games: checkpointGames.map(g => ({
+              gameId: g.nba_game_id, gameStatus: 2, gameStatusText: 'Q2 2:17', period: 2, gameClock: 'PT02M17.00S',
+              homeTeam: { teamTricode: g.home_team, score: 39 }, awayTeam: { teamTricode: g.away_team, score: 37 },
+            })),
+          },
+        })
+      }
+      bump('nba_boxscore')
+      const idx = checkpointGames.findIndex(g => name === `boxscore_${g.nba_game_id}.json`)
+      const g = checkpointGames[idx]
+      const payload = structuredClone(nbaFixture)
+      payload.meta.time = freshIso
+      payload.game.gameId = g.nba_game_id
+      payload.game.homeTeam.teamTricode = g.home_team
+      payload.game.awayTeam.teamTricode = g.away_team
+      return Response.json(payload)
+    }
+    bump(`db:${name}`)
+    if (name === 'try_live_poll_lease') return Response.json(holder)
+    if (name === 'release_live_poll_lease' || name === 'record_live_poll_attempts' || name === 'assert_nba_game_unambiguous') return Response.json(null)
+    if (name === 'sync_runs') return Response.json({ id: holder })
+    if (name === 'get_live_checkpoint_work') return Response.json(++workLoads === 1 ? checkpointGames : [])
+    if (name === 'get_live_checkpoint_inputs') {
+      const body = await req.json() as { p_game_ids: string[] }
+      return Response.json(checkpointGames.filter(g => body.p_game_ids.includes(g.id)))
+    }
+    if (name === 'nba_games' || name === 'league_seasons') return Response.json([])
+    if (name === 'resolve_player_imports_atomic') {
+      const body = await req.json() as { p_records: { provider_id: string }[] }
+      return Response.json({
+        stale_draft_numbers_cleared: 0,
+        results: body.p_records.map((r, i) => ({ index: i, player_id: `00000000-0000-4000-8002-${String(r.provider_id).padStart(12, '0')}`, action: 'updated' })),
+      })
+    }
+    if (name === 'save_live_feed_snapshot_atomic') return Response.json(24)
+    if (name === 'record_live_checkpoint') return Response.json(null)
+    throw new Error(`Unexpected request: ${url}`)
+  }
+  try {
+    const response = await runLivePoll(new Request('http://function.invalid'))
+    const result = await response.json()
+    assert.equal(response.status, 200)
+    assert.deepEqual(result.failures, [])
+    assert.equal(counts.espn_scoreboard, 1)
+    assert.equal(counts.nba_scoreboard, 1)
+    assert.equal(counts.espn_summary ?? 0, 0)
+    assert.equal(counts['db:league_seasons'], 1)
+    assert.equal(counts['db:record_live_checkpoint'], 1)
+    assert.equal(counts['db:get_live_checkpoint_inputs'], 3)
+  } finally {
+    Deno.env.delete('LIVE_SNAPSHOT_BASE_URL')
+    globalThis.fetch = original.fetch
+    globalThis.setTimeout = original.setTimeout
+    globalThis.clearTimeout = original.clearTimeout
+    globalThis.setInterval = original.setInterval
+    globalThis.clearInterval = original.clearInterval
+  }
+})

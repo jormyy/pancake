@@ -10,8 +10,10 @@ export const CHECKPOINT_INTERVAL_MS = 30 * 60 * 1000
 export function createCheckpointPoller(dependencies: {
   load: () => Promise<CheckpointGame[]>
   snapshot: (date: string) => Promise<unknown>
-  ingest: (holder: string, gameIds?: ReadonlySet<string>, checkpointOnly?: boolean, startSignal?: AbortSignal) => Promise<LiveTick>
+  ingest: (holder: string, gameIds?: ReadonlySet<string>, checkpointOnly?: boolean, startSignal?: AbortSignal, tickState?: unknown) => Promise<LiveTick>
   record: (holder: string, gameIds: string[]) => Promise<void>
+  beginTick?: () => unknown
+  syncScores?: (checkpointOnly: boolean) => Promise<{ scoreRetries: number; failures: string[] }>
   attempt?: (holder: string, gameId: string) => Promise<void>
   start?: (game: CheckpointGame, signal: AbortSignal) => Promise<void>
   now?: () => number
@@ -49,6 +51,10 @@ export function createCheckpointPoller(dependencies: {
       catch(error) { result.failures.push(String(error)) }
     }),2)
     startOffset = startSignal.aborted || now() >= startDeadline ? nextOffset : offset+1
+    const tickState = dependencies.beginTick?.()
+    const pendingRecord: string[] = []
+    let importedAny = false
+    let hasNonCheckpointImport = false
     for (const game of work) {
       const matches = (snapshots.get(game.game_date)?.games ?? []).filter(row => row.nbaId === game.nba_game_id
         || row.nbaId == null && row.home.team === game.home_team && row.away.team === game.away_team)
@@ -69,13 +75,28 @@ export function createCheckpointPoller(dependencies: {
       try {
         await dependencies.attempt?.(holder,game.id)
         const checkpointOnly = game.status === 'InProgress' && source?.status === 'InProgress' && !source.completionPending
-        const imported = await dependencies.ingest(holder,new Set([game.id]),checkpointOnly,startSignal)
+        const imported = await dependencies.ingest(holder,new Set([game.id]),checkpointOnly,startSignal,tickState)
         result.lines += imported.lines
         result.scoreRetries += imported.scoreRetries
         result.tickRetries += imported.tickRetries
         result.failures.push(...imported.failures)
+        if (imported.importedGameIds?.length) {
+          importedAny = true
+          if (!checkpointOnly) hasNonCheckpointImport = true
+        }
         if (imported.worked && !imported.failures.length && imported.importedGameIds?.includes(game.id)) {
-          await dependencies.record(holder,[game.id])
+          if (dependencies.syncScores) pendingRecord.push(game.id)
+          else await dependencies.record(holder,[game.id])
+        }
+      } catch (error) { result.failures.push(String(error)) }
+    }
+    if (dependencies.syncScores && importedAny) {
+      try {
+        const synced = await dependencies.syncScores(!hasNonCheckpointImport)
+        result.scoreRetries += synced.scoreRetries
+        result.failures.push(...synced.failures)
+        if (!synced.failures.length && pendingRecord.length) {
+          await dependencies.record(holder,pendingRecord)
         }
       } catch (error) { result.failures.push(String(error)) }
     }

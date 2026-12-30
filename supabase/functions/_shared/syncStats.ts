@@ -1,6 +1,6 @@
 import { saveLiveFeedSnapshot } from './liveFeed.ts'
 import type { NBABoxScore } from './nba.ts'
-import { gameElapsedSeconds, liveStatusText } from './gameProgress.ts'
+import { gameElapsedSeconds, isPausedLiveGame, liveStatusText } from './gameProgress.ts'
 import { assertGameUnambiguous } from './gameIdentity.ts'
 import { supabase } from './supabase.ts'
 import { fetchBoxScore, parseNBAMinutes, NBABoxScorePlayer } from './nba.ts'
@@ -143,7 +143,7 @@ async function syncGameBoxScore(
         ? await saveLiveFeedSnapshot(game.id, providerGameId, {
           source: boxScore.liveSource ?? 'nba', source_updated_at: (boxScore.liveSourceUpdatedAt ?? boxScore.sourceUpdatedAt)!,
           elapsed_seconds: gameElapsedSeconds(boxScore), stats, nba_witness_player_ids: boxScore.nbaWitnessPlayerIds ?? [],
-          on_court_player_ids: resolved.filter(({ player }, i) => !stats[i].did_not_play && String(player.oncourt) === '1')
+          on_court_player_ids: isPausedLiveGame(boxScore) ? [] : resolved.filter(({ player }, i) => !stats[i].did_not_play && String(player.oncourt) === '1')
             .map(({ playerId }) => playerId),
           ...(isTeamScore(boxScore.homeTeam.score) && isTeamScore(boxScore.awayTeam.score) ? {
             status: 'InProgress', home_score: boxScore.homeTeam.score, away_score: boxScore.awayTeam.score, status_text: liveStatusText(boxScore),

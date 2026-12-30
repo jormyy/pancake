@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 
 Deno.env.set('ESPN_LIVE_BASE_URL', 'http://espn.invalid')
-const { EspnLiveSource } = await import('./espn.ts')
+const { EspnLiveSource, espnGame, parseEspnSummary } = await import('./espn.ts')
 const raw = JSON.parse(await Deno.readTextFile('tests/fixtures/live-espn/2026-10-30T01-00-49.445Z-scoreboard.json')).payload
 const event = raw.events[0]
 const summary = JSON.parse(await Deno.readTextFile('tests/fixtures/live-espn/2026-10-30T01-00-49.554Z-summary-401909893.json')).payload
@@ -134,4 +134,31 @@ Deno.test('malformed ESPN competitors and duplicate identities stay isolated fro
   globalThis.fetch=async()=>Response.json({events:[raw.events[0],broken,duplicate,duplicate]})
   try {assert.deepEqual((await new EspnLiveSource().scoreboard(['2026-10-29'])).map(row=>row.id),[raw.events[0].id])}
   finally{globalThis.fetch=original}
+})
+
+Deno.test('ESPN accepts blank displayClock at period breaks, halftime, and post-game while rejecting blank active clocks', () => {
+  for (const [period, state, detail, expectedClock, expectedText] of [
+    [2, 'in', 'Halftime', 'PT0M00S', 'Halftime'],
+    [1, 'in', 'End of 1st', 'PT0M00S', 'End of 1st'],
+    [3, 'in', 'End Q3', 'PT0M00S', 'End Q3'],
+    [4, 'post', 'Final', 'PT0M00S', 'Awaiting final stats'],
+  ] as const) {
+    const comp = structuredClone(event.competitions[0])
+    comp.status = { period, displayClock: '', type: { state, detail } }
+    const parsed = espnGame(event.id, comp)
+    assert.equal(parsed.gameClock, expectedClock)
+    assert.equal(parsed.gameStatusText, expectedText)
+  }
+  const activeBlank = structuredClone(event.competitions[0])
+  activeBlank.status = { period: 2, displayClock: '', type: { state: 'in', detail: '2nd Quarter' } }
+  assert.throws(() => espnGame(event.id, activeBlank), /invalid clock/)
+
+  const postEvent = structuredClone(event)
+  postEvent.status = { period: 4, displayClock: '', type: { state: 'post', completed: true, detail: 'Final' } }
+  postEvent.competitions[0].status = postEvent.status
+  const postSummary = structuredClone(summary)
+  postSummary.header.competitions[0].status = { period: 4, displayClock: '', type: { state: 'post', completed: true, detail: 'Final' } }
+  const parsedPost = parseEspnSummary(postSummary, postEvent)
+  assert.equal(parsedPost.game.gameClock, 'PT0M00S')
+  assert.equal(parsedPost.game.gameStatusText, 'Awaiting final stats')
 })

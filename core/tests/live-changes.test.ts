@@ -41,3 +41,23 @@ it('refreshes total scores across every week of a multi-week matchup', () => {
     expect(homeHintAffects({ topic: 'score', scopes: [{ season_id: 'other', week: 1 }] }, secondWeek)).toBe(false)
     expect(homeHintAffects({ topic: 'lineup', scopes: [{ season_id: 'season', week: 1 }] }, secondWeek)).toBe(false)
 })
+
+it('skips Home reloads for known topics touching only non-Home tables while staying conservative on mixed or unknown changes', () => {
+    for (const [topic, tables] of [
+        ['resources', ['trade_value_cache']],
+        ['resources', ['search_cache_refresh_state']],
+        ['score', ['player_season_averages']],
+        ['projections', ['player_projections', 'sleeper_projection_rows', 'fantasypros_projection_rows', 'projection_sync_runs']],
+        ['resources', ['dynasty_rankings', 'dynasty_news']],
+        ['lineup', ['lineup_optimizer_settings']],
+        ['settings', ['notification_preferences']],
+        ['roster', ['league_player_taxi_exits', 'league_member_taxi_exits']],
+    ] as const) {
+        expect(homeVersionAffects({ topic, scope: { topics: [topic], tables: [...tables] } }, selected)).toBe(false)
+    }
+    expect(homeVersionAffects({ topic: 'resources', scope: { topics: ['resources'], tables: ['player_projections', 'players'] } }, selected)).toBe(true)
+    expect(homeVersionAffects({ topic: 'score', scope: { topics: ['score'], tables: ['matchup_totals'] } }, selected)).toBe(true)
+    expect(homeVersionAffects({ topic: 'resources', scope: { topics: ['resources'], tables: [] } }, selected)).toBe(true)
+    expect(homeVersionAffects({ topic: 'resources', scope: { topics: ['resources'], tables: ['trade_value_cache'], homeChanged: true } }, selected)).toBe(true)
+    expect(homeVersionAffects({ topic: 'unknown', scope: { topics: ['unknown'], tables: ['trade_value_cache'] } }, selected)).toBe(true)
+})

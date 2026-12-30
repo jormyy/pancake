@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { cachedScreenView, invalidateScreenView, invalidateScreenViews, readScreenView, revalidateScreenVersion, saveScreenView, screenCacheKey, subscribeScreenView, type ScreenScope, type ViewContext } from '@/lib/cache/screen-cache'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { useOnlineStatus } from '@/hooks/use-online-status'
-import { deferLeagueRefresh, leagueChangeAffects, listenForLeagueChanges } from '@/lib/league-changes'
+import { deferLeagueRefresh, listenForLeagueChanges } from '@/lib/league-changes'
 import { useLiveViewRecovery } from '@/hooks/use-live-view-recovery'
 import { useScope } from '@/hooks/use-scope'
 import { homeHintAffects } from '@pancake/core'
@@ -88,10 +88,11 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
             if (!['score', 'stat', 'player_stats', 'game'].includes(change.topic)) return
             invalidateScreenViews(selected.leagueId!, entry => {
                 if (entry.scope.screen !== 'home') return false
-                const context = (entry.value as { context?: ViewContext } | undefined)?.context
-                if (!homeHintAffects(change, { seasonId: context?.seasonId, week: context?.weekNumber ?? undefined })) return false
-                return !context?.seasonId || leagueChangeAffects(change, { seasonId: context.seasonId, week: context.weekNumber ?? undefined })
-            })
+                const view = entry.value as { context?: ViewContext; matchup?: { roundStartWeek?: number; roundEndWeek?: number } } | undefined
+                const context = view?.context
+                return homeHintAffects(change, { seasonId: context?.seasonId, week: context?.weekNumber ?? undefined,
+                    roundStartWeek: view?.matchup?.roundStartWeek, roundEndWeek: view?.matchup?.roundEndWeek })
+            }, { scoreHint: true })
             if (!cachedScreenView(selected)) invalidateScreenView(selected)
         }) : () => {}
         let firstFrame: number | undefined

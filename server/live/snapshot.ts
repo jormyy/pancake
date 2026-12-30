@@ -1,6 +1,6 @@
 import { fetchBoxScore, fetchTodaysGames, parseNBAMinutes } from '../../supabase/functions/_shared/nba.ts'
 import type { NBABoxScore, NBABoxScorePlayer, NBAGame } from '../../supabase/functions/_shared/nba.ts'
-import { gameElapsedSeconds, providerClock, withBoardClock } from '../../supabase/functions/_shared/gameProgress.ts'
+import { gameElapsedSeconds, isPeriodBreakStatus, providerClock, withBoardClock } from '../../supabase/functions/_shared/gameProgress.ts'
 import { runBounded } from '../../supabase/functions/_shared/runBounded.ts'
 import { EspnLiveSource, espnGame, matchEspnGame } from '../../supabase/functions/live-poll/espn.ts'
 import type { EspnEvent } from '../../supabase/functions/live-poll/espn.ts'
@@ -28,9 +28,10 @@ function statusTextFor(box: NBABoxScore, board?: NBAGame, event?: EspnEvent): st
   return firstText(box.gameStatusText, board?.gameStatusText, event?.status.type.detail)
 }
 
-function elapsedSeconds(game: { gameStatus: number; period?: number; gameClock?: string }, statusText?: string | null): number {
-  try { return gameElapsedSeconds(game) } catch {}
-  return game.gameStatus === 2 && firstText(statusText) === 'Halftime' ? 1440 : -1
+function elapsedSeconds(game: { gameStatus: number; period?: number; gameClock?: string; gameStatusText?: string }, statusText?: string | null): number {
+  const input = statusText && !game.gameStatusText?.trim() ? { ...game, gameStatusText: statusText } : game
+  try { return gameElapsedSeconds(input) } catch {}
+  return game.gameStatus === 2 && /^half(?:time)?$/i.test(firstText(statusText) ?? '') ? 1440 : -1
 }
 
 function newerNba(nba: NBABoxScore, espn: NBAGame, board: NBAGame | undefined, event: EspnEvent | undefined): boolean {
@@ -44,7 +45,7 @@ function newerNba(nba: NBABoxScore, espn: NBAGame, board: NBAGame | undefined, e
 function reuseWindow(game: PublicLiveGame): number {
   if (game.status === 'Final') return Infinity
   if (game.completionPending) return 300000
-  if (firstText(game.statusText) === 'Halftime') return 0
+  if (isPeriodBreakStatus(game.statusText)) return 0
   const remaining = clockSeconds(game.clock)
   return remaining !== null && remaining <= 10 ? 0 : 60000
 }
@@ -73,7 +74,8 @@ function compactPlayer(player: NBABoxScorePlayer, id = String(player.personId ==
 
 function compactBox(box: NBABoxScore, board: NBAGame | undefined, event: EspnEvent | undefined, observedAt: number, ids?: Map<NBABoxScorePlayer, string>): PublicLiveGame {
   if (![2,3].includes(box.gameStatus)) throw new Error('Provider box has not started')
-  if (box.gameStatus !== 3 && statusTextFor(box, board, event) !== 'Halftime') gameElapsedSeconds(box)
+  const resolvedText = statusTextFor(box, board, event)
+  if (box.gameStatus !== 3) gameElapsedSeconds(box.gameStatusText?.trim() ? box : { ...box, gameStatusText: resolvedText ?? '' })
   const updatedAt = Date.parse(box.liveSourceUpdatedAt ?? box.sourceUpdatedAt ?? board?.sourceUpdatedAt ?? '')
   if (!Number.isFinite(updatedAt) || updatedAt > observedAt+5000) throw new Error('Provider snapshot has an invalid source timestamp')
   const sides = [box.homeTeam,box.awayTeam].map(side => {
@@ -95,7 +97,7 @@ function compactBox(box: NBABoxScore, board: NBAGame | undefined, event: EspnEve
   const statusText = ahead ? firstText(boardGame.gameStatusText) : statusTextFor(box, board, event)
   const clock = providerClock(timing)
   const paused = box.gameStatus === 3 || completionPending || clockSeconds(clock) === 0
-    || /half|end of|delay|suspend|postpon|cancel/i.test(statusText ?? '')
+    || /\b(?:half|end(?:\s+of)?\b|delay|suspend|postpon|cancel)/i.test(statusText ?? '')
   const onCourt = paused ? [] : [box.homeTeam,box.awayTeam].flatMap(side => side.players
     .filter(player => String(player.oncourt) === '1' && String(player.played) !== '0')
     .map(player => ids?.get(player) ?? String(player.personId === 196295686 ? 1641794 : player.personId)))

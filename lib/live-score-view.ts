@@ -54,7 +54,7 @@ export function liveScoreView(saved: LiveHome, snapshot: LiveSnapshot | readonly
         const feed = game.liveFeed
         if (feed?.source && game.status === 'InProgress') {
             const useCourt = recent(feed.statsAt) && (!fresh || fresh.updatedAt < feed.statsAt!) && !fresh?.completionPending && fresh?.status !== 'Final'
-                && !/half|end of|delay|awaiting|pending|\b0:00\b/i.test(game.game_status_text ?? '')
+                && !/\b(?:half|end(?:\s+of)?\b|delay|awaiting|pending|0:00\b)/i.test(game.game_status_text ?? '')
             for (const id of feed.players) {
                 if (!liveStats[id] || overlay.stats[id]) continue
                 liveStats[id] = { ...liveStats[id], source: feed.source }

@@ -44,7 +44,7 @@ export default function OtherMatchupScreen() {
     const columns = useMemo(() => lineupStatColumns(settings), [settings])
     const showColumns = !narrow && usableWidth >= statLineupWidth(columns)
     const playingTeams = useMemo(() => new Set(weekDays.find(day => day.date === selectedDate)?.playingTeams ?? []), [weekDays, selectedDate])
-    const { liveTeams } = useMemo(() => getGameDisplayState(liveSnapshot.todaysGames, liveSnapshot.freshness), [liveSnapshot.todaysGames, liveSnapshot.freshness])
+    const { ready: gamesReady, liveTeams } = useMemo(() => getGameDisplayState(liveSnapshot.todaysGames, liveSnapshot.freshness), [liveSnapshot.todaysGames, liveSnapshot.freshness])
     const openMatchup = (id: string | null) => {
         if (id && id !== matchup?.id) router.replace({ pathname: '/(modals)/matchup', params: { matchupId: id, date: selectedDate } })
     }
@@ -62,13 +62,13 @@ export default function OtherMatchupScreen() {
                             onNextMatchup={() => openMatchup(adjacentMatchupId(data.leagueMatchups, matchup.id, 1))}>
                             <MatchupForecastSummary {...forecastState} myMemberId={matchup.myMemberId} opponentMemberId={matchup.opponentMemberId} />
                         </ScoreCard>
-                        <DaySelector days={weekDays} selectedDate={selectedDate} onSelect={data.setSelectedDate} compact={compact} />
-                        <LineupForDay key={JSON.stringify([user?.id, league?.id, current?.id, matchup.id])} failed={Boolean(data.error)}>
+                        <DaySelector timezone={league?.timezone} days={weekDays} selectedDate={selectedDate} onSelect={data.setSelectedDate} compact={compact} />
+                        <LineupForDay key={JSON.stringify([user?.id, league?.id, current?.id, matchup.id])} failed={Boolean(data.error)} gamesReady={gamesReady}>
                             {myLineup && oppLineup ? <MatchupLineupView
                                 hideSlotCounts
                                 myLineup={myLineup} oppLineup={oppLineup} playingTeams={playingTeams}
                                 liveStats={liveSnapshot.liveStats} liveTeams={liveTeams} onCourt={liveSnapshot.onCourt} scoringSettings={settings}
-                                teamMatchups={liveSnapshot.teamMatchups} statColumns={showColumns ? columns : null}
+                                teamMatchups={liveSnapshot.teamMatchups} timezone={data.timezone} statColumns={showColumns ? columns : null}
                                 onOpenDetails={setDetails} onOpenPlayer={setPreviewPlayer}
                                 capacity={{ bench: myLineup.benchSlots, ir: limits?.irSlots ?? 0, taxi: limits?.taxiSlots ?? 0 }}
                                 compact={narrow} dense={height < 620}

@@ -535,6 +535,37 @@ describe('public live route', () => {
       nowSpy.mockRestore()
     }
   })
+
+  it.each([
+    { statusText: 'Half', period: 2, nextPeriod: 3, nextStatus: 'Q3 11:52' },
+    { statusText: 'End Q1', period: 1, nextPeriod: 2, nextStatus: 'Q2 11:50' },
+    { statusText: 'End of 3rd Qtr', period: 3, nextPeriod: 4, nextStatus: 'Q4 11:55' },
+  ])('serves blank-clock $statusText without 503, clears onCourt, and refreshes on the next origin tick', async ({ statusText, period, nextPeriod, nextStatus }) => {
+    let clock = now
+    let resumed = false
+    const paused = liveBox('0022600411', 'BOS', 'NYK', { period, clock: '', statusText })
+    paused.homeTeam.players[0] = { ...paused.homeTeam.players[0], oncourt: '1' } as typeof paused.homeTeam.players[0]
+    const board = boardRow(paused)
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (url.hostname === 'site.api.espn.com') return Response.json({ events: [] })
+      const meta = { time: new Date(clock).toISOString() }
+      if (url.pathname.includes('scoreboard')) return Response.json({ meta, scoreboard: { games: [board] } })
+      const game = resumed ? { ...paused, period: nextPeriod, gameClock: 'PT11M50S', gameStatusText: nextStatus } : paused
+      return Response.json({ meta, game })
+    })
+    const handler = createLiveHandler({ now: () => clock })
+    const first = await handler(new Request(`http://local/api/live/${date}`))
+    expect(first.status).toBe(200)
+    const firstBody = await first.json()
+    expect(firstBody.games[0]).toMatchObject({ statusText, status: 'InProgress' })
+    expect(firstBody.games[0].onCourt).toBeUndefined()
+    resumed = true
+    clock += 21000
+    const next = await handler(new Request(`http://local/api/live/${date}`))
+    expect(next.status).toBe(200)
+    expect((await next.json()).games[0].statusText).toBe(nextStatus)
+  })
 })
 
 it('preserves ESPN completion as a hint without certifying an NBA final', async () => {

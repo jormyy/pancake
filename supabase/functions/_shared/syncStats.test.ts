@@ -3,7 +3,7 @@ import type { NBABoxScorePlayer } from './nba.ts'
 
 Deno.env.set('SUPABASE_URL', 'http://127.0.0.1:1')
 Deno.env.set('PANCAKE_SUPABASE_SECRET_KEY', 'local-row-builder-test')
-const { buildStatRow } = await import('./syncStats.ts')
+const { buildStatRow, syncLiveStatsGames } = await import('./syncStats.ts')
 
 function player(played: unknown, minutes: unknown): NBABoxScorePlayer {
   return {
@@ -54,4 +54,62 @@ Deno.test('a later provider revision can correct participation in either directi
   )
   assertEquals(rows.map((row) => row.did_not_play), [true, false, true])
   assertEquals(rows.map((row) => row.points), [12, 12, 12])
+})
+
+Deno.test('paused live snapshots clear on_court_player_ids while active play preserves them', async () => {
+  const original = globalThis.fetch
+  const written: Record<string, string[]> = {}
+  const baseStats = {
+    minutes: 'PT12M00.00S', points: 10, reboundsTotal: 2, reboundsOffensive: 0, reboundsDefensive: 2,
+    assists: 1, steals: 0, blocks: 0, turnovers: 0, foulsPersonal: 1, plusMinusPoints: 2,
+    fieldGoalsMade: 4, fieldGoalsAttempted: 8, threePointersMade: 2, threePointersAttempted: 4,
+    freeThrowsMade: 0, freeThrowsAttempted: 0,
+  }
+  const makePlayer = (personId: number) => ({
+    personId, name: `Player ${personId}`, played: '1', oncourt: '1', statistics: baseStats,
+  }) as unknown as NBABoxScorePlayer
+  const cases = [
+    ['active', 2, 'PT06M15.00S', 'Q2 6:15', 2],
+    ['halftime', 2, 'PT00M00.00S', 'Halftime', 0],
+    ['end-q1', 1, '', 'End Q1', 0],
+    ['delay', 2, 'PT04M10.00S', 'Game delay', 0],
+    ['zero-clock', 3, 'PT00M00.00S', 'Q3 0:00', 0],
+  ] as const
+  let currentLabel = ''
+  globalThis.fetch = async (input, init) => {
+    const req = new Request(input, init)
+    const name = new URL(req.url).pathname.split('/').at(-1)!
+    if (name === 'assert_nba_game_unambiguous') return Response.json(null)
+    if (name === 'resolve_player_imports_atomic') {
+      const body = await req.json() as { p_records: { provider_id: string }[] }
+      return Response.json({
+        stale_draft_numbers_cleared: 0,
+        results: body.p_records.map((r, i) => ({ index: i, player_id: `player-${r.provider_id}`, action: 'updated' })),
+      })
+    }
+    if (name === 'save_live_feed_snapshot_atomic') {
+      const body = await req.json() as { p_snapshot: { on_court_player_ids: string[] } }
+      written[currentLabel] = body.p_snapshot.on_court_player_ids
+      return Response.json(2)
+    }
+    throw new Error(`Unexpected ${name}`)
+  }
+  try {
+    for (const [label, period, gameClock, gameStatusText, expectedCount] of cases) {
+      currentLabel = label
+      const res = await syncLiveStatsGames(
+        [{ id: `game-${label}`, nba_game_id: '0022600144', season_year: 2027, week_number: 2, status: 'InProgress' }],
+        {
+          loadBoxScore: async () => ({
+            gameId: '0022600144', gameEt: null, gameStatus: 2, period, gameClock, gameStatusText,
+            sourceUpdatedAt: '2026-10-30T01:00:50Z', liveSource: 'nba',
+            homeTeam: { teamTricode: 'ATL', score: 10, players: [makePlayer(1)] },
+            awayTeam: { teamTricode: 'CLE', score: 10, players: [makePlayer(2)] },
+          }),
+        },
+      )
+      assertEquals(res.failures, [])
+      assertEquals(written[label].length, expectedCount)
+    }
+  } finally { globalThis.fetch = original }
 })

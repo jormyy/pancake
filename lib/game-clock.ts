@@ -10,6 +10,8 @@ export function sameMatchupGame(a: MatchupGame | undefined, b: MatchupGame | und
 
 const ISO_CLOCK = /PT(?:(\d+)M)?(\d+(?:\.\d+)?)S/i
 const CLOCK_TEXT = /(?:^|\s)(\d{1,2}):(\d{2})(?:\.\d+)?(?=\s|$)/
+const COLON_SECONDS_TEXT = /(?:^|\s):(\d{1,2})(?:\.\d+)?(?=\s|$)/
+const DECIMAL_SECONDS_TEXT = /(?:^|\s)(\d{1,2})\.\d+(?=\s|$)/
 const QUARTER_CODE = /\bQ([1-4])\b/i
 const QUARTER_WORD = /\b([1-4])(?:st|nd|rd|th)\s+(?:qtr|quarter)\b/i
 const OVERTIME_CODE = /\b(\d+)?OT(\d+)?\b/i
@@ -20,8 +22,9 @@ export function feedClockText(text: string | null | undefined): string | null {
     if (!value || /(?:am|pm)\b/i.test(value)) return null
     const iso = ISO_CLOCK.exec(value)
     const match = iso ? null : CLOCK_TEXT.exec(value)
-    const minutes = match ? Number(match[1]) : iso ? Number(iso[1] ?? 0) : null
-    const seconds = match ? Number(match[2]) : iso ? Number(iso[2]) : null
+    const subMinute = iso || match ? null : COLON_SECONDS_TEXT.exec(value) ?? DECIMAL_SECONDS_TEXT.exec(value)
+    const minutes = match ? Number(match[1]) : iso ? Number(iso[1] ?? 0) : subMinute ? 0 : null
+    const seconds = match ? Number(match[2]) : iso ? Number(iso[2]) : subMinute ? Number(subMinute[1]) : null
     if (minutes == null || seconds == null || !Number.isFinite(minutes) || !Number.isFinite(seconds)) return null
     if (minutes < 0 || minutes > 59 || seconds < 0 || seconds >= 60) return null
     return `${minutes}:${String(Math.floor(seconds)).padStart(2, '0')}`
@@ -45,7 +48,7 @@ export function gameClockLabel(input: { status?: string | null; statusText?: str
     const text = input.statusText?.trim() ?? ''
     if (input.status === 'Final') return 'Final'
     if (input.status === 'InProgress' && /^(?:Awaiting final stats|Final pending)$/i.test(text)) return 'Final pending'
-    if (/\bdelayed\b/i.test(text)) return 'Delayed'
+    if (/\bdelay(?:ed)?\b/i.test(text)) return 'Delayed'
     if (input.status && ['Scheduled', 'InProgress'].includes(input.status) && !gameAvailable({ status: input.status, game_status_text: text })) {
         if (/suspend/i.test(text)) return 'Suspended'
         if (/cancel/i.test(text)) return 'Canceled'

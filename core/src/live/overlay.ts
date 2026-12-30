@@ -216,7 +216,7 @@ export function overlayLiveScores(saved: readonly SavedLiveMatchup[], snapshot: 
                 if (line && !line[14] && matched.gameDate === snapDate && current && game.status === 'InProgress' && !game.completionPending
                     && now - game.updatedAt <= 120000 && providerId && game.onCourt?.length
                     && gameAvailable({ status: game.status, game_status_text: game.statusText })
-                    && !/half|end of|delay|awaiting/i.test(game.statusText ?? '')
+                    && !/\b(?:half|end(?:\s+of)?\b|delay|awaiting)/i.test(game.statusText ?? '')
                     && !/^PT(?:0+M)?0+(?:\.0+)?S$/.test(game.clock ?? '')) {
                     if (!matched.onCourtSet) matched.onCourtSet = new Set(game.onCourt)
                     if (matched.onCourtSet.has(providerId)) onCourt.add(player.playerId)

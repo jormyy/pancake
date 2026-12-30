@@ -5,7 +5,7 @@ import type { StatsSyncGame } from '../_shared/syncStats.ts'
 import { supabase } from '../_shared/supabase.ts'
 import { runBounded } from '../_shared/runBounded.ts'
 import { errorMessage } from '../_shared/responses.ts'
-import { fallbackReason, liveEspnSource, matchEspnGame } from './espn.ts'
+import { espnGame, fallbackReason, liveEspnSource, matchEspnGame } from './espn.ts'
 import type { EspnEvent, EspnLiveSource, parseEspnSummary } from './espn.ts'
 import { newerNbaSource } from '../_shared/liveSourceChoice.ts'
 
@@ -42,37 +42,58 @@ export async function prepareLiveSources(games: Game[], events: EspnEvent[], sco
     observations.set(game.id, observation)
     let event: EspnEvent | undefined
     try { event = game.status !== 'Final' ? matchEspnGame(game, events) : undefined } catch (error) { observation.espnError = liveFailureText(error) }
-    const requests = await Promise.allSettled([
-      fetchBoxScore(game.nba_game_id, 2500),
-      event && ['in', 'post'].includes(event.status.type.state) ? espn.summary(event) : Promise.resolve(undefined),
-    ])
     let nba: NBABoxScore | undefined
-    if (requests[0].status === 'fulfilled') {
-      try {
-        nba = withBoardClock(requests[0].value, board)
-        if (nba.gameId && nba.gameId !== game.nba_game_id) throw new Error('NBA box game identity changed')
-        if (nba.gameStatus !== 3) {
-          gameElapsedSeconds(nba)
-          if (nba.gameStatus === 2 && (!nba.homeTeam?.players?.length || !nba.awayTeam?.players?.length)) throw new Error('NBA live box has an empty side')
-        }
-        if (nba.gameEt && new Date(nba.gameEt).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) !== game.game_date) throw new Error('NBA box date identity changed')
-        if (nba.homeTeam?.teamTricode && nba.homeTeam.teamTricode !== game.home_team ||
-          nba.awayTeam?.teamTricode && nba.awayTeam.teamTricode !== game.away_team) throw new Error('NBA box team identity changed')
-        nba = { ...nba, liveSource: 'nba' }
-        nbaBoxes.set(game.id, nba)
-        observation.nbaUpdatedAt = nba.liveSourceUpdatedAt ?? nba.sourceUpdatedAt
-        observation.nbaAgeMs = observation.nbaUpdatedAt ? Math.max(0, now - Date.parse(observation.nbaUpdatedAt)) : undefined
-        observation.nbaHome = nba.homeTeam.score
-        observation.nbaAway = nba.awayTeam.score
-      } catch (error) { nba = undefined; errors.set(game.id, [error]); observation.nbaError = liveFailureText(error) }
-    } else { errors.set(game.id, [requests[0].reason]); observation.nbaError = liveFailureText(requests[0].reason) }
+    try {
+      const rawNba = await fetchBoxScore(game.nba_game_id, 2500)
+      nba = withBoardClock(rawNba, board)
+      if (nba.gameId && nba.gameId !== game.nba_game_id) throw new Error('NBA box game identity changed')
+      if (nba.gameStatus !== 3) {
+        gameElapsedSeconds(nba)
+        if (nba.gameStatus === 2 && (!nba.homeTeam?.players?.length || !nba.awayTeam?.players?.length)) throw new Error('NBA live box has an empty side')
+      }
+      if (nba.gameEt && new Date(nba.gameEt).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) !== game.game_date) throw new Error('NBA box date identity changed')
+      if (nba.homeTeam?.teamTricode && nba.homeTeam.teamTricode !== game.home_team ||
+        nba.awayTeam?.teamTricode && nba.awayTeam.teamTricode !== game.away_team) throw new Error('NBA box team identity changed')
+      nba = { ...nba, liveSource: 'nba' }
+      nbaBoxes.set(game.id, nba)
+      observation.nbaUpdatedAt = nba.liveSourceUpdatedAt ?? nba.sourceUpdatedAt
+      observation.nbaAgeMs = observation.nbaUpdatedAt ? Math.max(0, now - Date.parse(observation.nbaUpdatedAt)) : undefined
+      observation.nbaHome = nba.homeTeam.score
+      observation.nbaAway = nba.awayTeam.score
+    } catch (error) { nba = undefined; errors.set(game.id, [error]); observation.nbaError = liveFailureText(error) }
     if (game.status === 'Final' || nba?.gameStatus === 3) {
       useNba(game, 'nba-final')
       return
     }
-    const parsed = requests[1].status === 'fulfilled' ? requests[1].value : undefined
+    // Skip the ~240 KB ESPN summary fetch when a fresh, complete NBA box already matches or leads the ESPN scoreboard.
+    if (nba?.gameStatus === 2 && event?.status.type.state === 'in'
+        && observation.nbaAgeMs !== undefined && observation.nbaAgeMs <= 10_000
+        && [nba.homeTeam, nba.awayTeam].every(side => typeof side.score === 'number' && Number.isFinite(side.score)
+          && side.players.reduce((sum, player) => sum + (player.statistics?.points ?? 0), 0) === side.score)) {
+      try {
+        const reference = espnGame(event.id, { ...event.competitions[0], status: event.status })
+        if (gameElapsedSeconds(nba) >= gameElapsedSeconds(reference)
+            && nba.homeTeam.score === reference.homeTeam.score
+            && nba.awayTeam.score === reference.awayTeam.score) {
+          observation.espnHome = reference.homeTeam.score
+          observation.espnAway = reference.awayTeam.score
+          observation.nbaStaleReason = null
+          useNba(game, 'nba-newer')
+          return
+        }
+      } catch {}
+    }
+    let parsed: ParsedEspn | undefined
+    if (event && ['in', 'post'].includes(event.status.type.state)) {
+      try {
+        parsed = await espn.summary(event)
+      } catch (error) {
+        useNba(game, 'espn-error', error)
+        return
+      }
+    }
     if (!parsed) {
-      useNba(game, requests[1].status === 'rejected' ? 'espn-error' : 'espn-game-unavailable', requests[1].status === 'rejected' ? requests[1].reason : undefined)
+      useNba(game, 'espn-game-unavailable')
       return
     }
     observation.espnUpdatedAt = parsed.sourceUpdatedAt

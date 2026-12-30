@@ -154,3 +154,44 @@ Deno.test('overdue scheduled games retain attempt backoff unless a fresh public 
   await tick('holder')
   assert.equal(imports,2)
 })
+
+Deno.test('batched checkpoint sync runs once per tick, isolates game failures, and blocks recording when score sync fails', async () => {
+  const games = [
+    { ...row('first'), checkpoint_at: null },
+    { ...row('failed'), checkpoint_at: null },
+    { ...row('third'), checkpoint_at: null },
+  ]
+  const body = { ...snapshot(start), games: games.map(g => ({ ...snapshot(start).games[0], id: g.nba_game_id, nbaId: g.nba_game_id })) }
+  const syncCalls: boolean[] = []
+  const recorded: string[][] = []
+  const seenStates = new Set<unknown>()
+  let failSync = false
+  const tick = createCheckpointPoller({
+    now: () => start,
+    load: async () => games,
+    snapshot: async () => body,
+    beginTick: () => ({ id: Symbol('tick') }),
+    ingest: async (_holder, ids, _checkpointOnly, _signal, tickState) => {
+      seenStates.add(tickState)
+      const id = [...ids!][0]
+      return id === 'failed' ? { ...result(id), failures: ['box error'], importedGameIds: [] } : result(id)
+    },
+    syncScores: async checkpointOnly => {
+      syncCalls.push(checkpointOnly)
+      return failSync ? { scoreRetries: 0, failures: ['score sync failed'] } : { scoreRetries: 1, failures: [] }
+    },
+    record: async (_holder, ids) => { recorded.push(ids) },
+  })
+  const output = await tick('holder')
+  assert.equal(seenStates.size, 1)
+  assert.deepEqual(syncCalls, [true])
+  assert.deepEqual(recorded, [['first', 'third']])
+  assert.equal(output.scoreRetries, 1)
+  assert.deepEqual(output.failures, ['box error'])
+
+  failSync = true
+  const failedOutput = await tick('holder')
+  assert.equal(syncCalls.length, 2)
+  assert.equal(recorded.length, 1)
+  assert.ok(failedOutput.failures.includes('score sync failed'))
+})

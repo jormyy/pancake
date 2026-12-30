@@ -1,6 +1,6 @@
 import { workFetch } from '../_shared/workContext.ts'
 import { sourceTimestamp } from '../_shared/sourceTimestamp.ts'
-import { gameElapsedSeconds } from '../_shared/gameProgress.ts'
+import { gameElapsedSeconds, isPeriodBreakStatus } from '../_shared/gameProgress.ts'
 import type { NBAGame, NBABoxScorePlayer } from '../_shared/nba.ts'
 import { sourceEnvironment } from '../_shared/sourceEnvironment.ts'
 
@@ -116,12 +116,16 @@ export function espnGame(id: string, competition: Competition): NBAGame {
   const away = competition.competitors.find(team => team.homeAway === 'away')
   const status = competition.status
   if (!home || !away || !['in', 'post'].includes(status.type.state)) throw new Error(`ESPN ${id}: live sides/status missing`)
-  const clock = /^(?:(\d+):)?(\d{1,2})(?:\.(\d+))?$/.exec(status.displayClock)
-  if (!clock) throw new Error(`ESPN ${id}: invalid clock`)
+  const detail = firstText(status.type.detail, status.type.shortDetail, status.type.description)
+  const rawClock = typeof status.displayClock === 'string' ? status.displayClock.trim() : ''
+  const clock = rawClock ? /^(?:(\d+):)?(\d{1,2})(?:\.(\d+))?$/.exec(rawClock) : null
+  const blankBreak = !rawClock && (status.type.state === 'post' || isPeriodBreakStatus(detail))
+  if (!clock && !blankBreak) throw new Error(`ESPN ${id}: invalid clock`)
+  const period = !status.period && /^half(?:time)?$/i.test(detail ?? '') ? 2 : status.period
   const game = {
-    gameId: id, gameStatus: 2, period: status.period,
-    gameClock: `PT${clock[1] ?? '0'}M${clock[2].padStart(2, '0')}${clock[3] ? '.' + clock[3] : ''}S`,
-    gameStatusText: status.type.state === 'post' ? 'Awaiting final stats' : firstText(status.type.detail) ?? `${status.displayClock} Q${status.period}`,
+    gameId: id, gameStatus: 2, period,
+    gameClock: clock ? `PT${clock[1] ?? '0'}M${clock[2].padStart(2, '0')}${clock[3] ? '.' + clock[3] : ''}S` : 'PT0M00S',
+    gameStatusText: status.type.state === 'post' ? 'Awaiting final stats' : firstText(status.type.detail) ?? (rawClock ? `${rawClock} Q${period}` : detail ?? `Q${period}`),
     homeTeam: { teamTricode: teamCode(home.team.abbreviation), score: Number(home.score) },
     awayTeam: { teamTricode: teamCode(away.team.abbreviation), score: Number(away.score) },
   }
@@ -157,7 +161,7 @@ export function fallbackReason(nba: NBAGame | undefined, espn: NBAGame, now = Da
 export function parseEspnSummary(summary: EspnSummary, event: EspnEvent): { game: NBAGame; players: EspnPlayer[]; sourceUpdatedAt: string } {
   if (summary.header.id !== event.id || summary.header.season.type !== 2 || summary.header.season.year !== event.season?.year) throw new Error(`ESPN ${event.id}: summary identity changed`)
   const header = summary.header.competitions[0]
-  const final = header.status.type.state === 'post' && header.status.displayClock == null
+  const final = header.status.type.state === 'post' && !firstText(header.status.displayClock) && Boolean(firstText(event.status.displayClock))
   const game = espnGame(event.id, final ? { ...header, status: { ...event.status, type: header.status.type } } : header)
   const reference = espnGame(event.id, { ...event.competitions[0], status: event.status })
   if (game.homeTeam.teamTricode !== reference.homeTeam.teamTricode || game.awayTeam.teamTricode !== reference.awayTeam.teamTricode) throw new Error(`ESPN ${event.id}: summary sides changed`)
