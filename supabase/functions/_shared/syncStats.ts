@@ -133,23 +133,29 @@ async function syncGameBoxScore(
   return await persist(() => retrySourceContention(async () => {
     await assertGameUnambiguous(game.id)
     validateBoxScorePlayers(boxScore, providerGameId)
+    if (boxScore.gameStatus === 2 && (boxScore.liveSourceUpdatedAt ?? boxScore.sourceUpdatedAt)) {
+      validateLiveFeedTotals(boxScore, providerGameId)
+    }
     const playerIds = boxScore.liveSource === 'espn' ? boxScore.livePlayerIds : await recordBoxSides(boxScore, providerGameId)
     const resolved = await resolveBoxScorePlayers(boxScore, providerGameId, playerIds)
     const stats = resolved.map(({ player, playerId }) =>
       buildStatRow(player, playerId, game.id, game.season_year, game.week_number))
-    const changed = boxScore.gameStatus === 3
-      ? await saveFinalGameStats(game, providerGameId, stats, boxScore)
-      : (boxScore.liveSourceUpdatedAt ?? boxScore.sourceUpdatedAt)
-        ? await saveLiveFeedSnapshot(game.id, providerGameId, {
-          source: boxScore.liveSource ?? 'nba', source_updated_at: (boxScore.liveSourceUpdatedAt ?? boxScore.sourceUpdatedAt)!,
-          elapsed_seconds: gameElapsedSeconds(boxScore), stats, nba_witness_player_ids: boxScore.nbaWitnessPlayerIds ?? [],
-          on_court_player_ids: isPausedLiveGame(boxScore) ? [] : resolved.filter(({ player }, i) => !stats[i].did_not_play && String(player.oncourt) === '1')
-            .map(({ playerId }) => playerId),
-          ...(isTeamScore(boxScore.homeTeam.score) && isTeamScore(boxScore.awayTeam.score) ? {
-            status: 'InProgress', home_score: boxScore.homeTeam.score, away_score: boxScore.awayTeam.score, status_text: liveStatusText(boxScore),
-          } : {}),
-        })
-        : await saveGameStats(game.id, providerGameId, stats, false, gameElapsedSeconds(boxScore))
+    let changed: number
+    if (boxScore.gameStatus === 3) {
+      changed = await saveFinalGameStats(game, providerGameId, stats, boxScore)
+    } else if (boxScore.liveSourceUpdatedAt ?? boxScore.sourceUpdatedAt) {
+      changed = await saveLiveFeedSnapshot(game.id, providerGameId, {
+        source: boxScore.liveSource ?? 'nba', source_updated_at: (boxScore.liveSourceUpdatedAt ?? boxScore.sourceUpdatedAt)!,
+        elapsed_seconds: gameElapsedSeconds(boxScore), stats, nba_witness_player_ids: boxScore.nbaWitnessPlayerIds ?? [],
+        on_court_player_ids: isPausedLiveGame(boxScore) ? [] : resolved.filter(({ player }, i) => !stats[i].did_not_play && String(player.oncourt) === '1')
+          .map(({ playerId }) => playerId),
+        ...(isTeamScore(boxScore.homeTeam.score) && isTeamScore(boxScore.awayTeam.score) ? {
+          status: 'InProgress', home_score: boxScore.homeTeam.score, away_score: boxScore.awayTeam.score, status_text: liveStatusText(boxScore),
+        } : {}),
+      })
+    } else {
+      changed = await saveGameStats(game.id, providerGameId, stats, false, gameElapsedSeconds(boxScore))
+    }
     if (changed > 0) console.log(`[sync-stats] Game ${providerGameId}: ${changed}/${stats.length} stat line(s) changed.`)
     return stats.length
   }))
@@ -202,6 +208,18 @@ type FinalBoxScore = BoxScorePlayers & {
 }
 
 const isTeamScore = (score: unknown): score is number => Number.isSafeInteger(score) && (score as number) >= 0
+
+function validateLiveFeedTotals(boxScore: NBABoxScore, providerGameId: string): void {
+  if (boxScore.gameStatus !== 2) return
+  for (const side of [boxScore.homeTeam, boxScore.awayTeam]) {
+    if (!isTeamScore(side?.score)) continue
+    const players = side.players ?? []
+    const sum = players.reduce((total, player) => total + (typeof player.statistics?.points === 'number' && Number.isFinite(player.statistics.points) ? player.statistics.points : 0), 0)
+    if (!players.length || sum !== side.score) {
+      throw new Error(`Live box score player points (${sum}) disagree with team score (${side.score}) for ${providerGameId}`)
+    }
+  }
+}
 
 export async function saveFinalScore(game: Pick<StatsSyncGame, 'id' | 'status' | 'home_score' | 'away_score' | 'game_status_text'>, providerGameId: string, boxScore: FinalBoxScore): Promise<void> {
   const home = boxScore.homeTeam?.score

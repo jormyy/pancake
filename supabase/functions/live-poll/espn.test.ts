@@ -171,3 +171,23 @@ Deno.test('ESPN accepts blank displayClock at period breaks, halftime, and post-
   assert.equal(parsedPost.game.gameClock, 'PT0M00S')
   assert.equal(parsedPost.game.gameStatusText, 'Awaiting final stats')
 })
+
+Deno.test('ESPN keeps placeholder dash minutes nullable for active athletes while rejecting non-placeholder invalid MIN', () => {
+  for (const placeholder of ['-', '--']) {
+    const dashed = structuredClone(summary)
+    const group = dashed.boxscore.players[0].statistics.find((g: { names: string[] }) => g.names.includes('MIN'))
+    const minIdx = group.names.indexOf('MIN')
+    const activeRow = group.athletes.find((a: { didNotPlay?: boolean }) => !a.didNotPlay)
+    activeRow.stats[minIdx] = placeholder
+    const parsed = parseEspnSummary(dashed, event)
+    const parsedPlayer = parsed.players.find(p => p.espnId === activeRow.athlete.id)!
+    assert.equal(parsedPlayer.player.played, 1)
+    assert.equal(parsedPlayer.player.statistics.minutes, '')
+  }
+  const invalid = structuredClone(summary)
+  const group = invalid.boxscore.players[0].statistics.find((g: { names: string[] }) => g.names.includes('MIN'))
+  const minIdx = group.names.indexOf('MIN')
+  const activeRow = group.athletes.find((a: { didNotPlay?: boolean }) => !a.didNotPlay)
+  activeRow.stats[minIdx] = 'bad'
+  assert.throws(() => parseEspnSummary(invalid, event), /invalid MIN/)
+})

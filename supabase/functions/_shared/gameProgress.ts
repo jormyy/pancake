@@ -57,7 +57,33 @@ export function liveStatusText(game: Progress): string {
   const clock = isoClock.exec(providerClock(game) ?? '')
   if (!clock) return text
   const period = game.period <= 4 ? `Q${game.period}` : game.period === 5 ? 'OT' : `${game.period - 4}OT`
-  return `${period} ${Number(clock[1] ?? 0)}:${String(Math.floor(Number(clock[2]))).padStart(2, '0')}`
+  const mins = Number(clock[1] ?? 0)
+  const secs = Number(clock[2])
+  if (mins === 0 && secs > 0 && secs < 1) {
+    return `${period} 0:00.${Math.max(1, Math.min(9, Math.floor(secs * 10 + 1e-9)))}`
+  }
+  return `${period} ${mins}:${String(Math.floor(secs)).padStart(2, '0')}`
+}
+
+// Prefer an explicit ESPN prior-period break when NBA preloads the next period at its full clock with the same score.
+export function preRestartBreakOverride(
+  nba: Progress & { homeTeam: { score?: number }; awayTeam: { score?: number } },
+  espn: (Progress & { homeTeam: { score?: number }; awayTeam: { score?: number } }) | undefined,
+): { period: number; gameClock: string; gameStatusText: string } | null {
+  if (!espn || nba.gameStatus !== 2 || espn.gameStatus !== 2) return null
+  const nbaPeriod = nba.period ?? 0
+  if (!Number.isInteger(nbaPeriod) || nbaPeriod < 2) return null
+  const breakPeriod = periodBreakPeriod(espn.gameStatusText)
+  if (breakPeriod !== nbaPeriod - 1 || espn.period !== breakPeriod) return null
+  if (nba.homeTeam.score !== espn.homeTeam.score || nba.awayTeam.score !== espn.awayTeam.score) return null
+  const clock = isoClock.exec(providerClock(nba) ?? '')
+  if (!clock) return null
+  const remaining = Number(clock[1] ?? 0) * 60 + Number(clock[2])
+  const length = nbaPeriod <= 4 ? 720 : 300
+  if (remaining !== length) return null
+  const text = espn.gameStatusText?.trim()
+  if (!text) return null
+  return { period: breakPeriod, gameClock: 'PT0M00S', gameStatusText: text }
 }
 
 // A board cannot replace box timing across a score change or period boundary.

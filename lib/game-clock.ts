@@ -9,9 +9,9 @@ export function sameMatchupGame(a: MatchupGame | undefined, b: MatchupGame | und
 }
 
 const ISO_CLOCK = /PT(?:(\d+)M)?(\d+(?:\.\d+)?)S/i
-const CLOCK_TEXT = /(?:^|\s)(\d{1,2}):(\d{2})(?:\.\d+)?(?=\s|$)/
-const COLON_SECONDS_TEXT = /(?:^|\s):(\d{1,2})(?:\.\d+)?(?=\s|$)/
-const DECIMAL_SECONDS_TEXT = /(?:^|\s)(\d{1,2})\.\d+(?=\s|$)/
+const CLOCK_TEXT = /(?:^|\s)(\d{1,2}):(\d{2}(?:\.\d+)?)(?=\s|$)/
+const COLON_SECONDS_TEXT = /(?:^|\s):(\d{1,2}(?:\.\d+)?)(?=\s|$)/
+const DECIMAL_SECONDS_TEXT = /(?:^|\s)(\d{1,2}\.\d+)(?=\s|$)/
 const NON_CLOCK_SUBMINUTE = /\b(?:delay(?:ed)?|min(?:ute)?s?)\b/i
 const QUARTER_CODE = /\bQ([1-4])\b/i
 const QUARTER_WORD = /\b([1-4])(?:st|nd|rd|th)\s+(?:qtr|quarter)\b/i
@@ -29,6 +29,9 @@ export function feedClockText(text: string | null | undefined): string | null {
     const seconds = match ? Number(match[2]) : iso ? Number(iso[2]) : subMinute ? Number(subMinute[1]) : null
     if (minutes == null || seconds == null || !Number.isFinite(minutes) || !Number.isFinite(seconds)) return null
     if (minutes < 0 || minutes > 59 || seconds < 0 || seconds >= 60) return null
+    if (minutes === 0 && seconds > 0 && seconds < 1) {
+        return `0:00.${Math.max(1, Math.min(9, Math.floor(seconds * 10 + 1e-9)))}`
+    }
     return `${minutes}:${String(Math.floor(seconds)).padStart(2, '0')}`
 }
 

@@ -40,7 +40,7 @@ function hasPeriodLabel(text) {
 }
 function isPausedClockStatusText(text) {
     const trimmed = text?.trim() ?? '';
-    return isPeriodBreakStatus(trimmed) || PAUSED_STATUS_TEXT.test(trimmed) || /\b0:00\b/.test(trimmed);
+    return isPeriodBreakStatus(trimmed) || PAUSED_STATUS_TEXT.test(trimmed) || /(?:^|\s)0:00(?:\.0+)?(?=\s|$)/.test(trimmed);
 }
 function gameAvailable(game) {
     return (game.status === 'Scheduled' || game.status === 'InProgress' || game.status === 'Final')

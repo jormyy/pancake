@@ -212,7 +212,7 @@ const score = value => Number.isSafeInteger(value) && value >= 0
 function validSide(side) {
   return text(side?.team) && score(side.score) && Array.isArray(side.players) && side.players.every(row =>
     Array.isArray(row) && row.length === 15 && text(row[0]) && /^\d+$/.test(row[0]) &&
-    row.every((value, i) => !i || (Number.isFinite(value) && value >= 0)) && [0, 1].includes(row[14]))
+    row.every((value, i) => !i || (i === 13 && value === null) || (Number.isFinite(value) && value >= 0)) && [0, 1].includes(row[14]))
 }
 function validView(name, body, url) {
   if (name === 'health') return body?.ok === true && body.service === 'pancake-supabase-api' &&

@@ -34,7 +34,7 @@ export function hasPeriodLabel(text: string | null | undefined): boolean {
 
 export function isPausedClockStatusText(text: string | null | undefined): boolean {
     const trimmed = text?.trim() ?? ''
-    return isPeriodBreakStatus(trimmed) || PAUSED_STATUS_TEXT.test(trimmed) || /\b0:00\b/.test(trimmed)
+    return isPeriodBreakStatus(trimmed) || PAUSED_STATUS_TEXT.test(trimmed) || /(?:^|\s)0:00(?:\.0+)?(?=\s|$)/.test(trimmed)
 }
 
 export function gameAvailable(game: PhaseGame): boolean {

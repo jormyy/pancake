@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { isPausedClockStatusText } from '@pancake/core'
 import { feedClockText, gameClockLabel, gamePeriodLabel } from '@/lib/game-clock'
 
 it.each([
@@ -117,4 +118,16 @@ it('rejects out-of-range sub-minute clocks, bare decimals without a period, and 
     expect(feedClockText('Weather delay 15.0 min')).toBeNull()
     expect(feedClockText('15.0')).toBeNull()
     expect(gameClockLabel({ status: 'InProgress', statusText: 'Weather delay 15.0 min' })).toBe('Delayed')
+})
+
+it('preserves tenths for positive sub-second clocks without treating them as paused 0:00', () => {
+    expect(feedClockText('PT00M00.30S')).toBe('0:00.3')
+    expect(feedClockText('Q1 :00.3')).toBe('0:00.3')
+    expect(feedClockText('0.3 - 1st Quarter')).toBe('0:00.3')
+    expect(feedClockText('PT00M00.05S')).toBe('0:00.1')
+    expect(gameClockLabel({ status: 'InProgress', statusText: 'Q1 :00.3' })).toBe('Q1 0:00.3')
+    expect(gameClockLabel({ status: 'InProgress', statusText: '0.3 - 1st Quarter' })).toBe('Q1 0:00.3')
+    expect(gameClockLabel({ status: 'InProgress', statusText: null, period: 1, clock: 'PT00M00.30S' })).toBe('Q1 0:00.3')
+    expect(isPausedClockStatusText('Q1 0:00.3')).toBe(false)
+    expect(isPausedClockStatusText('Q1 0:00')).toBe(true)
 })

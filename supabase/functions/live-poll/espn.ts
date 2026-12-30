@@ -197,11 +197,13 @@ export function parseEspnSummary(summary: EspnSummary, event: EspnEvent): { game
         if (!match || Number(match[1]) > Number(match[2]) || !Number.isSafeInteger(Number(match[2])) || Number(match[2]) > 2_147_483_647) throw new Error(`ESPN ${event.id}/${id}: invalid ${name}`)
         return [Number(match[1]), Number(match[2])]
       }
-      const minutes = /^(\d+)(?::(\d{2}))?$/.exec(values.MIN ?? '')
-      if (!minutes || Number(minutes[2] ?? 0) > 59) throw new Error(`ESPN ${event.id}/${id}: invalid MIN`)
+      const rawMin = (values.MIN ?? '').trim()
+      const unknownMin = rawMin === '-' || rawMin === '--'
+      const minutes = unknownMin ? null : /^(\d+)(?::(\d{2}))?$/.exec(rawMin)
+      if (!unknownMin && (!minutes || Number(minutes[2] ?? 0) > 59)) throw new Error(`ESPN ${event.id}/${id}: invalid MIN`)
       const [fgm, fga] = pair('FG'), [tpm, tpa] = pair('3PT'), [ftm, fta] = pair('FT')
       const statistics = {
-        minutes: `PT${minutes[1]}M${minutes[2] ?? '00'}S`, points: count('PTS'), reboundsTotal: count('REB'), assists: count('AST'),
+        minutes: minutes ? `PT${minutes[1]}M${minutes[2] ?? '00'}S` : '', points: count('PTS'), reboundsTotal: count('REB'), assists: count('AST'),
         reboundsOffensive: count('OREB'), reboundsDefensive: count('DREB'), steals: count('STL'), blocks: count('BLK'),
         turnovers: count('TO'), foulsPersonal: count('PF'), plusMinusPoints: count('+/-', true),
         fieldGoalsMade: fgm, fieldGoalsAttempted: fga, threePointersMade: tpm, threePointersAttempted: tpa, freeThrowsMade: ftm, freeThrowsAttempted: fta,

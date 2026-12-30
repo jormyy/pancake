@@ -5,7 +5,7 @@ import type { StatLine } from './scoringCore.ts'
 
 type LiveLine = [id: string, points: number, rebounds: number, assists: number, steals: number, blocks: number,
     turnovers: number, threesMade: number, fieldGoalsMade: number, fieldGoalsAttempted: number,
-    freeThrowsMade: number, freeThrowsAttempted: number, fouls: number, minutes: number, didNotPlay: number]
+    freeThrowsMade: number, freeThrowsAttempted: number, fouls: number, minutes: number | null, didNotPlay: number]
 
 type PublicLiveGame = {
     id: string
@@ -28,7 +28,7 @@ type PublicLiveGame = {
 export type LiveSnapshot = { version: 1; mode: 'public' | 'database'; date: string; capturedAt: number; games: PublicLiveGame[]; unavailable?: string[] }
 
 type PublicLiveStats = StatLine & {
-    minutesPlayed: number
+    minutesPlayed: number | null
     fouls: number
 }
 
@@ -67,10 +67,12 @@ function isDigits(s: string): boolean {
 
 function isValidLiveLine(row: LiveLine): boolean {
     if (row.length !== 15 || !isDigits(row[0])) return false
-    for (let i = 1; i < 15; i++) {
+    for (let i = 1; i < 13; i++) {
         const v = row[i] as number
         if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 2147483647) return false
     }
+    const minutes = row[13]
+    if (minutes !== null && (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes < 0 || minutes > 2147483647)) return false
     const dnp = row[14]
     return dnp === 0 || dnp === 1
 }

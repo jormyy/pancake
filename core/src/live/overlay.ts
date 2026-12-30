@@ -6,7 +6,7 @@ export { liveLineStats } from './codec'
 
 export type LiveLine = [id: string, points: number, rebounds: number, assists: number, steals: number, blocks: number,
     turnovers: number, threesMade: number, fieldGoalsMade: number, fieldGoalsAttempted: number,
-    freeThrowsMade: number, freeThrowsAttempted: number, fouls: number, minutes: number, didNotPlay: number]
+    freeThrowsMade: number, freeThrowsAttempted: number, fouls: number, minutes: number | null, didNotPlay: number]
 
 export type PublicLiveGame = {
     id: string
@@ -55,7 +55,7 @@ export type SavedLiveMatchup = {
 }
 
 export type PublicLiveStats = StatLine & {
-    minutesPlayed: number
+    minutesPlayed: number | null
     fouls: number
 }
 

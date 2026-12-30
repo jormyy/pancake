@@ -1,4 +1,4 @@
-import { gameElapsedSeconds, withBoardClock } from '../_shared/gameProgress.ts'
+import { gameElapsedSeconds, preRestartBreakOverride, withBoardClock } from '../_shared/gameProgress.ts'
 import { fetchBoxScore, parseNBAMinutes } from '../_shared/nba.ts'
 import type { NBABoxScore, NBAGame } from '../_shared/nba.ts'
 import type { StatsSyncGame } from '../_shared/syncStats.ts'
@@ -8,7 +8,7 @@ import { errorMessage } from '../_shared/responses.ts'
 import { withWorkContext } from '../_shared/workContext.ts'
 import { espnGame, fallbackReason, liveEspnSource, matchEspnGame } from './espn.ts'
 import type { EspnEvent, EspnLiveSource, parseEspnSummary } from './espn.ts'
-import { nbaBoxIsComplete, nbaBoxIsCurrent, newerNbaSource } from '../_shared/liveSourceChoice.ts'
+import { espnWouldUndoNbaReversal, nbaBoxIsComplete, nbaBoxIsCurrent, newerNbaSource } from '../_shared/liveSourceChoice.ts'
 
 const SOURCE_BUDGET_MS = 2500
 const ESPN_HEDGE_DELAY_MS = 600
@@ -34,6 +34,7 @@ export async function prepareLiveSources(
   const hedgeDelayMs = options.hedgeDelayMs ?? ESPN_HEDGE_DELAY_MS
   const boxes = new Map<string, NBABoxScore>()
   const nbaBoxes = new Map<string, NBABoxScore>()
+  const witnessBoxes = new Map<string, NBABoxScore>()
   const errors = new Map<string, unknown[]>()
   const primary = new Map<string, ParsedEspn>()
   const observations = new Map<string, Observation>()
@@ -66,7 +67,12 @@ export async function prepareLiveSources(
         hedgeTimer = setTimeout(() => { void startEspn().catch(() => {}) }, hedgeDelayMs)
       }
       let nba: NBABoxScore | undefined
+      let inconsistentNba: NBABoxScore | undefined
       let observedAt = readNow()
+      let espnBoardRef: NBAGame | undefined
+      if (event?.status.type.state === 'in') {
+        try { espnBoardRef = espnGame(event.id, { ...event.competitions[0], status: event.status }) } catch {}
+      }
       try {
         const rawNba = await fetchBoxScore(game.nba_game_id, budgetMs)
         clearTimeout(hedgeTimer)
@@ -80,12 +86,22 @@ export async function prepareLiveSources(
         if (nba.gameEt && new Date(nba.gameEt).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) !== game.game_date) throw new Error('NBA box date identity changed')
         if (nba.homeTeam?.teamTricode && nba.homeTeam.teamTricode !== game.home_team ||
           nba.awayTeam?.teamTricode && nba.awayTeam.teamTricode !== game.away_team) throw new Error('NBA box team identity changed')
-        nba = { ...nba, liveSource: 'nba' }
-        nbaBoxes.set(game.id, nba)
+        const breakOverride = nba.gameStatus === 2 ? preRestartBreakOverride(nba, espnBoardRef) : null
+        nba = { ...nba, ...(breakOverride ?? {}), liveSource: 'nba' }
         observation.nbaUpdatedAt = nba.liveSourceUpdatedAt ?? nba.sourceUpdatedAt
         observation.nbaAgeMs = observation.nbaUpdatedAt ? Math.max(0, observedAt - Date.parse(observation.nbaUpdatedAt)) : undefined
         observation.nbaHome = nba.homeTeam.score
         observation.nbaAway = nba.awayTeam.score
+        witnessBoxes.set(game.id, nba)
+        if (nba.gameStatus === 2 && !nbaBoxIsComplete(nba)) {
+          inconsistentNba = nba
+          nba = undefined
+          const err = new Error('NBA live box is incomplete or inconsistent')
+          errors.set(game.id, [err])
+          observation.nbaError = liveFailureText(err)
+        } else {
+          nbaBoxes.set(game.id, nba)
+        }
       } catch (error) {
         clearTimeout(hedgeTimer)
         observedAt = readNow()
@@ -99,17 +115,14 @@ export async function prepareLiveSources(
         return
       }
       // Skip the ~240 KB ESPN summary fetch when a fresh, complete NBA box already matches or leads the ESPN scoreboard.
-      if (!espnPromise && nba?.gameStatus === 2 && event?.status.type.state === 'in' && nbaBoxIsComplete(nba)) {
-        try {
-          const reference = espnGame(event.id, { ...event.competitions[0], status: event.status })
-          if (nbaBoxIsCurrent(nba, reference, observedAt)) {
-            observation.espnHome = reference.homeTeam.score
-            observation.espnAway = reference.awayTeam.score
-            observation.nbaStaleReason = null
-            useNba(game, 'nba-newer')
-            return
-          }
-        } catch {}
+      if (!espnPromise && nba?.gameStatus === 2 && espnBoardRef) {
+        if (nbaBoxIsCurrent(nba, espnBoardRef, observedAt)) {
+          observation.espnHome = espnBoardRef.homeTeam.score
+          observation.espnAway = espnBoardRef.awayTeam.score
+          observation.nbaStaleReason = null
+          useNba(game, 'nba-newer')
+          return
+        }
       }
       let parsed: ParsedEspn | undefined
       if (canFetchEspn) {
@@ -129,6 +142,12 @@ export async function prepareLiveSources(
       observation.espnAgeMs = Math.max(0, comparedAt - Date.parse(parsed.sourceUpdatedAt))
       observation.espnHome = parsed.game.homeTeam.score
       observation.espnAway = parsed.game.awayTeam.score
+      if (inconsistentNba && espnWouldUndoNbaReversal(inconsistentNba, parsed.game)) {
+        observation.source = 'unavailable'
+        observation.reason = 'nba-reversal-pending'
+        errors.set(game.id, [...(errors.get(game.id) ?? []), new Error('NBA score reversal pending; refusing older ESPN score')])
+        return
+      }
       if (nba?.gameStatus === 2) {
         const nbaGame = typeof nba.homeTeam.score === 'number' && typeof nba.awayTeam.score === 'number'
           ? { ...nba, sourceUpdatedAt: observation.nbaUpdatedAt, gameStatusText: nba.gameStatusText ?? '',
@@ -169,7 +188,7 @@ export async function prepareLiveSources(
           if (new Set(mapped.map(row => row.playerId)).size !== mapped.length || new Set(mapped.map(row => row.player.personId)).size !== mapped.length) throw new Error('ESPN athletes resolve to duplicate players')
           const home = mapped.filter(row => row.team === parsed.game.homeTeam.teamTricode)
           const away = mapped.filter(row => row.team === parsed.game.awayTeam.teamTricode)
-          const nba = nbaBoxes.get(id)
+          const nba = witnessBoxes.get(id)
           const mappedNbaIds = new Map(mapped.map(row => [row.player.personId, row.playerId]))
           const witnesses = [nba?.homeTeam, nba?.awayTeam].flatMap(team => team?.players ?? []).filter(player =>
             player.played === '1' || player.played === 1 || (parseNBAMinutes(player.statistics?.minutes) ?? 0) > 0 ||

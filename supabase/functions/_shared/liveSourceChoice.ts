@@ -55,3 +55,22 @@ export function nbaBoxIsCurrent(box: NBABoxScore, reference: NBAGame | undefined
     return false
   }
 }
+
+// True when an inconsistent NBA box has player points exceeding the team score (score reversal mid-propagation)
+// and a non-ahead ESPN candidate still carries the higher pre-reversal score on that team.
+export function espnWouldUndoNbaReversal(nba: NBABoxScore | undefined, espn: NBAGame | undefined): boolean {
+  if (!nba || !espn || nba.gameStatus !== 2) return false
+  const homeScore = nba.homeTeam?.score
+  const awayScore = nba.awayTeam?.score
+  if (typeof homeScore !== 'number' || typeof awayScore !== 'number') return false
+  const sumPoints = (players: NBABoxScore['homeTeam']['players'] | undefined) =>
+    (players ?? []).reduce((sum, player) => sum + (typeof player.statistics?.points === 'number' && Number.isFinite(player.statistics.points) ? player.statistics.points : 0), 0)
+  const homeReversal = sumPoints(nba.homeTeam?.players) > homeScore && espn.homeTeam.score > homeScore
+  const awayReversal = sumPoints(nba.awayTeam?.players) > awayScore && espn.awayTeam.score > awayScore
+  if (!homeReversal && !awayReversal) return false
+  try {
+    return gameElapsedSeconds(espn) <= gameElapsedSeconds(nba)
+  } catch {
+    return false
+  }
+}
