@@ -615,7 +615,7 @@ Deno.test('tick cache scopes ESPN start discovery by date and does not cache fai
     if (url.hostname === 'nba.invalid') {
       if (name === 'todaysScoreboard_00.json') {
         nbaBoardAttempts++
-        if (nbaBoardAttempts === 1) return Response.json({}, { status: 503 })
+        if (nbaBoardAttempts <= 2) return Response.json({}, { status: 503 })
         return Response.json({
           meta: { time: freshIso },
           scoreboard: {
@@ -662,7 +662,7 @@ Deno.test('tick cache scopes ESPN start discovery by date and does not cache fai
   try {
     const response = await runLivePoll(new Request('http://function.invalid'))
     assert.equal(response.status, 200)
-    assert.equal(nbaBoardAttempts, 2, 'Failed NBA scoreboard on first game must not be cached for subsequent games')
+    assert.equal(nbaBoardAttempts, 3, 'Failed NBA scoreboard on first game must not be cached for subsequent games')
     assert.ok(discoveredDates.some(value => value.includes('2026-10-28')), 'Yesterday ESPN discovery must run')
     assert.ok(discoveredDates.some(value => value.includes('2026-10-29')), 'Today ESPN discovery must not be suppressed by yesterday')
   } finally {
