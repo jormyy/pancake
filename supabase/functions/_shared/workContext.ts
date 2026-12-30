@@ -3,9 +3,26 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 type WorkContext = { signal: AbortSignal; renewLease?: () => Promise<void>; livePollHolder?: string; publicCheckpoint?: boolean; workInvocation?: string; requestId?: string; requestActor?: string; retryScoreInputs?: boolean; onScoreInputRetry?: () => void }
 const workContext = new AsyncLocalStorage<WorkContext>()
 
+// Deno 2.1.4 (Supabase Edge Runtime) only weakly references AbortSignal.any outputs from parent signals,
+// so V8 GC can drop an active abort listener during pending I/O unless parent listeners keep it reachable.
+async function withCombinedSignal<T>(a: AbortSignal, b: AbortSignal, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const signal = AbortSignal.any([a, b])
+  const keepAlive = () => void signal
+  a.addEventListener('abort', keepAlive, { once: true })
+  b.addEventListener('abort', keepAlive, { once: true })
+  try {
+    return await run(signal)
+  } finally {
+    a.removeEventListener('abort', keepAlive)
+    b.removeEventListener('abort', keepAlive)
+  }
+}
+
 export function withWorkContext<T>(context: WorkContext, run: () => Promise<T>): Promise<T> {
   const parent = workContext.getStore()
-  return workContext.run(parent ? { ...parent, ...context, signal: AbortSignal.any([parent.signal, context.signal]) } : context, run)
+  if (!parent) return workContext.run(context, run)
+  return withCombinedSignal(parent.signal, context.signal, signal =>
+    workContext.run({ ...parent, ...context, signal }, run))
 }
 
 export function withLiveScoreRetries<T>(run: () => Promise<T>, onRetry?: () => void): Promise<T> {
@@ -67,11 +84,9 @@ export async function workFetch(input: string | URL | Request, init?: RequestIni
     for (const [name, value] of Object.entries(requestHeaders())) headers.set(name, value)
   }
   for (let attempt = 0; ; attempt++) {
-    const response = await fetch(input, {
-      ...init,
-      headers,
-      signal: outer ? AbortSignal.any([outer, context.signal]) : context.signal,
-    })
+    const response = outer
+      ? await withCombinedSignal(outer, context.signal, signal => fetch(input, { ...init, headers, signal }))
+      : await fetch(input, { ...init, headers, signal: context.signal })
     if (response.ok || !context.livePollHolder || url.origin !== databaseOrigin || !url.pathname.startsWith('/rest/v1/rpc/')) return response
     const error = await response.clone().json().catch(() => ({}))
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
