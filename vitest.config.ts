@@ -19,27 +19,15 @@ const REACT_COMPILER_EXCLUDE = [
     /(?:^|\/)components\/screens\/tabs\/(?:league|players)\.tsx$/,
 ]
 
-// Files that mock modules, use happy-dom/jsdom, or touch shared session/browser singletons
-// run in the isolated worker lane; pure unit tests reuse warm workers (isolate: false).
-const ISOLATION_SIGNAL = /@vitest-environment\s+(?:happy-dom|jsdom)|\bvi\.(?:mock|doMock|unmock|stubGlobal|stubEnv|resetModules)\s*\(|\bsetSessionOwner\b|\bclearSessionCaches\b|\bconfigureMutationReplay\b|\bresetScreenViewCache\b/
+// Fast files share a warm worker, so a file that changes anything another file could see gets its own:
+// a DOM, any `vi` call beyond vi.fn and vi.mocked, a global, or an app module's saved state.
+const ISOLATION_SIGNAL = /@vitest-environment\s+(?:happy-dom|jsdom)|\bvi\.(?!fn\b|mocked\b)|\bprocess\.(?:argv|env(?:\.\w+|\[[^\]]+\])?)\s*=(?!=)|\bdelete process\.env|\bglobalThis\.\w+\s*=(?!=)|\b(?:setSessionOwner|clearSessionCaches|clearPersistentCaches|configureMutationReplay|resetScreenViewCache|setLeagueChangesConnected|saveTradeAnalyzerDraft)\b/
 
 const fast = ['tests', 'core/tests']
     .flatMap(folder => readdirSync(path.join(__dirname, folder), { recursive: true, encoding: 'utf8' })
         .map(file => `${folder}/${file.split(path.sep).join('/')}`))
     .filter(file => file.endsWith('.test.ts') && !ISOLATION_SIGNAL.test(readFileSync(path.join(__dirname, file), 'utf8')))
     .sort()
-
-const sharedPlugins = [babel({
-    include: REACT_COMPILER_INCLUDE,
-    exclude: REACT_COMPILER_EXCLUDE,
-    presets: [reactCompilerPreset()],
-})]
-
-const sharedResolve = {
-    alias: {
-        '@': path.resolve(__dirname, '.'),
-    },
-}
 
 const projectTestDefaults = {
     // The isolated lane keeps this whole list minus the fast files, so a file neither lane names still runs.
@@ -58,12 +46,15 @@ const projectTestDefaults = {
 
 export default defineConfig({
     envDir: false,
-    plugins: sharedPlugins,
+    // Both projects inherit these.
+    plugins: [babel({
+        include: REACT_COMPILER_INCLUDE,
+        exclude: REACT_COMPILER_EXCLUDE,
+        presets: [reactCompilerPreset()],
+    })],
     test: {
         projects: [
             {
-                plugins: sharedPlugins,
-                resolve: sharedResolve,
                 test: {
                     ...projectTestDefaults,
                     name: 'fast',
@@ -73,8 +64,6 @@ export default defineConfig({
                 },
             },
             {
-                plugins: sharedPlugins,
-                resolve: sharedResolve,
                 test: {
                     ...projectTestDefaults,
                     name: 'isolated',
@@ -84,5 +73,9 @@ export default defineConfig({
             },
         ],
     },
-    resolve: sharedResolve,
+    resolve: {
+        alias: {
+            '@': path.resolve(__dirname, '.'),
+        },
+    },
 })

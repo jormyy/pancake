@@ -60,18 +60,21 @@ function extractSpecifiers(source) {
     ].flatMap((pattern) => [...source.matchAll(pattern)].map((match) => match[1]))
 }
 
-// Any path in the text counts, comments included: a spare match only runs one more test.
+// Any path in the text counts, comments and missing files included: a spare match only runs one more
+// test, and a deleted file still belongs to the tests that name it.
 function mentionedPaths(root, fromFile, source) {
-    const joined = [...source.matchAll(/\b(?:join|resolve)\(([^()]*)\)/g)]
-        .map((match) => [...match[1].matchAll(/['"`]([^'"`]*)['"`]/g)].map((part) => part[1]).join('/'))
-    // The rest of the name is only known at run time, so the folder it starts in counts.
+    // Each run of literals in path.join(ROOT, 'public', name(file)). The rest is only known at run time,
+    // so the folder it starts in counts.
+    const joined = [...source.matchAll(/\b(?:join|resolve)\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g)]
+        .flatMap((match) => match[1].match(/(['"`])[^'"`$]*\1(?:\s*,\s*(['"`])[^'"`$]*\2)*/g) ?? [])
+        .map((run) => [...run.matchAll(/['"`]([^'"`]*)['"`]/g)].map((part) => part[1]).join('/'))
     const computed = [...source.matchAll(/`([\w@.()/-]+)\$\{/g)].map((match) => match[1].replace(/\/[^/]*$/, ''))
     const written = [...source.matchAll(/(?:\.{1,2}\/)*[\w@.()[\]-]+(?:\/[\w@.()[\]-]+)+/g)].map((match) => match[0])
     const found = new Set()
-    for (const mention of new Set([...joined, ...computed, ...written])) {
+    for (const mention of new Set([...joined, ...computed, ...written].filter(Boolean))) {
         for (const candidate of [path.join(root, mention), path.resolve(root, path.dirname(fromFile), mention)]) {
             const relative = toPosix(path.relative(root, candidate))
-            if (relative && !relative.startsWith('..') && existsSync(candidate)) found.add(relative)
+            if (relative && !relative.startsWith('..')) found.add(relative)
         }
         const module = resolveModuleFile(root, fromFile, mention)
         if (module) found.add(module)

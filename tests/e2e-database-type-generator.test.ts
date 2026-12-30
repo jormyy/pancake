@@ -143,7 +143,10 @@ test('CLI entrypoint generates types, checks parity, and rejects old Supabase CL
   await withGenerator(async directory => {
     await provideCliStub(directory, schema(baseTables))
     generateCli(directory)
+    assert.match(await readFile(path.join(directory, 'types/database.ts'), 'utf8'), /profiles: /)
     assert.doesNotThrow(() => generateCli(directory, ['--check']))
+    await provideCliStub(directory, schema({ ...baseTables, profiles: '{ Row: { id: string; renamed: string } }' }))
+    assert.throws(() => generateCli(directory, ['--check']))
     await provideCliStub(directory, schema({ ...baseTables, roster_players: '{ Row: { player_id: string } }' }), '2.114.0')
     assert.throws(() => generateCli(directory), /Supabase CLI 2\.114\.0 is too old/)
   })

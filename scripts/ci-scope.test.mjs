@@ -162,7 +162,7 @@ test('scopes a change inside one Edge function to its importers and runs every E
             'supabase/functions/waivers/index.ts': "import { place } from '../lineup/place.ts'\nplace()\n",
             'supabase/functions/waivers/index.test.ts': "import './index.ts'\n",
             'supabase/functions/scores/index.ts': "import { retry } from '../_shared/retry.ts'\nimport { gone } from '../../../lib/gone.ts'\n",
-            'supabase/functions/scores/index.test.ts': "import './index.ts'\nconst day = (name: string) => Deno.readTextFile(`tests/fixtures/scores/${name}.json`)\n",
+            'supabase/functions/scores/index.test.ts': "import './index.ts'\nconst day = (name: string) => Deno.readTextFile(`tests/fixtures/scores/${name}.json`)\nconst old = Deno.readTextFile('tests/fixtures/gone.json')\n",
             'supabase/functions/_shared/retry.ts': 'export const retry = () => 1\n',
             'tests/fixtures/scores/day.json': '{}\n',
         })) {
@@ -182,6 +182,7 @@ test('scopes a change inside one Edge function to its importers and runs every E
             ['supabase/functions/lineup/deleted.ts'],
             ['supabase/functions/lineup/place.ts', 'supabase/config.toml'],
             ['tests/fixtures/scores/day.json'],
+            ['tests/fixtures/gone.json'],
             ['lib/gone.ts'],
         ]) assert.deepEqual([scope(changed).edge, scope(changed).edgeMode], [true, 'full'], changed.join(', '))
         assert.equal(scope(['supabase/functions/lineup/place.ts'], { PANCAKE_CI_TEST_SELECTION: 'full' }).edgeMode, 'full')

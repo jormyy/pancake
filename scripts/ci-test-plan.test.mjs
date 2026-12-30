@@ -21,12 +21,15 @@ const FILES = {
     'core/cjs/year.js': 'exports.year = 2026\n',
     'scripts/tool.mjs': "import { spawnSync } from 'node:child_process'\nspawnSync('npm', ['run', 'lint'])\n",
     'public/agents.md': '# Agents\n',
+    'assets/icons/home.png': '',
     'tests/fixtures/games/first.json': '{}\n',
     'package.json': '{}\n',
     'tests/helpers/session.ts': 'export {}\n',
     'tests/card.test.tsx': "import { Card } from '@/components/Card'\n",
     'tests/core.test.ts': "import { year } from '@pancake/core'\n",
+    'tests/deleted-doc.test.ts': "const guide = readFileSync('docs/gone.md')\n",
     'tests/fixture.test.ts': 'const game = (name: string) => readFileSync(`tests/fixtures/games/${name}.json`)\n',
+    'tests/icon.test.ts': "const icon = (src: string) => readFileSync(path.join(ROOT, 'assets', 'icons', src.replace(/^\\//, '')))\n",
     'tests/other.test.ts': "import { other } from '@/lib/other'\nimport './helpers/session'\nimport '../package.json'\n",
     'tests/public.test.ts': 'const page = (name: string) => readFileSync(`public${name}`)\n',
     'tests/retry.test.ts': "import { retry } from '@/lib/retry'\n",
@@ -35,7 +38,7 @@ const FILES = {
     'tests/folder.test.ts': "for (const file of readdirSync('app')) check(file)\n",
     'scripts/tool.test.mjs': "import './tool.mjs'\n",
 }
-const VITEST = ['card.test.tsx', 'core.test.ts', 'fixture.test.ts', 'folder.test.ts', 'other.test.ts', 'public.test.ts', 'retry.test.ts', 'sender.test.ts'].map((file) => `tests/${file}`)
+const VITEST = ['card.test.tsx', 'core.test.ts', 'deleted-doc.test.ts', 'fixture.test.ts', 'folder.test.ts', 'icon.test.ts', 'other.test.ts', 'public.test.ts', 'retry.test.ts', 'sender.test.ts'].map((file) => `tests/${file}`)
 
 function withRepo(run) {
     const root = mkdtempSync(path.join(tmpdir(), 'pancake-ci-test-plan-'))
@@ -58,6 +61,8 @@ test('selects the tests a change reaches, plus those that read whole folders or 
         'core/cjs/year.js': ['core.test.ts'],
         'tests/fixtures/games/first.json': ['fixture.test.ts'],
         'public/agents.md': ['public.test.ts'],
+        'assets/icons/home.png': ['icon.test.ts'],
+        'docs/gone.md': ['deleted-doc.test.ts'],
         'tests/__snapshots__/other.test.ts.snap': ['other.test.ts'],
         'tests/other.test.ts': ['other.test.ts'],
         'docs/notes.md': [],
