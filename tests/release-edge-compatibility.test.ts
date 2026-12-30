@@ -8,43 +8,17 @@ import { functionLifecycleEventsInSource, latestFunctionDefinitionsInSource, mas
 const available = spawnSync('git', ['rev-parse', '--verify', 'origin/main'], { encoding: 'utf8' }).status === 0
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }).trim()
 
-let cachedReleaseMigrations: string[] | null = null
+let migrationCache: string[] | undefined
 function releaseMigrations() {
-    if (cachedReleaseMigrations) return cachedReleaseMigrations
-    const deployed = new Set(git('ls-tree', '-r', '--name-only', 'origin/main', '--', 'supabase/migrations').split('\n'))
-    const changed = new Set(git('diff', '--name-only', '--no-renames', 'origin/main', '--', 'supabase/migrations').split('\n'))
-    cachedReleaseMigrations = readdirSync('supabase/migrations').filter(file => file.endsWith('.sql'))
-        .map(file => `supabase/migrations/${file}`).filter(file => !deployed.has(file) || changed.has(file))
-        .sort().map(file => readFileSync(file, 'utf8'))
-    return cachedReleaseMigrations
+    return migrationCache ??= readReleaseMigrations()
 }
 
-const originFileSourceCache = new Map<string, string>()
-function originFilesSource(paths: string[], predicate?: (source: string) => boolean) {
-    const missing = paths.filter(file => !originFileSourceCache.has(file))
-    if (missing.length) {
-        // Batch-read origin/main blobs with git cat-file --batch to keep per-file boundaries
-        // while avoiding per-file subprocess overhead.
-        const raw = execFileSync('git', ['cat-file', '--batch'], {
-            input: missing.map(file => `origin/main:${file}\n`).join(''),
-            maxBuffer: 64 * 1024 * 1024,
-        })
-        let offset = 0
-        for (const file of missing) {
-            const newline = raw.indexOf(10, offset)
-            const header = raw.subarray(offset, newline).toString('utf8')
-            offset = newline + 1
-            const size = Number(header.split(' ').at(-1))
-            originFileSourceCache.set(file, raw.subarray(offset, offset + size).toString('utf8'))
-            offset += size + 1
-        }
-    }
-    const sources: string[] = []
-    for (const file of paths) {
-        const text = originFileSourceCache.get(file)!
-        if (!predicate || predicate(text)) sources.push(text)
-    }
-    return sources
+function readReleaseMigrations() {
+    const deployed = new Set(git('ls-tree', '-r', '--name-only', 'origin/main', '--', 'supabase/migrations').split('\n'))
+    const changed = new Set(git('diff', '--name-only', '--no-renames', 'origin/main', '--', 'supabase/migrations').split('\n'))
+    return readdirSync('supabase/migrations').filter(file => file.endsWith('.sql'))
+        .map(file => `supabase/migrations/${file}`).filter(file => !deployed.has(file) || changed.has(file))
+        .sort().map(file => readFileSync(file, 'utf8'))
 }
 
 function sqlArguments(source: string, start: number) {
@@ -148,21 +122,20 @@ function revertedDefinitions(migrations: string[], deployed: Map<string, string>
         .map(([key]) => key)
 }
 
-const canonicalDefinitionsCache = new Map<string, Map<string, string>>()
+const definitionCache = new Map<string | undefined, Map<string, string>>()
 function canonicalDefinitions(revision?: string) {
-    const cacheKey = revision ?? ''
-    const cached = canonicalDefinitionsCache.get(cacheKey)
+    const cached = definitionCache.get(revision)
     if (cached) return cached
     const files = revision
         ? git('ls-tree', '-r', '--name-only', revision, '--', 'supabase/sql/functions').split('\n')
         : readdirSync('supabase/sql/functions/by-name', { recursive: true })
             .map(file => `supabase/sql/functions/by-name/${file}`)
     const sqlFiles = files.filter(file => file.endsWith('.sql'))
-    const result = latestFunctionDefinitionsInSource(revision
+    const definitions = latestFunctionDefinitionsInSource(revision
         ? git('show', ...sqlFiles.map(file => `${revision}:${file}`))
         : sqlFiles.map(file => readFileSync(file, 'utf8')).join('\n'))
-    canonicalDefinitionsCache.set(cacheKey, result)
-    return result
+    definitionCache.set(revision, definitions)
+    return definitions
 }
 
 it('requires origin/main when CI runs release compatibility checks', () => {
@@ -222,11 +195,6 @@ const rpcNameCache = new Map<string, Set<string>>()
 function rpcNames(source: string) {
     const cached = rpcNameCache.get(source)
     if (cached) return cached
-    if (!source.includes('.rpc(') && !/\.rpc\s*\(/.test(source)) {
-        const empty = new Set<string>()
-        rpcNameCache.set(source, empty)
-        return empty
-    }
     const file = ts.createSourceFile('consumer.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
     const program = ts.createProgram(['consumer.tsx'], { noLib: true, noResolve: true }, {
         getSourceFile: name => name === file.fileName ? file : undefined,
@@ -302,49 +270,6 @@ function brokenRpcContracts(sources: string[], deployed: Map<string, string>, me
     }).map(([key]) => key)
 }
 
-function originRpcSources(paths: string[]) {
-    const pathSet = new Set(paths)
-    // Load all blobs in the group once via cat-file --batch, then keep only files that
-    // call .rpc( plus their transitive relative/@/ imports (e.g. shared screenViews tables).
-    originFilesSource(paths)
-    const selected = new Set<string>()
-    const queue: string[] = []
-    for (const file of paths) {
-        if (/\.rpc\s*\(/.test(originFileSourceCache.get(file) ?? '')) {
-            selected.add(file)
-            queue.push(file)
-        }
-    }
-    while (queue.length > 0) {
-        const current = queue.shift()!
-        const text = originFileSourceCache.get(current) ?? ''
-        const dir = current.includes('/') ? current.slice(0, current.lastIndexOf('/')) : ''
-        for (const match of text.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)) {
-            const spec = match[1]
-            let target: string | null = null
-            if (spec.startsWith('@/')) target = spec.slice(2)
-            else if (spec.startsWith('./') || spec.startsWith('../')) {
-                const segments = [...(dir ? dir.split('/') : []), ...spec.split('/')]
-                const resolved: string[] = []
-                for (const part of segments) {
-                    if (!part || part === '.') continue
-                    if (part === '..') resolved.pop()
-                    else resolved.push(part)
-                }
-                target = resolved.join('/')
-            }
-            if (!target) continue
-            for (const candidate of [target, `${target}.ts`, `${target}.tsx`, `${target}/index.ts`, `${target}/index.tsx`]) {
-                if (pathSet.has(candidate) && !selected.has(candidate)) {
-                    selected.add(candidate)
-                    queue.push(candidate)
-                }
-            }
-        }
-    }
-    return [[...selected].sort().map(file => originFileSourceCache.get(file)!).join('\n')]
-}
-
 it.skipIf(!available)('preserves deployed Edge and client RPC argument contracts', () => {
     const files = git('ls-tree', '-r', '--name-only', 'origin/main', '--', 'supabase/functions', 'app', 'components', 'contexts', 'hooks', 'lib')
         .split('\n').filter(file => /\.tsx?$/.test(file) && !file.endsWith('.test.ts'))
@@ -352,7 +277,7 @@ it.skipIf(!available)('preserves deployed Edge and client RPC argument contracts
     const merged = canonicalDefinitions()
     for (const group of ['supabase/functions/', 'client']) {
         const selected = files.filter(file => group === 'client' ? !file.startsWith('supabase/') : file.startsWith(group))
-        const sources = originRpcSources(selected)
+        const sources = [git('show', ...selected.map(file => `origin/main:${file}`))]
         expect(brokenRpcContracts(sources, deployed, merged), `${group} RPC contracts`).toEqual([])
     }
 }, 30_000)
@@ -461,19 +386,11 @@ it.skipIf(!available)('documents database-first release order for new client dep
     const main = migrations.filter(file => file.split('_')[0] <= productionHead)
         .map(file => readFileSync(`supabase/migrations/${file}`, 'utf8')).join('\n')
     const files = git('ls-files', '--cached', '--others', '--exclude-standard', '--', 'app', 'components', 'contexts', 'hooks', 'lib').split('\n').filter(file => /\.tsx?$/.test(file))
-    const fileSources = files.filter(file => existsSync(file)).map(file => readFileSync(file, 'utf8'))
-    const rpcSource = fileSources.filter(text => /\.rpc\s*\(/.test(text)).join('\n')
-    const source = fileSources.join('\n')
-    const checkWithRpcSource = (testNotes: string) => {
-        const section = testNotes.match(/^## Release order for this release\n([\s\S]*?)(?=^## |$(?![\s\S]))/m)?.[1]
-        const head = section ? documentedProductionHead(section) : undefined
-        if (!section || !head || newest > head && !section.includes(newest)) return true
-        return requiresDatabaseFirst(main, rpcSource + '\n' + (source.includes('to_ir') ? 'to_ir' : '') + (source.includes('to_taxi') ? 'to_taxi' : '') + (source.includes('is_home') ? 'is_home' : '') + (source.includes('p_to_ir') ? 'p_to_ir' : ''), testNotes, newest)
-    }
-    expect(checkWithRpcSource(notes)).toBe(false)
-    expect(checkWithRpcSource(notes.replace(/^## Release order for this release$/m, '## Removed'))).toBe(true)
-    expect(checkWithRpcSource(notes.replaceAll(newest, 'removed'))).toBe(true)
-    expect(checkWithRpcSource(notes.replaceAll(productionHead, 'missing'))).toBe(true)
+    const source = files.filter(file => existsSync(file)).map(file => readFileSync(file, 'utf8')).join('\n')
+    expect(requiresDatabaseFirst(main, source, notes, newest)).toBe(false)
+    expect(requiresDatabaseFirst(main, source, notes.replace(/^## Release order for this release$/m, '## Removed'), newest)).toBe(true)
+    expect(requiresDatabaseFirst(main, source, notes.replaceAll(newest, 'removed'), newest)).toBe(true)
+    expect(requiresDatabaseFirst(main, source, notes.replaceAll(productionHead, 'missing'), newest)).toBe(true)
 }, RELEASE_SCAN_TIMEOUT_MS)
 
 function droppedObjectCalls(migration: string, consumers: { file: string; source: string; quotedNames?: boolean }[]) {
@@ -525,22 +442,13 @@ it('keeps historical benchmark callers tied to their historical migration fixtur
 })
 
 it.skipIf(!available)('keeps objects used by deployed consumers and release tooling through the server migration', () => {
-    const migrationsToCheck = releaseMigrations()
-    const hasDrops = migrationsToCheck.some(migration =>
-        functionLifecycleEventsInSource(migration).some(event => event.type === 'drop')
-        || /(?:^|;)\s*DROP\s+TABLE\b/i.test(maskSqlNonCode(migration)))
-    if (!hasDrops) {
-        expect([]).toEqual([])
-        return
-    }
     const paths = git('ls-tree', '-r', '--name-only', 'origin/main', '--', 'supabase/functions', 'app', 'components', 'contexts', 'hooks', 'lib').split('\n')
         .filter(file => /\.tsx?$/.test(file) && !file.endsWith('.test.ts'))
-    const consumers: { file: string; source: string; quotedNames?: boolean }[] = ['supabase/functions/', 'client'].flatMap(group => {
-        const groupPaths = paths.filter(file => group === 'client' ? !file.startsWith('supabase/') : file.startsWith(group))
-        return originFilesSource(groupPaths).map(source => ({ file: group, source }))
-    })
+    const consumers: { file: string; source: string; quotedNames?: boolean }[] = ['supabase/functions/', 'client'].map(group => ({ file: group,
+        source: git('show', ...paths.filter(file => group === 'client' ? !file.startsWith('supabase/') : file.startsWith(group)).map(file => `origin/main:${file}`)),
+    }))
     const migrations = git('ls-tree', '-r', '--name-only', 'origin/main', '--', 'supabase/migrations').split('\n').filter(file => file.endsWith('.sql'))
-    const cron = retainedCronCommands(git('show', ...migrations.map(file => `origin/main:${file}`)), migrationsToCheck.join('\n'))
+    const cron = retainedCronCommands(git('show', ...migrations.map(file => `origin/main:${file}`)), releaseMigrations().join('\n'))
     consumers.push({ file: 'cron', source: cron })
     for (const root of ['tests/e2e', 'scripts']) {
         for (const entry of readdirSync(root, { recursive: true })) {
@@ -548,7 +456,7 @@ it.skipIf(!available)('keeps objects used by deployed consumers and release tool
             if (/\.(?:[cm]?[jt]sx?|ya?ml|sh)$/.test(file) && !/\.test\.[cm]?[jt]sx?$/.test(file) && !['scripts/bench/pre-tipoff.ts', 'scripts/bench/report-metrics.ts'].includes(file)) consumers.push({ file, source: readFileSync(file, 'utf8'), quotedNames: true })
         }
     }
-    expect(migrationsToCheck.flatMap(migration => droppedObjectCalls(migration, consumers))).toEqual([])
+    expect(releaseMigrations().flatMap(migration => droppedObjectCalls(migration, consumers))).toEqual([])
 })
 
 it('detects removed functions and tables used by each deployed consumer', () => {
