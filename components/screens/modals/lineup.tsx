@@ -479,28 +479,23 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
     recoverLineup.current = canRecover
 
     const preselectedKey = requestedPlayerId ? `${ownerKey}:${selectedDate}:${requestedPlayerId}` : null
+    const requestedSelection = useMemo(() => {
+        if (!requestedPlayerId || !lineupForActions) return null
+        const matches = (player: LineupPlayer | null) => player?.playerId === requestedPlayerId
+            && (!player.nbaTeam || !startedTeams.has(player.nbaTeam))
+        const starter = lineupForActions.starters.findIndex(slot => matches(slot.player))
+        if (starter >= 0) return { kind: 'starter' as const, index: starter }
+        const bench = lineupForActions.bench.findIndex(matches)
+        return bench >= 0 ? { kind: 'bench' as const, index: bench } : null
+    }, [requestedPlayerId, lineupForActions, startedTeams])
     const preselectionPending = Boolean(preselectedKey && preselectedKeyRef.current !== preselectedKey && !readOnly && lineupForActions)
-    const requestedStarterIndex = preselectionPending ? visibleStarters.findIndex((slot) => slot.player?.playerId === requestedPlayerId) : -1
-    const requestedBenchIndex = preselectionPending ? visibleBench.findIndex((player) => player.playerId === requestedPlayerId) : -1
-    const displayedSelection = requestedStarterIndex >= 0
-        ? { kind: 'starter' as const, index: requestedStarterIndex }
-        : requestedBenchIndex >= 0
-            ? { kind: 'bench' as const, index: requestedBenchIndex }
-            : selected
+    const displayedSelection = preselectionPending && requestedSelection ? requestedSelection : selected
 
     useEffect(() => {
-        if (!requestedPlayerId || readOnly || lineupLoading || lineupRefreshing || !lineupForActions) return
-        const preselectedKey = `${ownerKey}:${selectedDate}:${requestedPlayerId}`
-        if (preselectedKeyRef.current === preselectedKey) return
+        if (!preselectionPending || lineupLoading || lineupRefreshing) return
         preselectedKeyRef.current = preselectedKey
-        const starterIndex = visibleStarters.findIndex((slot) => slot.player?.playerId === requestedPlayerId)
-        if (starterIndex >= 0) {
-            setSelected({ kind: 'starter', index: starterIndex })
-            return
-        }
-        const benchIndex = visibleBench.findIndex((player) => player.playerId === requestedPlayerId)
-        if (benchIndex >= 0) setSelected({ kind: 'bench', index: benchIndex })
-    }, [lineupForActions, lineupLoading, lineupRefreshing, ownerKey, readOnly, requestedPlayerId, selectedDate, setSelected, visibleBench, visibleStarters])
+        if (requestedSelection) setSelected(requestedSelection)
+    }, [preselectedKey, preselectionPending, lineupLoading, lineupRefreshing, requestedSelection, setSelected])
 
     const targetState = (to: { kind: 'starter' | 'bench'; index: number }) =>
         !readOnly && lineupForActions && currentLeague

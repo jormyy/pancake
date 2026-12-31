@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import RosterScreen from '@/components/screens/tabs/roster'
 import { rosterPlayer } from '@/tests/helpers/fixtures'
 import type { RosterPlayer } from '@/lib/roster'
+import LineupScreen from '@/components/screens/modals/lineup'
+import type { LineupPlayer } from '@/lib/lineup'
 
 const fixture = vi.hoisted(() => ({
     width: 390,
@@ -38,7 +40,16 @@ vi.mock('@/lib/supabase', () => ({
     supabase: {},
     readStoredAuthState: () => ({ session: { user: { id: 'user' } } }),
 }))
-vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: fixture.read }))
+vi.mock('@/lib/cache/screen-cache', () => ({
+    readScreenView: fixture.read,
+    cachedScreenView: () => ({ dirty: true }),
+    subscribeScreenView: (_scope: unknown, notify: () => void) => {
+        lineup.listeners.add(notify)
+        return () => {
+            lineup.listeners.delete(notify)
+        }
+    },
+}))
 vi.mock('@/hooks/use-screen-view', () => ({
     useScreenView: () => ({
         data: {
@@ -65,7 +76,10 @@ beforeEach(() => {
     fixture.rows = []
     fixture.read.mockResolvedValue(undefined)
 })
-afterEach(cleanup)
+afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+})
 
 it.each([390, 1440])('shows the pins from the roster player details at width %s', (width) => {
     fixture.width = width
@@ -78,4 +92,109 @@ it.each([390, 1440])('shows the pins from the roster player details at width %s'
     fixture.rows = [row('first'), row('second')]
     view.rerender(<RosterScreen />)
     expect(screen.queryByLabelText(/Pinned to/)).toBeNull()
+})
+
+const lineup = vi.hoisted(() => ({
+    listeners: new Set<() => void>(),
+    move: vi.fn(),
+}))
+vi.mock('@/lib/session-cache-registry', () => ({
+    sessionOwner: () => 'user',
+    sessionGeneration: () => 1,
+    onSessionCachesCleared: vi.fn(),
+}))
+vi.mock('@/lib/lineup', async () => ({
+    ...(await import('@/lib/lineup/movePlan')),
+    setPlayerSlotMoves: lineup.move,
+}))
+vi.mock('@/lib/lineup/snapshot', () => ({
+    readLineupSnapshot: () => null,
+    saveLineupSnapshot: vi.fn(),
+}))
+vi.mock('@/hooks/use-auto-ir-notices', () => ({
+    useAutoIrNotices: () => ({ notices: [], refresh: vi.fn() }),
+}))
+
+function player(id: string, nbaTeam: string): LineupPlayer {
+    return {
+        playerId: id,
+        rosterPlayerId: `row-${id}`,
+        displayName: id,
+        position: 'PG',
+        eligiblePositions: ['PG'],
+        nbaTeam,
+        nbaId: null,
+        injuryStatus: null,
+    }
+}
+function lineupView(
+    starter: LineupPlayer | null,
+    bench: LineupPlayer[],
+    startedTeams: string[] = [],
+) {
+    // The league date and the move cutoff must refer to the same day, even late at night.
+    vi.setSystemTime(new Date('2026-11-10T17:00:00Z'))
+    fixture.read.mockImplementation(async ({ params: { date } }) => ({
+        date,
+        context: { seasonId: 'season', weekNumber: 1, seasonYear: 2026, today: date },
+        weekDays: [],
+        starters: [
+            { slotType: 'PG', player: starter },
+            { slotType: 'G', player: null },
+        ],
+        bench,
+        benchSlots: 2,
+        ir: [],
+        taxi: [],
+        games: [],
+        startedTeams,
+    }))
+}
+const click = (label: string) =>
+    act(async () => {
+        fireEvent.click(screen.getByLabelText(label))
+    })
+const refreshLineup = () =>
+    act(async () => {
+        for (const notify of [...lineup.listeners]) notify()
+    })
+
+it.each(['starter', 'bench'])(
+    'keeps Move usable for another player when the linked %s has started',
+    async (kind) => {
+        const locked = player('Locked', 'LAL'),
+            free = player('Free', 'BOS')
+        fixture.requested = locked.playerId
+        lineupView(
+            kind === 'starter' ? locked : null,
+            kind === 'starter' ? [free] : [locked, free],
+            ['LAL'],
+        )
+        await act(async () => {
+            render(<LineupScreen />)
+        })
+        const row = screen.getByLabelText(`${kind === 'starter' ? 'PG' : 'Bench'} Locked`)
+        expect(row.hasAttribute('disabled')).toBe(true)
+        expect(row.getAttribute('aria-selected')).toBe('false')
+        await click('Bench Free')
+        await click('Empty G slot')
+        expect(lineup.move).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ memberId: 'member' }),
+            [{ playerId: 'Free', slotType: 'G' }],
+        )
+    },
+)
+
+it('releases the linked player when their game starts during a refresh', async () => {
+    const first = player('First', 'LAL')
+    fixture.requested = first.playerId
+    lineupView(null, [first])
+    await act(async () => {
+        render(<LineupScreen />)
+    })
+    expect(screen.getByLabelText('Bench First').getAttribute('aria-selected')).toBe('true')
+    lineupView(null, [first], ['LAL'])
+    await refreshLineup()
+    expect(screen.getByLabelText('Bench First').getAttribute('aria-selected')).toBe('false')
+    expect(screen.getByLabelText('Empty PG slot').hasAttribute('disabled')).toBe(false)
 })

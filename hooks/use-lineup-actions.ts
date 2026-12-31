@@ -117,11 +117,12 @@ export function useLineupActions({
         previousLineup.current = myLineup
         if (!draftScope || !myLineup) { if (changed) setSelected(null); return }
         const draft = readEditorDraft(draftKind, draftScope, isLineupDraft)
+        const player = draft?.selection ? selectionPlayer(myLineup, draft.selection) : null
+        const selectable = draft && player && player.playerId === draft.playerId && (!player.nbaTeam || !startedTeams.has(player.nbaTeam))
         if (restoredScope !== draftScope) {
-            const player = draft?.selection ? selectionPlayer(myLineup, draft.selection) : null
-            setSelected(player && player.playerId === draft?.playerId && (!player.nbaTeam || !startedTeams.has(player.nbaTeam)) ? draft.selection : null)
+            setSelected(selectable ? draft.selection : null)
             setRestoredScope(draftScope)
-        } else if (draft?.selection ? selectionPlayer(myLineup, draft.selection)?.playerId !== draft.playerId : changed) setSelected(null)
+        } else if (draft?.selection ? !selectable : changed) setSelected(null)
     }, [myLineup, draftScope, draftKind, restoredScope, startedTeams])
     useEffect(() => {
         if (!draftScope || restoredScope !== draftScope || !myLineup) return
