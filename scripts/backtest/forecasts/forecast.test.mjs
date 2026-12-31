@@ -59,7 +59,7 @@ test('season odds beat projected points share on held-out 2025 rookie matchups',
             if (prior.length) averages.set(id, prior.reduce((sum, line) => sum + line.points, 0) / prior.length)
         }
         const inputs = { byDate: new Map([[today, averages]]), games: gamesByDate }
-        replayWeek(world, 2026, week, teams, pairs, inputs, metrics, { source: 'season' })
+        replayWeek(world, 2026, week, teams, pairs, inputs, metrics, { automatic: false, reference: null, source: 'season' })
     }
     const { matchup, 'points share': share } = metrics.report().scores
     assert.equal(matchup.n, weeks.length * pairs.length)
