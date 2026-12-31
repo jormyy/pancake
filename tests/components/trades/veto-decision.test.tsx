@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { createContext, useContext } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Trades from '@/components/screens/tabs/trades'
@@ -9,7 +10,6 @@ import type { TradeVetoMode } from '@/types/app'
 import type { LeagueMemberRole } from '@/types/database'
 
 const data = vi.hoisted(() => ({
-    feed: vi.fn(),
     league: vi.fn(),
     read: vi.fn(),
     post: vi.fn(),
@@ -24,7 +24,7 @@ vi.mock('@/lib/cache/screen-cache', async (original) => ({
 }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'account' } }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: data.league }))
-vi.mock('@/hooks/use-trades-feed', () => ({ useTradesFeed: data.feed }))
+vi.mock('@/hooks/use-trades-feed', () => ({ useTradesFeed: () => useContext(Offers) }))
 vi.mock('@/hooks/use-screen-view', () => ({
     useScreenView: (scope: unknown) => (scope ? data.linked() : {}),
 }))
@@ -55,6 +55,7 @@ function offers(
     const available = mode === 'member_vote' || (mode === 'commissioner' && role !== 'manager')
     return {
         hasData: true,
+        hasMore: false,
         trades: [accepted],
         refresh: data.refresh,
         context: {
@@ -74,6 +75,8 @@ function offers(
     }
 }
 
+const Offers = createContext<ReturnType<typeof offers> | null>(null)
+
 function show(view: ReturnType<typeof offers>, path = '/trades') {
     // The league switcher can still have the opposite role and old settings when Offers has refreshed.
     const manager = view.context.member.role === 'manager'
@@ -85,12 +88,13 @@ function show(view: ReturnType<typeof offers>, path = '/trades') {
         isCommissioner: manager,
         online: true,
     })
-    data.feed.mockReturnValue(view)
     data.read.mockResolvedValue(view)
     return (
         <MemoryRouter initialEntries={[path]}>
             <FeedbackProvider>{null}</FeedbackProvider>
-            <Trades />
+            <Offers value={view}>
+                <Trades />
+            </Offers>
         </MemoryRouter>
     )
 }
@@ -109,8 +113,10 @@ beforeEach(() => {
 
 it('uses the role returned with a linked offer beyond the first page', async () => {
     const latest = offers('co_commissioner')
-    const view = show(offers('manager'), '/trades?tradeId=trade-1')
-    data.feed.mockReturnValue({ ...offers('manager'), trades: [], hasMore: true })
+    const view = show(
+        { ...offers('manager'), trades: [], hasMore: true },
+        '/trades?tradeId=trade-1',
+    )
     data.linked.mockReturnValue({ data: latest, loaded: true })
     data.read.mockResolvedValue(latest)
     render(view)
@@ -190,6 +196,7 @@ describe.each(['Offers', 'Details'])('%s veto decision', (entry) => {
             tree.rerender(show(next))
             tree.rerender(show(offers('manager')))
             await confirm()
+            expect(data.read).not.toHaveBeenCalled()
             expect(data.post).not.toHaveBeenCalled()
             expect(data.refresh).not.toHaveBeenCalled()
         },
