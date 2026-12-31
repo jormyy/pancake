@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115100700",
+  "candidateVersion": "20270115101700",
   "common": {
     "functions": [
       {
@@ -3104,6 +3104,34 @@
     {
       "filename": "20270115100700_playoff_skipped_weeks.sql",
       "sha256": "5c37af092645a1e8f2a8b23bd470cb71e10705066c8574b1f04fd663d024b46a"
+    },
+    {
+      "filename": "20270115100800_repair_locked_playoff_starts.sql",
+      "sha256": "97dd8d6b844034ffe193cf91cccf431aaaa2aa8453ef6df579b9f8ddce0c46e8"
+    },
+    {
+      "filename": "20270115100900_mock_room_delete.sql",
+      "sha256": "233896963671276cf9297340ee1310268948c82cbaa303d6cc8707f1af017b83"
+    },
+    {
+      "filename": "20270115101000_commissioner_calendar_year.sql",
+      "sha256": "4cea4801bde00feb2d3fb36895e2f62f0db5f3a31822fa8860a9cea24d6f1cb3"
+    },
+    {
+      "filename": "20270115101100_setup_playoff_previews.sql",
+      "sha256": "96be79c08d82b0d00c9eb6eb3ed3fae8c216b32aadfa0e57d1289c67f1b12c49"
+    },
+    {
+      "filename": "20270115101300_forecast_locked_starters.sql",
+      "sha256": "aec6dbc7c0f320b757616e27cdcfa6ccce81f7d3e715fef479d0d19efbd7dd2a"
+    },
+    {
+      "filename": "20270115101400_forecast_lineup_pins.sql",
+      "sha256": "0f3f421736de6a52343ce6faba8c86d138658d5512bdaa1a1498a2ed8e951099"
+    },
+    {
+      "filename": "20270115101700_isolate_forecast_availability.sql",
+      "sha256": "df83825e795e46cc0b23f23d69c3d96113fb85dbcfa82c93df0f500d41666d38"
     }
   ],
   "preMigration": {
