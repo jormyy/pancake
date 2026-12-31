@@ -3,10 +3,23 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { databaseCounter, measure, readBody, summarize, summary } from './public-cli.mjs'
+import { databaseCounter, measure, prepareMeasurement, readBody, summarize, summary } from './public-cli.mjs'
+import { resourceNames } from '../../supabase/functions/api/public/handler.ts'
 
 const plan = { cases: [{ resource: 'players', query: {} }], samples: 2, warmup: 1, pages: 2, limit: 1, intervalMs: 1100 }
-const page = cursor => Response.json({ version: 1, resource: 'players', items: [{ id: 'one' }], nextCursor: cursor })
+const page = cursor => Response.json({ version: 2, resource: 'players', items: [{ id: 'one' }], nextCursor: cursor })
+
+const environment = {
+  PANCAKE_API_URL: 'http://127.0.0.1:54321/functions/v1/api',
+  PANCAKE_LEAGUE_ID: '11111111-1111-4111-8111-111111111111',
+  PANCAKE_TEAM_ID: '22222222-2222-4222-8222-222222222222',
+}
+
+test('default measurements load every v2 resource without a share token', async () => {
+  const { plan } = await prepareMeasurement({}, environment)
+  assert.equal(plan.version, 2)
+  assert.deepEqual(plan.cases.map(entry => entry.resource), resourceNames)
+})
 
 test('reports nearest-rank percentiles and rejects invalid measurements', () => {
   assert.deepEqual(summary([4, 1, 2, 3]), { n: 4, p50: 2, p95: 4, min: 1, max: 4 })
@@ -47,7 +60,7 @@ test('caps buffered responses', async () => {
 })
 
 test('rejects wrong resource envelopes', async () => {
-  await assert.rejects(measure(plan, { wait: async () => {}, request: async () => Response.json({ version: 1, resource: 'trades', items: [], nextCursor: null }) }), /Invalid public response/)
+  await assert.rejects(measure(plan, { wait: async () => {}, request: async () => Response.json({ version: 2, resource: 'trades', items: [], nextCursor: null }) }), /Invalid public response/)
 })
 
 
