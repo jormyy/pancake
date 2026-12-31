@@ -65,3 +65,25 @@ test('matching 503s on positive standings reads fail verification, unlike expect
     assert.match(check.detail, /json 503 web 503/)
   }
 })
+
+test('parity covers populated pick slot columns with no skipped reads', async t => {
+  const result = await verify(t, { picks: fixture.resources['pick-values'].items })
+  assert.equal(result.code, 0, result.failures.join('\n'))
+  assert.equal(result.passed, true)
+  assert.deepEqual(result.skipped, [])
+  assert.ok(result.checks.some(check => check.name.startsWith('pick-values defaults') && check.passed))
+})
+
+test('the advertised JSON request includes the pick slots shown on the page', async t => {
+  const picks = fixture.resources['pick-values'].items
+  const api = await publicApi(t, { picks })
+  const page = await (await fetch(`${api}/public/web/pick-values?league=${league}`)).text()
+  const url = page.match(/^- Same data as JSON: (\S+)/m)?.[1]
+  assert.equal(url, `${api}/public/v2/pick-values?league=${league}`)
+  const header = page.match(/`(Pancake-Extensions): ([^`]+)`/i)
+  const headers = header ? { [header[1]]: header[2] } : {}
+  const json = await (await fetch(url, { headers })).json()
+  assert.deepEqual(json.items, picks)
+  const legacy = await (await fetch(url)).json()
+  assert.equal('projectedSlot' in legacy.items[0], false)
+})

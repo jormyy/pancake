@@ -15,7 +15,7 @@ const choices = JSON.parse(await readFile(path.join(root, 'packages/pancake-cli/
 const forbidden = options['forbid-file'] ? (await readFile(options['forbid-file'], 'utf8')).split('\n').map(line => line.trim()).filter(Boolean) : []
 const receipt = { api, startedAt: new Date().toISOString(), reads: 0, checks: [], failures: [], skipped: [] }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
-const columns = resource => Object.keys(contract.resources[resource].properties.items.items.properties)
+const fieldsFor = resource => contract.resources[resource].properties.items.items.properties
 const cell = value => value === null || value === undefined ? '—' : (typeof value === 'object' ? JSON.stringify(value) : String(value)).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ')
 const check = (name, passed, detail = '') => { receipt.checks.push({ name, passed, ...(detail ? { detail } : {}) }); if (!passed) receipt.failures.push(name) }
 
@@ -31,7 +31,12 @@ async function get(url, headers = {}) {
   }
 }
 const query = params => new URLSearchParams(Object.entries(params).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)])).toString()
-const json = async (resource, params) => { const page = await get(`${api}/public/v2/${resource}?${query(params)}`); return page.status === 200 ? JSON.parse(page.text) : { status: page.status } }
+async function json(resource, params) {
+  const extensions = new Set(Object.values(fieldsFor(resource)).map(field => field['x-extension']).filter(Boolean))
+  const headers = extensions.size ? { 'Pancake-Extensions': [...extensions].join(', ') } : {}
+  const page = await get(`${api}/public/v2/${resource}?${query(params)}`, headers)
+  return page.status === 200 ? JSON.parse(page.text) : { status: page.status }
+}
 function table(text) {
   const lines = text.split('\n')
   const start = lines.findIndex((line, index) => line.startsWith('| ') && lines[index + 1]?.startsWith('| ---'))
@@ -52,7 +57,7 @@ async function parity(resource, params, label) {
       continue
     }
     const { header, rows } = table(page.text)
-    const fields = columns(resource)
+    const fields = Object.keys(fieldsFor(resource))
     const expected = data.items.map(item => fields.map(field => cell(item[field])))
     const actual = rows.map(row => row.slice(0, fields.length))
     const headerOk = data.items.length === 0 || JSON.stringify(header.slice(0, fields.length)) === JSON.stringify(fields)

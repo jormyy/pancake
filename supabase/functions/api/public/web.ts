@@ -67,7 +67,9 @@ export function renderPage(page: WebPage): string {
   }
   lines.push(`- Freshness: read live from the Pancake database at ${readAt.toISOString()}. Nothing on this page is cached.`)
   lines.push(`- This page: ${address(base, 'web', page.index ? null : resource, given)}`)
-  lines.push(`- Same data as JSON: ${address(base, 'v2', resource, given)}`)
+  const extensions = new Set(Object.values(spec.fields).map(field => field.schema['x-extension']).filter(Boolean))
+  const header = extensions.size ? ` (send the \`Pancake-Extensions: ${[...extensions].join(', ')}\` header)` : ''
+  lines.push(`- Same data as JSON: ${address(base, 'v2', resource, given)}${header}`)
   lines.push(`- Same data from the CLI: \`pancake ${resource}${given.map(([key, value]) => ` --${key} ${value}`).join('')} --json\``)
   lines.push('')
   if (resource === 'leagues') {
