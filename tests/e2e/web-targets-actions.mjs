@@ -295,7 +295,7 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
             await cancelClaim(button(`Cancel claim for ${player.display_name}`))
             await wait(async () => (await claims()).find((row) => row.player_id === player.id)?.status === 'cancelled')
           }
-          await page.getByText('Pending claims (0)', { exact: true }).waitFor()
+          await page.getByText('No pending claims or recent results.', { exact: true }).waitFor()
           assert.deepEqual(await roster(), beforeRoster, 'Edits and cancellations cannot transfer or drop a player')
           assert.equal(await balance(), 100, 'Cancelled claims cannot spend FAAB')
           return { entry: 'Players → Waivers', submitted: submitted.length, editedThroughClaimForm: true, invalidBidRejected: true, inlineBidSaved: true, equalBidsReordered: true, beforeMove, afterMove, cancelled: 2, rosterUnchanged: true, balance: 100 }
