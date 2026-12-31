@@ -80,6 +80,19 @@ beforeEach(() => {
 })
 
 describe('useRookieDraftRoomController', () => {
+    it('settles on draft not found without a read when the link lacks a draft ID', async () => {
+        let room!: ReturnType<typeof useRookieDraftRoomController>
+        const Probe = () => {
+            room = useRookieDraftRoomController({ memberId: 'member', leagueId: 'league', rosterSize: 1 })
+            return null
+        }
+        const view = renderDetached(React.createElement(Probe))
+        try {
+            expect(room).toMatchObject({ loading: false, state: null, loadError: null })
+            expect(mocks.getState).not.toHaveBeenCalled()
+        } finally { view.unmount() }
+    })
+
     it('hides old read errors before rendering another draft', async () => {
         const nextRoom = deferred<RookieDraftState>()
         mocks.getState.mockImplementation((id: string) => id === 'a' ? Promise.reject(new Error('Old room failure')) : nextRoom.promise)
