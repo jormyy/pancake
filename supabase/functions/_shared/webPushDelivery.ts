@@ -7,6 +7,7 @@ type WebPushCategory = import('./notificationsPreferences.ts').NotificationCateg
 
 export type WebPushFanoutMessage = {
   userId: string
+  target?: WebPushSubscription
   title: string
   body: string
   data?: Record<string, unknown>
@@ -110,6 +111,8 @@ export function createWebPushFanout(dependencies: WebPushFanoutDependencies): We
     const gone = new Map<string, WebPushSnapshot>()
     const attempts = messages.map(() => [] as WebPushResult[])
     const jobs = messages.flatMap((message, index) => (byUser.get(message.userId) ?? []).map((subscription) => async () => {
+      const target = message.target
+      if (target && (target.endpoint !== subscription.endpoint || target.p256dh !== subscription.p256dh || target.auth !== subscription.auth)) return
       if (gone.has(subscription.endpoint)) {
         attempts[index].push({ outcome: 'gone', status: 410 })
         return

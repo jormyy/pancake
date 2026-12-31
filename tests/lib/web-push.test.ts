@@ -184,6 +184,30 @@ const LOGOUT = { ownerId: 'owner-a', accessToken: 'signed-out-access' }
 const afterLocalSignOut = () => mocks.sessionOwner.mockReturnValue(null)
 
 describe('web push client', () => {
+    it('targets the current subscription for a device test and rechecks it before sending', async () => {
+        const { sendTestWebPush } = await load()
+        current = fakeSubscription('https://web.push.apple.com/test-device', keyBytes())
+        permission = 'granted'
+        const result = { sent: 1, pruned: 0, failed: 0 }
+        mocks.apiReadPost.mockImplementationOnce(async (_path, _body, options) => {
+            await options.beforeSend()
+            return result
+        })
+        await expect(sendTestWebPush()).resolves.toEqual(result)
+        expect(mocks.apiReadPost).toHaveBeenCalledExactlyOnceWith('/profile/web-push/test', {
+            endpoint: current.endpoint, ...current.toJSON().keys,
+        }, expect.objectContaining({ expectedUserId: 'owner-a' }))
+        mocks.apiReadPost.mockImplementationOnce(async (_path, _body, options) => {
+            current = null
+            await options.beforeSend()
+            return result
+        })
+        await expect(sendTestWebPush()).rejects.toThrow(/changed/)
+        await expect(sendTestWebPush()).resolves.toEqual({ sent: 0, pruned: 0, failed: 0 })
+        expect(mocks.apiReadPost).toHaveBeenCalledTimes(2)
+        expect(mocks.apiPost).not.toHaveBeenCalled()
+    })
+
     it('prompts for permission before any network request, then saves the subscription', async () => {
         const { enableWebPush } = await load()
         await expect(enableWebPush()).resolves.toBe('on')
