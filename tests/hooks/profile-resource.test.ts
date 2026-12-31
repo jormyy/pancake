@@ -114,6 +114,56 @@ describe('profile view ownership and readiness', () => {
         })
     })
 
+    it.each(['rejected after return', 'reply lost after another device opted out', 'still visible'] as const)(
+        'retries only failed alert edits still on screen: %s', async scenario => {
+            vi.stubGlobal('requestAnimationFrame', undefined)
+            const first = Promise.withResolvers<{ error: { message: string } }>()
+            let offered = false
+            state.read.mockImplementation(async () => ({ profile: profile('a'), preferences: {
+                ...DEFAULT_NOTIFICATION_PREFERENCES, events: { trade_offered: offered },
+            } }))
+            state.rpc.mockReturnValueOnce(first.promise).mockResolvedValue({ error: null })
+            await act(async () => { renderer = renderDetached(React.createElement(NotificationSettingsScreen)) })
+            const choice = (name: string) => renderer!.getByLabelText(`Trades: ${name}`)
+            const tap = async (name: string) => { await act(async () => { fireEvent.click(choice(name)) }) }
+            await tap('New offer')
+            expect(choice('New offer').getAttribute('aria-checked')).toBe('true')
+            const lost = scenario === 'reply lost after another device opted out'
+            const retry = scenario === 'still visible'
+            if (!retry) {
+                const visibility = vi.spyOn(document, 'visibilityState', 'get')
+                const show = async (value: DocumentVisibilityState) => {
+                    visibility.mockReturnValue(value)
+                    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+                }
+                try {
+                    await show('hidden')
+                    if (lost) {
+                        // The first write committed, but another device reversed it before the response arrived.
+                        offered = true
+                        await show('visible')
+                        expect(choice('New offer').getAttribute('aria-checked')).toBe('true')
+                        await show('hidden')
+                        offered = false
+                    }
+                    await show('visible')
+                    expect(choice('New offer').getAttribute('aria-checked')).toBe('false')
+                } finally { visibility.mockRestore() }
+            }
+            await tap('Counteroffer')
+            expect(state.rpc).toHaveBeenCalledOnce()
+            await act(async () => {
+                if (lost) first.reject(new TypeError('Connection lost'))
+                else first.resolve({ error: { message: 'Change refused' } })
+            })
+            expect(state.rpc).toHaveBeenCalledTimes(2)
+            expect(state.rpc.mock.calls[1][1].p_settings.events).toEqual(retry
+                ? { trade_offered: true, trade_countered: false } : { trade_countered: false })
+            expect(choice('New offer').getAttribute('aria-checked')).toBe(String(retry))
+            expect(choice('Counteroffer').getAttribute('aria-checked')).toBe('false')
+        },
+    )
+
     it('does not send synthetic sibling opt-outs when restoring a legacy activity switch', async () => {
         const stale = { ...DEFAULT_NOTIFICATION_PREFERENCES, activityEnabled: false, categories: { player: true, matchup: true } }
         state.read.mockResolvedValue({ profile: profile('a'), preferences: stale })

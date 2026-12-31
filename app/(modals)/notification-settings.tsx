@@ -36,7 +36,7 @@ export default function NotificationSettingsScreen() {
         const previous = session.preferences
         const next = update(previous)
         session.preferences = next
-        const saved = session.writer.enqueue(notificationPreferenceChanges(previous, next)).then(() => true, error => {
+        const saved = session.writer.enqueue(notificationPreferenceChanges(previous, next), next).then(() => true, error => {
             if (activeOwner.current !== session.owner) return false
             if (state.current.preferences === next) void retryProfile()
             const message = getErrorMessage(error)

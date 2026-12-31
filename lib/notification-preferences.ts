@@ -33,22 +33,34 @@ export function notificationPreferenceChanges(before: NotificationPreferences, a
     return changes
 }
 
+function retryVisibleChanges(failed: PreferenceChanges, shown: PreferenceChanges, changes: PreferenceChanges): PreferenceChanges {
+    // A background return can replace a pending choice before its save fails. A later tap
+    // must not retry an opt-in the person no longer sees, even under a new request ID.
+    const patch = { ...changes }
+    if (failed.masterEnabled !== undefined && failed.masterEnabled === shown.masterEnabled) {
+        patch.masterEnabled ??= failed.masterEnabled
+    }
+    for (const key of Object.keys(failed.categories ?? {}) as NotificationCategory[]) {
+        const value = failed.categories?.[key]
+        if (value !== undefined && value === shown.categories?.[key]) patch.categories = { [key]: value, ...patch.categories }
+    }
+    for (const key of Object.keys(failed.events ?? {}) as NotificationEvent[]) {
+        const value = failed.events?.[key]
+        if (value !== undefined && value === shown.events?.[key]) patch.events = { [key]: value, ...patch.events }
+    }
+    return patch
+}
+
 export function createNotificationPreferenceWriter(
     write: (changes: PreferenceChanges) => Promise<void>,
 ) {
     let queue: Promise<void> = Promise.resolve()
     let failed: PreferenceChanges | undefined
     return {
-        enqueue(changes: PreferenceChanges): Promise<void> {
+        enqueue(changes: PreferenceChanges, shown: PreferenceChanges = changes): Promise<void> {
             const previous = queue
             const task: Promise<void> = withPwaMutation('notification preferences', () => previous.catch(() => undefined).then(async () => {
-                // A later tap made during a failed save still includes that unsaved edit
-                // on screen. Carry only those pending switches, never confirmed ones.
-                const patch = failed ? {
-                    ...failed, ...changes,
-                    categories: { ...failed.categories, ...changes.categories },
-                    events: { ...failed.events, ...changes.events },
-                } : changes
+                const patch = failed ? retryVisibleChanges(failed, shown, changes) : changes
                 failed = undefined
                 try { await write(patch) }
                 catch (error) {
