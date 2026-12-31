@@ -89,6 +89,13 @@ function allFinalized(matchups: BoundaryMatchup[]): boolean {
   return matchups.length > 0 && matchups.every((m) => m.is_finalized)
 }
 
+function needsRegularSchedule(playoffStartWeek: number, skippedWeeks: number[] = []): boolean {
+  for (let week = 1; week < playoffStartWeek; week++) {
+    if (!skippedWeeks.includes(week)) return true
+  }
+  return false
+}
+
 async function ensureSeasonMatchups(
   leagueId: string,
   leagueSeasonId: string,
@@ -284,8 +291,8 @@ async function processLeagueBoundary(
     .eq('is_voided', false)
     .order('id')
     .range(from, to))
-  if (matchups.length === 0 && playoffStartWeek > 1) {
-
+  const regularRequired = needsRegularSchedule(playoffStartWeek, skippedWeeks)
+  if (matchups.length === 0 && regularRequired) {
     return await ensureSeasonMatchups(leagueId, leagueSeasonId, playoffStartWeek)
   }
   const regular = matchups.filter((m) =>
@@ -296,14 +303,16 @@ async function processLeagueBoundary(
   const finals = matchups.filter((m) => m.matchup_type === 'playoff_final')
   const bracketExists = quarterfinals.length > 0 || semifinals.length > 0 || finals.length > 0
 
+  const regularReady = regular.length === 0 ? !regularRequired : allFinalized(regular)
   if (!bracketExists) {
-    if (!allFinalized(regular)) {
+    if (!regularReady) {
       if (!allowUnavailableRefresh) throw new Error('Regular-season scores remain incomplete after confirmed-unavailability refresh')
       if (await refreshUnavailableRegularSeason(leagueId, leagueSeasonId, regular, referenceDate)) {
         return await processLeagueBoundary(leagueId, leagueSeasonId, leagueStatus, playoffStartWeek, skippedWeeks, referenceDate, false)
       }
+      return actions
     }
-    if (playoffStartWeek > 1 && (!allFinalized(regular) || !(await seasonCorrectionWindow(leagueSeasonId, playoffStartWeek - 1, referenceDate)).elapsed)) return actions
+    if (playoffStartWeek > 1 && !(await seasonCorrectionWindow(leagueSeasonId, playoffStartWeek - 1, referenceDate)).elapsed) return actions
     const result = await applyBoundaryWithScoreRefresh(leagueId, leagueSeasonId, 'generate', referenceDate, regular)
     if (result.applied === true) actions.push('bracket-generated')
     return actions
@@ -311,8 +320,7 @@ async function processLeagueBoundary(
 
   if (leagueStatus === 'active') {
     // A bracket saved before scheduling is not evidence that regular play has finished.
-    const regularWeeks = playoffStartWeek - 1 - skippedWeeks.filter(week => week < playoffStartWeek).length
-    if (regularWeeks > 0 && !allFinalized(regular)) return actions
+    if (!regularReady) return actions
     await setLeagueStatusPlayoffs(leagueId)
     actions.push('status-playoffs')
   }
