@@ -753,6 +753,36 @@ export function invalidateScreenViews(leagueId?: string, matches?: (entry: Scree
     }
 }
 
+export function confirmProfileName(accountId: string, displayName: string): void {
+    if (sessionOwner() !== accountId) return
+    const scope = { screen: 'profile', accountId } as const
+    const key = screenCacheKey(scope)
+    // Even if the copy was evicted, a pre-save read must not repopulate it with the old name.
+    if (pending.has(key)) revisions.set(key, (revisions.get(key) ?? 0) + 1)
+    type SavedProfile = { profile: { id: string; display_name: string } | null }
+    const entry = cachedScreenView<SavedProfile>(scope)
+    if (entry?.value?.profile?.id !== accountId) return
+    // Notification receipts are keyed by the view object. Keep that identity, age and dirty state.
+    entry.value.profile = { ...entry.value.profile, display_name: displayName }
+    const serialized = JSON.stringify(entry)
+    const storedKey = scopeKeyByLookup.get(key) ?? key
+    setEntry(key, storedKey, entry, byteLength(serialized), serialized)
+    const local = storage()
+    // Another tab may have changed preferences or removed its copy since this tab opened.
+    if (local) {
+        try {
+            const raw = local.getItem(storedKey)
+            const saved = raw ? JSON.parse(raw) as ScreenEnvelope<SavedProfile> : null
+            if (saved?.scope?.accountId === accountId && saved.scope.screen === 'profile' && saved.value?.profile?.id === accountId) {
+                saved.value.profile.display_name = displayName
+                persistScreenCopy(local, storedKey, JSON.stringify(saved))
+            }
+        } catch {}
+    }
+    trimScreenCopies(local)
+    publish(key)
+}
+
 export function invalidateScreenView(scope: ScreenScope): void {
     const key = screenCacheKey(scope)
     const entry = cachedScreenView(scope)
