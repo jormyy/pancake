@@ -14,6 +14,7 @@ import { defaultPlayoffEntrants } from '@/lib/playoff-projection'
 import {
     EMPTY_COMMISSIONER_SETTINGS_DRAFT,
     playoffFit,
+    playoffSkipConflict,
     buildCommissionerSettingsChange,
     commissionerHydrationDecision,
     tradeDeadlineDraftValue,
@@ -174,6 +175,7 @@ export function useCommissionerSettingsResource({
         return () => { cancelled = true }
     }, [isCommissioner, leagueId, ownerId, loadAttempt, ownerKey, canRead, capture, isCurrent, markReady, blockActions, epoch])
 
+    const skipConflict = playoffSkipConflict(draft, baseline)
     const playoffFitPreview = playoffFit(playoffCalendar?.weeks ?? [], Number(draft.playoffWeek), draft.playoffRoundWeeks.map(Number))
     const playoffFitMessage = playoffFitPreview.status === 'fit' ? `Playoffs end in week ${playoffFitPreview.endWeek} of ${playoffFitPreview.lastAvailableWeek}.`
         : playoffFitPreview.status === 'calendar-unpublished' ? 'Calendar not published. Playoff changes cannot be saved.'
@@ -272,8 +274,8 @@ export function useCommissionerSettingsResource({
         loadError: loadOwnerKey === ownerKey ? loadError : null,
         loadState: ownerKey && loadOwnerKey !== ownerKey ? 'loading' : loadState,
         members: ownsDraft ? members : [],
-        playoffFitMessage,
-        playoffFitStatus: playoffFitPreview.status,
+        playoffFitMessage: skipConflict ?? playoffFitMessage,
+        playoffFitStatus: skipConflict ? 'does-not-fit' : playoffFitPreview.status,
         playoffCalendar: ownsDraft ? playoffCalendar : null,
         playoffRoundsNeedReview: ownsDraft && league?.playoff_round_weeks != null &&
             league.playoff_round_weeks.length !== (members.length >= 10 ? 3 : 2) && league.playoff_entrants == null,

@@ -144,6 +144,14 @@ function parseStrictDecimal(value: string): number | null {
     return Number.isFinite(parsed) ? parsed : null
 }
 
+export function playoffSkipConflict(draft: CommissionerSettingsDraft, baseline: CommissionerSettingsDraft): string | null {
+    const start = parseStrictInteger(draft.playoffWeek)
+    if (start == null || start < 1) return null
+    // Saved skips are permanent, even if unchecked or hidden by an earlier start in this draft.
+    const lastSkip = Math.max(0, ...(baseline.skippedWeeks ?? []), ...(draft.skippedWeeks ?? []))
+    return start <= lastSkip ? `Playoffs must start after skipped week ${lastSkip}.` : null
+}
+
 export function buildCommissionerSettingsChange(
     draft: CommissionerSettingsDraft,
     baseline: CommissionerSettingsDraft,
@@ -227,6 +235,10 @@ export function buildCommissionerSettingsChange(
         updates.playoff_entrants = entrants
         updates.playoff_round_lengths = lengths.filter((length): length is number => length != null)
         if (draft.playoffWeek !== baseline.playoffWeek) updates.playoff_start_week = integerValue('playoffWeek')
+    }
+    if (flexibleChanged || updates.skipped_weeks != null) {
+        const error = playoffSkipConflict(draft, baseline)
+        if (error) return { error }
     }
     if (draft.weeklyAddLimit !== baseline.weeklyAddLimit) {
         const weeklyAddLimit = integerValue('weeklyAddLimit')

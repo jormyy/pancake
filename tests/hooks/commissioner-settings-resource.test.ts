@@ -119,6 +119,64 @@ describe('commissioner settings resource', () => {
     })
 
     it.each([
+        { teams: 4, start: 15, rounds: [1, 1] },
+        { teams: 2, start: 16, rounds: [1] },
+    ])('keeps a saved break out of the $teams-team playoffs after reopening settings', async ({ teams, start, rounds }) => {
+        const value = league('break')
+        value.playoff_start_week = 17
+        value.playoff_entrants = teams
+        value.playoff_round_lengths = rounds
+        const calendar = { seasonYear: 2027, weeks: Array.from({ length: 24 }, (_, i) => i + 1) }
+        mocks.getLeaguePlayoffCalendar.mockResolvedValue({ ...calendar, skippedWeeks: [] })
+        mocks.getLeagueMembers.mockResolvedValue(Array.from({ length: teams }, (_, i) => ({ id: String(i), team_name: `Team ${i}` })))
+        mocks.getLineupSlots.mockResolvedValue([])
+        mocks.apiReadPost.mockResolvedValue({ status: 'fit' })
+        const refresh = vi.fn(async () => undefined)
+        const onSaved = vi.fn()
+        let latest!: ReturnType<typeof useCommissionerSettingsResource>
+        const Probe = () => {
+            latest = useCommissionerSettingsResource({ league: value, ownerId: 'user', isCommissioner: true, refresh, onSaved })
+            return null
+        }
+        let view!: RenderResult
+        await act(async () => { view = render(React.createElement(Probe)) })
+        await act(async () => latest.updateField('skippedWeeks', [16]))
+        expect(latest.playoffFitStatus).toBe('fit')
+        await act(async () => latest.save())
+        expect(mocks.updateLeagueConfiguration).toHaveBeenCalledWith('break', { skipped_weeks: [16] }, null)
+        await act(async () => view.unmount())
+
+        mocks.getLeaguePlayoffCalendar.mockResolvedValue({ ...calendar, skippedWeeks: [16] })
+        await act(async () => { view = render(React.createElement(Probe)) })
+        try {
+            await act(async () => {
+                latest.updateField('auctionBudget', '225')
+                latest.updateField('playoffWeek', String(start))
+            })
+            expect.soft(latest.playoffFitStatus).toBe('does-not-fit')
+            expect.soft(latest.playoffFitMessage).toMatch(/start after skipped week 16/i)
+            await act(async () => latest.save())
+            expect(mocks.updateLeagueConfiguration).toHaveBeenCalledOnce()
+            expect(mocks.apiReadPost).not.toHaveBeenCalled()
+            expect(mocks.showAlert).toHaveBeenCalledWith('Invalid', latest.playoffFitMessage)
+            expect(refresh).toHaveBeenCalledOnce()
+            expect(onSaved).toHaveBeenCalledOnce()
+            expect(latest.draft).toMatchObject({ auctionBudget: '225', playoffWeek: String(start), skippedWeeks: [16] })
+
+            await act(async () => latest.updateField('playoffWeek', '18'))
+            expect(latest.playoffFitStatus).toBe('fit')
+            await act(async () => latest.save())
+            expect(mocks.apiReadPost).toHaveBeenCalledWith('/league/playoff-fit', { leagueId: 'break', start: 18, rounds })
+            expect(mocks.updateLeagueConfiguration).toHaveBeenLastCalledWith('break', {
+                auction_budget: 225, playoff_start_week: 18, playoff_entrants: teams, playoff_round_lengths: rounds,
+            }, null)
+            expect(onSaved).toHaveBeenCalledTimes(2)
+        } finally {
+            await act(async () => view.unmount())
+        }
+    })
+
+    it.each([
         { teams: 2, weeks: ['2'] },
         { teams: 3, weeks: ['1', '1'] },
     ])('shows the default playoff field and full window for $teams teams', async ({ teams, weeks }) => {

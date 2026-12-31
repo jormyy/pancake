@@ -98,6 +98,23 @@ describe('commissioner settings draft', () => {
         )).toEqual({ error: 'Lineup slots can only be changed during league setup.' })
     })
 
+    it('checks the last saved or proposed break only when editing the schedule', () => {
+        const baseline = draft({ playoffWeek: '17', skippedWeeks: [14] })
+        const earlier = { ...baseline, playoffWeek: '15' }
+        const change = (next: CommissionerSettingsDraft, saved = baseline) =>
+            buildCommissionerSettingsChange(next, saved, 'setup', ['points'], ['PG'])
+        expect(change(earlier)).toMatchObject({ updates: { playoff_start_week: 15 } })
+        const conflict = { ...earlier, skippedWeeks: [14, 16] }
+        expect(change({ ...conflict, auctionBudget: '225' }, conflict)).toMatchObject({ updates: { auction_budget: 225 } })
+        expect(change({ ...conflict, playoffWeek: '17' }, conflict)).toMatchObject({ updates: { playoff_start_week: 17 } })
+
+        const blocked = { error: expect.stringMatching(/start after skipped week 16/i) }
+        expect(change(conflict)).toEqual(blocked)
+        expect(change(earlier, { ...baseline, skippedWeeks: [14, 16] })).toEqual(blocked)
+        expect(change({ ...conflict, playoffRoundWeeks: ['2', '1'] }, conflict)).toEqual(blocked)
+        expect(change({ ...conflict, skippedWeeks: [1, 14, 16] }, conflict)).toEqual(blocked)
+    })
+
     it('accepts positive custom starts and explicit round durations without clamping', () => {
         const baseline = draft()
         for (const start of ['1', '8', '16', '25', '30']) {
