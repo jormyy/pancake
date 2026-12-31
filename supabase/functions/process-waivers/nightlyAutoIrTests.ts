@@ -25,9 +25,10 @@ async function run(handler: Handler, fixture: Fixture) {
     const request = new Request(input, init)
     const url = new URL(request.url)
     const name = url.pathname.split('/').at(-1)!
-    const body = await request.json()
     calls.push(name)
+    if (name === 'trades' && request.method === 'GET') return Response.json([])
     if (name === 'process_waiver_batch') {
+      const body = await request.json()
       if (body.p_prepared[timezone] !== date) return Response.json([{ prepare_timezone: timezone, prepare_day: date }])
       return Response.json(calls.filter(call => call === name).length === 2 ? [{ processed: true }] : [])
     }
@@ -36,6 +37,7 @@ async function run(handler: Handler, fixture: Fixture) {
       return fixture.list?.(url.searchParams) ?? Response.json([member('first')])
     }
     if (name === 'auto_manage_ir_service') {
+      const body = await request.json()
       members.push(body.p_member_id)
       return fixture.manage?.(body.p_member_id) ?? Response.json({ moves: [] })
     }
