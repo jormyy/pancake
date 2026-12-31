@@ -116,3 +116,20 @@ describe('My deadlines reads on League Settings focus', () => {
         view.unmount()
     })
 })
+
+// An ordinary focus recheck must not clear verified facts before a replacement or failure arrives.
+it('keeps this week’s adds on focus and withdraws them if the recheck fails', async () => {
+    const reply = held<ReturnType<typeof snapshot>>()
+    boundary.read.mockResolvedValueOnce(snapshot()).mockReturnValueOnce(reply.promise)
+    const view = renderHook(() => useMyDeadlines(settings()))
+    try {
+        await waitFor(() => expect(view.result.current.data?.adds?.count).toBe('2 of 5'))
+        await act(async () => { window.dispatchEvent(new Event('focus')) })
+        await waitFor(() => expect(boundary.read).toHaveBeenCalledTimes(2))
+        expect(view.result.current.data?.adds?.count).toBe('2 of 5')
+        expect(view.result.current.status).toBeNull()
+        await act(async () => reply.reject(new Error('Roster unavailable')))
+        expect(view.result.current.data).toBeNull()
+        expect(view.result.current.failed).toBe(true)
+    } finally { view.unmount() }
+})

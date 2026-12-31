@@ -69,8 +69,8 @@ export function useMyDeadlines(settings?: DeadlineSettings) {
         let pending = false
         const load = async () => {
             if (!ticket.live()) return
-            clearTimeout(timer)
-            setResult(undefined)
+            // A routine check can leave verified facts in place, but not past their server cutoff.
+            setResult(previous => previous?.refreshAt && previous.refreshAt <= now() ? undefined : previous)
             if (running) { pending = true; return }
             running = true
             try {
@@ -94,6 +94,7 @@ export function useMyDeadlines(settings?: DeadlineSettings) {
                     trade_deadline: rules.trade_deadline === league.trade_deadline ? rules.trade_deadline : undefined,
                 }, startup, roster, final, now())
                 ticket.commit(() => {
+                    clearTimeout(timer)
                     setResult(summary)
                     if (summary.refreshAt) timer = setTimeout(load, Math.max(1, summary.refreshAt - now()))
                 })
