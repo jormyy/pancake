@@ -428,10 +428,17 @@ function MobileBottomNav() {
 function MobileMenuSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
     const router = useRouter()
     const { currentLeague, isCommissioner } = useLeagueContext()
+    const inviteCode = currentLeague?.invite_code?.trim()
     const menuItems = [
         { key: 'settings', label: 'League settings', icon: 'settings' as IconName, onClick: () => router.push('/league?tab=settings') },
         ...(isCommissioner ? [{ key: 'commissioner', label: 'Commissioner tools', icon: 'admin-panel-settings' as IconName, onClick: () => router.push('/(modals)/commissioner-settings') }] : []),
-        { key: 'invite', label: 'Invite link', icon: 'group-add' as IconName, onClick: () => { void import('@/lib/invite-share').then(({ shareInviteMessage }) => shareInviteMessage(`Join my Pancake league! Use invite code: ${currentLeague?.invite_code}`)) } },
+        ...(inviteCode ? [{
+            key: 'invite', label: 'Invite link', icon: 'group-add' as IconName,
+            onClick: () => {
+                void import('@/lib/invite-share').then(({ shareInviteMessage }) =>
+                    shareInviteMessage(`Join my Pancake league! Use invite code: ${inviteCode}`))
+            },
+        }] : []),
         { key: 'notifications', label: 'Notification settings', icon: 'notifications-active' as IconName, onClick: () => router.push('/(modals)/notification-settings') },
         { key: 'profile', label: 'Profile', icon: 'person' as IconName, onClick: () => router.push('/profile') },
     ]
