@@ -13,7 +13,7 @@ import { WebAppShell } from '@/components/navigation/WebTabShell'
 type StackState = { stale: boolean; type: 'stack'; key: string; index: number; routeNames: string[]; routes: { key: string; name: string; params?: object }[]; preloadedRoutes: unknown[] }
 
 const state = vi.hoisted(() => {
-    const current = { id: 'member-1', team_name: 'Team One', leagues: { id: 'league-1', name: 'Sunday Dynasty' } }
+    const current = { id: 'member-1', team_name: 'Team One', leagues: { id: 'league-1', name: 'Sunday Dynasty', invite_code: 'SUNDAY' } }
     return {
         pathname: '/', params: {} as { tradeId?: string }, current, memberships: [current], setCurrent: vi.fn(),
         draft: null as { id: string } | null, draftChecked: false, draftError: null as string | null,
@@ -66,7 +66,7 @@ it('opens the switch with one league and keeps it when another league becomes av
     await render()
     expect(controls('Switch league')).toHaveLength(1)
     expect(elements(screen.baseElement).filter(node => node.tagName === 'SPAN' && node.textContent === 'Sunday Dynasty')).toHaveLength(1)
-    state.memberships = [state.current, { ...state.current, id: 'member-2', leagues: { id: 'league-2', name: 'Second League' } }]
+    state.memberships = [state.current, { ...state.current, id: 'member-2', leagues: { id: 'league-2', name: 'Second League', invite_code: 'SECOND' } }]
     await act(async () => screen.rerender(React.createElement(WebAppShell)))
     expect(controls('Switch league')).toHaveLength(1)
     expect(controls('Switch league')[0].tagName).toBe('BUTTON')
@@ -249,7 +249,7 @@ it('keeps primary navigation ordered and reachable before and after the app moun
     expect(state.dismissTo).toHaveBeenCalledWith('/league')
 })
 
-it('opens account and league settings directly from the menu', async () => {
+it('opens account and league settings alongside an active league invite', async () => {
     await render()
     await act(async () => fireEvent.click(controls('Open menu')[0]))
     for (const label of ['League settings', 'Invite link', 'Notification settings', 'Profile']) expect(controls(label)).toHaveLength(1)
