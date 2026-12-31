@@ -7,9 +7,19 @@
 .group { composes: view from './ui/base.module.css'; margin-top: var(--pancake-space-md); gap: var(--pancake-space-xs); }
 .groupLabel { composes: sectionLabel from './ui/text.module.css'; }
 
-.lockedDropRow {
+.dropRow {
     composes: row from './ui/sheetList.module.css';
     flex-wrap: wrap;
     justify-content: flex-end;
 }
-.lockedDropRow > :first-child { flex-basis: calc(3 * var(--pancake-touch)); }
+
+.dropRow > :first-child { flex-basis: calc(4 * var(--pancake-touch)); }
+/* Anchor wrapping to the slot metadata so badges and buttons keep their single-line labels. */
+.dropRow :has(.meta) > span { white-space: normal; overflow-wrap: anywhere; }
+.dropActions {
+    composes: actions;
+    gap: var(--pancake-space-md);
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 100%;
+}

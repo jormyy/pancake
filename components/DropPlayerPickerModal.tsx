@@ -68,23 +68,25 @@ export function DropPlayerPickerModal({ visible, title, roster, dropping, onDrop
                     const locks = readAssetLocks(rp)
 
                     return (
-                        <div key={rp.id} className={locks.length ? styles.lockedDropRow : sheetList.row}>
+                        <div key={rp.id} className={styles.dropRow}>
                             <PlayerRowContent locks={locks} name={p.display_name} nbaId={p.nba_id} team={p.nba_team}
                                 positions={p.eligible_positions?.length ? p.eligible_positions : p.position ? [p.position] : []}
                                 birthdate={p.birthdate} yearsExp={p.years_exp} careerGames={p.career_regular_season_games} injuryStatus={p.injury_status} metadata={<span className={styles.meta}>{rosterSlotLabel(rp)}</span>} />
-                            <Button
-                                title="Drop"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => onDrop(rp)}
-                                disabled={dropping !== null || available?.active === false}
-                                loading={dropping === rp.id}
-                                aria-label={`Drop ${p.display_name}`}
-                            />
-                            {rosterLocation(rp) === 'taxi' && available?.taxi ? <Button title="Replace in Taxi" size="sm" onClick={() => onDrop(rp,'taxi')}
-                                disabled={dropping !== null} aria-label={`Drop ${p.display_name} and add to Taxi`} /> : null}
-                            {rosterLocation(rp) === 'ir' && available?.ir ? <Button title="Replace in IR" size="sm" onClick={() => onDrop(rp,'ir')}
-                                disabled={dropping !== null} aria-label={`Drop ${p.display_name} and add to IR`} /> : null}
+                            <div className={styles.dropActions}>
+                                <Button
+                                    title="Drop"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => onDrop(rp)}
+                                    disabled={dropping !== null || available?.active === false}
+                                    loading={dropping === rp.id}
+                                    aria-label={`Drop ${p.display_name}`}
+                                />
+                                {rosterLocation(rp) === 'taxi' && available?.taxi ? <Button title="Replace in Taxi" size="sm" onClick={() => onDrop(rp, 'taxi')}
+                                    disabled={dropping !== null} aria-label={`Drop ${p.display_name} and add to Taxi`} /> : null}
+                                {rosterLocation(rp) === 'ir' && available?.ir ? <Button title="Replace in IR" size="sm" onClick={() => onDrop(rp, 'ir')}
+                                    disabled={dropping !== null} aria-label={`Drop ${p.display_name} and add to IR`} /> : null}
+                            </div>
                         </div>
                     )
                 })}
