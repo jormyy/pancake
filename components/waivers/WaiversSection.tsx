@@ -115,11 +115,11 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
     const renderClaim = (claim: WaiverClaim) => <div key={claim.id} className={styles.claim}
         id={claim.status !== 'pending' ? `waiver-result-${claim.id}` : undefined}>
         <RosterClaimItem claim={claim}
-            cancellingId={busyId ? claim.id : null} waiverMode={currentLeague?.waiver_mode ?? 'rolling'}
+            cancellingId={busyId} waiverMode={currentLeague?.waiver_mode ?? 'rolling'}
             onCancel={() => cancel(claim)}
             onEditBid={async (item, bidAmount) => { if (memberId && leagueId) return mutate(item.id, () => editWaiverBid(item.id, memberId, bidAmount, leagueId)) }}
             onReorder={(id, direction) => { if (memberId && leagueId) void mutate(id, () => reorderWaiverClaim(id, memberId, direction, leagueId)) }} />
-        {claim.status === 'pending' && scheduledClaimRunAt(claim.processDate, currentLeague?.timezone).getTime() > Date.now() ? <Button title="Edit claim and drop" variant="secondary" style={EDIT_ACTION} aria-label={`Edit claim and drop for ${claim.playerName}`}
+        {claim.status === 'pending' && scheduledClaimRunAt(claim.processDate, currentLeague?.timezone).getTime() > Date.now() ? <Button title="Edit claim and drop" variant="secondary" style={busyId && busyId !== claim.id ? { ...EDIT_ACTION, opacity: 1 } : EDIT_ACTION} aria-label={`Edit claim and drop for ${claim.playerName}`}
             disabled={Boolean(busyId)} onClick={() => router.push({ pathname: '/(modals)/claim-player', params: { playerId: claim.playerId, claimId: claim.id } })} /> : null}
     </div>
     return <ScrollArea ref={scroll} contentClassName={styles.root} contentStyle={{ paddingInline: padX }}>

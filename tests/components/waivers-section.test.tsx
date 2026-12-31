@@ -205,3 +205,25 @@ it('keeps the returned draft on Keep claim and releases it when confirmed cancel
     expect(screen.getByText(empty)).toBeTruthy()
     expect(isPwaUpdateHeld()).toBe(false)
 })
+
+// Reordering one claim locks the queue, but should not make unrelated controls flash.
+it('dims only the moving claim and still blocks competing edits until its refresh finishes', async () => {
+    const other = { ...pending, id: 'next', playerId: 'robin', playerName: 'Robin Fields', claimOrder: 2 }
+    let complete!: (ok: boolean) => void
+    const reading = new Promise<boolean>(resolve => { complete = resolve })
+    post.mockReset().mockResolvedValueOnce({})
+    render(show({ data: { ...summary, claims: [pending, other] }, refresh: () => reading }))
+    const up = screen.getByLabelText<HTMLButtonElement>('Move Sky Harper claim up')
+    const edit = screen.getByLabelText<HTMLButtonElement>('Edit claim and drop for Sky Harper')
+    const initial = up.style.opacity
+    await press('Move Robin Fields claim up')
+    expect(up.disabled && edit.disabled && bid().readOnly).toBe(true)
+    fireEvent.click(up)
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(up.style.opacity).toBe(initial)
+    expect(edit.style.opacity).toBe('1')
+    expect(screen.getByLabelText('Move Robin Fields claim up').style.opacity).not.toBe(initial)
+    await act(async () => complete(true))
+    expect(screen.getByLabelText('Move Sky Harper claim up')).toBe(up)
+    expect(up.disabled || edit.disabled || bid().readOnly).toBe(false)
+})
