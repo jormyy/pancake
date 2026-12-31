@@ -4362,6 +4362,34 @@
       "statementCount": 14,
       "statementsSha256": "dd8578fa912570cea6c218d14ff6888136bb86b48b02524c06a930b67b8e91fb",
       "sha256": "889526b85ee939cba22be4ee11c9945d3a9347eb9583ff48c09e73486cf7dd8d"
+    },
+    {
+      "name": "alert_delivery",
+      "version": "20270115102400",
+      "statementCount": 8,
+      "statementsSha256": "a25a83c705db9235d314d8442d5e27f687d0c80bcba847f088c03a430ffc5cfe",
+      "sha256": "1b05011c93dd07eb90aacde3fd15de693f0b29b87abd8f90b784e6489b0a5818"
+    },
+    {
+      "name": "lineup_refills",
+      "version": "20270115102500",
+      "statementCount": 9,
+      "statementsSha256": "3dbb9cf185c5b65cc9427eb490070e3a8148386cb9364613a98120ddcb17a34b",
+      "sha256": "f14e3445a042fd6ae905e8fad22f869bcbd06c0f9d3e5c083fc87a61bede3e3e"
+    },
+    {
+      "name": "final_score_precedence",
+      "version": "20270115102600",
+      "statementCount": 5,
+      "statementsSha256": "f79e1cbc78e99695d9bef7436d71dec5969a32fe6dfcf051188364ee304d60e9",
+      "sha256": "6c8b9f65d4d18b3cdd748a3b10bba86f936ec6e2fc0951586add05e0c4598c81"
+    },
+    {
+      "name": "public_bracket_weeks",
+      "version": "20270115102700",
+      "statementCount": 5,
+      "statementsSha256": "4adbb97e2985d9c754fa714b49fd1c2477b52a3f9a4fdcbbf2ba001d8556fe1c",
+      "sha256": "894c198b3bdc4a704d3bf0b77dad92db9336fe231862ab664fa7b683d434383a"
     }
   ]
 }

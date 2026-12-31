@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115102300",
+  "candidateVersion": "20270115102700",
   "common": {
     "functions": [
       {
@@ -3164,6 +3164,22 @@
     {
       "filename": "20270115102300_trade_acceptance.sql",
       "sha256": "889526b85ee939cba22be4ee11c9945d3a9347eb9583ff48c09e73486cf7dd8d"
+    },
+    {
+      "filename": "20270115102400_alert_delivery.sql",
+      "sha256": "1b05011c93dd07eb90aacde3fd15de693f0b29b87abd8f90b784e6489b0a5818"
+    },
+    {
+      "filename": "20270115102500_lineup_refills.sql",
+      "sha256": "f14e3445a042fd6ae905e8fad22f869bcbd06c0f9d3e5c083fc87a61bede3e3e"
+    },
+    {
+      "filename": "20270115102600_final_score_precedence.sql",
+      "sha256": "6c8b9f65d4d18b3cdd748a3b10bba86f936ec6e2fc0951586add05e0c4598c81"
+    },
+    {
+      "filename": "20270115102700_public_bracket_weeks.sql",
+      "sha256": "894c198b3bdc4a704d3bf0b77dad92db9336fe231862ab664fa7b683d434383a"
     }
   ],
   "preMigration": {
