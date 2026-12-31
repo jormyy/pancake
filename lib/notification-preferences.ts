@@ -1,7 +1,6 @@
 import { notificationEvents, notificationCategories, notificationEnabled, type NotificationCategory, type NotificationEvent } from '@/supabase/functions/_shared/notificationsPreferences'
 import { requestId } from '@/lib/api-client'
 import { mutationBadgeSnapshot, mutationRowIds, queueMutation, type QueuedMutation } from '@/lib/cache/mutation-queue'
-import { isOnline } from '@/lib/lifecycle'
 import { withPwaMutation } from '@/lib/shared/pwa-mutation'
 import { cachedScreenView, invalidateScreenView, saveScreenView } from '@/lib/cache/screen-cache'
 
@@ -83,7 +82,7 @@ export function updateNotificationPreferences(userId: string, changes: Preferenc
     const completion = queueMutation<unknown>({
         accountId: userId, leagueId: null, transport: 'rpc', rowIds: mutationRowIds(body),
         path: settingsPath, body: JSON.stringify(body),
-    }, id, { independent: isOnline() })
+    }, id)
     const admitted = mutationBadgeSnapshot().some(job => job.accountId === userId && job.id === id)
     return { admitted, completion }
 }

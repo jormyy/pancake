@@ -4,7 +4,7 @@ import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
 import { usePendingMutations } from '@/hooks/use-pending-mutations'
 import { useOnlineStatus } from '@/hooks/use-online-status'
-import { isIndependentSave } from '@/lib/cache/mutation-queue'
+import { isAlertSave } from '@/lib/cache/mutation-queue'
 import { cx } from '@/lib/cx'
 import styles from './OfflineMutationNotice.module.css'
 
@@ -12,9 +12,9 @@ export function OfflineMutationNotice() {
     const { user } = useAuth()
     const { currentLeague, memberships } = useLeagueContext()
     const { pending: jobs, failed, retry, discard } = usePendingMutations(user?.id, currentLeague?.id)
-    // A banner during a foreground preference save moves the next tap off the switch.
+    // A banner while an alert choice is being sent moves the next tap off the switch.
     const online = useOnlineStatus()
-    const pending = online ? jobs.filter(job => !isIndependentSave(job)) : jobs
+    const pending = online ? jobs.filter(job => !isAlertSave(job)) : jobs
     const [actionError, setActionError] = useState<string | null>(null)
     const failedId = failed?.id ?? null
 

@@ -202,21 +202,43 @@ it('reflects Retry saved action on the still-open switch after a 429', async () 
     expect(checked(master)).toBe('false')
 })
 
-it('makes an online tap durable without holding up a live pick or nomination', async () => {
-    const queue = await start()
-    const { apiPost } = await import('@/lib/shared/api')
-    device.onLine = true
-    await open('alerts', true)
-    const save = Promise.withResolvers<Response>()
-    device.reply.mockReturnValueOnce(save.promise)
+// A missed turn cannot be taken back, so no alert save may hold up a live draft action, however it was left waiting.
+it.each(['held', 'held through a reload', 'refused until Retry', 'refused until Retry, then reloaded', 'left by an earlier version'])('makes an alert tap durable without holding up a live pick or nomination: %s', async left => {
+    let queue = await start()
+    device.onLine = left !== 'left by an earlier version'
+    const view = await open('alerts', true)
+    const save = Promise.withResolvers<Response>(), firstPage = Promise.withResolvers<Response>()
+    device.reply.mockImplementation(async (_id, body) => {
+        if (!body.p_settings?.events) return Response.json({ ok: true })
+        // The first page is gone by then, so its reply must not settle anything the second page shows.
+        if (left === 'held through a reload' && sent.length === 1) return firstPage.promise
+        return left.startsWith('refused') ? Response.json({ message: 'Slow down' }, { status: 429 }) : (await save.promise).clone()
+    })
     await act(async () => { tap(offer) })
     // Inserting the offline banner here moves a second stationary click off the switch.
-    expect.soft(screen.queryByText(/action pending/)).toBeNull()
+    if (left === 'held') expect.soft(screen.queryByText(/action pending/)).toBeNull()
+    if (left === 'left by an earlier version') {
+        const [job] = queue.pendingMutations()
+        localStorage.setItem(`pancake:offline-mutation:v1:manager:${job.id}`, JSON.stringify({ ...job, body: JSON.stringify({
+            p_kind: 'notifications', p_settings: { userId: 'manager', tradeEnabled: true, waiverEnabled: true, draftEnabled: true, activityEnabled: true, events: { trade_offered: false } },
+        }) }))
+    }
+    if (left.includes('reload') || left === 'left by an earlier version') {
+        view.unmount()
+        queue = await start()
+        device.onLine = true
+        await open('alerts', true)
+        await act(async () => { await Promise.resolve() })
+    }
+    const alert = sent[0].id
+    expect.soft(sent.every(request => request.id === alert)).toBe(true)
+    sent.length = 0
+    const { apiPost } = await import('@/lib/shared/api')
     const actions = ['snake-pick', 'nominate', 'rookie-selection']
     const results = Promise.allSettled(actions.map(action => apiPost(`/draft/room/${action}`, { memberId: 'member', playerId: 'player' })))
     await act(async () => { await Promise.resolve() })
-    expect.soft(sent.slice(1).map(r => r.path.split('/').at(-1)).sort()).toEqual(actions.sort())
-    expect.soft(queue.pendingMutations().map(job => job.id)).toEqual([sent[0].id])
+    expect.soft(sent.map(r => r.path.split('/').at(-1)).sort()).toEqual(actions.sort())
+    expect.soft(queue.pendingMutations().map(job => job.id)).toEqual([alert])
     expect.soft(queue.hasBlockingMutations()).toBe(true)
     let team!: Promise<unknown>
     act(() => {
@@ -227,6 +249,7 @@ it('makes an online tap durable without holding up a live pick or nomination', a
     await expect(apiPost('/draft/room/rookie-selection', { memberId: 'member', playerId: 'player' })).rejects.toThrow(/pending action/)
     await act(async () => { save.resolve(Response.json({ ok: true })); await team })
     expect((await results).every(result => result.status === 'fulfilled')).toBe(true)
+    await act(async () => firstPage.resolve(Response.json({ ok: true })))
 })
 
 // Model the taps independently of the RPCs. The server recognizes duplicate request IDs, not switch values.
