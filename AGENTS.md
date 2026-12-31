@@ -18,6 +18,7 @@ See [docs/verification.md](docs/verification.md) for local stack rules, document
 
 ## Test Repetition Policy
 
+- **Guard the bug family.** Every bug fix must add or extend one short, lasting check for its root cause. Prefer a type, then a lint rule, then a focused test with a fixed clock when time matters.
 - **Run deterministic suites once.** Unit, Deno, Node, Python, typecheck, lint, and static gate suites (`npm test`, `npm run check:quality`, `npm run test:pick-workers`, `npm run test:bench:profile`, `npm run test:bench:oracle`, `npm run check:gate`) are deterministic—run them **once** per candidate commit. Do not run 10-iteration local loops.
 - **Reserve 3–5x repetition for concurrency, race, or timing tests.** Repeat a test 3–5 times only when adding, editing, or diagnosing concurrency, lock-order, contention, race, or timing-sensitive tests (such as `test:db:*-concurrency`, `*-race`, `*-contention`, `*-lock-order`, or `*-clock` recipes).
 - **Red-then-green check for new or edited tests.** Confirm once that a new or edited test fails without the fix (or with the guarded behavior broken), restore the fix, and run it once (or 3–5x if concurrency/timing-sensitive).
