@@ -18,7 +18,7 @@ BEGIN
   ELSIF OLD.status = 'pending'::public.trade_status AND NEW.status = 'rejected'::public.trade_status THEN
     v_event_type := 'trade_rejected';
     v_title := 'Trade rejected';
-  ELSIF OLD.status = 'pending'::public.trade_status AND NEW.status = 'withdrawn'::public.trade_status THEN
+  ELSIF OLD.status IN ('pending'::public.trade_status,'accepted'::public.trade_status) AND NEW.status = 'withdrawn'::public.trade_status THEN
     v_event_type := 'trade_withdrawn';
     v_title := 'Trade withdrawn';
     IF NEW.completion_failure_reason IN ('A player in this offer was traded','An asset in this offer was traded') THEN

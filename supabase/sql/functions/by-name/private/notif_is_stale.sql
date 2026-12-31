@@ -10,6 +10,7 @@ DECLARE
   d public.drafts%ROWTYPE;
   p public.snake_draft_picks%ROWTYPE;
   deadline timestamptz;
+  current_pick uuid;
 BEGIN
   IF p_event IN ('lineup_inactive','lineup_empty') THEN
     IF NOT coalesce(pg_input_is_valid(p_data->>'leagueId','uuid'),false)
@@ -38,6 +39,10 @@ BEGIN
         AND jsonb_array_length(t.legality_issues) > 0
         AND (NULLIF(BTRIM(p_data->>'leagueId'),'') IS NULL OR t.league_id::text = p_data->>'leagueId'));
   END IF;
+  IF p_event IN ('trade_offered','trade_countered','trade_edited') THEN
+    RETURN coalesce(pg_input_is_valid(p_data->>'tradeId','uuid'),false) AND EXISTS(SELECT 1 FROM public.trades t
+      WHERE t.id = (p_data->>'tradeId')::uuid AND t.status IN ('withdrawn'::public.trade_status,'expired'::public.trade_status));
+  END IF;
   IF p_event NOT IN ('draft_on_clock','draft_coming_soon','draft_timer_expiring') THEN RETURN false; END IF;
   IF p_data ? 'draftId' AND p_data ? 'nominationOrder' THEN
     SELECT * INTO d FROM public.drafts WHERE id::text = p_data->>'draftId';
@@ -57,8 +62,9 @@ BEGIN
   SELECT * INTO p FROM public.snake_draft_picks WHERE id::text = p_data->>'pickId' AND draft_id = d.id;
   IF p.id IS NULL OR p.picked_at IS NOT NULL OR p.skipped_at IS NOT NULL THEN RETURN true; END IF;
   IF d.status = 'paused' THEN RETURN false; END IF;
-  SELECT timer_expires_at INTO deadline FROM public.snake_draft_picks
+  SELECT id, timer_expires_at INTO current_pick, deadline FROM public.snake_draft_picks
     WHERE draft_id = d.id AND picked_at IS NULL AND skipped_at IS NULL ORDER BY overall_pick LIMIT 1;
-  RETURN deadline IS NULL OR deadline <= clock_timestamp();
+  RETURN deadline IS NULL OR deadline <= clock_timestamp()
+    OR (p_event = 'draft_coming_soon' AND current_pick = p.id);
 END;
 $$;
