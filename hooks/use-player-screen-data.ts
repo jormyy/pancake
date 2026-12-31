@@ -30,7 +30,10 @@ export function usePlayerScreenData(playerId: string, leagueId: string | null, o
     const toggleSection = useCallback((section: PlayerSection) => setSections(previous => ({ identity, open: { ...(previous.identity === identity ? previous.open : {}), [section]: !(previous.identity === identity && previous.open[section]) } })), [identity])
     const [page, setPage] = useState<{ identity: string; year: number; cursor: PlayerGameCursor | null }>({ identity, year: selectedSeason, cursor: null })
     const cursor = page.identity === identity && page.year === selectedSeason ? page.cursor : null
-    const sectionScope = (section: PlayerSection) => accountId && memberId && leagueId ? screenScope('player', leagueId, memberId, { playerId, seasonYear: selectedSeason, section, ...(section === 'games' ? { gameLimit: cursor ? 15 : count, ...(cursor ? { gameAfter: cursor } : {}) } : {}) }, accountId) : null
+    // News and league transactions span seasons. Only the game query follows the selected stats year.
+    const sectionScope = (section: PlayerSection) => accountId && memberId && leagueId ? screenScope('player', leagueId, memberId, {
+        playerId, section, ...(section === 'games' ? { seasonYear: selectedSeason, gameLimit: cursor ? 15 : count, ...(cursor ? { gameAfter: cursor } : {}) } : {}),
+    }, accountId) : null
     const gamesScope = sectionScope('games')
     const needsGames = opened.games === true || (view.loaded && !data?.lines)
     const gamesEnabled = enabled && !!gamesScope && needsGames

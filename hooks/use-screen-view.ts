@@ -16,7 +16,11 @@ import { onLifecycle } from '@/lib/lifecycle'
 
 const noSubscription = () => () => {}
 
-export function useScreenView<T>(scope: ScreenScope | null, enabled = true, options: { autoLoad?: boolean; publicLive?: boolean; savedDay?: boolean } = {}) {
+type RefreshWindow<T> = { limit: number; complete?: (first: T, current: () => boolean) => Promise<T> }
+
+export function useScreenView<T>(scope: ScreenScope | null, enabled = true, options: {
+    autoLoad?: boolean; publicLive?: boolean; savedDay?: boolean; refreshWindow?: () => RefreshWindow<T> | undefined
+} = {}) {
     const day = useLeagueDay(leagueTimezone(scope?.leagueId))
     const tab = useContext(SavedScreenTab)
     const focused = useIsFocused()
@@ -32,6 +36,8 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
     current.current = key
     const scopeRef = useRef(scope)
     scopeRef.current = scope
+    const refreshWindow = useRef(options.refreshWindow)
+    refreshWindow.current = options.refreshWindow
     const initial = scope ? cachedScreenView<T>(scope) : undefined
     const primed = useRef<{ key: string; generation: number; value: Promise<T>; settled: boolean; ok: boolean } | null>(null)
     const effectRun = useRef(false)
@@ -64,13 +70,19 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
             verified: previous.verified && checkVersion && !force && !params,
         } : previous)
         try {
-            const requestScope = params ? { ...selected, params } : selected
+            // A paged screen can refresh its visible window without changing the mounted key or explicit parameters.
+            const window = params ? undefined : refreshWindow.current?.()
+            const requestParams = window ? { ...selected.params, limit: window.limit } : params
+            const requestScope = requestParams ? { ...selected, params: requestParams } : selected
             const revalidate = selected.screen === 'home' && checkVersion && !force && Boolean(cachedScreenView(requestScope))
+            const live = () => sequence === request.current && current.current === selectedKey && sessionGeneration() === generation
             if (revalidate) await revalidateScreenVersion(requestScope)
-            if (sequence !== request.current || current.current !== selectedKey || sessionGeneration() !== generation) return false
-            const data = await readScreenView<T>(requestScope, { force, checkVersion: revalidate ? false : checkVersion })
-            if (sequence !== request.current || current.current !== selectedKey || sessionGeneration() !== generation) return false
-            if (params) saveScreenView(selected, data, cachedScreenView(requestScope)?.version ?? '0')
+            if (!live()) return false
+            const first = await readScreenView<T>(requestScope, { force, checkVersion: revalidate ? false : checkVersion })
+            if (!live()) return false
+            const data = window?.complete ? await window.complete(first, live) : first
+            if (!live()) return false
+            if (requestParams) saveScreenView(selected, data, cachedScreenView(requestScope)?.version ?? '0')
             setState({ key: selectedKey, generation, data, verified: true, loading: false, error: null })
             return true
         } catch (cause) {

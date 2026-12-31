@@ -123,6 +123,22 @@ afterEach(async () => {
 })
 
 describe('Players Saved tab', () => {
+    // Back from a profile can restore the rows before the bookmark check completes.
+    it('counts the visible rows during that check without enabling removals', async () => {
+        savedApi.fetchSavedPlayerIds.mockResolvedValueOnce(['p-1', 'p-2'])
+        await act(async () => { screen = render(React.createElement(PlayersScreen)) })
+        await act(async () => { fireEvent.click(screen!.getByTestId('tab-saved')) })
+        expect(screen!.getByText('2 players')).toBeTruthy()
+        screen!.unmount()
+        const check = Promise.withResolvers<string[]>()
+        savedApi.fetchSavedPlayerIds.mockReturnValueOnce(check.promise)
+        await act(async () => { screen = render(React.createElement(PlayersScreen)) })
+        expect(screen!.getByLabelText('Remove Alpha Guard from saved list').getAttribute('aria-disabled')).toBe('true')
+        expect(screen!.getByText('2 players').closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('true')
+        await act(async () => check.resolve(['p-1']))
+        expect(screen!.getByText('1 player').closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('false')
+    })
+
     it('shows the empty state in Saved tab and navigates back to Players on Browse players', async () => {
         await act(async () => { screen = render(React.createElement(PlayersScreen)) })
 

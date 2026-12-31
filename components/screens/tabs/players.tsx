@@ -269,7 +269,8 @@ function PlayerSearchSection({
     const showInitialShell = authLoading || (leagueLoading && memberships.length === 0)
     const hasNoSavedPlayers = isSavedMode && savedPlayers.savedIdList.length === 0
     const resultCount = hasNoSavedPlayers ? 0 : visibleRows.length
-    const countPending = previousRows || (isSavedMode && membershipPending)
+    // This counts the rows on screen, not all bookmarks. An empty snapshot cannot yet confirm zero.
+    const countPending = previousRows || (isSavedMode && (!membershipValidated || (!savedPlayers.verified && resultCount === 0)))
         || (resultCount === 0 && !hasNoSavedPlayers && (search.results.loading || search.results.isSnapshot))
     const resultCountLabel = countPending
         ? ''
