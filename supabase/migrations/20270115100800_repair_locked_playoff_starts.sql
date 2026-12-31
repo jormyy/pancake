@@ -16,6 +16,12 @@ CREATE TABLE IF NOT EXISTS private.playoff_round_moves (
 );
 REVOKE ALL ON private.playoff_round_moves FROM PUBLIC, anon, authenticated, service_role;
 
+INSERT INTO private.retention_rules(relation_name, retention_rule) VALUES
+  ('private.playoff_round_moves', 'One reservation per displaced playoff round; season deletion cascades')
+ON CONFLICT (relation_name) DO NOTHING;
+INSERT INTO private.retention_status(relation_name) VALUES ('private.playoff_round_moves')
+ON CONFLICT (relation_name) DO NOTHING;
+
 DO $repair$
 DECLARE
   league public.leagues;

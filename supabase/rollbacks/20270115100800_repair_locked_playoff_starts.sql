@@ -435,5 +435,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 
 DROP FUNCTION private.playoff_round_start(uuid,int,int);
+DELETE FROM private.retention_status WHERE relation_name = 'private.playoff_round_moves';
+DELETE FROM private.retention_rules WHERE relation_name = 'private.playoff_round_moves';
 DROP TABLE private.playoff_round_moves;
 COMMIT;
