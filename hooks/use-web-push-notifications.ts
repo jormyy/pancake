@@ -3,16 +3,9 @@ import { useGlobalSearchParams, useRouter, type Href } from '@/lib/navigation'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
 import { onLifecycle, readsAllowed } from '@/lib/lifecycle'
+import { postPushOwner } from '@/lib/web-push-owner'
 
 const NOTIFICATION_CLICK = 'PANCAKE_NOTIFICATION_CLICK'
-
-// The service worker shows a push's details only when it names this account (public/sw.js).
-function postPushOwner(userId: string | null) {
-    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
-    const message = { type: 'PANCAKE_PUSH_OWNER', userId }
-    navigator.serviceWorker.controller?.postMessage(message)
-    void navigator.serviceWorker.ready?.then(registration => registration.active?.postMessage(message)).catch(() => {})
-}
 
 export function useWebPushNotifications() {
     const { user } = useAuth()

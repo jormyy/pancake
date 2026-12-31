@@ -6,6 +6,7 @@ import { clearPersistentCaches } from '@/lib/persistent-cache'
 import { retainOwnedMutations } from '@/lib/cache/mutation-queue'
 import { retainEditorDrafts } from '@/lib/editor-draft'
 import { retainTradeDrafts } from '@/lib/trade-composer-draft'
+import { postPushOwner } from '@/lib/web-push-owner'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import { onLifecycle } from '@/lib/lifecycle'
 // Register the Saved cleanup even on a cold launch that never imports the Players route.
@@ -24,7 +25,10 @@ const online = () => typeof navigator === 'undefined' || navigator.onLine !== fa
 const serverAuth: AuthContextValue = { session: null, user: null, loading: true, restorationStatus: 'missing' }
 
 function recoverSavedWork(account: string | null) {
-    if (account === null) clearPersistentCaches({ preservePending: true })
+    if (account === null) {
+        postPushOwner(null)
+        clearPersistentCaches({ preservePending: true })
+    }
     retainOwnedMutations(account)
     retainEditorDrafts(account)
     retainTradeDrafts(account)
