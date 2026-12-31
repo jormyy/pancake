@@ -191,8 +191,10 @@ Deno.test('the nightly run moves Out players to IR and completes waiting trades 
   const calls: { name: string; body: unknown }[] = []
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init)
-    const name = new URL(request.url).pathname.split('/').at(-1)!
-    calls.push({ name, body: request.method === 'POST' ? await request.json().catch(() => null) : null })
+    const url = new URL(request.url)
+    const name = url.pathname.split('/').at(-1)!
+    const activation = name === 'trades' && url.searchParams.get('status') === 'eq.completed'
+    calls.push({ name: activation ? 'activation' : name, body: request.method === 'POST' ? await request.json().catch(() => null) : null })
     if (name === 'get_nightly_auto_ir_members') return Response.json([
       { league_id: 'league-a', league_season_id: 'season-a', member_id: 'kyle' },
       { league_id: 'league-a', league_season_id: 'season-a', member_id: 'rival' },
@@ -208,7 +210,7 @@ Deno.test('the nightly run moves Out players to IR and completes waiting trades 
     }
     if (name === 'count_due_waiver_claims') return Response.json(0)
     if (name === 'process_roster_floor_service') return Response.json({ leagues: [] })
-    return Response.json(name === 'trades' ? null : [])
+    return Response.json(activation ? null : [])
   }
   try {
     const response = await handler(new Request('http://localhost', {
@@ -229,14 +231,15 @@ Deno.test('the nightly run moves Out players to IR and completes waiting trades 
       { p_league_id: 'league-a', p_league_season_id: 'season-a', p_member_id: 'rival' },
     ])
     assert.ok(names.lastIndexOf('auto_manage_ir_service') < names.indexOf('process_due_accepted_trades_atomic'), 'Auto IR precedes trades')
-    assert.ok(names.indexOf('trades') > names.indexOf('process_due_accepted_trades_atomic'), 'a completed trade gets its league activation check')
+    assert.ok(names.indexOf('activation') > names.indexOf('process_due_accepted_trades_atomic'), 'a completed trade gets its league activation check')
+    assert.ok(names.indexOf('trades') > names.indexOf('activation'), 'the remaining trades are checked after activation')
     assert.ok(names.lastIndexOf('trades') < firstClaim, 'trades precede claims')
   } finally { globalThis.fetch = nativeFetch }
 })
 
 async function nightlyTrades(
   settle: (limit: number) => Response,
-  due: (params: URLSearchParams) => string[],
+  due: (params: URLSearchParams) => string[] | null,
 ) {
   const nativeFetch = globalThis.fetch
   const events: string[] = []
@@ -257,7 +260,7 @@ async function nightlyTrades(
         events.push('activate ' + searchParams.get('id'))
         return Response.json(null)
       }
-      return Response.json(due(searchParams).map(id => ({ id })))
+      return Response.json(due(searchParams)?.map(id => ({ id })) ?? null)
     }
     if (pathname.endsWith('/count_due_waiver_claims')) return Response.json(0)
     return Response.json([])
@@ -342,7 +345,37 @@ Deno.test('nightly trades stop before the next turn and claims if the lease is l
   } finally { console.error = nativeError }
 })
 
-Deno.test('claims still run when nightly Auto IR and trades fail', async () => {
+Deno.test('a trade outage after a committed batch stops before claims without replaying the batch', async () => {
+  const limits: number[] = []
+  const result = await nightlyTrades(limit => {
+    limits.push(limit)
+    if (limits.length === 1) return Response.json([{ trade_id: 'first', status: 'completed' }])
+    if (limits.length === 2) return Response.json({ code: '55P03', message: 'lock timeout' }, { status: 409 })
+    return new Response('Unavailable', { status: 503 })
+  }, () => ['second', 'third'])
+  assert.deepEqual(limits, [50, 2, 2])
+  assert.deepEqual(result, { status: 500, events: ['settle', 'activate eq.first', 'settle', 'settle'] })
+})
+
+Deno.test('nightly trades stop at a single trade if every smaller batch times out', async () => {
+  const due = Array.from({ length: 50 }, (_, i) => `trade-${i}`)
+  const limits: number[] = []
+  const result = await nightlyTrades(limit => {
+    limits.push(limit)
+    return Response.json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 })
+  }, () => due)
+  assert.deepEqual(limits, [50, 25, 12, 6, 3, 1])
+  assert.deepEqual(result, { status: 500, events: limits.map(() => 'settle') })
+})
+
+for (const missing of ['settlement', 'scan']) {
+  Deno.test(`nightly trades do not treat a missing ${missing} result as an empty queue`, async () => {
+    const result = await nightlyTrades(() => Response.json(missing === 'settlement' ? null : []), () => missing === 'scan' ? null : [])
+    assert.deepEqual(result, { status: 500, events: ['settle'] })
+  })
+}
+
+Deno.test('claims still run when the nightly Auto IR and settlement RPCs are unavailable', async () => {
   const nativeFetch = globalThis.fetch
   const nativeError = console.error
   const errors: unknown[][] = []
@@ -353,7 +386,9 @@ Deno.test('claims still run when nightly Auto IR and trades fail', async () => {
     if (name === 'get_nightly_auto_ir_members') {
       return Response.json({ code: 'PGRST202', message: 'Could not find the function public.get_nightly_auto_ir_members' }, { status: 404 })
     }
-    if (name === 'process_due_accepted_trades_atomic') return Response.json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 })
+    if (name === 'process_due_accepted_trades_atomic') {
+      return Response.json({ code: 'PGRST202', message: 'Could not find the function public.process_due_accepted_trades_atomic' }, { status: 404 })
+    }
     if (name === 'process_waiver_batch') {
       if (claims++ === 0) return Response.json([{ prepare_timezone: 'America/Los_Angeles', prepare_day: '2026-12-14' }])
       return Response.json(claims === 2 ? [{ processed: true }] : [])
@@ -372,7 +407,7 @@ Deno.test('claims still run when nightly Auto IR and trades fail', async () => {
     assert.deepEqual(await response.json(), { ok: true, processed: 1, rosterFloor: { leagues: [] } })
     assert.deepEqual(errors.map(args => args[0]), [
       '[process-waivers] nightly Auto IR teams unavailable',
-      '[process-waivers] nightly trades failed',
+      '[process-waivers] nightly trades unavailable',
     ])
   } finally { globalThis.fetch = nativeFetch; console.error = nativeError }
 })

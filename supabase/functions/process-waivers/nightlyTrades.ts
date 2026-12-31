@@ -1,4 +1,4 @@
-import { isDatabaseContention, retryDatabaseContention } from '../_shared/databaseRetry.ts'
+import { retryDatabaseContention } from '../_shared/databaseRetry.ts'
 import { supabase } from '../_shared/supabase.ts'
 import { activateLeagueAfterTrade } from '../_shared/tradeActivation.ts'
 import { renewCurrentWorkLease } from '../_shared/workContext.ts'
@@ -23,11 +23,12 @@ async function nextBatchSize(held: Set<string>): Promise<number> {
     if (after) query.gt('id', after)
     const { data, error } = await query
     if (error) throw error
-    for (const trade of data ?? []) {
+    if (!Array.isArray(data)) throw new Error('Missing due trade scan result.')
+    for (const trade of data) {
       if (!held.has(trade.id)) remaining++
       if (remaining === TRADE_BATCH_LIMIT) return remaining
     }
-    if (!data || data.length < PAGE_SIZE) return remaining
+    if (data.length < PAGE_SIZE) return remaining
     after = data[data.length - 1].id
   }
   throw new Error('Due trade scan made no progress.')
@@ -36,25 +37,38 @@ async function nextBatchSize(held: Set<string>): Promise<number> {
 export async function prepareNightlyTrades(timezones: string[]): Promise<void> {
   const deadline = performance.now() + 30_000
   const held = new Set<string>()
-  let limit = TRADE_BATCH_LIMIT
+  let batchCap = TRADE_BATCH_LIMIT
+  let limit = batchCap
   let stalls = 0
   let rotation = 0
   for (let batch = 0; batch < MAX_TRADE_BATCHES && performance.now() < deadline; batch++) {
     await renewCurrentWorkLease()
-    const { data, error } = await retryDatabaseContention(
+    const { data, error, status } = await retryDatabaseContention(
       () => supabase.rpc('process_due_accepted_trades_atomic', { p_limit: limit }),
       { deadline, failures: result => result.error ? [result.error] : [] },
     )
     if (error) {
-      if (isDatabaseContention(error)) throw error
-      console.error('[process-waivers] nightly trades failed', { timezones, error: error.message })
-      return
+      if (status === 404 && error.code === 'PGRST202') {
+        console.error('[process-waivers] nightly trades unavailable', { timezones, error: error.message })
+        return
+      }
+      // SQLSTATE 57014 confirms rollback. A transport error can hide a
+      // committed batch, so leave this run unprepared rather than replay it.
+      if (error.code !== '57014') throw error
+      // The first request hasn't been sized by a due scan yet. Don't retry a
+      // single stuck trade, or grow back to the failing size after a split.
+      const size = batch === 0 ? await nextBatchSize(held) : limit
+      if (size < 2) throw error
+      batchCap = Math.floor(size / 2)
+      limit = batchCap
+      continue
     }
+    if (!Array.isArray(data)) throw new Error('Missing due trade settlement result.')
 
     // A deferred trade has had its turn for this preparation, not forever.
     // A retryable failure has not. Activate committed siblings before any retry.
     let progress = false
-    for (const trade of data ?? []) {
+    for (const trade of data) {
       if (trade.status === 'deferred') {
         if (!held.has(trade.trade_id)) progress = true
         held.add(trade.trade_id)
@@ -76,16 +90,16 @@ export async function prepareNightlyTrades(timezones: string[]): Promise<void> {
 
     // Unlike a skipped row, a retryable trade moves behind the earlier holds.
     // Allow one trip through those holds per failure, not one retry per hold.
-    const retryable = data?.some(trade => trade.status === 'failed_retryable')
+    const retryable = data.some(trade => trade.status === 'failed_retryable')
     if (progress) {
       stalls = 0
-    } else if (retryable || !rotation || !data?.length) {
+    } else if (retryable || !rotation || !data.length) {
       if (stalls >= 4) break
       await new Promise(resolve => setTimeout(resolve, 25 * 2 ** stalls))
       stalls++
     }
-    rotation = retryable ? held.size : Math.max(0, rotation - (data?.length ?? 0))
-    limit = Math.min(TRADE_BATCH_LIMIT, limit + rotation)
+    rotation = retryable ? held.size : Math.max(0, rotation - data.length)
+    limit = Math.min(batchCap, limit + rotation)
   }
   throw new Error('Due trades remain unprepared. Retry before awarding waiver claims.')
 }
