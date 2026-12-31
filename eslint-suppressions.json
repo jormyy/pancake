@@ -241,7 +241,7 @@
   },
   "hooks/useAuctionDraftRoomController.ts": {
     "pancake/scoped-resource": {
-      "count": 24
+      "count": 22
     }
   },
   "hooks/useRookieDraftRoomController.ts": {
