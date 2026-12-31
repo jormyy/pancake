@@ -46,9 +46,9 @@ async function parity(resource, params, label) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const data = await json(resource, params)
     const page = await get(`${api}/public/web/${resource}?${query(params)}`)
-    if (data.status || page.status !== 200) {
-      if (data.status === page.status) return check(`${label} same status ${page.status}`, true)
-      if (attempt) return check(`${label} status`, false, `json ${data.status ?? 200} web ${page.status}`)
+    const jsonStatus = data.status ?? 200
+    if (jsonStatus !== 200 || page.status !== 200) {
+      if (attempt) return check(`${label} status`, false, `json ${jsonStatus} web ${page.status}`)
       continue
     }
     const { header, rows } = table(page.text)
