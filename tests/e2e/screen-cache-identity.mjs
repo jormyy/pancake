@@ -35,7 +35,8 @@ await runWithScenarioResourceOwner('screen cache identity', async resourceOwner 
         await client.page.getByText('E2E Player001', { exact: true }).waitFor()
         await navigateWebTarget(client.page, new URL('/profile', env.E2E_FRONTEND_URL).href)
         await pressWebControl(target, client.page.getByRole('button', { name: 'Sign out', exact: true }))
-        await pressWebControl(target, client.page.getByRole('dialog').getByRole('button', { name: 'Sign out', exact: true }))
+        // A touch cannot approve in the question's first half second; the keyboard can.
+        await client.page.getByRole('dialog').getByRole('button', { name: 'Sign out', exact: true }).press('Enter')
         await client.page.getByPlaceholder('you@example.com').waitFor()
         assert.deepEqual(await caches(), [])
         await client.page.getByPlaceholder('you@example.com').fill(state.users[1].email)

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useReducedMotion } from '@/components/Motion'
@@ -26,6 +26,7 @@ type PointerClick = { x: number; y: number; time: number }
 type Confirmation = ConfirmInput & {
     id: number
     openingClick?: PointerClick | null
+    shownAt?: number
     resolve: (value: boolean) => void
     result?: boolean
     opener: HTMLElement | null
@@ -55,11 +56,18 @@ type ComponentIcon = 'info' | 'check-circle' | 'warning' | 'error'
 let toastSeq = 1
 
 const DIALOG_BUTTON = { flex: 1 }
-// A repeat can land a little off the original point. Keep the rest of the button immediately usable.
 const REPEAT_PRESS_RADIUS_PX = 12
 const REPEAT_PRESS_MS = 500
 // Animated.timing's lengths for a toast's fade.
 const TOAST_LEAVE_MS = 140
+
+function isRepeatPress({ openingClick, shownAt = 0 }: Confirmation, event: PointerEvent) {
+    // Browsers move a touch onto a nearby button before they click it, so a touch's position
+    // cannot tell the second half of a double tap from an answer. Nobody reads the question this fast.
+    if (event.pointerType === 'touch') return event.timeStamp - shownAt < REPEAT_PRESS_MS
+    return openingClick != null && event.timeStamp - openingClick.time < REPEAT_PRESS_MS
+        && Math.hypot(event.clientX - openingClick.x, event.clientY - openingClick.y) <= REPEAT_PRESS_RADIUS_PX
+}
 
 export function FeedbackProvider({ children }: { children: ReactNode }) {
     const bottomSheet = useWindowDimensions().width < breakpoints.compact
@@ -114,6 +122,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         if (!next) return
         // For a queued question the previous answer is the opener. A held finger's later release isn't.
         next.openingClick = lastPointerClick.current
+        next.shownAt = performance.now()
         activeConfirm.current = next
         setConfirmState(next)
         setConfirmVisible(true)
@@ -239,10 +248,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
                         ) : null}
                         <div className={styles.dialogActions}
                             onPointerDownCapture={event => {
-                                const origin = confirmState.openingClick
-                                const repeat = origin && event.timeStamp - origin.time < REPEAT_PRESS_MS
-                                    && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) <= REPEAT_PRESS_RADIUS_PX
-                                freshPressFor.current = repeat ? null : confirmState.id
+                                freshPressFor.current = isRepeatPress(confirmState, event) ? null : confirmState.id
                             }}
                             onPointerCancelCapture={() => { freshPressFor.current = null }}
                         >

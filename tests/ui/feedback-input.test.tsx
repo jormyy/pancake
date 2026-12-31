@@ -7,25 +7,28 @@ import { FeedbackProvider, feedbackBridge } from '@/components/ui/feedback'
 import { rosterPlayer } from '../helpers/fixtures'
 
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
-afterEach(() => { cleanup(); vi.useRealTimers() })
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks() })
 
 const button = (name: string) => screen.getByRole('button', { name })
 const approve = () => button('Drop')
 const origin = { clientX: 335, clientY: 782 }
 
 // A tap on a newly mounted button can have click count 1 even in a double tap (WebKit).
-function tap(target: HTMLElement, time: number, clientX = origin.clientX, pointerType = 'touch') {
+function tap(target: HTMLElement, time: number, clientX = origin.clientX, pointerType = 'touch', clicked = { ...origin, clientX }) {
+    vi.spyOn(performance, 'now').mockReturnValue(time)
     const point = { ...origin, clientX, pointerType }
     const down = createEvent.pointerDown(target, point)
     const up = createEvent.pointerUp(target, point)
-    const click = createEvent.click(target, { ...point, detail: 1 })
+    const click = createEvent.click(target, { ...clicked, pointerType, detail: 1 })
     for (const event of [down, up, click]) {
         Object.defineProperty(event, 'timeStamp', { value: time })
         fireEvent(target, event)
     }
 }
 
-it.each(['direct', 'activate'])('keeps the %s drop pending on a repeat tap, then accepts a separate tap immediately', async path => {
+// Regression: two taps on one Drop button dropped the player. Browsers click the button nearest a touch, so
+// touching just outside its edge pressed at 335 but clicked at 321, and the same touch again looked like a new one.
+it.each(['direct', 'activate'])('keeps the %s drop pending wherever a second touch lands in the first half second, then accepts one', async path => {
     const reserve = rosterPlayer({ id: 'ir', is_on_ir: true })
     const active = rosterPlayer({ id: 'active', players: { ...reserve.players, id: 'b', display_name: 'Player B' } })
     const drop = vi.fn().mockResolvedValue(undefined)
@@ -35,13 +38,15 @@ it.each(['direct', 'activate'])('keeps the %s drop pending on a repeat tap, then
     </FeedbackProvider>)
     if (path === 'activate') fireEvent.click(button('Activate Player A'))
     const opener = button(path === 'direct' ? 'Drop Player A' : 'Drop Player B')
-    tap(opener, 1000)
+    tap(opener, 1000, 335, 'touch', { clientX: 321, clientY: 782 })
     const question = screen.getByRole('dialog', { name: path === 'direct' ? 'Drop Player A?' : 'Drop Player B to activate Player A?' })
     expect(question.textContent).toMatch(/waivers.*can’t undo/)
-    await act(async () => { tap(approve(), 1080) })
-    expect(drop).not.toHaveBeenCalled()
+    for (const [time, x] of [[1150, 335], [1300, 348], [1499, 240]]) {
+        await act(async () => { tap(approve(), time, x) })
+        expect(drop).not.toHaveBeenCalled()
+    }
     expect(question.isConnected && opener.isConnected).toBe(true)
-    await act(async () => { tap(approve(), 1160, 285) })
+    await act(async () => { tap(approve(), 1500, 335) })
     expect(drop).toHaveBeenCalledExactlyOnceWith(...(path === 'direct' ? [reserve] : [active, reserve]))
 })
 
@@ -83,7 +88,9 @@ it.each(['mouse', 'pen'])('ignores a repeated %s approval without delaying cance
     expect(document.activeElement).toBe(opener)
     tap(button('Continue'), 1400, 335, pointerType)
     await act(async () => { tap(approve(), 1500, 335, pointerType) })
-    expect(result.mock.calls).toEqual([[false], [false], [true]])
+    tap(opener, 1600, 335, pointerType)
+    await act(async () => { tap(approve(), 1700, 285, pointerType) })
+    expect(result.mock.calls).toEqual([[false], [false], [true], [true]])
 })
 
 it('does not take the release of the long press that opened the question as approval', async () => {
