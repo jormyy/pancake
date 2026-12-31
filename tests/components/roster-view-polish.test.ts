@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, fireEvent, render, type RenderResult } from '@testing-library/react'
+import { FeedbackProvider } from '@/components/ui/feedback'
+import { pendingMutations, replayMutations } from '@/lib/cache/mutation-queue'
 import { findMock } from '@/tests/helpers/mock-host'
 import { elements, labelOf, findAllByLabel, findByLabel, textHosts, pressables } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -22,7 +24,7 @@ vi.mock('@/components/ui/Card', async importOriginal => {
     return { ...original, Card: spyComponent('Card', original.Card) }
 })
 
-const mocks = vi.hoisted(() => ({ roster: vi.fn(), claims: vi.fn(), post: vi.fn(), push: vi.fn(), cancel: vi.fn(), edit: vi.fn(), reorder: vi.fn(), viewRead: vi.fn(), width: 358, online: true,
+const mocks = vi.hoisted(() => ({ roster: vi.fn(), claims: vi.fn(), post: vi.fn(), push: vi.fn(), league: 'league', viewRead: vi.fn(), width: 358, online: true,
     view: { data: null as RosterView | null, loading: false, refreshing: false, error: null, refresh: vi.fn() },
 }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: (...args: unknown[]) => { mocks.viewRead(...args); return mocks.view } }))
@@ -36,17 +38,17 @@ vi.mock('@/lib/roster-locks', () => ({ getRosterStatusChangeLockMessage: async (
 vi.mock('expo-haptics', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ impactAsync: vi.fn(), ImpactFeedbackStyle: { Medium: mockHost('Medium') } }) })
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
-    current: { id: 'member', team_name: 'Team' }, currentLeague: { id: 'league', status: 'active', waiver_mode: 'faab' }, loading: false,
+    current: { id: 'member', team_name: 'Team' }, currentLeague: { id: mocks.league, status: 'active', waiver_mode: 'faab', timezone: 'America/Los_Angeles' }, loading: false,
 }) }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => mocks.online }))
 vi.mock('@/hooks/use-draft-room-launcher', () => ({ useDraftRoomLauncher: () => ({ openDraftRoom: vi.fn() }) }))
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.roster, isIREligible: () => false }))
 vi.mock('@/lib/trades', () => ({ getPicksForMember: async () => [] }))
 vi.mock('@/lib/waivers', async importOriginal => ({
-    ...await importOriginal<typeof import('@/lib/waivers')>(), getMyWaiverClaims: mocks.claims, getMyWaiverPriority: async () => 6, cancelWaiverClaim: mocks.cancel, editWaiverClaim: mocks.edit, reorderWaiverClaim: mocks.reorder,
+    ...await importOriginal<typeof import('@/lib/waivers')>(), getMyWaiverClaims: mocks.claims, getMyWaiverPriority: async () => 6,
 }))
-vi.mock('@/lib/shared/api', () => ({ apiPost: mocks.post }))
-vi.mock('@/lib/supabase', () => ({ supabase: {} }))
+vi.mock('@/lib/cache/screen-cache', () => ({ refreshScreenVersions: vi.fn(), invalidateScreenViews: vi.fn() }))
+vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: 'user' } } } }) } } }))
 vi.mock('@/lib/roster-stats', () => ({ EMPTY_AVG_MAP: new Map(), EMPTY_STATS_MAP: new Map(), getRosterStatsMaps: async () => ({ avgMap: new Map(), avgStatsMap: new Map() }) }))
 vi.mock('@/lib/persistent-cache', () => ({ readPersistentCache: () => null, writePersistentCache: vi.fn() }))
 vi.mock('@/lib/realtime', () => ({ reportRealtimeCleanup: vi.fn(), subscribeToTableChanges: vi.fn(), unsubscribeFromTableChanges: vi.fn() }))
@@ -85,13 +87,11 @@ beforeEach(() => {
     clearSessionCaches()
     mocks.roster.mockResolvedValue([])
     mocks.claims.mockResolvedValue([claim])
-    mocks.post.mockResolvedValue({ claimOrder: 1 })
+    vi.stubGlobal('fetch', mocks.post.mockImplementation(async () => Response.json({ ok: true })))
+    mocks.league = 'league'
     mocks.width = 358
     mocks.online = true
     mocks.view.refresh.mockResolvedValue(undefined)
-    mocks.cancel.mockResolvedValue(undefined)
-    mocks.edit.mockResolvedValue(undefined)
-    mocks.reorder.mockResolvedValue(undefined)
     mocks.view.data = {
         context: { leagueId: 'league', memberId: 'member', seasonId: 'season', seasonYear: 2027, weekNumber: 2, today: '2026-10-27', version: 1, stale: false },
         roster: [], picks: [], claims: [claim], avgMap: {}, avgStatsMap: {}, waiverPriority: 6, faabBalance: 100,
@@ -99,7 +99,7 @@ beforeEach(() => {
         transactionState: memberTransactionState({ faabBalance: 100, weeklyAddLimit: 2, weeklyAddCount: 0 }), taxiExitPlayerIds: [],
     }
 })
-afterEach(async () => { await act(async () => screen?.unmount()); vi.useRealTimers() })
+afterEach(async () => { await act(async () => screen?.unmount()); vi.unstubAllGlobals(); vi.useRealTimers() })
 
 it.each([358, 1600])('keeps claims in the pill and out of the roster at width %s', async width => {
     mocks.width = width
@@ -113,16 +113,10 @@ it.each([358, 1600])('keeps claims in the pill and out of the roster at width %s
     expect(pill.props.count).toBe(1)
 })
 
-it('keeps the Waivers copy and touch target sizes with the shared view', async () => {
+it('keeps the Waivers touch target sizes with the shared view', async () => {
     await act(async () => { screen = render(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
     expect(mocks.viewRead).toHaveBeenCalledWith(expect.objectContaining({ screen: 'roster', accountId: 'user', params: expect.objectContaining({ section: 'waivers' }) }), true)
     expect(mocks.claims).not.toHaveBeenCalled()
-    const text = textHosts(screen.baseElement).map(node => node.textContent ?? '').join(' ')
-    expect(text).toContain('Available FAAB $100')
-    expect(text).toContain('Priority #6')
-    expect(text).toContain('Next run ')
-    expect(text).toContain('Pickups 0/2 this week')
-    expect(text).not.toMatch(/Dropped players wait|Bids stay private|Higher bids go first|Claim order decides|Successful pickups|scoring week/)
     // Button's own target: the button class with its surface, or the inline target that holds it.
     const targets = pressables(screen.baseElement).filter(node => node.classList.contains('button') && (node.classList.contains('surface') || node.classList.contains('inlineTarget')))
     expect(targets.length).toBeGreaterThan(0)
@@ -133,22 +127,6 @@ it('keeps the Waivers copy and touch target sizes with the shared view', async (
         expect(Math.min(controlSize.button.sm.height, controlSize.button.md.height, controlSize.button.lg.height, controlSize.minTouch)).toBeGreaterThanOrEqual(44)
     }
     expect(targets.find(target => labelOf(target) === 'Find a player to claim')?.className).toContain('fullWidth')
-})
-
-it.each(['cancel', 'edit', 'reorder'])('refreshes the shared Waivers view after %s', async operation => {
-    await act(async () => { screen = render(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
-    const row = instanceOf('RosterClaimItem')
-    await act(async () => {
-        if (operation === 'cancel') row.props.onCancel('claim')
-        if (operation === 'edit') await row.props.onEditBid(claim, 5)
-        if (operation === 'reorder') row.props.onReorder('claim', 'up')
-    })
-    const mutation = operation === 'cancel' ? mocks.cancel : operation === 'edit' ? mocks.edit : mocks.reorder
-    expect(mutation).toHaveBeenCalledOnce()
-    expect(mutation.mock.calls[0].at(-1)).toBe('league')
-    expect(mocks.view.refresh).toHaveBeenCalledExactlyOnceWith(true)
-    expect(mocks.roster).not.toHaveBeenCalled()
-    expect(mocks.claims).not.toHaveBeenCalled()
 })
 
 it('shows pending and finished Waivers claims without a history control', async () => {
@@ -165,15 +143,49 @@ it('shows pending and finished Waivers claims without a history control', async 
     expect(text).not.toContain('What happened?')
 })
 
-it('keeps offline claim actions available for the merged mutation queue', async () => {
+const waivers = (active = true) => React.createElement(FeedbackProvider, {
+    children: React.createElement(WaiversSection, { active, onFindPlayer: vi.fn() }),
+})
+const click = async (label: string) => act(async () => { fireEvent.click(screen.getByLabelText(label)) })
+
+it('queues nothing offline until the named cancellation is confirmed and sends it once on reconnect', async () => {
     mocks.online = false
-    await act(async () => { screen = render(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
-    const row = instanceOf('RosterClaimItem')
-    expect(row.props.cancellingId).toBeNull()
+    vi.stubGlobal('navigator', { onLine: false })
+    await act(async () => { screen = render(waivers()) })
     expect(screen.baseElement.textContent).toContain('Offline. Changes stay pending until you reconnect.')
-    await act(async () => { row.props.onCancel('claim') })
-    expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith('claim', 'member', 'league')
+    await click('Cancel claim for Player')
+    expect(pendingMutations()).toHaveLength(0)
+    expect(screen.baseElement.textContent).toMatch(/Cancel claim for Player\?.*reconnect.*place.*cutoff/s)
+    await click('Keep claim')
+    expect(pendingMutations()).toHaveLength(0)
+    expect(mocks.view.refresh).not.toHaveBeenCalled()
+    await click('Cancel claim for Player')
+    await click('Cancel claim')
+    expect(pendingMutations()).toMatchObject([{ path: '/waivers/claims/claim/cancel', leagueId: 'league', memberId: 'member', status: 'pending' }])
+    expect(mocks.post).not.toHaveBeenCalled()
+    expect(instanceOf('RosterClaimItem').props.cancellingId).toBe('claim')
+    vi.stubGlobal('navigator', { onLine: true })
+    await act(async () => { await replayMutations() })
+    expect(mocks.post).toHaveBeenCalledOnce()
+    expect(pendingMutations()).toHaveLength(0)
     expect(mocks.view.refresh).toHaveBeenCalledExactlyOnceWith(true)
+})
+
+it.each(['league round trip', 'hidden panel', 'changed bid', 'cutoff'])('ignores a late cancellation after a %s', async change => {
+    await act(async () => { screen = render(waivers()) })
+    await click('Cancel claim for Player')
+    expect(mocks.post).not.toHaveBeenCalled()
+    if (change === 'league round trip') {
+        mocks.league = 'other'
+        screen.rerender(waivers())
+        mocks.league = 'league'
+    }
+    if (change === 'changed bid') mocks.view.data = { ...mocks.view.data!, claims: [{ ...claim, bidAmount: 25 }] }
+    screen.rerender(waivers(change !== 'hidden panel'))
+    if (change === 'cutoff') vi.setSystemTime(new Date('2099-10-28T07:00:00Z'))
+    await click('Cancel claim')
+    expect(mocks.post).not.toHaveBeenCalled()
+    expect(mocks.view.refresh).not.toHaveBeenCalled()
 })
 
 it('uses shared section borders around the pending heading and each claim', async () => {

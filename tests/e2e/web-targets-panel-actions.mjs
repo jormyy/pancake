@@ -88,6 +88,7 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
     await drop.waitFor()
     await inspect()
     await press(drop.getByRole('button', { name: `Drop ${fixture.proposerPlayer.display_name}`, exact: true }))
+    await press(button('Drop'))
     await wait(async () => (await roster()).find((row) => row.player_id === recovered.id)?.is_on_ir === false)
     await wait(async () => !(await roster()).some((row) => row.player_id === fixture.proposerPlayer.id))
     await page.waitForURL((url) => url.pathname === '/claim-player')

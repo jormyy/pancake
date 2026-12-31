@@ -35,6 +35,7 @@ export function QuickAddModals({ quickAdd, memberId, limits, allowIR = true }: {
             onCancel={() => quickAdd.setDropPickerPlayer(null)}
         />
         <IRResolutionModal
+            key={`${memberId}:${quickAdd.irModal?.action}:${quickAdd.irModal?.pendingPlayer.id}`}
             visible={quickAdd.irModal !== null}
             serverMessage={quickAdd.irModal?.serverMessage}
             ineligibleIR={quickAdd.irModal?.ineligible ?? []}

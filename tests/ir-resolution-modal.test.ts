@@ -3,12 +3,23 @@ import React from 'react'
 import { findByLabel } from '@/tests/helpers/dom-tree'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
+import { FeedbackProvider } from '@/components/ui/feedback'
 import { IRResolutionModal } from '@/components/IRResolutionModal'
+import { QuickAddModals } from '@/components/QuickAddModals'
+import { useQuickAdd } from '@/hooks/use-quick-add'
 import { rosterPlayer } from './helpers/fixtures'
+
+const pickup = vi.hoisted(() => ({ load: vi.fn(), drop: vi.fn() }))
+vi.mock('@/lib/roster', () => ({ dropPlayer: pickup.drop }))
+vi.mock('@/lib/roster-add-flow', () => ({ loadRosterAddGate: pickup.load }))
+vi.mock('@/hooks/use-roster-hold-check', () => ({ useRosterHoldCheck: () => ({ conflicts: [] }) }))
 vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
-vi.mock('@/components/ui/Button', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button') }) })
 vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: mockHost('Sheet') }) })
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => null }))
+
+const modal = (props: React.ComponentProps<typeof IRResolutionModal>) => React.createElement(FeedbackProvider, {
+    children: React.createElement(IRResolutionModal, props),
+})
 
 it('returns to the remaining IR player after the first full-roster activation', async () => {
     const player = rosterPlayer().players
@@ -20,7 +31,7 @@ it('returns to the remaining IR player after the first full-roster activation', 
     const props = { visible: true, ineligibleIR: [a, b], activeRoster: [drop1, drop2], rosterSize: 2,
         pendingPlayerName: 'Pickup', onActivate: vi.fn(), onDropAndActivate, onCancel: vi.fn() }
     let r!: RenderResult
-    await act(async () => { r = render(React.createElement(IRResolutionModal, props)) })
+    await act(async () => { r = render(modal(props)) })
     const press = async (name: string) => {
         const button = findByLabel(r.baseElement, name)
         await act(async () => { await fireEvent.click(button) })
@@ -28,12 +39,63 @@ it('returns to the remaining IR player after the first full-roster activation', 
     try {
         await press('Activate IR A')
         await press('Drop Drop One')
+        expect(onDropAndActivate).not.toHaveBeenCalled()
+        expect(r.baseElement.textContent).toContain('Drop Drop One to activate IR A?')
+        expect(r.baseElement.textContent).toContain('waivers')
+        await press('Cancel')
+        expect(onDropAndActivate).not.toHaveBeenCalled()
+        await press('Drop Drop One')
+        await press('Drop')
+        expect(onDropAndActivate).toHaveBeenCalledOnce()
         expect(onDropAndActivate).toHaveBeenLastCalledWith(drop1, a)
-        await act(async () => { r.rerender(React.createElement(IRResolutionModal, { ...props,
+        await act(async () => { r.rerender(modal({ ...props,
             ineligibleIR: [b], activeRoster: [{ ...a, is_on_ir: false }, drop2] })) })
         expect([...r.baseElement.querySelectorAll<HTMLElement>('[aria-label="Drop Drop Two"]')]).toHaveLength(0)
         await press('Activate IR B')
         await press('Drop Drop Two')
+        await press('Drop')
         expect(onDropAndActivate).toHaveBeenLastCalledWith(drop2, b)
     } finally { await act(async () => { r.unmount() }) }
+})
+
+it.each(['another player', 'a free spot', 'a new pickup', 'a closed sheet'])('does not drop on a stale activation decision after %s', async change => {
+    const reserve = rosterPlayer({ id: 'ir', is_on_ir: true })
+    const active = rosterPlayer({ id: 'active', players: { ...reserve.players, id: 'b', display_name: 'Player B' } })
+    const props = { visible: true, ineligibleIR: [reserve], activeRoster: [active], rosterSize: 1,
+        pendingPlayerName: 'Pickup', onActivate: vi.fn(), onDropAndActivate: vi.fn(), onCancel: vi.fn() }
+    const screen = render(modal(props))
+    try {
+        fireEvent.click(screen.getByLabelText('Activate Player A'))
+        fireEvent.click(screen.getByLabelText('Drop Player B'))
+        expect(props.onDropAndActivate).not.toHaveBeenCalled()
+        screen.rerender(modal({ ...props,
+            visible: change !== 'a closed sheet',
+            pendingPlayerName: change === 'a new pickup' ? 'New pickup' : 'Pickup',
+            rosterSize: change === 'a free spot' ? 2 : 1,
+            activeRoster: change === 'another player' ? [{ ...active, players: { ...active.players, id: 'c' } }] : [active],
+        }))
+        await act(async () => { fireEvent.click(screen.getByLabelText('Drop')) })
+        expect(props.onDropAndActivate).not.toHaveBeenCalled()
+        expect(props.onActivate).not.toHaveBeenCalled()
+    } finally { screen.unmount() }
+})
+
+it('does not carry a direct Drop confirmation over to a different pickup with the same name', async () => {
+    const reserve = rosterPlayer({ is_on_ir: true })
+    pickup.load.mockResolvedValue({ roster: [reserve], ineligible: [reserve] })
+    const limits = { rosterSize: 2, irSlots: 1, taxiSlots: 0 }
+    let quickAdd!: ReturnType<typeof useQuickAdd>
+    function Probe() {
+        quickAdd = useQuickAdd({ memberId: 'member', leagueId: 'league', limits, onChanged: vi.fn() })
+        return React.createElement(QuickAddModals, { quickAdd, memberId: 'member', limits })
+    }
+    const screen = render(React.createElement(FeedbackProvider, { children: React.createElement(Probe) }))
+    try {
+        await act(async () => quickAdd.handleClaim({ id: 'first', display_name: 'Pickup' }))
+        fireEvent.click(screen.getByLabelText('Drop Player A'))
+        await act(async () => quickAdd.handleClaim({ id: 'second', display_name: 'Pickup' }))
+        await act(async () => { fireEvent.click(screen.getByLabelText('Drop')) })
+        expect(pickup.drop).not.toHaveBeenCalled()
+        expect(quickAdd.irModal?.pendingPlayer.id).toBe('second')
+    } finally { screen.unmount() }
 })

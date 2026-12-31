@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, fireEvent, render, type RenderResult } from '@testing-library/react'
+import { FeedbackProvider } from '@/components/ui/feedback'
 import { textHosts } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -12,8 +13,8 @@ import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registr
 const mocks = vi.hoisted(() => ({ roster: vi.fn(), claims: vi.fn(), post: vi.fn() }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: function useScreenView() {
     const [data, setData] = React.useState<Record<string, unknown>>()
-    const refresh = React.useCallback(async () => {
-        setData({ roster: [], picks: [], claims: await mocks.claims(), avgMap: {}, avgStatsMap: {}, waiverPriority: 6, faabBalance: 100,
+    const refresh = React.useCallback(async (force = false) => {
+        setData({ roster: [], picks: [], claims: await mocks.claims(force), avgMap: {}, avgStatsMap: {}, waiverPriority: 6, faabBalance: 100,
             slotPlan: { slots: [], assignments: {} }, transactionState: memberTransactionState({ faabBalance: 100, weeklyAddLimit: 2, weeklyAddCount: 0 }), taxiExitPlayerIds: [] })
     }, [])
     React.useEffect(() => { void refresh() }, [refresh])
@@ -73,32 +74,37 @@ beforeEach(() => {
 })
 afterEach(async () => { await act(async () => screen?.unmount()); vi.useRealTimers() })
 
-it.each(['cancel', 'edit', 'reorder'])('refreshes Waivers after claim %s without loading the roster', async operation => {
-    await act(async () => { screen = render(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
-    expect(mocks.claims).toHaveBeenCalledTimes(1)
-    const row = findMock(screen.baseElement, 'RosterClaimItem')
-    await act(async () => {
-        if (operation === 'cancel') row.props.onCancel('claim')
-        if (operation === 'edit') await row.props.onEditBid(claim, 5)
-        if (operation === 'reorder') row.props.onReorder('claim', 'up')
-    })
-    expect(mocks.post).toHaveBeenCalledTimes(1)
-    expect(mocks.claims).toHaveBeenCalledTimes(2)
-    expect(mocks.roster).not.toHaveBeenCalled()
-})
-
-it('blocks repeated cancellation until Waivers refresh removes the claim', async () => {
-    let complete!: () => void
-    mocks.post.mockReturnValueOnce(new Promise<void>(resolve => { complete = resolve }))
-    await act(async () => { screen = render(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
+it('refreshes only Waivers after bid, reorder and confirmed cancellation, blocking repeats until refresh', async () => {
+    const section = React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })
+    await act(async () => { screen = render(React.createElement(FeedbackProvider, { children: section })) })
     const row = () => findMock(screen.baseElement, 'RosterClaimItem')
-    await act(async () => { row().props.onCancel('claim') })
+    const queuedForLeague = { queueLeagueId: 'league' }
+    expect(mocks.claims.mock.calls).toEqual([[false]])
+    await act(async () => { await row().props.onEditBid(claim, 5) })
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/waivers/claims/claim/edit', expect.objectContaining({ memberId: 'member', bidAmount: 5 }), queuedForLeague)
+    expect(mocks.claims.mock.calls).toEqual([[false], [true]])
+    await act(async () => { row().props.onReorder('claim', 'up') })
+    expect(mocks.post).toHaveBeenLastCalledWith('/waivers/claims/claim/reorder', { memberId: 'member', direction: 'up' }, queuedForLeague)
+    expect(mocks.claims.mock.calls).toEqual([[false], [true], [true]])
+
+    const pending = Promise.withResolvers<void>()
+    mocks.post.mockReturnValueOnce(pending.promise)
+    await act(async () => { row().props.onCancel('claim'); row().props.onCancel('claim') })
+    expect(mocks.post).toHaveBeenCalledTimes(2)
+    expect(screen.baseElement.textContent).toContain('Cancel claim for Player?')
+    await act(async () => { fireEvent.click(screen.getByLabelText('Cancel claim')) })
+    expect(screen.queryByLabelText('Cancel claim')).toBeNull()
     expect(row().props.cancellingId).toBe('claim')
     await act(async () => { row().props.onCancel('claim') })
-    expect(mocks.post).toHaveBeenCalledTimes(1)
+    expect(screen.queryByLabelText('Cancel claim')).toBeNull()
+    expect(mocks.post).toHaveBeenCalledTimes(3)
+    expect(mocks.post).toHaveBeenLastCalledWith('/waivers/claims/claim/cancel', { memberId: 'member' }, queuedForLeague)
+    expect(mocks.claims).toHaveBeenCalledTimes(3)
     mocks.claims.mockResolvedValue([])
-    await act(async () => { complete() })
+    await act(async () => { pending.resolve() })
+    expect(mocks.claims.mock.calls).toEqual([[false], [true], [true], [true]])
     expect(findAllMocks(screen.baseElement, 'RosterClaimItem')).toHaveLength(0)
+    expect(mocks.roster).not.toHaveBeenCalled()
 })
 
 it('keeps pending claims out of the Roster screen', async () => {

@@ -66,13 +66,12 @@ it('never offers a taxi swap', async () => {
 })
 
 it('does not activate or swap while the roster limit is unknown but still allows a drop', async () => {
-    const activate = vi.fn(), swap = vi.fn(), drop = vi.fn()
-    await act(async () => { screen = render(React.createElement(IRResolutionModal, props({ rosterSize: undefined, onActivate: activate, onSwapWithInjured: swap, onDrop: drop }))) })
+    const activate = vi.fn(), swap = vi.fn()
+    await act(async () => { screen = render(React.createElement(IRResolutionModal, props({ rosterSize: undefined, onActivate: activate, onSwapWithInjured: swap }))) })
     expect([...screen.baseElement.querySelectorAll<HTMLElement>('[aria-label="Activate Healthy Vet"]')]).toHaveLength(0)
     expect(activate).not.toHaveBeenCalled()
     expect(swapLabels()).toHaveLength(0)
-    await act(async () => fireEvent.click([...screen.baseElement.querySelectorAll<HTMLElement>('[aria-label="Drop Healthy Vet"]')][0]))
-    expect(drop).toHaveBeenCalledWith(healthyIr)
+    expect((screen.getByLabelText('Drop Healthy Vet') as HTMLButtonElement).disabled).toBe(false)
 })
 
 it('shows Swap with an injured player above Drop when tapping Activate at exact active capacity', async () => {

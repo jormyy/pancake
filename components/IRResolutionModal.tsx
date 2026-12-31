@@ -4,6 +4,7 @@ import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { isIREligible } from '@pancake/core'
+import { useRosterConfirmation } from '@/hooks/use-roster-confirmation'
 import { readAssetLocks } from '@/lib/locked-assets'
 import type { RosterPlayer } from '@/lib/roster'
 import { orderRosterOptions } from '@/lib/player-roster-options'
@@ -45,7 +46,9 @@ function PlayerLine({ player, message, action }: { player: RosterPlayer; message
 const SECTION_GAP = { marginTop: spacing.md }
 
 export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterSize, pendingPlayerName, irAvailable = false, allowIR = true, irOverLimit = false, serverMessage, onRefresh, onActivate, onDropAndActivate, onSwapWithInjured, onDrop, onMoveToIR, onCancel }: Props) {
-    const [activatingPlayer, setActivatingPlayer] = useState<RosterPlayer | null>(null)
+    const [selection, setSelection] = useState<RosterPlayer | null>(null)
+    const activatingPlayer = selection && rosterSize != null && activeRoster.length >= rosterSize
+        ? ineligibleIR.find(player => player.id === selection.id && player.players.id === selection.players.id) : null
     const [loadingId, setLoadingId] = useState<string | null>(null)
     const reserveOptions = useMemo(() => orderRosterOptions(ineligibleIR), [ineligibleIR])
     const activeOptions = useMemo(() => orderRosterOptions(activeRoster), [activeRoster])
@@ -58,12 +61,14 @@ export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterS
         && Boolean(onSwapWithInjured) && injuredCandidates.length > 0
     const activatingCanSwap = activatingPlayer != null && rosterLocation(activatingPlayer) === 'ir' && canSwapWithInjured
 
+    const confirmDrop = useRosterConfirmation(visible, pendingPlayerName, rosterSize, activatingPlayer?.id, loadingId,
+        ineligibleIR, activeRoster, Boolean(onDrop), allowIR, irAvailable, irOverLimit)
     useEffect(() => {
-        if (visible) { setActivatingPlayer(null); setLoadingId(null) }
+        if (visible) { setSelection(null); setLoadingId(null) }
     }, [visible])
     useEffect(() => {
-        if (activatingPlayer && !ineligibleIR.some(player => player.id === activatingPlayer.id)) setActivatingPlayer(null)
-    }, [activatingPlayer, ineligibleIR])
+        if (!activatingPlayer) setSelection(null)
+    }, [activatingPlayer])
 
     async function run(player: RosterPlayer, action: () => Promise<void>) {
         if (loadingId !== null) return
@@ -72,8 +77,22 @@ export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterS
     }
     function activate(player: RosterPlayer) {
         if (rosterSize == null) return
-        if (activeRoster.length >= rosterSize) setActivatingPlayer(player)
+        if (activeRoster.length >= rosterSize) setSelection(player)
         else void run(player, () => onActivate(player))
+    }
+    function drop(player: RosterPlayer) {
+        if (!visible || loadingId !== null) return
+        const activateName = activatingPlayer?.players.display_name
+        const taxi = activatingPlayer && rosterLocation(activatingPlayer) === 'taxi'
+            ? ` ${activateName} cannot return to your taxi squad.` : ''
+        void confirmDrop({
+            title: `Drop ${player.players.display_name}${activateName ? ` to activate ${activateName}` : ''}?`,
+            message: `The dropped player goes on waivers, where another team can claim them. You can’t undo the drop.${taxi}`,
+            confirmText: 'Drop',
+        }, () => {
+            if (activatingPlayer) void run(player, () => onDropAndActivate(player, activatingPlayer))
+            else if (onDrop) void run(player, () => onDrop(player))
+        })
     }
     function fixes(player: RosterPlayer, reserved: boolean) {
         return <>
@@ -84,7 +103,7 @@ export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterS
                 loading={loadingId === player.id}
                 aria-label={`Swap ${player.players.display_name} with ${injured.players.display_name}`} />) : null}
             {allowIR && irAvailable && rosterLocation(player) !== 'ir' && isIREligible(player.players.injury_status) && onMoveToIR ? <Button title="Move to IR" size="sm" variant="outline" onClick={() => run(player, () => onMoveToIR(player))} disabled={loadingId !== null} aria-label={`Move ${player.players.display_name} to IR`} /> : null}
-            {onDrop ? <Button title="Drop" size="sm" variant="outline" onClick={() => run(player, () => onDrop(player))} disabled={loadingId !== null} aria-label={`Drop ${player.players.display_name}`} /> : null}
+            {onDrop ? <Button title="Drop" size="sm" variant="outline" onClick={() => drop(player)} disabled={loadingId !== null} aria-label={`Drop ${player.players.display_name}`} /> : null}
         </>
     }
     const sheetTitle = activatingPlayer
@@ -98,7 +117,7 @@ export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterS
                 <div className={sheetList.list}>{injuredCandidates.map(injured => <PlayerLine key={`swap-${injured.id}`} player={injured} action={<Button title="Swap to IR" size="sm" variant="outline" onClick={() => run(injured, () => onSwapWithInjured!(activatingPlayer, injured))} disabled={loadingId !== null} loading={loadingId === injured.id} aria-label={`Swap ${activatingPlayer.players.display_name} with ${injured.players.display_name}`} />} />)}</div>
                 <SectionBand label="Or drop a player" style={SECTION_GAP} />
             </> : <span className={styles.sub}>Drop a player to activate <span className={styles.playerName}>{activatingPlayer.players.display_name}</span> from {rosterLocation(activatingPlayer) === 'taxi' ? 'taxi' : 'IR'}.</span>}
-            <div className={sheetList.list}>{activeOptions.map(player => <PlayerLine key={player.id} player={player} action={<Button title="Drop" size="sm" variant="outline" onClick={() => run(player, () => onDropAndActivate(player, activatingPlayer))} disabled={loadingId !== null} loading={loadingId === player.id} aria-label={`Drop ${player.players.display_name}`} />} />)}</div>
+            <div className={sheetList.list}>{activeOptions.map(player => <PlayerLine key={player.id} player={player} action={<Button title="Drop" size="sm" variant="outline" onClick={() => drop(player)} disabled={loadingId !== null} loading={loadingId === player.id} aria-label={`Drop ${player.players.display_name}`} />} />)}</div>
         </> : <>
             <span className={styles.sub}>Fix your roster before continuing{pendingPlayerName ? ` with ${pendingPlayerName}` : ''}.</span>
             {serverMessage ? <span className={styles.sub}>{serverMessage}</span> : null}

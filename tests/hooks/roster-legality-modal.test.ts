@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
-import { findAllMocks } from '@/tests/helpers/mock-host'
+import { pressables } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useRosterLegality } from '@/hooks/use-roster-legality'
+import { FeedbackProvider } from '@/components/ui/feedback'
 import { IRResolutionModal } from '@/components/IRResolutionModal'
 import type { RosterLimits } from '@/lib/roster-capacity'
 import { rosterPlayer } from '../helpers/fixtures'
@@ -13,7 +14,6 @@ vi.mock('@/lib/roster', () => ({ getRoster: state.roster, dropPlayer: state.drop
 vi.mock('@/lib/roster-add-flow', () => ({ resolveRosterAddIRConflict: state.activate, swapHealthyIrWithInjured: state.swap }))
 vi.mock('@/lib/alert', () => ({ showAlert: state.alert }))
 vi.mock('@/components/player/PlayerRowContent', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PlayerRowContent: mockHost('PlayerRowContent') }) })
-vi.mock('@/components/ui/Button', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button') }) })
 vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: ({ children, visible, ...props }: React.PropsWithChildren<{ visible: boolean }>) => visible ? React.createElement(mockHost('Sheet'), props, children) : null }) })
 
 let screen: RenderResult
@@ -26,10 +26,10 @@ eligible.players = { ...eligible.players, display_name: 'Eligible', injury_statu
 
 const Probe = ({ limits }: { limits: RosterLimits | null }) => {
     latest = useRosterLegality({ memberId: 'member', leagueId: 'league', limits, onChanged: state.changed })
-    return React.createElement(IRResolutionModal, latest.modalProps)
+    return React.createElement(FeedbackProvider, { children: React.createElement(IRResolutionModal, latest.modalProps) })
 }
 
-const labels = () => findAllMocks(screen.baseElement, 'Button').map(node => node.props['aria-label'])
+const labels = () => pressables(screen.baseElement).map(node => node.getAttribute('aria-label') ?? '')
 
 beforeEach(async () => {
     vi.resetAllMocks()
@@ -52,7 +52,16 @@ it('drops once and closes the sheet when limits are unknown', async () => {
     await act(async () => { await latest.check() })
     await act(async () => screen.rerender(React.createElement(Probe, { limits: null })))
     state.roster.mockResolvedValue([])
-    await act(async () => fireEvent.click([...screen.baseElement.querySelectorAll<HTMLElement>('[aria-label="Drop Healthy"]')][0]))
+    const click = (label: string) => act(async () => { fireEvent.click(screen.getByLabelText(label)) })
+    await click('Drop Healthy')
+    expect(state.drop).not.toHaveBeenCalled()
+    expect(screen.baseElement.textContent).toContain('Drop Healthy?')
+    expect(screen.baseElement.textContent).toMatch(/waivers.*another team.*undo/is)
+    await click('Cancel')
+    expect(state.drop).not.toHaveBeenCalled()
+    expect(latest.modalProps.visible).toBe(true)
+    await click('Drop Healthy')
+    await click('Drop')
     expect(state.drop).toHaveBeenCalledExactlyOnceWith('healthy')
     expect(latest.modalProps.visible).toBe(false)
     expect(state.changed).toHaveBeenCalledOnce()

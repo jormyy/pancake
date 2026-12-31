@@ -63,6 +63,10 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
         await inspect()
       }
       const button = (name) => page.getByRole('button', { name, exact: true })
+      const cancelClaim = async (control) => {
+        await press(control)
+        await press(button('Cancel claim'))
+      }
       const open = async (route) => { await navigateWebTarget(page, new URL(route, frontend).href); await page.getByRole('navigation', { name: 'Primary', exact: true }).waitFor() }
       const signIn = async (next, index = 0) => {
         if (!calendarYears.has(next.currentSeason.season_year)) {
@@ -208,7 +212,10 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
           const afterMove = claimOrder(await claims())
           assert.deepEqual(afterMove, [{ player: 2, drop: 2, order: 1, bid: 9 }, { player: 1, drop: 1, order: 2, bid: 9 }])
           await page.screenshot({ path: path.join(dir, 'waiver-after-move.png') })
-          for (const player of players) { await press(button(`Cancel claim for ${player.display_name}`)); await wait(async () => (await claims()).find((row) => row.player_id === player.id)?.status === 'cancelled') }
+          for (const player of players) {
+            await cancelClaim(button(`Cancel claim for ${player.display_name}`))
+            await wait(async () => (await claims()).find((row) => row.player_id === player.id)?.status === 'cancelled')
+          }
           await page.getByText('Pending claims (0)', { exact: true }).waitFor()
           assert.deepEqual(await roster(), beforeRoster, 'Edits and cancellations cannot transfer or drop a player')
           assert.equal(await balance(), 100, 'Cancelled claims cannot spend FAAB')
@@ -251,13 +258,13 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
             } finally { complete() }
           })
           try {
-            await press(button(`Cancel claim for ${players[0].display_name}`))
+            await cancelClaim(button(`Cancel claim for ${players[0].display_name}`))
             await wait(async () => committed)
             assert.equal((await claims()).find(row => row.id === first.id)?.status, 'cancelled')
             assert.equal(await secondCancel.isDisabled(), true, 'Every claim cancel control must show the pending cancellation guard')
             release()
             await wait(async () => await secondCancel.isEnabled())
-            await press(secondCancel)
+            await cancelClaim(secondCancel)
             await wait(async () => (await claims()).find(row => row.player_id === players[1].id)?.status === 'cancelled')
             assert.equal(requests, 1)
             return { firstCommittedWhileResponsePending: true, otherCancelDisabled: true, secondCancelSucceeded: true, firstRequests: requests }

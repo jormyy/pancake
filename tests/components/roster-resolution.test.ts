@@ -4,12 +4,16 @@ import React from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { RosterPlayerSheet } from '@/components/roster/RosterPlayerSheet'
+import { FeedbackProvider } from '@/components/ui/feedback'
 import { IRResolutionModal } from '@/components/IRResolutionModal'
 import { DropPlayerPickerModal } from '@/components/DropPlayerPickerModal'
 import { rosterPlayer } from '../helpers/fixtures'
 import { findAllByLabel, findByLabel, labelOf, press, pressables, textHosts } from '../helpers/dom-tree'
 
 vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: ({ children, visible, ...props }: React.PropsWithChildren<{ visible: boolean }>) => visible ? React.createElement(mockHost('Sheet'), props, children) : null }) })
+const resolution = (props: React.ComponentProps<typeof IRResolutionModal>) => React.createElement(FeedbackProvider, {
+    children: React.createElement(IRResolutionModal, props),
+})
 let screen: RenderResult
 const taxi = rosterPlayer({ id: 'taxi', is_on_taxi: true })
 taxi.players = { ...taxi.players, display_name: 'Taxi A', years_exp: 2, career_regular_season_games: 65, injury_status: 'Out' }
@@ -19,19 +23,23 @@ it('activates taxi through the drop workflow and keeps IR and taxi copy distinct
     const active = rosterPlayer()
     const drop = vi.fn()
     const props = { visible: true, ineligibleIR: [taxi], activeRoster: [active], rosterSize: 1, pendingPlayerName: 'New player', onActivate: vi.fn(), onDropAndActivate: drop, onCancel: vi.fn() }
-    await act(async () => { screen = render(React.createElement(IRResolutionModal, props)) })
+    await act(async () => { screen = render(resolution(props)) })
     await act(async () => await press(findByLabel(screen.baseElement, `Activate ${taxi.players.display_name}`)))
     expect(screen.baseElement.textContent).toContain('taxi')
     expect(screen.baseElement.textContent).not.toContain('from IR')
     await act(async () => await press(findByLabel(screen.baseElement, `Drop ${active.players.display_name}`)))
-    expect(drop).toHaveBeenCalledWith(active, taxi)
+    expect(drop).not.toHaveBeenCalled()
+    expect(screen.baseElement.textContent).toContain('Drop Player A to activate Taxi A?')
+    expect(screen.baseElement.textContent).toMatch(/cannot return to your taxi/i)
+    await act(async () => await press(findByLabel(screen.baseElement, 'Drop')))
+    expect(drop).toHaveBeenCalledExactlyOnceWith(active, taxi)
 })
 
 it('offers direct Drop and Move to IR fixes for taxi and active overflow together', async () => {
     const active = rosterPlayer({ id: 'active' })
     active.players = { ...active.players, display_name: 'Active A' }
     const move = vi.fn(), drop = vi.fn()
-    await act(async () => { screen = render(React.createElement(IRResolutionModal, {
+    await act(async () => { screen = render(resolution({
         visible: true, ineligibleIR: [taxi], activeRoster: [active], rosterSize: 0, pendingPlayerName: '', irAvailable: true,
         onActivate: vi.fn(), onDropAndActivate: vi.fn(), onDrop: drop, onMoveToIR: move, onCancel: vi.fn(),
     })) })
@@ -39,7 +47,10 @@ it('offers direct Drop and Move to IR fixes for taxi and active overflow togethe
     await act(async () => await press(findAllByLabel(screen.baseElement, `Move ${taxi.players.display_name} to IR`)[0]))
     expect(move).toHaveBeenCalledWith(taxi)
     await act(async () => await press(findAllByLabel(screen.baseElement, `Drop ${active.players.display_name}`)[0]))
-    expect(drop).toHaveBeenCalledWith(active)
+    expect(drop).not.toHaveBeenCalled()
+    expect(screen.baseElement.textContent).toContain('Drop Active A?')
+    await act(async () => await press(findByLabel(screen.baseElement, 'Drop')))
+    expect(drop).toHaveBeenCalledExactlyOnceWith(active)
 })
 
 it('puts taxi before drop choices and includes Add only with active room', async () => {

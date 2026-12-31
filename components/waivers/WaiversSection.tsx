@@ -6,6 +6,8 @@ import { useCallback, useRef, useState } from 'react'
 import { useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useOnlineStatus } from '@/hooks/use-online-status'
+import { useRosterConfirmation } from '@/hooks/use-roster-confirmation'
+import { showAlert } from '@/lib/alert'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
 import { Button, Card, usePageMetrics } from '@/components/ui'
 import { SectionBand } from '@/components/ui/SectionBand'
@@ -57,10 +59,28 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
     const visible = data?.scope === scope ? data : null
     const pending = visible?.claims.filter(claim => claim.status === 'pending') ?? []
     const results = visible?.claims.filter(claim => claim.status !== 'pending') ?? []
+    const timezone = currentLeague?.timezone
+    const confirmCancellation = useRosterConfirmation(active, user?.id, leagueId, memberId, timezone, online, busyId, pending)
+    const cancel = (claim: WaiverClaim) => {
+        if (!active || !memberId || !leagueId || busy.current || claim.status !== 'pending') return
+        const offline = online ? '' : 'We’ll send this when you reconnect. You can’t undo it. '
+        void confirmCancellation({
+            title: `Cancel claim for ${claim.playerName}?`,
+            message: `${offline}This claim loses its place. A new claim goes last and could miss the cutoff, letting another team get the player.`,
+            cancelText: 'Keep claim',
+            confirmText: 'Cancel claim',
+        }, () => {
+            if (scheduledClaimRunAt(claim.processDate, timezone).getTime() <= Date.now()) {
+                showAlert('Claim not cancelled', 'The cutoff has passed.')
+                return
+            }
+            void mutate(claim.id, () => cancelWaiverClaim(claim.id, memberId, leagueId))
+        })
+    }
     const renderClaim = (claim: WaiverClaim) => <div key={claim.id} className={styles.claim}>
         <RosterClaimItem claim={claim}
             cancellingId={busyId ? claim.id : null} waiverMode={currentLeague?.waiver_mode ?? 'rolling'}
-            onCancel={id => { if (memberId && leagueId) void mutate(id, () => cancelWaiverClaim(id, memberId, leagueId)) }}
+            onCancel={() => cancel(claim)}
             onEditBid={async (item, bidAmount) => { if (memberId && leagueId) return mutate(item.id, () => editWaiverClaim(item.id, memberId, { dropPlayerId: item.dropPlayerId, bidAmount }, leagueId)) }}
             onReorder={(id, direction) => { if (memberId && leagueId) void mutate(id, () => reorderWaiverClaim(id, memberId, direction, leagueId)) }} />
         {claim.status === 'pending' && scheduledClaimRunAt(claim.processDate, currentLeague?.timezone).getTime() > Date.now() ? <Button title="Edit claim and drop" variant="secondary" style={EDIT_ACTION} aria-label={`Edit claim and drop for ${claim.playerName}`}
