@@ -16,6 +16,7 @@ export function summarizeOfficial(report) {
     workerFidelity: fidelityPass(report.triggerFidelity),
     noFailure: !report.error && !report.cleanupError,
     sourceIntegrity: report.sourceMismatch !== true,
+    verifiedPrefix: report.boundedResume == null,
     requestedRangeComplete: report.complete === true && report.fullRangeComplete === true,
     initialAuction: report.auction?.players === 200,
     regularSeason: Array.from({ length: 16 }, (_, index) => index + 2).every(week => regularWeeks.has(week)),
