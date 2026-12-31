@@ -1,5 +1,6 @@
 import { notifyProfileUpdated } from '@/lib/profile-updates'
-import { withPwaMutation } from '@/lib/shared/pwa-mutation'
+import { updateTeamName } from '@/lib/league'
+import { assertMutationOnline, withPwaMutation } from '@/lib/shared/pwa-mutation'
 import {
     supabase, captureLocalAuthSession, localAuthSessionMatches, invalidateLocalAuthSession, readStoredSessionTokens, revokeDetachedSession,
 } from '@/lib/supabase'
@@ -150,6 +151,16 @@ export function suspendProfileRead(userId: string): void {
     }
 }
 
+function publishSavedProfile(userId: string, updates: ProfileRead['patches'], generation: number): void {
+    if (sessionGeneration() !== generation) return
+    const entry = profileReads.get(userId)
+    if (entry) {
+        if (entry.pending) entry.patches = { ...entry.patches, ...updates }
+        if (entry.value) entry.value = { ...entry.value, ...updates }
+    }
+    notifyProfileUpdated(userId, updates)
+}
+
 export async function updateProfile(userId: string, updates: { display_name?: string; avatar_url?: string }) {
     return withPwaMutation('updateProfile', async () => {
         const generation = sessionGeneration()
@@ -158,13 +169,32 @@ export async function updateProfile(userId: string, updates: { display_name?: st
             .update({ ...updates, updated_at: new Date().toISOString() })
             .eq('id', userId)
         if (error) throw error
-        if (sessionGeneration() !== generation) return
-        const entry = profileReads.get(userId)
-        if (entry) {
-            if (entry.pending) entry.patches = { ...entry.patches, ...updates }
-            if (entry.value) entry.value = { ...entry.value, ...updates }
+        publishSavedProfile(userId, updates, generation)
+    })
+}
+
+/** Stores both names or neither, unless the database predates the shared write. */
+export async function saveProfileNames(userId: string, displayName: string, team?: { memberId: string; name: string }) {
+    return withPwaMutation('saveProfileNames', async () => {
+        assertMutationOnline()
+        const generation = sessionGeneration()
+        const { error } = await supabase.rpc('save_profile_names_atomic', {
+            p_display_name: displayName, p_member_id: team?.memberId, p_team_name: team?.name,
+        })
+        // The app can reach a phone before the function reaches the database. The older writes run one
+        // at a time because together they contend for the same league rows.
+        if (error?.code === 'PGRST202') {
+            await updateProfile(userId, { display_name: displayName })
+            if (!team) return
+            try {
+                await updateTeamName(team.memberId, team.name)
+            } catch (cause) {
+                throw new Error('Your display name was saved. Your team name was not. Try again.', { cause })
+            }
+            return
         }
-        notifyProfileUpdated(userId, updates)
+        if (error) throw error
+        publishSavedProfile(userId, { display_name: displayName }, generation)
     })
 }
 

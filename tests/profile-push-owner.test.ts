@@ -43,8 +43,7 @@ vi.mock('@/hooks/use-profile-resource', () => ({ useProfileResource: () => ({
     preferences: { tradeEnabled: auth.tradeEnabled, waiverEnabled: true, draftEnabled: true, activityEnabled: true },
     retryProfile: vi.fn(), setProfile: vi.fn(), setPreferences: vi.fn(),
 }) }))
-vi.mock('@/lib/auth', () => ({ updateProfile: vi.fn(), uploadAvatar: vi.fn(), signOut: vi.fn() }))
-vi.mock('@/lib/league', () => ({ updateTeamName: vi.fn() }))
+vi.mock('@/lib/auth', () => ({ saveProfileNames: vi.fn(), uploadAvatar: vi.fn(), signOut: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/notification-preferences', async importOriginal => ({
     ...await importOriginal<typeof import('@/lib/notification-preferences')>(), updateNotificationPreferences: vi.fn(),

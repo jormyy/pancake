@@ -4,8 +4,7 @@ import { useRouter } from '@/lib/navigation'
 import { pickImage } from '@/lib/pick-image'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useAuth } from '@/hooks/use-auth'
-import { updateProfile, uploadAvatar, signOut } from '@/lib/auth'
-import { updateTeamName } from '@/lib/league'
+import { saveProfileNames, uploadAvatar, signOut } from '@/lib/auth'
 import { useProfileResource } from '@/hooks/use-profile-resource'
 import { useLeagueContext } from '@/contexts/league-context'
 import { colors, controlSize, layout } from '@/constants/tokens'
@@ -18,7 +17,7 @@ import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup'
 import { Button, ErrorBanner, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
 import { showAlert, showSuccess, confirmAction } from '@/lib/alert'
 import { hasBlockingMutations } from '@/lib/cache/mutation-queue'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { errorCode, getErrorMessage } from '@/lib/shared/errors'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { useGoBack } from '@/components/ui/useGoBack'
 import { DEFAULT_THEME, readThemePreference, setThemePreference, type ThemePreference } from '@/lib/theme-preference'
@@ -89,39 +88,23 @@ export default function ProfileScreen() {
             showAlert('Invalid', 'Team name cannot be empty.')
             return
         }
-        const previousProfile = profile
-        const previousDisplayName = displayName
-        const previousTeamName = teamName
-        const teamChanged = Boolean(current && trimmedTeam !== current.team_name)
+        const team = current && trimmedTeam !== current.team_name ? { memberId: current.id, name: trimmedTeam } : undefined
         submittingOwnersRef.current.add(ownerId)
         setSavingOwners((current) => new Set(current).add(ownerId))
-        setProfile((prev) => prev ? { ...prev, display_name: trimmedDisplay } : prev)
-        setEditing(false)
         try {
-            const saves: (() => Promise<void>)[] = [
-                () => updateProfile(user.id, { display_name: trimmedDisplay }),
-            ]
-            if (teamChanged && current) {
-                saves.push(() => updateTeamName(current.id, trimmedTeam))
-            }
-            const results = await Promise.allSettled(saves.map((save) => save()))
+            await saveProfileNames(ownerId, trimmedDisplay, team)
             if (activeUserIdRef.current !== ownerId) return
-            const failure = results.find((result) => result.status === 'rejected')
-            if (failure) {
-                setProfile((prev) => prev
-                    ? { ...prev, display_name: previousProfile?.display_name ?? prev.display_name }
-                    : previousProfile)
-                setDisplayName(previousDisplayName)
-                setTeamName(previousTeamName)
-                await Promise.allSettled([retryProfile(), refresh()])
-                throw (failure as PromiseRejectedResult).reason
-            }
-            if (teamChanged) {
-                refresh()
-            }
+            // Closing the form first would show the old team name beside the confirmation.
+            if (team) await refresh()
+            if (activeUserIdRef.current !== ownerId) return
+            setEditing(false)
             showSuccess('Saved', 'Your profile has been updated.')
         } catch (e) {
-            if (activeUserIdRef.current === ownerId) showAlert('Error', getErrorMessage(e))
+            if (activeUserIdRef.current !== ownerId) return
+            // A lost response can hide a stored name, so read both again. The form keeps what was typed.
+            await Promise.allSettled([retryProfile(), refresh()])
+            if (activeUserIdRef.current !== ownerId) return
+            showAlert('Not saved', errorCode(e) === '55P03' ? 'Other updates are running. Try again.' : getErrorMessage(e))
         } finally {
             submittingOwnersRef.current.delete(ownerId)
             setSavingOwners((current) => {
@@ -204,7 +187,7 @@ export default function ProfileScreen() {
                 onBack={goBack}
                 actions={editing ? (
                     <>
-                        <Button title="Cancel" variant="ghost" size="sm" onClick={handleCancel} />
+                        <Button title="Cancel" variant="ghost" size="sm" disabled={saving} onClick={handleCancel} />
                         <Button title="Save" size="sm" onClick={handleSave} loading={saving} />
                     </>
                 ) : (
@@ -260,6 +243,7 @@ export default function ProfileScreen() {
                                 <TextField
                                     className={styles.input}
                                     value={displayName}
+                                    readOnly={saving}
                                     onChange={setDisplayName}
                                     aria-label="Display name"
                                 />
@@ -280,6 +264,7 @@ export default function ProfileScreen() {
                                     className={styles.input}
                                     value={teamName}
                                     maxLength={40}
+                                    readOnly={saving}
                                     onChange={setTeamName}
                                     onSubmit={handleSave}
                                     placeholder="Your team name"

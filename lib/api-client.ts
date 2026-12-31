@@ -21,7 +21,7 @@ export const guardedRpcNames = new Set([
     'activate_roster_player_with_overflow_atomic', 'add_free_agent_atomic', 'drop_and_add_free_agent_atomic', 'drop_player_atomic',
     'update_league_settings_atomic', 'update_league_configuration_atomic', 'commissioner_adjust_faab_balance_atomic',
     'commissioner_override_weekly_add_count_atomic', 'notif_publish_announcement_atomic', 'create_league', 'join_league_by_invite_code',
-    'save_client_settings_atomic', 'auto_pick_snake_pick_atomic',
+    'save_client_settings_atomic', 'save_profile_names_atomic', 'auto_pick_snake_pick_atomic',
 ])
 
 function guardedApiPath(path: string): boolean {

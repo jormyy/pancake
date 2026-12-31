@@ -7589,6 +7589,14 @@ export type Database = {
         }
         Returns: Json
       }
+      save_profile_names_atomic: {
+        Args: {
+          p_display_name: string
+          p_member_id?: string
+          p_team_name?: string
+        }
+        Returns: undefined
+      }
       save_trade_estimate_quote: {
         Args: {
           p_analysis: Json

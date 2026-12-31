@@ -19,6 +19,7 @@ const rpcHoldReasons: Readonly<Record<string, readonly string[]>> = {
     commissioner_adjust_faab_balance_atomic: ['adjustFaabBalance'],
     commissioner_override_weekly_add_count_atomic: ['overrideWeeklyAddCount'],
     save_client_settings_atomic: ['updateTeamName', 'setLineupOptimizerEnabled', 'updateNotificationPreferences', 'notification preferences'],
+    save_profile_names_atomic: ['saveProfileNames'],
     notif_publish_announcement_atomic: ['league announcement'],
 }
 
