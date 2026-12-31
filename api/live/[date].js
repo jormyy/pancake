@@ -793,11 +793,11 @@ function newerNba(nba, espn, board, event) {
   const timestamp = nba.liveSourceUpdatedAt ?? nba.sourceUpdatedAt;
   return (timestamp ? Date.parse(timestamp) : NaN) >= Date.parse(espn.sourceUpdatedAt ?? "") || elapsedSeconds(nba, statusTextFor(nba, board, event)) > elapsedSeconds(espn, espn.gameStatusText);
 }
-function reuseWindow(game) {
+function reuseWindow(game, now) {
   if (game.status === "Final")
     return Infinity;
   if (game.completionPending)
-    return 300000;
+    return now - game.updatedAt >= 1800000 ? Infinity : 300000;
   return 0;
 }
 function boardDate(game, now) {
@@ -927,6 +927,7 @@ function createSnapshotSource(now = Date.now) {
   const unchanged = new Map;
   const lastValid = new Map;
   const knownNbaIds = new Map;
+  let nbaBlockedUntil = 0;
   return async (date) => {
     for (const [id, entry] of unchanged)
       if (now() - entry.at > 43200000)
@@ -937,7 +938,15 @@ function createSnapshotSource(now = Date.now) {
     for (const [key, entry] of knownNbaIds)
       if (now() - entry.at > 43200000)
         knownNbaIds.delete(key);
-    const results = await Promise.allSettled([fetchTodaysGames(1500), espn.scoreboard([date])]);
+    const nbaBoardRequest = now() < nbaBlockedUntil ? Promise.reject(new Error("NBA scoreboard is backing off")) : fetchTodaysGames(1500).then((value) => {
+      nbaBlockedUntil = 0;
+      return value;
+    }, (error) => {
+      if (error?.status === 403)
+        nbaBlockedUntil = now() + 120000;
+      throw error;
+    });
+    const results = await Promise.allSettled([nbaBoardRequest, espn.scoreboard([date])]);
     if (results.every((result) => result.status === "rejected"))
       throw new Error("Both public score providers are unavailable");
     const nbaBoardFailed = results[0].status === "rejected";
@@ -999,7 +1008,7 @@ function createSnapshotSource(now = Date.now) {
         state = undefined;
       }
       const kept = unchanged.get(id);
-      if (state && kept?.key === state.key && now() - kept.at < reuseWindow(kept.game)) {
+      if (state && kept?.key === state.key && now() - kept.at < reuseWindow(kept.game, now())) {
         games.push(kept.game);
         return;
       }
@@ -1056,7 +1065,12 @@ function createSnapshotSource(now = Date.now) {
         const prior = lastValid.get(id);
         const reversal = error instanceof Error && error.message.includes("reversal");
         const finished = board?.gameStatus === 3 || event?.status.type.state === "post";
-        if (prior && !reversal && !finished && prior.game.status === "InProgress" && now() - prior.at <= 120000) {
+        const keepPending = Boolean(prior && !reversal && prior.game.completionPending && board?.gameStatus !== 3 && (!state || kept?.key === state.key));
+        if (keepPending && prior) {
+          if (state)
+            unchanged.set(id, { key: state.key, game: prior.game, at: now() });
+          games.push(prior.game);
+        } else if (prior && !reversal && !finished && prior.game.status === "InProgress" && now() - prior.at <= 120000) {
           games.push(prior.game);
         } else {
           failures.push(expectedNbaId ?? `espn:${event.id}`);
