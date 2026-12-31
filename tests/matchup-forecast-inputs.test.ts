@@ -10,7 +10,6 @@ function fixture() {
         roster: [{ member_id: 'justin', player_id: 'missing-provider-player', nba_team: 'MIL', eligible_positions: ['PG', 'SG'], injury_status: null, is_on_ir: false, is_on_taxi: false }],
         games: [{ id: 'game', game_date: '2026-10-31', home_team: 'MIL', away_team: 'CHI', status: 'Scheduled', game_time: '2026-10-31T23:00:00Z', started_at: null, live_scoreboard_elapsed_seconds: null, live_stats_elapsed_seconds: null as number | null }],
         seasonAverages: [{ player_id: 'missing-provider-player', avg_fantasy_points: 24 }],
-        history: [{ player_id: 'missing-provider-player', scores: [10, 20, 30, 40, 50] }],
         projections: [{ requested_date: '2026-10-31', player_id: 'missing-provider-player', projection_fantasy_points: null as number | null, projection_source_label: null as string | null, projection_fetched_at: null as string | null, projection_date: null as string | null, projection_is_fresh: false }],
         lineups: [{ member_id: 'justin', player_id: 'missing-provider-player', game_date: '2026-10-31', slot_type: 'UTIL', is_auto_set: true }],
         templates: [{ slot_type: 'UTIL', slot_count: 1 }], automaticMembers: ['justin'], previous: null as Pick<MatchupForecast, 'games'> | null,
@@ -33,17 +32,16 @@ it('substitutes a missing frozen projection during a live game', () => {
     context.previous = { games: [{ gameId: 'game', playerId: 'missing-provider-player', memberId: 'justin',
         date: '2026-10-31', projection: null, source: null, sourceAt: null, remainingFraction: 0.5 }] }
     const forecast = computeForecast(context)
-    expect(forecast.teams[1].projectedFinal).toBe(381)
+    expect(forecast.teams[1].projectedFinal).toBe(378)
     expect(forecast.teams.every(team => Number.isFinite(team.winProbability))).toBe(true)
     expect(forecast.status).toBe('limited')
     context.previous = null
-    expect(computeForecast(context).teams[1].projectedFinal).toBe(381)
+    expect(computeForecast(context).teams[1].projectedFinal).toBe(378)
 })
 
-it('substitutes zero without a season average or scoring history', () => {
+it('substitutes zero without a season average', () => {
     const context = fixture()
     context.seasonAverages = []
-    context.history = []
     const forecast = computeForecast(context)
     expect(forecast.teams[1].projectedFinal).toBe(366)
     expect(forecast.teams.every(team => Number.isFinite(team.winProbability))).toBe(true)

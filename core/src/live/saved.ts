@@ -1,5 +1,48 @@
 import type { SavedLiveMatchup } from './overlay'
 
+type HomePart = { tag: string; wire: string }
+
+// A scores or forecast merge replaces the screen but retains the other sections. Only objects
+// from a successful decode can advertise a tag, never restored storage or speculative edits.
+const parts = new WeakMap<object, HomePart>()
+
+export function prepareHomeRead(previous: unknown) {
+    const known = new Map<string, HomePart>()
+    if (previous && typeof previous === 'object') {
+        for (const [key, value] of Object.entries(previous)) {
+            const part = parts.get(value)
+            if (part) known.set(key, part)
+        }
+    }
+    const homeTags = Object.fromEntries(Array.from(known, ([key, part]) => [key, part.tag]))
+    function decode<T>(response: T): T {
+        if (!response || typeof response !== 'object' || !('homeTags' in response)) return decodeSavedLiveView(response)
+        const { homeTags: tags, ...body } = response
+        if (!tags || typeof tags !== 'object' || Array.isArray(tags)) throw new Error('Invalid Home tags')
+        const wire = body as Record<string, unknown>
+        const received = new Map<string, HomePart>()
+        for (const [key, tag] of Object.entries(tags)) {
+            if (typeof tag !== 'string') throw new Error('Invalid Home tag')
+            if (Object.hasOwn(wire, key)) {
+                // Keep the original compact data independent of changes to a displayed object.
+                received.set(key, { tag, wire: JSON.stringify(wire[key]) })
+            } else {
+                const part = known.get(key)
+                if (!part || part.tag !== tag) throw new Error('Missing Home data')
+                wire[key] = JSON.parse(part.wire)
+                received.set(key, part)
+            }
+        }
+        const decoded = decodeSavedLiveView(wire)
+        for (const [key, part] of received) {
+            const value = decoded[key]
+            if (value && typeof value === 'object') parts.set(value, part)
+        }
+        return decoded as T
+    }
+    return { homeTags, decode }
+}
+
 function unpackPlayer(row: unknown) {
     if (!Array.isArray(row)) throw new Error('Invalid compact Home row')
     if (row.length === 13) {

@@ -2,8 +2,8 @@ import { requestId } from '@/lib/api-client'
 import { sessionOwner, onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
 import { onLifecycle } from '@/lib/lifecycle'
 
-export type QueuedMutation = { transport?: 'api' | 'rpc'; id: string; accountId: string; leagueId: string | null; rowIds: string[]; path: string; body: string; status: 'pending' | 'failed'; error: string | null; permanent?: boolean; createdAt: number; order?: number }
-export type MutationInput = Pick<QueuedMutation, 'accountId' | 'leagueId' | 'rowIds' | 'path' | 'body' | 'transport'>
+export type QueuedMutation = { transport?: 'api' | 'rpc'; id: string; accountId: string; leagueId: string | null; memberId?: string; rowIds: string[]; path: string; body: string; status: 'pending' | 'failed'; error: string | null; permanent?: boolean; createdAt: number; order?: number }
+export type MutationInput = Pick<QueuedMutation, 'accountId' | 'leagueId' | 'memberId' | 'rowIds' | 'path' | 'body' | 'transport'>
 type FailureFact = { error: string; permanent?: boolean }
 type LegacySnapshot = { kind: 'available'; jobs: QueuedMutation[] } | { kind: 'unavailable' }
 type DiskSnapshot = { kind: 'available' | 'unavailable'; legacy: LegacySnapshot; entries: Map<string, QueuedMutation>; missing: Set<string> }
@@ -110,19 +110,16 @@ function nextRunnableMutation(
     availableSenders?: ReadonlyMap<string, Sender>,
 ): QueuedMutation | undefined {
     const blockedPartitions = new Set<string>()
+    // Older waiver writes lack a league ID but include the league-specific membership ID in their rows.
+    const unscopedRows = new Set<string>()
     for (const job of allJobs) {
-        if (job.accountId !== owner) continue
+        if (job.accountId !== owner || !isBlockingMutation(job)) continue
         const partition = partitionKey(job.leagueId)
-        if (blockedPartitions.has(partition)) continue
-        if (job.status === 'failed') {
-            if (!job.permanent) blockedPartitions.add(partition)
-            continue
-        }
-        if (availableSenders && !availableSenders.has(job.transport ?? 'api')) {
-            blockedPartitions.add(partition)
-            continue
-        }
-        return job
+        if (job.status === 'pending' && !blockedPartitions.has(partition)
+            && !(job.memberId && unscopedRows.has(job.memberId))
+            && (!availableSenders || availableSenders.has(job.transport ?? 'api'))) return job
+        blockedPartitions.add(partition)
+        if (!job.leagueId) for (const id of job.rowIds) unscopedRows.add(id)
     }
     return undefined
 }
@@ -532,22 +529,42 @@ function failMutation(job: QueuedMutation, error: string, generation: number, pe
     }
 }
 
-export const mutationSnapshot: () => readonly QueuedMutation[] = read
+const noMutations: readonly QueuedMutation[] = []
 
-export function pendingMutations(accountId = sessionOwner()): QueuedMutation[] {
-    return read().filter(job => job.accountId === accountId)
+export function mutationSnapshot(): readonly QueuedMutation[] {
+    return sessionOwner() ? read() : noMutations
 }
 
-export function hasBlockingMutations(accountId = sessionOwner(), leagueId?: string | null): boolean {
+// The shell notice owns disk reconciliation and replay. Row renders must never start either.
+export function mutationBadgeSnapshot(): readonly QueuedMutation[] {
+    return sessionOwner() ? jobs ?? noMutations : noMutations
+}
+
+export function pendingMutations(accountId = sessionOwner()): QueuedMutation[] {
+    return mutationSnapshot().filter(job => job.accountId === accountId)
+}
+
+export function hasBlockingMutations(accountId = sessionOwner(), leagueId?: string | null, memberId?: string): boolean {
     const partition = leagueId === undefined ? undefined : partitionKey(leagueId)
     return pendingMutations(accountId).some(job =>
-        isBlockingMutation(job) && (partition === undefined || partitionKey(job.leagueId) === partition),
+        isBlockingMutation(job) && (partition === undefined || partitionKey(job.leagueId) === partition
+            || (!job.leagueId && memberId && job.rowIds.includes(memberId))),
     )
 }
 
+function reconcileStorage(event: StorageEvent) {
+    if (!sessionOwner() || (event.key && !event.key.startsWith(mutationKeyPrefix))) return
+    read()
+    notify()
+}
+
 export function subscribeMutations(listener: () => void): () => void {
+    if (!listeners.size && typeof window !== 'undefined') window.addEventListener?.('storage', reconcileStorage)
     listeners.add(listener)
-    return () => { listeners.delete(listener) }
+    return () => {
+        listeners.delete(listener)
+        if (!listeners.size && typeof window !== 'undefined') window.removeEventListener?.('storage', reconcileStorage)
+    }
 }
 
 export function configureMutationReplay(send: Sender, transport: 'api' | 'rpc' = 'api'): void {
@@ -634,7 +651,7 @@ export function discardMutation(id: string): void {
 }
 
 export function replayMutations(): Promise<void> {
-    if (!saveCompletions()) return Promise.resolve()
+    if (!sessionOwner() || !saveCompletions()) return Promise.resolve()
     const generation = sessionGeneration()
     const version = discardVersion
     const valid = () => generation === sessionGeneration() && version === discardVersion

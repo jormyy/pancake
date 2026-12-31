@@ -27,7 +27,7 @@ const room: RookieDraftState = {
         status: 'in_progress', isMock: false, pickTimerSeconds: 60, timerExpiryBehavior: 'auto_pick', rounds: 3,
         startedAt: '2026-06-25T18:59:55.000Z', completedAt: null, pauseReason: null, pausedAt: null, pausedRemainingSeconds: null,
     },
-    picks: [], orders: [], nextPick: {
+    prospects: [], picks: [], orders: [], nextPick: {
         overallPick: 1, round: 1, pickInRound: 1, memberId: 'member', teamName: 'Lakeside Lanterns',
         pickedAt: null, skippedAt: null, skipReason: null, timerExpiresAt: '2026-06-25T19:00:55.000Z', player: null,
     },

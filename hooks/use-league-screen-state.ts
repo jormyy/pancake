@@ -107,6 +107,7 @@ export function useLeagueScreenState() {
         setRoomScheduledAt: mockRooms.setRoomScheduledAt,
         shareInviteCode,
         schedule: tabResources.schedule,
+        settings: tabResources.settings,
         seasons: tabResources.seasons,
         trades: tabResources.trades,
         tradeCounts: tabResources.tradeCounts,

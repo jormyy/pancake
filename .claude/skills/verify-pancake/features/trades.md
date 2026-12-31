@@ -8,17 +8,17 @@ Managers build offers, review assets, analyze trades, and manage received or sen
 - `trade-multi` adds participants and routes assets.
 - `trade-offers` accepts, rejects, counters, or withdraws an offer.
 - `trade-analyze` compares assets and projected impact.
-- `trade-history` shows completed trade details.
+- `trade-history` filters all seasons by status and participation, searches across pages, and opens details.
 - `trade-block` manages trade-block listings.
 - `trade-player-stats` opens existing profiles and keeps selection separate.
 - `trade-roster-holds` warns about, undoes, and releases the roster room an accepted trade needs.
 - `trade-grouping` shows Propose Trade and Review grouped by receiving team and keeps the builder steady while editing.
-- `trade-picker` shows age and experience in the Add players, picks or FAAB picker, keeps it open across player Adds and Removals until closed, and keeps it through a profile preview.
+- `trade-picker` shows age and experience in the Add players, picks or FAAB picker, keeps it open across player Adds and Removals until closed, and keeps the built trade when a player's page opens.
 
 ## How to get to it (user POV)
 
 - Trades → Propose trade.
-- Other team roster → Propose trade with this team.
+- Other team roster → Propose trade with this team, or Request on an eligible draft pick.
 - Trades → an offer card → its details or analyzer.
 - Trades → History, Analyzer, or Trade block through Trade sections.
 - Tap a player name, photo, or row; use the adjacent Add/Remove control to change selection.
@@ -31,6 +31,7 @@ Preconditions:
 - Require the completed two-team and multi-team fixtures for history. Use a fresh disposable offer for acceptance.
 
 - **Build.** Run `BROWSER click '[aria-label="Propose trade"]'`. Choose a partner with `Choose a team to trade with`, then one offered and one requested asset from fresh snapshots.
+- **Roster request.** In League standings, open a rival with two acquired picks in the same year and round. Request one by its slot and original team. Require only that pick from the current owner under You get, no offer and disabled Review. Remove it, open a player and return, then reload. Require that it stays removed. Request it again in a fresh visit, add an offer and check the same pick and directions in Review. No offer or notification should exist for this draft until Send. Confirm the stored pick IDs and directions after Send, with ownership unchanged.
 - **Review.** Run `BROWSER click '[aria-label="Review trade proposal"]'`. Require both team names, directions, player names, and any FAAB or picks.
 - **Submit.** Select the visible submit button once. Require the new Sent offer and its stored trade/assets. Reopen to confirm terms.
 - **Multi-team.** Add a third participant with `Add another team to this trade` (or `Add team`), choose the team in the `Trade with` sheet, route assets, and require the correct recipients in review before submitting.
@@ -44,6 +45,7 @@ Preconditions:
 - **Undo acceptance.** Shown on the offer card and in the roster-spot warning only for a pending trade with three or more teams, after you accept and while another team has not. Two-team offers show Edit and Withdraw only, and their roster-spot warning says to withdraw the offer with no button. When it appears beside Edit and Withdraw, all three share one row at 320 px. The request carries the offer version; the database rechecks under the trade lock and rejects a replaced offer, an old version, a two-team offer, an offer every team accepted, and a caller who has not accepted, each with 409 and no change. A successful undo clears only your `accepted_at`. The button leaves at once after your undo, after another team edits the offer, and after the last team accepts. Seed a three-team offer you accepted, a three-team offer you proposed, a two-team sent and received offer, and an all-accepted offer, and check 390, 375 and 320.
 - **Roster holds.** Seed with `node tools/verify/seed-trade-roster-holds.mjs "$EVIDENCE" --case=three-team`. The near-full team has accepted and the middle team has accepted. Sign in as the full team, open the offer, and require the roster-hold warning to name the accepted trade. Add a drop and accept; require `accepted` and the planned drop. Before the full team accepts, undo the middle team's acceptance and require its `accepted_at` cleared, the trade still pending, and the other acceptances kept. Accept again and require `accepted`. Seed `--case=overlapping` and require both offers to show the same team accepted without adding their holds; make one unanimous and require the 409 `roster_hold` conflict for the other, then have the other offer's proposer withdraw it and require the first to complete. Every blocked write path returns 409 with `code: 'roster_hold'` and the `conflicts` array.
 - **Analyze and history.** Open the analyzer from a trade and from its section. Require asset identities and results. Open History and compare a completed offer’s assets and date.
+- **Filter History.** Require Completed + Accepted, Mine off and no text on entry. Search by player, pick and manager across the ten-row boundary. Select Rejected in the status menu, press Done, then toggle Mine. Compare cards and counts with the signed-in member’s visible trades, including third-team participation. Check that a different member cannot find a private rejection. Check Back from Details, a player and Revalue at a saved scroll position. Clear only the search, then Reset everything. Distinguish failed refresh, offline and no matches.
 - **Trade block.** Open its section, list a rostered player, reopen, and remove the listing. Verify stored listing changes.
 
 **Trade player stats.** Run `node tools/verify/trade-player-stats.mjs "$EVIDENCE"`; the [helper reference](../../../../tools/verify/README.md) describes its receipt contract.
@@ -57,7 +59,9 @@ Success requires the named receipt for every documented entry point at every req
 Player rows use the Roster tags: `R` for a rookie, the age, and `Yr N` from `years_exp + 1`; an unknown age or experience shows no tag.
 The seed gives no birthdates and only rookies or `years_exp=3`, so set a rookie, an unknown and a veteran on both teams in the disposable database first.
 Search, scroll the picker list, open a fully visible player's profile, then return with the profile's Back and with browser Back.
-Require the same side's picker with the same search text, list scroll offset, draft assets, FAAB and notes, and nothing added.
+Require the picker to reopen on the same side with the same search, filtered rows and scroll position. Close it and require the same partner, players, picks, FAAB, notes and expiry, with nothing added.
+From Offers, scroll down to a sent offer, open a player there and require Back to return to that same place in the list.
+From the player's page, start an offer elsewhere instead, such as from Trade block, and require none of the earlier trade in it. Sending or discarding removes only that visit's draft from `sessionStorage`. Compare earlier proposals, edits, counters and multi-team drafts byte for byte, including notes, expiry, FAAB, routes and roster plans. Changing league or signing out clears all trade drafts.
 Tap Add on two players in a row and require the picker to stay open, show both rows selected with Remove controls, let Remove toggle a player back to Add without closing, and keep every asset intact after closing the picker. Choosing a pick or editing FAAB also keeps the picker open.
 Require draft picks in the order the Picks screen uses: by year, then round, then the slot each label shows.
 

@@ -33,8 +33,8 @@ const ROUND_BY_TYPE: Record<string, BracketRound> = {
     playoff_final: 'final',
 }
 
-export async function getPlayoffBracket(leagueId: string): Promise<PlayoffBracket> {
-    const seasonId = await getCurrentSeasonId(leagueId)
+export async function getPlayoffBracket(leagueId: string, currentSeasonId?: string): Promise<PlayoffBracket> {
+    const seasonId = currentSeasonId ?? await getCurrentSeasonId(leagueId)
 
     if (!seasonId) return { quarterfinals: [], semifinals: [], final: null, champion: null }
 

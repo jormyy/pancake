@@ -69,7 +69,10 @@ export function usePlayerScreenData(playerId: string, leagueId: string | null, o
         return Object.fromEntries(Object.entries(supplied).filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1])))
     }, [data?.scoringSettings, options.scoringSettings])
     const summary = useMemo(() => summarizePlayerSeason([...new Map((lines ?? []).map(line => [line.nba_games.id, line])).values()], data?.player.nba_team ?? null, scoring), [lines, data?.player.nba_team, scoring])
-    const handleSeasonSelect = useCallback((year: number) => setSelection({ identity, year }), [identity])
+    const handleSeasonSelect = useCallback((year: number) => {
+        setSelection({ identity, year })
+        setPage({ identity, year, cursor: null })
+    }, [identity])
     const loadMoreGames = useCallback(async () => {
         if (keysetGames) {
             if (!gamesView.loading && !gamesView.refreshing && gamesData?.nextGameCursor) setPage({ identity, year: selectedSeason, cursor: gamesData.nextGameCursor })

@@ -153,9 +153,18 @@ BEGIN
   PERFORM pg_temp.pre_dispatch();
   IF (SELECT attempts FROM public.lineup_tipoff_dispatches WHERE tipoff_at=v_tipoff)<>3 THEN RAISE EXCEPTION 'Completed dispatch repeats'; END IF;
 
-  UPDATE public.nba_games SET status='InProgress',started_at=now()-interval '1 second' WHERE id=v_game;
+  -- A provider can mark an unplayed game InProgress at its scheduled tipoff. Only evidence of play should keep a PPD game locked.
+  UPDATE public.nba_games SET status='InProgress',game_status_text='PPD',
+    game_time=now()-interval '1 minute',started_at=now()-interval '1 minute' WHERE id=v_game;
   UPDATE public.players SET injury_status='Out' WHERE id=v_pg;
-  UPDATE public.nba_games SET game_status_text='PPD' WHERE id=v_game;
+  v_context:=public.get_pre_tipoff_lineup_context(v_league,v_season,v_member);
+  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_context->'stored') e
+    WHERE (e->>'player_id')::uuid=v_pg AND NOT (e->>'locked')::boolean)
+     OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_context->'players') p
+    WHERE (p->>'playerId')::uuid=v_bench AND NOT (p->>'locked')::boolean AND NOT (p->>'hasGame')::boolean)
+    THEN RAISE EXCEPTION 'Unplayed PPD game locks or stays playable after tipoff'; END IF;
+
+  UPDATE public.nba_games SET live_scoreboard_elapsed_seconds=60 WHERE id=v_game;
   v_tipoff:=now()+interval '100 seconds';
   UPDATE public.nba_games SET game_time=v_tipoff WHERE id=v_other;
   PERFORM pg_temp.pre_dispatch();

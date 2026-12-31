@@ -23,8 +23,9 @@ const PREFIX_LIMITS = [
     ['pancake:dynasty-analyzer-scope:', 4],
     ['pancake:lineup-screen:', 4],
 ] as const
+const MUTATION_PREFIX = 'pancake:offline-mutation'
 const PRUNE_EXCLUDED_PREFIXES = [
-    'pancake:offline-mutation',
+    MUTATION_PREFIX,
     'pancake:screen-view:',
     'pancake:screen-context:',
     'pancake:editor-draft:',
@@ -211,13 +212,16 @@ export function removePersistentCache(key: string): void {
     removeStorageKey(storage, key)
 }
 
-export function clearPersistentCaches(): void {
+export function clearPersistentCaches({ preservePending = false } = {}): void {
     memoryCache.clear()
     savedAtIndex.clear()
     const storage = localStorageForCache()
     try {
-        if (storage) for (const key of cacheKeys(storage)) storage.removeItem(key)
+        if (storage) for (const key of cacheKeys(storage)) {
+            if (preservePending && key.startsWith(MUTATION_PREFIX)) continue
+            storage.removeItem(key)
+        }
     } catch {
     }
-    clearSessionCaches(true)
+    clearSessionCaches(!preservePending)
 }

@@ -1,13 +1,17 @@
-import { gameElapsedSeconds } from '../_shared/gameProgress.ts'
+import { gameElapsedSeconds, preRestartBreakOverride, withBoardClock } from '../_shared/gameProgress.ts'
 import { fetchBoxScore, parseNBAMinutes } from '../_shared/nba.ts'
 import type { NBABoxScore, NBAGame } from '../_shared/nba.ts'
 import type { StatsSyncGame } from '../_shared/syncStats.ts'
 import { supabase } from '../_shared/supabase.ts'
 import { runBounded } from '../_shared/runBounded.ts'
 import { errorMessage } from '../_shared/responses.ts'
-import { fallbackReason, liveEspnSource, matchEspnGame } from './espn.ts'
+import { withWorkContext } from '../_shared/workContext.ts'
+import { espnGame, fallbackReason, liveEspnSource, matchEspnGame } from './espn.ts'
 import type { EspnEvent, EspnLiveSource, parseEspnSummary } from './espn.ts'
-import { newerNbaSource } from '../_shared/liveSourceChoice.ts'
+import { espnWouldUndoNbaReversal, nbaBoxIsComplete, nbaBoxIsCurrent, newerNbaSource } from '../_shared/liveSourceChoice.ts'
+
+const SOURCE_BUDGET_MS = 2500
+const ESPN_HEDGE_DELAY_MS = 600
 
 type Game = StatsSyncGame & { nba_game_id: string; game_date: string; home_team: string; away_team: string }
 type ParsedEspn = ReturnType<typeof parseEspnSummary>
@@ -17,9 +21,20 @@ type Observation = {
   nbaHome?: number; nbaAway?: number; espnHome?: number; espnAway?: number; nbaError?: string; espnError?: string;
 }
 
-export async function prepareLiveSources(games: Game[], events: EspnEvent[], scoreboard: NBAGame[], now = Date.now(), espn: EspnLiveSource = liveEspnSource) {
+export async function prepareLiveSources(
+  games: Game[],
+  events: EspnEvent[],
+  scoreboard: NBAGame[],
+  now: number | (() => number) = Date.now,
+  espn: EspnLiveSource = liveEspnSource,
+  options: { budgetMs?: number; hedgeDelayMs?: number } = {},
+) {
+  const readNow = typeof now === 'function' ? now : () => now
+  const budgetMs = options.budgetMs ?? SOURCE_BUDGET_MS
+  const hedgeDelayMs = options.hedgeDelayMs ?? ESPN_HEDGE_DELAY_MS
   const boxes = new Map<string, NBABoxScore>()
   const nbaBoxes = new Map<string, NBABoxScore>()
+  const witnessBoxes = new Map<string, NBABoxScore>()
   const errors = new Map<string, unknown[]>()
   const primary = new Map<string, ParsedEspn>()
   const observations = new Map<string, Observation>()
@@ -36,19 +51,33 @@ export async function prepareLiveSources(games: Game[], events: EspnEvent[], sco
     }
   }
   await runBounded(games.map(game => async () => {
+    const board = scoreboard.find(row => row.gameId === game.nba_game_id)
     const observation: Observation = { gameId: game.nba_game_id, source: 'unavailable', reason: 'no-source',
-      scoreboardUpdatedAt: scoreboard.find(row => row.gameId === game.nba_game_id)?.sourceUpdatedAt }
+      scoreboardUpdatedAt: board?.sourceUpdatedAt }
     observations.set(game.id, observation)
     let event: EspnEvent | undefined
     try { event = game.status !== 'Final' ? matchEspnGame(game, events) : undefined } catch (error) { observation.espnError = liveFailureText(error) }
-    const requests = await Promise.allSettled([
-      fetchBoxScore(game.nba_game_id, 2500),
-      event && ['in', 'post'].includes(event.status.type.state) ? espn.summary(event) : Promise.resolve(undefined),
-    ])
-    let nba: NBABoxScore | undefined
-    if (requests[0].status === 'fulfilled') {
+    const canFetchEspn = Boolean(event && ['in', 'post'].includes(event.status.type.state))
+    await withWorkContext({ signal: AbortSignal.timeout(budgetMs) }, async () => {
+      let espnPromise: Promise<ParsedEspn> | undefined
+      const startEspn = () => (espnPromise ??= espn.summary(event!))
+      // Start ESPN in parallel if NBA exceeds a short hedge delay so slow responses never double the per-game budget.
+      let hedgeTimer: ReturnType<typeof setTimeout> | undefined
+      if (canFetchEspn) {
+        hedgeTimer = setTimeout(() => { void startEspn().catch(() => {}) }, hedgeDelayMs)
+      }
+      let nba: NBABoxScore | undefined
+      let inconsistentNba: NBABoxScore | undefined
+      let observedAt = readNow()
+      let espnBoardRef: NBAGame | undefined
+      if (event?.status.type.state === 'in') {
+        try { espnBoardRef = espnGame(event.id, { ...event.competitions[0], status: event.status }) } catch {}
+      }
       try {
-        nba = requests[0].value
+        const rawNba = await fetchBoxScore(game.nba_game_id, budgetMs)
+        clearTimeout(hedgeTimer)
+        observedAt = readNow()
+        nba = withBoardClock(rawNba, board)
         if (nba.gameId && nba.gameId !== game.nba_game_id) throw new Error('NBA box game identity changed')
         if (nba.gameStatus !== 3) {
           gameElapsedSeconds(nba)
@@ -57,40 +86,82 @@ export async function prepareLiveSources(games: Game[], events: EspnEvent[], sco
         if (nba.gameEt && new Date(nba.gameEt).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) !== game.game_date) throw new Error('NBA box date identity changed')
         if (nba.homeTeam?.teamTricode && nba.homeTeam.teamTricode !== game.home_team ||
           nba.awayTeam?.teamTricode && nba.awayTeam.teamTricode !== game.away_team) throw new Error('NBA box team identity changed')
-        nba = { ...nba, liveSource: 'nba' }
-        nbaBoxes.set(game.id, nba)
+        const breakOverride = nba.gameStatus === 2 ? preRestartBreakOverride(nba, espnBoardRef) : null
+        nba = { ...nba, ...(breakOverride ?? {}), liveSource: 'nba' }
         observation.nbaUpdatedAt = nba.liveSourceUpdatedAt ?? nba.sourceUpdatedAt
-        observation.nbaAgeMs = observation.nbaUpdatedAt ? Math.max(0, now - Date.parse(observation.nbaUpdatedAt)) : undefined
+        observation.nbaAgeMs = observation.nbaUpdatedAt ? Math.max(0, observedAt - Date.parse(observation.nbaUpdatedAt)) : undefined
         observation.nbaHome = nba.homeTeam.score
         observation.nbaAway = nba.awayTeam.score
-      } catch (error) { nba = undefined; errors.set(game.id, [error]); observation.nbaError = liveFailureText(error) }
-    } else { errors.set(game.id, [requests[0].reason]); observation.nbaError = liveFailureText(requests[0].reason) }
-    if (game.status === 'Final' || nba?.gameStatus === 3) {
-      useNba(game, 'nba-final')
-      return
-    }
-    const parsed = requests[1].status === 'fulfilled' ? requests[1].value : undefined
-    if (!parsed) {
-      useNba(game, requests[1].status === 'rejected' ? 'espn-error' : 'espn-game-unavailable', requests[1].status === 'rejected' ? requests[1].reason : undefined)
-      return
-    }
-    observation.espnUpdatedAt = parsed.sourceUpdatedAt
-    observation.espnAgeMs = Math.max(0, now - Date.parse(parsed.sourceUpdatedAt))
-    observation.espnHome = parsed.game.homeTeam.score
-    observation.espnAway = parsed.game.awayTeam.score
-    if (nba?.gameStatus === 2) {
-      const nbaGame = typeof nba.homeTeam.score === 'number' && typeof nba.awayTeam.score === 'number'
-        ? { ...nba, sourceUpdatedAt: observation.nbaUpdatedAt, gameStatusText: nba.gameStatusText ?? '',
-          homeTeam: { ...nba.homeTeam, score: nba.homeTeam.score }, awayTeam: { ...nba.awayTeam, score: nba.awayTeam.score } } : undefined
-      observation.nbaStaleReason = fallbackReason(nbaGame, parsed.game, now)
-      if (newerNbaSource(nba, parsed.game)) {
-        useNba(game, 'nba-newer')
+        witnessBoxes.set(game.id, nba)
+        if (nba.gameStatus === 2 && !nbaBoxIsComplete(nba)) {
+          inconsistentNba = nba
+          nba = undefined
+          const err = new Error('NBA live box is incomplete or inconsistent')
+          errors.set(game.id, [err])
+          observation.nbaError = liveFailureText(err)
+        } else {
+          nbaBoxes.set(game.id, nba)
+        }
+      } catch (error) {
+        clearTimeout(hedgeTimer)
+        observedAt = readNow()
+        nba = undefined
+        errors.set(game.id, [error])
+        observation.nbaError = liveFailureText(error)
+      }
+      if (game.status === 'Final' || nba?.gameStatus === 3) {
+        if (espnPromise) await espnPromise.catch(() => {})
+        useNba(game, 'nba-final')
         return
       }
-    }
-    primary.set(game.id, parsed)
-    observation.source = 'espn'
-    observation.reason = 'espn-primary'
+      // Skip the ~240 KB ESPN summary fetch when a fresh, complete NBA box already matches or leads the ESPN scoreboard.
+      if (!espnPromise && nba?.gameStatus === 2 && espnBoardRef) {
+        if (nbaBoxIsCurrent(nba, espnBoardRef, observedAt)) {
+          observation.espnHome = espnBoardRef.homeTeam.score
+          observation.espnAway = espnBoardRef.awayTeam.score
+          observation.nbaStaleReason = null
+          useNba(game, 'nba-newer')
+          return
+        }
+      }
+      let parsed: ParsedEspn | undefined
+      if (canFetchEspn) {
+        try {
+          parsed = await startEspn()
+        } catch (error) {
+          useNba(game, 'espn-error', error)
+          return
+        }
+      }
+      if (!parsed) {
+        useNba(game, 'espn-game-unavailable')
+        return
+      }
+      const comparedAt = readNow()
+      observation.espnUpdatedAt = parsed.sourceUpdatedAt
+      observation.espnAgeMs = Math.max(0, comparedAt - Date.parse(parsed.sourceUpdatedAt))
+      observation.espnHome = parsed.game.homeTeam.score
+      observation.espnAway = parsed.game.awayTeam.score
+      if (inconsistentNba && espnWouldUndoNbaReversal(inconsistentNba, parsed.game)) {
+        observation.source = 'unavailable'
+        observation.reason = 'nba-reversal-pending'
+        errors.set(game.id, [...(errors.get(game.id) ?? []), new Error('NBA score reversal pending; refusing older ESPN score')])
+        return
+      }
+      if (nba?.gameStatus === 2) {
+        const nbaGame = typeof nba.homeTeam.score === 'number' && typeof nba.awayTeam.score === 'number'
+          ? { ...nba, sourceUpdatedAt: observation.nbaUpdatedAt, gameStatusText: nba.gameStatusText ?? '',
+            homeTeam: { ...nba.homeTeam, score: nba.homeTeam.score }, awayTeam: { ...nba.awayTeam, score: nba.awayTeam.score } } : undefined
+        observation.nbaStaleReason = fallbackReason(nbaGame, parsed.game, comparedAt)
+        if (newerNbaSource(nba, parsed.game)) {
+          useNba(game, 'nba-newer')
+          return
+        }
+      }
+      primary.set(game.id, parsed)
+      observation.source = 'espn'
+      observation.reason = 'espn-primary'
+    })
   }), 4)
   const espnIds = [...new Set([...primary.values()].flatMap(value => value.players.map(player => player.espnId)))]
   if (espnIds.length) {
@@ -117,7 +188,7 @@ export async function prepareLiveSources(games: Game[], events: EspnEvent[], sco
           if (new Set(mapped.map(row => row.playerId)).size !== mapped.length || new Set(mapped.map(row => row.player.personId)).size !== mapped.length) throw new Error('ESPN athletes resolve to duplicate players')
           const home = mapped.filter(row => row.team === parsed.game.homeTeam.teamTricode)
           const away = mapped.filter(row => row.team === parsed.game.awayTeam.teamTricode)
-          const nba = nbaBoxes.get(id)
+          const nba = witnessBoxes.get(id)
           const mappedNbaIds = new Map(mapped.map(row => [row.player.personId, row.playerId]))
           const witnesses = [nba?.homeTeam, nba?.awayTeam].flatMap(team => team?.players ?? []).filter(player =>
             player.played === '1' || player.played === 1 || (parseNBAMinutes(player.statistics?.minutes) ?? 0) > 0 ||

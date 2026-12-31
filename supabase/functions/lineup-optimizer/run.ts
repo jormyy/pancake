@@ -1,3 +1,4 @@
+import { retryDatabaseContention } from '../_shared/databaseRetry.ts'
 import { supabase } from '../_shared/supabase.ts'
 import { toETDate } from '../_shared/date.ts'
 import { fetchAllPages } from '../_shared/fetchAllPages.ts'
@@ -471,13 +472,13 @@ async function autoSetMemberDate(
     return
   }
 
-  const { error } = await supabase.rpc('auto_set_lineup_service_atomic', {
+  const { error } = await retryDatabaseContention(() => supabase.rpc('auto_set_lineup_service_atomic', {
     p_member_id: setting.member_id,
     p_league_id: setting.league_id,
     p_league_season_id: setting.league_season_id,
     p_game_date: dateContext.date,
     p_assignments: assignments,
-  })
+  }), { failures: result => result.error ? [result.error] : [] })
   if (error) throw error
 
   console.log('[lineup-optimizer] auto-set projection sources', {

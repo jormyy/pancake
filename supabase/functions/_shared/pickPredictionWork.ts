@@ -237,9 +237,18 @@ function buildPriceRows(input: PickPredictionInput): PriceRefreshRow[] {
   })
 }
 
-export function buildDailyPickRefresh(input: PickSlotInput): { projectionRows: PickSlotRow[]; priceRows: PriceRefreshRow[]; pricing: PickPredictionInput } {
+type Simulation = { input: PickSlotInput; rows: PickSlotRow[] }
+
+// The daily cutoff is `today`, not the read watermark. Compare only on retry, within one work unit;
+// a new quote or watermark needs new prices and a new conditional save, not another season simulation.
+function simulationInputs(input: PickSlotInput) {
+  return JSON.stringify({ ...input, pricing: undefined, readAt: undefined })
+}
+
+export function buildDailyPickRefresh(input: PickSlotInput, previous?: Simulation): { projectionRows: PickSlotRow[]; priceRows: PriceRefreshRow[]; pricing: PickPredictionInput } {
   validateProjectionDimensions(input)
-  const projectionRows = buildPickSlotRows(input)
+  const projectionRows = !input.picks.length ? []
+    : previous && simulationInputs(input) === simulationInputs(previous.input) ? previous.rows : buildPickSlotRows(input)
   const projected = new Map(projectionRows.map(row => [row.id, row]))
   const modeled = new Set(input.picks.map(pick => pick.id))
   const pricing = {
@@ -382,6 +391,7 @@ async function refreshLeagueSlotProjection(rpc: Rpc, leagueId: string, workId: n
   }
   let retries = Math.max(0, Math.trunc(initialRetries))
   const within = () => budget.hasWallHeadroom() && (budget.withinLimits ? budget.withinLimits() : true)
+  let previous: Simulation | undefined
   // Reserve measured stage headroom before a noninterruptible build or save: a supported reading must pass the
   // earlier admission cutoff, while unavailable CPU still admits the one-unit fallback inside the absolute limits.
   const canStart = () => budget.canStart ? budget.canStart() : within()
@@ -392,7 +402,8 @@ async function refreshLeagueSlotProjection(rpc: Rpc, leagueId: string, workId: n
     validateProjectionDimensions(input)
     if (input.teams.length < 2) return { updated: 0, projected: 0, priced: 0, bytes: 0 }
     if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, input.pricing.sourceVersion ?? sourceVersion, retries)
-    const { projectionRows, priceRows, pricing } = buildDailyPickRefresh(input)
+    const { projectionRows, priceRows, pricing } = buildDailyPickRefresh(input, previous)
+    previous = { input, rows: projectionRows }
     if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, input.pricing.sourceVersion ?? sourceVersion, retries)
     const saved = await saveRefresh(rpc, leagueId, true, projectionRows, pricing, priceRows, input.readAt, workId)
     if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
@@ -416,6 +427,7 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
     return await refreshHistory(rpc, leagueId, sourceVersion, workId, historyAfter, budget, initialRetries)
   }
   let retries = Math.max(0, Math.trunc(initialRetries))
+  let previous: Simulation | undefined
   const within = () => budget.hasWallHeadroom() && (budget.withinLimits ? budget.withinLimits() : true)
   const canStart = () => budget.canStart ? budget.canStart() : within()
   for (;;) {
@@ -440,7 +452,8 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
       }
       if (projectedUsable && projected) {
         if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, sourceVersion, retries)
-        const { projectionRows, priceRows, pricing } = buildDailyPickRefresh(projected)
+        const { projectionRows, priceRows, pricing } = buildDailyPickRefresh(projected, previous)
+        previous = { input: projected, rows: projectionRows }
         if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, sourceVersion, retries)
         saved = await saveRefresh(rpc, leagueId, true, projectionRows, pricing, priceRows, projected.readAt, workId)
         prefixBytes = JSON.stringify(projected).length

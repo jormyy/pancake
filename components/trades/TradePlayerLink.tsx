@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
+import { BeforeTradePlayer } from '@/hooks/use-trade-player-return'
 import { useRouter } from '@/lib/navigation'
 import { PlayerRowContent, type PlayerRowContentProps } from '@/components/player/PlayerRowContent'
 import { tradePlayerDetailRoute, type TradePlayerIdentity } from '@/components/player/navigation'
@@ -6,7 +7,11 @@ import styles from './TradePlayerLink.module.css'
 
 export function useTradePlayerNavigation() {
     const router = useRouter()
-    return (player: TradePlayerIdentity) => router.push(tradePlayerDetailRoute(player))
+    const remember = useContext(BeforeTradePlayer)
+    return (player: TradePlayerIdentity) => {
+        remember()
+        router.push(tradePlayerDetailRoute(player))
+    }
 }
 
 export type TradePlayerLinkProps = Omit<PlayerRowContentProps, 'playerId' | 'locks'> & TradePlayerIdentity & { children?: ReactNode }

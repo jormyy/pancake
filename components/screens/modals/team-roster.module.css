@@ -15,3 +15,13 @@
 .rowDivider { composes: view from '../../ui/base.module.css'; border-bottom: var(--pancake-border-thin) solid var(--pancake-separator); }
 .emptySlot { composes: view from '../../ui/base.module.css'; min-height: var(--pancake-touch); justify-content: center; padding: 0 var(--pancake-space-lg); }
 .emptySlotText { composes: meta from '../../ui/text.module.css'; color: var(--pancake-text-placeholder); font-style: italic; }
+
+.pickAlert {
+    composes: meta from '../../ui/text.module.css';
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--pancake-space-sm);
+    padding: var(--pancake-space-sm);
+    color: var(--pancake-danger-dark);
+}

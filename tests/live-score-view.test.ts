@@ -253,3 +253,20 @@ it('falls back to the envelope capture time when a game has no observation time'
     source.games[0].observedAt = undefined
     expect(liveScoreView(home(), source, { points: 1 }, now).verifiedClocks.has('g')).toBe(true)
 })
+
+it('clears on-court flags during End Q1 breaks on both public snapshots and saved liveFeed fallback', () => {
+    const source = snapshot()
+    source.games[0].statusText = 'End Q1'
+    source.games[0].clock = undefined
+    source.games[0].onCourt = ['10']
+    expect(liveScoreView(home(), source, { points: 1 }, now).onCourt).toEqual([])
+
+    const saved = home()
+    saved.liveStats = { player: { points: 14, rebounds: 0, assists: 0, steals: 0, blocks: 0, turnovers: 0, threeMade: 0, fgMade: 0, fgAttempted: 0, ftMade: 0, ftAttempted: 0, fouls: 0, doubleDouble: false, tripleDouble: false, minutesPlayed: 12, didNotPlay: false } }
+    saved.todaysGames[0] = {
+        ...saved.todaysGames[0],
+        game_status_text: 'End Q1',
+        liveFeed: { statsAt: now, clockAt: now, source: 'nba', players: ['player'], onCourt: ['player'] },
+    }
+    expect(liveScoreView(saved, null, { points: 1 }, now).onCourt).toEqual([])
+})

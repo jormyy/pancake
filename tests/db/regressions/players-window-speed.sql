@@ -60,8 +60,8 @@ CREATE TEMP TABLE pws_players (
   tag text NOT NULL
 );
 
--- 8 named spotlight players + 52 pool players (60 total) so unfixed v_fantasy_points
--- nested lookups trigger unmistakable shared-buffer amplification.
+-- The pool makes per-stat lookups expensive even though only the spotlight players
+-- need distinct projection and sorting cases.
 INSERT INTO pws_players(idx, tag)
 VALUES
   (1, 'sleeper'),
@@ -250,6 +250,10 @@ SELECT
   p.id, public.current_season_year_et(), current_setting('pws.week_number')::int,
   29.0, 17.5, 8.0, 3.5, 1.2, 1.4, 1.5, 1.8, 7, 14, 2, 3, now()
 FROM pws_players p WHERE p.tag = 'internal';
+
+-- Earlier recipes can leave thousands of pages with zero estimated rows after rollback.
+-- Autovacuum cannot see this uncommitted fixture, so give both window queries its counts.
+ANALYZE public.players, public.nba_games, public.player_game_stats;
 
 GRANT SELECT ON pws_fixture, pws_hidden_fixture, pws_fp_fixture, pws_players TO authenticated;
 
@@ -614,13 +618,13 @@ BEGIN
     'all 5 projection tiers exercised in windowed search'
   );
 
-  -- 7. Deterministic shared-buffer regression guard (fails red when v_fantasy_points
-  --    self-join returns). Warm catalog/plan caches with the real default (NULL ids) first.
+  -- 7. Warm catalog and plan caches with the real default (NULL ids). Count both
+  --    hits and reads so cached pages still cost a buffer.
   PERFORM count(*) FROM public.player_window_averages(f.league_id, 7, NULL);
   EXECUTE format('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT * FROM public.player_window_averages(%L::uuid, 7, NULL)', f.league_id)
     INTO plan_json;
-  pwa_buffers := COALESCE((plan_json->0->'Plan'->>'Shared Hit Blocks')::bigint, 0)
-               + COALESCE((plan_json->0->'Plan'->>'Shared Read Blocks')::bigint, 0);
+  pwa_buffers := (plan_json->0->'Plan'->>'Shared Hit Blocks')::bigint
+               + (plan_json->0->'Plan'->>'Shared Read Blocks')::bigint;
   PERFORM pg_temp.check_rules(
     pwa_buffers < 500,
     format('player_window_averages avoids v_fantasy_points buffer amplification (%s < 500)', pwa_buffers)
@@ -629,17 +633,18 @@ BEGIN
   PERFORM count(*) FROM public.view_player_search(p_league_id := f.league_id, p_limit := 20, p_stats_days := 7);
   EXECUTE format('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT * FROM public.view_player_search(p_league_id := %L::uuid, p_limit := 20, p_stats_days := 7)', f.league_id)
     INTO plan_json;
-  vps_buffers := COALESCE((plan_json->0->'Plan'->>'Shared Hit Blocks')::bigint, 0)
-               + COALESCE((plan_json->0->'Plan'->>'Shared Read Blocks')::bigint, 0);
+  vps_buffers := (plan_json->0->'Plan'->>'Shared Hit Blocks')::bigint
+               + (plan_json->0->'Plan'->>'Shared Read Blocks')::bigint;
   PERFORM pg_temp.check_rules(
     vps_buffers < 800,
     format('windowed view_player_search stays within buffer budget (%s < 800 buffers)', vps_buffers)
   );
 END $$;
 
--- 8. Windowed view_player_search must use the inline 5-tier projection loader and never
---    fall back to public.get_league_projection_rows (rolled back at transaction end).
+-- 8. On compact tables even the old scoring self-join can fit under the budget.
+-- Remove both fallbacks only after measuring the real authenticated queries.
 RESET ROLE;
+REVOKE SELECT ON public.v_fantasy_points FROM authenticated;
 REVOKE EXECUTE ON FUNCTION public.get_league_projection_rows(uuid, int, date, text, uuid[], int, int) FROM authenticated;
 SET LOCAL ROLE authenticated;
 
@@ -653,6 +658,13 @@ BEGIN
   SELECT * INTO fpf FROM pws_fp_fixture;
   SELECT array_agg(id ORDER BY idx) INTO spot_ids FROM pws_players WHERE idx <= 8;
   PERFORM set_config('request.jwt.claim.sub', (SELECT user_ids[1]::text FROM pws_fixture), true);
+
+  PERFORM pg_temp.check_rules(
+    (SELECT count(w.avg_fantasy_points) = 59
+     FROM public.player_window_averages((SELECT league_id FROM pws_fixture), 7, NULL) w
+     JOIN pws_players p ON p.id = w.player_id),
+    'unfiltered player_window_averages scores the fixture without v_fantasy_points'
+  );
 
   FOREACH win_days IN ARRAY ARRAY[7, 15] LOOP
     SELECT array_agg(DISTINCT projection_source ORDER BY projection_source) INTO tiers
@@ -673,4 +685,5 @@ END $$;
 
 RESET ROLE;
 SELECT count(*) AS passed_checks FROM rules_checks;
+SELECT label AS passed FROM rules_checks WHERE label LIKE '%buffer%' ORDER BY label;
 ROLLBACK;

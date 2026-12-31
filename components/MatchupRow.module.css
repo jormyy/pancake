@@ -17,6 +17,17 @@
 
 .avatarSlot { composes: view from './ui/base.module.css'; flex-shrink: 0; }
 
+.onCourt {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: var(--pancake-space-sm);
+    height: var(--pancake-space-sm);
+    border-radius: 50%;
+    background-color: var(--pancake-success-live);
+    box-shadow: 0 0 0 var(--pancake-border-thin) var(--pancake-bg-card);
+}
+
 .lineupAvatarFrame {
     composes: view from './ui/base.module.css';
     align-items: center;

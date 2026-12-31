@@ -1,5 +1,6 @@
 import { TradeRemoveButton } from '@/components/trades/TradeRemoveButton'
-import { useState } from 'react'
+import { useContext, useRef, useState } from 'react'
+import { BeforeTradePlayer, ReturningPicker } from '@/hooks/use-trade-player-return'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useIsFocused } from '@/lib/navigation'
 import { orderTradeAssets, tradeRosterAssetOrder } from '@/lib/trade-assets'
@@ -59,8 +60,12 @@ export function ParticipantTradePanel({
     onPickDestinationChange,
     onFaabChange,
 }: ParticipantTradePanelProps) {
-    const [adding, setAdding] = useState(false)
-    const [query, setQuery] = useState('')
+    const returning = useContext(ReturningPicker)
+    const picker = returning?.memberId === participant.memberId ? returning : undefined
+    const remember = useContext(BeforeTradePlayer)
+    const scrollPosition = useRef(picker?.scrollTop ?? 0)
+    const [adding, setAdding] = useState(Boolean(picker))
+    const [query, setQuery] = useState(picker?.query ?? '')
     const [routing, setRouting] = useState<RouteTarget | null>(null)
     const focused = useIsFocused()
     const memberId = participant.memberId
@@ -81,7 +86,7 @@ export function ParticipantTradePanel({
         ? participant.roster.filter((row) => row.players.display_name.toLowerCase().includes(search))
         : participant.roster
     const openAdding = () => setAdding(true)
-    const closeAdding = () => { setAdding(false); setQuery('') }
+    const closeAdding = () => { scrollPosition.current = 0; setAdding(false); setQuery('') }
 
     const routeChip = (target: RouteTarget, destinationId: string | undefined) => showRoutes ? (
         <button
@@ -229,8 +234,9 @@ export function ParticipantTradePanel({
                 <span className={styles.addText}>{addLabel}</span>
             </button>
 
-            <Sheet visible={adding} suspended={!focused} title={`${mine ? 'Your' : teamName} ${faabEnabled ? 'players, picks and FAAB' : 'players and picks'}`} onClose={closeAdding}>
+            <Sheet visible={adding} scrollPosition={scrollPosition} suspended={!focused} title={`${mine ? 'Your' : teamName} ${faabEnabled ? 'players, picks and FAAB' : 'players and picks'}`} onClose={closeAdding}>
                 {adding ? (
+                    <BeforeTradePlayer.Provider value={() => remember({ picker: { memberId, query, scrollTop: scrollPosition.current } })}>
                     <div className={styles.sheetBody}>
                         {participant.roster.length > SEARCH_THRESHOLD ? (
                             <Input value={query} onChange={setQuery} placeholder="Search players" leftIcon="search"
@@ -292,6 +298,7 @@ export function ParticipantTradePanel({
                             </div>
                         ) : null}
                     </div>
+                    </BeforeTradePlayer.Provider>
                 ) : null}
             </Sheet>
 

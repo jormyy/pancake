@@ -6,20 +6,27 @@ import type { LiveSnapshot } from '../_shared/liveSnapshot.ts'
 export type CheckpointGame = Database['public']['Functions']['get_live_checkpoint_work']['Returns'][number]
 export type LiveTick = { lines: number; keepRunning: boolean; worked: boolean; failures: string[]; scoreRetries: number; tickRetries: number; sourceMode?: 'public' | 'database'; importedGameIds?: string[] }
 export const CHECKPOINT_INTERVAL_MS = 30 * 60 * 1000
+// Reserve time before the 18s tick abort so slow imports stop early enough to flush shared syncScores and checkpoint records.
+const SHARED_SYNC_RESERVE_MS = 5000
 
 export function createCheckpointPoller(dependencies: {
   load: () => Promise<CheckpointGame[]>
   snapshot: (date: string) => Promise<unknown>
-  ingest: (holder: string, gameIds?: ReadonlySet<string>, checkpointOnly?: boolean, startSignal?: AbortSignal) => Promise<LiveTick>
+  ingest: (holder: string, gameIds?: ReadonlySet<string>, checkpointOnly?: boolean, startSignal?: AbortSignal, tickState?: unknown) => Promise<LiveTick>
   record: (holder: string, gameIds: string[]) => Promise<void>
+  beginTick?: () => unknown
+  syncScores?: (checkpointOnly: boolean) => Promise<{ scoreRetries: number; failures: string[] }>
   attempt?: (holder: string, gameId: string) => Promise<void>
   start?: (game: CheckpointGame, signal: AbortSignal) => Promise<void>
   now?: () => number
 }) {
   const now = dependencies.now ?? Date.now
   let startOffset = 0
+  let pendingScoreSync = false
+  let pendingNonCheckpointSync = false
   return async (holder: string): Promise<LiveTick> => {
     const deadline = now() + 16000
+    const importDeadline = dependencies.syncScores ? deadline - SHARED_SYNC_RESERVE_MS : deadline
     const work = await dependencies.load()
     const snapshots = new Map<string,LiveSnapshot>()
     await Promise.all([...new Set(work.map(game => game.game_date))].map(async date => {
@@ -49,6 +56,8 @@ export function createCheckpointPoller(dependencies: {
       catch(error) { result.failures.push(String(error)) }
     }),2)
     startOffset = startSignal.aborted || now() >= startDeadline ? nextOffset : offset+1
+    const tickState = dependencies.beginTick?.()
+    const pendingRecord: string[] = []
     for (const game of work) {
       const matches = (snapshots.get(game.game_date)?.games ?? []).filter(row => row.nbaId === game.nba_game_id
         || row.nbaId == null && row.home.team === game.home_team && row.away.team === game.away_team)
@@ -65,20 +74,38 @@ export function createCheckpointPoller(dependencies: {
       result.keepRunning ||= Boolean(active)
       const due = game.needs_final_check || starting || scheduled && overdue
         || game.status === 'InProgress' && (overdue || source?.status === 'Final' || source?.completionPending || source?.status === 'Scheduled')
-      if (!due || now() >= deadline) continue
+      if (!due || now() >= importDeadline) continue
       try {
         await dependencies.attempt?.(holder,game.id)
         const checkpointOnly = game.status === 'InProgress' && source?.status === 'InProgress' && !source.completionPending
-        const imported = await dependencies.ingest(holder,new Set([game.id]),checkpointOnly,startSignal)
+        const imported = await dependencies.ingest(holder,new Set([game.id]),checkpointOnly,startSignal,tickState)
         result.lines += imported.lines
         result.scoreRetries += imported.scoreRetries
         result.tickRetries += imported.tickRetries
         result.failures.push(...imported.failures)
+        if (imported.importedGameIds?.length) {
+          pendingScoreSync = true
+          if (!checkpointOnly) pendingNonCheckpointSync = true
+        }
         if (imported.worked && !imported.failures.length && imported.importedGameIds?.includes(game.id)) {
-          await dependencies.record(holder,[game.id])
+          if (dependencies.syncScores) pendingRecord.push(game.id)
+          else await dependencies.record(holder,[game.id])
         }
       } catch (error) { result.failures.push(String(error)) }
     }
+    if (dependencies.syncScores && pendingScoreSync) {
+      try {
+        const synced = await dependencies.syncScores(!pendingNonCheckpointSync)
+        result.scoreRetries += synced.scoreRetries
+        result.failures.push(...synced.failures)
+        if (!synced.failures.length) {
+          pendingScoreSync = false
+          pendingNonCheckpointSync = false
+          if (pendingRecord.length) await dependencies.record(holder,pendingRecord)
+        }
+      } catch (error) { result.failures.push(String(error)) }
+    }
+    result.keepRunning ||= pendingScoreSync
     return result
   }
 }

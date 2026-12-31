@@ -8,7 +8,7 @@ export async function handleGamesRoute(req: Request, path: string): Promise<Resp
 
   const { data, error } = await supabase
     .from('nba_games')
-    .select('id, nba_game_id, home_team, away_team, home_score, away_score, status, game_status_text, game_date')
+    .select('id, nba_game_id, home_team, away_team, home_score, away_score, status, game_status_text, game_date, game_time')
     .eq('game_date', todayET())
     .order('game_time', { ascending: true, nullsFirst: false })
     .order('status', { ascending: true })

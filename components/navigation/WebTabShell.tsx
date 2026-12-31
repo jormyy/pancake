@@ -1,12 +1,12 @@
+import { replyLabel } from '@/lib/trade-offers'
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import { Outlet } from 'react-router'
-import { ComponentProps, startTransition, type MouseEvent, type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react'
+import { ComponentProps, type PropsWithChildren, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { createPortal } from 'react-dom'
 import { Link, useGlobalSearchParams, usePathname, useRouter } from '@/lib/navigation'
+import { prepareTab } from '@/contexts/kept-tab'
 import { useLeagueContext } from '@/contexts/league-context'
 import { usePendingTradeCount } from '@/hooks/use-pending-trade-count'
-import { useBootShellHandoff } from '@/hooks/use-boot-shell-handoff'
 import { brand, breakpoints, colors, controlSize, spacing, themeVariablesCss, webBackgrounds, webOverlays } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import { ScrollArea } from '@/components/ui/ScrollArea'
@@ -67,39 +67,6 @@ const SIDEBAR_BACKGROUND = { backgroundImage: webBackgrounds.sidebar }
 const ACTIVE_BADGE = { backgroundColor: webOverlays.navBadgeActive }
 // The scroller fills the sidebar from a zero basis.
 const FILL = { flex: 1 }
-
-type TabPress = {
-    defaultPrevented?: boolean
-    preventDefault?: () => void
-    metaKey?: boolean
-    ctrlKey?: boolean
-    shiftKey?: boolean
-    altKey?: boolean
-    button?: number
-    nativeEvent?: TabPress
-}
-
-const transitionedPresses = new WeakSet<object>()
-
-function isPlainTabPress(event: unknown) {
-    if (event == null || typeof event !== 'object') return false
-    const press = ((event as TabPress).nativeEvent ?? event) as TabPress
-    if (typeof press !== 'object' || press === null) return false
-    if (press.defaultPrevented || press.metaKey || press.ctrlKey || press.shiftKey || press.altKey) return false
-    if (press.button !== undefined && press.button !== 0) return false
-    if (transitionedPresses.has(press) || transitionedPresses.has(event)) return false
-    transitionedPresses.add(press)
-    transitionedPresses.add(event)
-    const outer = event as TabPress
-    outer.preventDefault?.()
-    if (press !== outer) press.preventDefault?.()
-    return true
-}
-
-function tradesNavLabel(label: string, pendingCount: number) {
-    if (pendingCount <= 0) return label
-    return `${label}, ${pendingCount} pending offer${pendingCount === 1 ? '' : 's'}`
-}
 
 function isRouteActive(pathname: string, href: RouteHref) {
     if (href === '/league' && ['/profile', '/notification-settings', '/change-password', '/create-league', '/join-league', '/draft', '/rookie-draft-room', '/bracket', '/commissioner-settings', '/timeline'].some(route => pathname === route || pathname.startsWith(`${route}/`))) return true
@@ -305,11 +272,6 @@ function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
     )
 }
 
-/** The anchor Link clones for a sidebar item, taking its href and press handler. */
-function NavAnchor({ href, onClick, ...props }: { href?: string; onClick?: (event: MouseEvent<HTMLAnchorElement>) => void } & Omit<ComponentProps<'a'>, 'href' | 'onClick'>) {
-    return <a href={href} onClick={onClick} {...props} />
-}
-
 function SidebarNavButton({
     label,
     icon,
@@ -321,31 +283,25 @@ function SidebarNavButton({
     label: string
     icon: IconName
     active?: boolean
-    href: ComponentProps<typeof Link>['href']
+    href: RouteHref
     badge?: number
     'aria-label'?: string
 }) {
-    const router = useRouter()
-    const onLinkPress = (event: unknown) => {
-        if (!isPlainTabPress(event)) return
-        startTransition(() => router.dismissTo(href))
-    }
     return (
-        <Link href={href} dismissTo asChild onClick={onLinkPress}>
-            <NavAnchor
-                className={active ? styles.sideNavItemActive : styles.sideNavItem}
-                aria-label={ariaLabel ?? label}
-                aria-selected={active}
-                aria-current={active ? 'page' : undefined}
-            >
-                <NavIcon name={icon} active={active} />
-                <span className={active ? styles.sideNavTextActive : styles.sideNavText}>{label}</span>
-                {typeof badge === 'number' && badge > 0 ? (
-                    <div className={styles.navBadge} style={active ? ACTIVE_BADGE : undefined} aria-hidden>
-                        <span className={styles.navBadgeText}>{badge}</span>
-                    </div>
-                ) : null}
-            </NavAnchor>
+        <Link href={href} dismissTo
+            onPointerDown={() => prepareTab(href)}
+            className={active ? styles.sideNavItemActive : styles.sideNavItem}
+            aria-label={ariaLabel ?? label}
+            aria-selected={active}
+            aria-current={active ? 'page' : undefined}
+        >
+            <NavIcon name={icon} active={active} />
+            <span className={active ? styles.sideNavTextActive : styles.sideNavText}>{label}</span>
+            {typeof badge === 'number' && badge > 0 ? (
+                <div className={styles.navBadge} style={active ? ACTIVE_BADGE : undefined} aria-hidden>
+                    <span className={styles.navBadgeText}>{badge}</span>
+                </div>
+            ) : null}
         </Link>
     )
 }
@@ -376,9 +332,9 @@ function WebSidebar() {
                                 label={item.href === '/' ? 'Home' : item.label}
                                 icon={item.icon}
                                 active={isRouteActive(pathname, item.href)}
-                                href={item.href as ComponentProps<typeof Link>['href']}
+                                href={item.href}
                                 badge={isTrades ? pendingTradeCount : undefined}
-                                aria-label={isTrades ? tradesNavLabel(item.label, pendingTradeCount) : item.label}
+                                aria-label={isTrades ? replyLabel(item.label, pendingTradeCount) : item.label}
                             />
                         )
                     })}
@@ -404,22 +360,26 @@ function WebSidebar() {
     )
 }
 
-function MobileTopBar({ onMenuPress }: { onMenuPress: () => void }) {
-    const bar = useRef<HTMLDivElement>(null)
-    // Publishes the bar's height so content below can clear it.
+function useMeasuredHeightVar(bar: RefObject<HTMLDivElement | null>, property: string) {
+    // Publishes the fixed bar's height so compact page content clears it when text wraps taller.
     useEffect(() => {
         const node = bar.current
         const root = typeof document === 'undefined' ? null : document.documentElement
-        if (!node || !root || typeof node.offsetHeight !== 'number') return
-        const measure = () => root.style.setProperty('--pancake-mobile-topbar-height', `${node.offsetHeight}px`)
+        if (!node || !root?.style || typeof node.offsetHeight !== 'number') return
+        const measure = () => root.style.setProperty(property, `${node.offsetHeight}px`)
         measure()
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
         observer?.observe(node)
         return () => {
             observer?.disconnect()
-            root.style.removeProperty('--pancake-mobile-topbar-height')
+            root.style.removeProperty(property)
         }
-    }, [])
+    }, [bar, property])
+}
+
+function MobileTopBar({ onMenuPress }: { onMenuPress: () => void }) {
+    const bar = useRef<HTMLDivElement>(null)
+    useMeasuredHeightVar(bar, '--pancake-mobile-topbar-height')
     return (
         <div ref={bar} className={styles.mobileTopbar} data-testid="mobile-topbar">
             <BrandMark compact />
@@ -434,13 +394,15 @@ function MobileTopBar({ onMenuPress }: { onMenuPress: () => void }) {
 }
 
 function MobileBottomNav() {
+    const bar = useRef<HTMLDivElement>(null)
+    useMeasuredHeightVar(bar, '--pancake-mobile-bottom-nav-height')
     const pathname = usePathname()
     const params = useGlobalSearchParams<{ tradeId?: string | string[] }>()
     const router = useRouter()
     const pendingTradeCount = usePendingTradeCount()
 
     return (
-        <div className={styles.mobileBottomNav} role="navigation" aria-label="Primary">
+        <div ref={bar} className={styles.mobileBottomNav} role="navigation" aria-label="Primary">
             {MOBILE_NAV.map((item) => {
                 const active = isRouteActive(pathname, item.href)
                 const atDestination = (item.href === '/' ? active : pathname === item.href) && !hasShellBackHeader(pathname, params)
@@ -450,14 +412,11 @@ function MobileBottomNav() {
                     <button
                         key={item.href}
                         type="button"
-                        onClick={(event) => {
-                            if (atDestination) return
-                            if (isPlainTabPress(event)) startTransition(() => router.dismissTo(item.href))
-                            else router.dismissTo(item.href)
-                        }}
+                        onPointerDown={() => prepareTab(item.href)}
+                        onClick={() => { if (!atDestination) router.dismissTo(item.href) }}
                         className={styles.bottomNavItem}
                         role="link"
-                        aria-label={item.href === '/trades' ? tradesNavLabel(item.label, pendingTradeCount) : item.label}
+                        aria-label={item.href === '/trades' ? replyLabel(item.label, pendingTradeCount) : item.label}
                         aria-selected={active}
                         aria-current={active ? 'page' : undefined}
                     >
@@ -518,7 +477,6 @@ export function WebAppShell({ children, chrome = true }: PropsWithChildren<{ chr
     usePancakeWebTheme()
     useDocumentTitle()
 
-    useBootShellHandoff()
     const [menuOpen, setMenuOpen] = useState(false)
 
     return (
@@ -533,8 +491,4 @@ export function WebAppShell({ children, chrome = true }: PropsWithChildren<{ chr
             ) : null}
         </div>
     )
-}
-
-export default function WebTabsLayout() {
-    return <Outlet />
 }

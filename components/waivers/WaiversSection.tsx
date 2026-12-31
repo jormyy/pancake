@@ -60,9 +60,9 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
     const renderClaim = (claim: WaiverClaim) => <div key={claim.id} className={styles.claim}>
         <RosterClaimItem claim={claim}
             cancellingId={busyId ? claim.id : null} waiverMode={currentLeague?.waiver_mode ?? 'rolling'}
-            onCancel={id => { if (memberId) void mutate(id, () => cancelWaiverClaim(id, memberId)) }}
-            onEditBid={async (item, bidAmount) => { if (memberId) return mutate(item.id, () => editWaiverClaim(item.id, memberId, { dropPlayerId: item.dropPlayerId, bidAmount })) }}
-            onReorder={(id, direction) => { if (memberId) void mutate(id, () => reorderWaiverClaim(id, memberId, direction)) }} />
+            onCancel={id => { if (memberId && leagueId) void mutate(id, () => cancelWaiverClaim(id, memberId, leagueId)) }}
+            onEditBid={async (item, bidAmount) => { if (memberId && leagueId) return mutate(item.id, () => editWaiverClaim(item.id, memberId, { dropPlayerId: item.dropPlayerId, bidAmount }, leagueId)) }}
+            onReorder={(id, direction) => { if (memberId && leagueId) void mutate(id, () => reorderWaiverClaim(id, memberId, direction, leagueId)) }} />
         {claim.status === 'pending' && scheduledClaimRunAt(claim.processDate, currentLeague?.timezone).getTime() > Date.now() ? <Button title="Edit claim and drop" variant="secondary" style={EDIT_ACTION} aria-label={`Edit claim and drop for ${claim.playerName}`}
             disabled={Boolean(busyId)} onClick={() => router.push({ pathname: '/(modals)/claim-player', params: { playerId: claim.playerId, claimId: claim.id } })} /> : null}
     </div>

@@ -8,14 +8,14 @@ import { TradeDetailsPanel } from '@/components/trades/TradeDetailsPanel'
 import { trade, rosterPlayer } from './helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), roster: vi.fn(), accept: vi.fn(), withdraw: vi.fn(), confirm: vi.fn() }))
+const mocks = vi.hoisted(() => ({ read: vi.fn(), roster: vi.fn(), accept: vi.fn(), save: vi.fn(), withdraw: vi.fn(), confirm: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button'), ErrorBanner: mockHost('ErrorBanner'), PageHeader: ({ title, actions }: { title: string; actions: React.ReactNode }) => React.createElement('div', null, title, actions) }) })
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.roster }))
 vi.mock('@/lib/trade-legality', () => ({ previewTradeLegality: mocks.read }))
-vi.mock('@/lib/trades', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/trades')>(), acceptTrade: mocks.accept, withdrawTrade: mocks.withdraw }))
+vi.mock('@/lib/trades', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/trades')>(), acceptTrade: mocks.accept, setTradeRosterPlan: mocks.save, withdrawTrade: mocks.withdraw }))
 vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirm }))
-vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league', roster_size: 20, ir_slots: 2, taxi_slots: 3 } }) }))
+vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league', status: 'active', roster_size: 20, ir_slots: 2, taxi_slots: 3 } }) }))
 vi.mock('@/components/trades/SavedTradeEstimate', () => ({ SavedTradeEstimate: () => null }))
 
 it.each(['member-a', 'member-b'])('allows only the proposer to cancel during review: %s', async memberId => {
@@ -145,4 +145,54 @@ it.each([false, true])('keeps revaluation independent from snapshot mutation gat
         expect(onAnalyze).toHaveBeenCalledOnce()
     }
     await act(async () => view.unmount())
+})
+
+// A valid preview must not authorize a queued trade write after Offers switches to a saved snapshot.
+it.each(['row', 'details', 'fix'])('blocks the final %s write when the open review loses eligibility', async entry => {
+    const { TradeOfferRow } = await import('@/components/trades/TradeListRow')
+    const offer = trade({ status: entry === 'fix' ? 'accepted' : 'pending', completedAt: null,
+        rosterFix: entry === 'fix' ? { rule: 'active_slots', count: 1, limit: 16 } : null })
+    mocks.accept.mockClear()
+    mocks.save.mockClear()
+    mocks.roster.mockResolvedValue([])
+    mocks.read.mockResolvedValue([{ memberId: 'member-b', teamName: 'Team B', legal: true, reasons: [], error: null,
+        limits: { active: 16, ir: 2, taxi: 3 }, roster: [], drops: [], moves: [] }])
+    const actions = { onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(), onWithdraw: vi.fn() }
+    const screen = (disabled: boolean) => entry === 'row' ? React.createElement(TradeOfferRow, {
+        item: { _type: 'trade', trade: offer }, myMemberId: 'member-b', tab: 'offers', isCommissioner: false,
+        ...actions, acting: false, decisionsDisabled: disabled, onAnalyze: vi.fn(),
+    }) : React.createElement(TradeDetailsPanel, { context: { trade: offer, myMemberId: 'member-b', tab: 'offers' },
+        actions: { ...actions, acting: disabled }, onAnalyze: vi.fn() })
+    const view = render(screen(false))
+    vi.useFakeTimers()
+    try {
+        const open = entry === 'fix' ? buttonsNamed(view.baseElement, 'Make it legal')[0] : findByLabel(view.baseElement, 'Accept trade with Team A')
+        await act(async () => await press(open))
+        await act(async () => { await vi.runOnlyPendingTimersAsync() })
+        const submit = () => findByTestId(view.baseElement, 'trade-confirm-accept') as HTMLButtonElement
+        expect(submit().disabled).toBe(false)
+        view.rerender(screen(true))
+        expect(submit().disabled).toBe(true)
+        await act(async () => submit().click())
+        expect(mocks.accept).not.toHaveBeenCalled()
+        expect(mocks.save).not.toHaveBeenCalled()
+    } finally { view.unmount(); vi.useRealTimers() }
+})
+
+it('rechecks an already open cancellation before writing from saved Offers', async () => {
+    mocks.withdraw.mockClear()
+    let confirm!: () => Promise<void>
+    mocks.confirm.mockImplementation((_title, _message, callback) => { confirm = callback })
+    const offer = trade({ status: 'accepted', vetoWindowExpiresAt: new Date(Date.now() + 3600000).toISOString() })
+    const screen = (acting: boolean) => React.createElement(TradeDetailsPanel, {
+        context: { trade: offer, myMemberId: 'member-a', tab: 'offers' }, onAnalyze: vi.fn(),
+        actions: { acting, onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(), onWithdraw: vi.fn() },
+    })
+    const view = render(screen(false))
+    try {
+        await act(async () => await press(buttonsNamed(view.baseElement, 'Cancel trade')[0]))
+        view.rerender(screen(true))
+        await act(async () => { await confirm() })
+        expect(mocks.withdraw).not.toHaveBeenCalled()
+    } finally { view.unmount() }
 })

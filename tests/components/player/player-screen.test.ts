@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, isInaccessible, render, type RenderResult } from '@testing-library/react'
 import { elements, findByText, testIdOf, labelOf, hintOf, findAllByTestId, findByTestId, findAllByLabel, findByLabel, textHosts, press, a11yState } from '@/tests/helpers/dom-tree'
 import { findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -189,6 +189,20 @@ it('pins the header and its action above the scroll and shows the last five game
     expect(state.data.toggleSection).toHaveBeenCalledWith('games')
 })
 
+it('exposes each player section button by name and expanded state without repeating the label', async () => {
+    state.data.gameLog = [{ gameId: 'game', gameDate: '2026-10-20', opponent: 'vs BOS' }]
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    for (const [name, section] of [['Game log', 'games'], ['News', 'news'], ['League history', 'history']]) {
+        const toggle = screen!.getByRole('button', { name, expanded: false })
+        expect(isInaccessible(screen!.getByText(name))).toBe(true)
+        await act(async () => press(toggle))
+        expect(state.data.toggleSection).toHaveBeenLastCalledWith(section)
+        state.data.opened = { [section]: true }
+        await act(async () => screen!.rerender(React.createElement(PlayerDetailScreen)))
+        expect(screen!.getByRole('button', { name, expanded: true })).toBe(toggle)
+    }
+})
+
 it("opens a trade for another team's player from the main action", async () => {
     state.roster.mockResolvedValue({ status: { status: 'taken', ownerTeamName: 'Other team' }, transactionState: null, claimPending: false })
     await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
@@ -318,6 +332,18 @@ it('shows age, experience, and rank as one row inside Player info and absent fro
     expect(findByTestId(screen!.baseElement, 'player-availability')).toBeDefined()
     expect(findByTestId(screen!.baseElement, 'player-bio-line').textContent).toBe('6′8″, 222 lb · 2026 draft DET RD 1 #21')
     vi.useRealTimers()
+})
+
+it('shows only the latest measured draft combine wingspan in Player info', async () => {
+    // NBA.com measured Trey Alexander at 82 inches, then 82.5 at his next combine.
+    state.data.player = { ...headerPlayer({ display_name: 'Trey Alexander', nba_id: '1641725' }), id: 'player' }
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    const info = findByTestId(screen!.baseElement, 'player-availability').parentElement
+    expect(info?.textContent).toContain('Wingspan 6′10.5″')
+
+    state.data.player = { ...headerPlayer({ display_name: 'Nikola Jokić', nba_id: '203999', height_inches: 83 }), id: 'player' }
+    await act(async () => screen!.rerender(React.createElement(PlayerDetailScreen)))
+    expect(screen!.baseElement.textContent).not.toContain('Wingspan')
 })
 
 it('leaves no trailing separator when the player has no dynasty rank', async () => {

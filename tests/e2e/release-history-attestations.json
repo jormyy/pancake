@@ -4138,6 +4138,69 @@
       "statementCount": 14,
       "statementsSha256": "9b3fc086f7dcaef8ee806f2f8c1299b1bc39ed8a71d2f7c9d79ac2cd1e17cdec",
       "sha256": "f4b3895c6c5ab165c59981ad1856b46a0ab8ba1e7ac82ab3c9ada7f8dc80199c"
+    },
+    {
+      "name": "trade_settlement_ownership",
+      "version": "20270115080000",
+      "statementCount": 7,
+      "statementsSha256": "36a1cb0f52f10857eb25f20a97a8e1337afef373f4cb25a555a4560cc3202e87",
+      "sha256": "06db1ee79f6b1eecded58536c8150fed64f2aa38c6482bd3efaf40c70ca71e7c"
+    },
+    {
+      "name": "event_driven_forecasts",
+      "version": "20270115090200",
+      "statementCount": 13,
+      "statementsSha256": "b9f0d4a7e0e6cb69e98200b222dd1dfe59edcfbe5d6a8d305d6b0a1ebfc8ed53",
+      "sha256": "1fd0d62fc2591c26a87896a598d81e1b54aad6364337a56f8ce4be0a83315f3b"
+    },
+    {
+      "name": "live_player_observations",
+      "version": "20270115090300",
+      "statementCount": 6,
+      "statementsSha256": "a7fd14b39990ec79769458796f175c6aba061cc0b9eaf6a0fff634dcabaad131",
+      "sha256": "91154e55b9b179931878053c7292ee7f8134bd3ee5520f98b6ecc0aa4bff314d"
+    },
+    {
+      "name": "home_response_tags",
+      "version": "20270115090700",
+      "statementCount": 4,
+      "statementsSha256": "459b85056c5bb32e06af18973bb3ecd813f284ef81011fad1d3f318f343c80ce",
+      "sha256": "d266cc6c4319570bc1a9cb32563e8e7253113e5e3ba0f7e67b53ddaccac34893"
+    },
+    {
+      "name": "trade_history_filters",
+      "version": "20270115090800",
+      "statementCount": 3,
+      "statementsSha256": "396a9696134da85731eb699734a37ab5567b4ac8f80bf58c97ceb25d3c17723d",
+      "sha256": "4b5198ffa5cccaafc510030818831c4edb09b6cf563ecc5434cd29424958306c"
+    },
+    {
+      "name": "trade_offer_decisions",
+      "version": "20270115090900",
+      "statementCount": 5,
+      "statementsSha256": "2d11e6d2847ee0629d09e0c7d9ea527c1a9d773bb6117b7d26183e79f2b4f754",
+      "sha256": "306b7f1e3965b175f50d9f5c7a7201630b3ca6f6bd4476dbca20a44d8a249ed4"
+    },
+    {
+      "name": "rookie_draft_preparation",
+      "version": "20270115091000",
+      "statementCount": 3,
+      "statementsSha256": "398796ef15028b0993727bf3b44f71a252d2a7cb0205467484b06e5905c943d2",
+      "sha256": "a8b22c0d4a15c435d91972d521d998ed9280f6c8d6418be04b0ade8ededbaf50"
+    },
+    {
+      "name": "live_clock_review_corrections",
+      "version": "20270115091100",
+      "statementCount": 5,
+      "statementsSha256": "9cb5fa4e19ca85d0b351799827877ed1f1891d2e4afc8159ab83905942d82bc5",
+      "sha256": "74bd5cc0d55b936d51cc65ea78ad1393ac073d75cbdc951c6d672930fea3fb29"
+    },
+    {
+      "name": "forecast_history_retired",
+      "version": "20270115094000",
+      "statementCount": 11,
+      "statementsSha256": "ffdcfa893b618187fecf4b960e2bbf82c40910f409573c56e1c3e0c3db839290",
+      "sha256": "222e1efd2484014a807fd3027cec01ecbdb13d843893e8d639c72f7f84588031"
     }
   ]
 }

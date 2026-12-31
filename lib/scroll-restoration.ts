@@ -44,5 +44,5 @@ export function useScrollRestoration(key: string, target: RefObject<ScrollTarget
         restore()
     }, [restore])
 
-    return { onScroll, onViewportResize, onContentResize }
+    return { onScroll, onViewportResize, onContentResize, restoring: Boolean(pending.current) }
 }

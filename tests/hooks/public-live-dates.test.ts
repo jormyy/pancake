@@ -10,8 +10,8 @@ vi.mock('@/hooks/use-browser-read-activity', () => ({ useBrowserReadActivity: ()
 vi.mock('@/contexts/panel-activity', () => ({ usePanelActivity: () => true }))
 let screen: RenderResult | undefined
 let latest: ReturnType<typeof usePublicLiveSnapshot>
-const Probe = ({ games }: { games: LiveViewGame[] }) => {
-    latest = usePublicLiveSnapshot('2026-10-30', games, true)
+const Probe = ({ games, enabled = true }: { games: LiveViewGame[]; enabled?: boolean }) => {
+    latest = usePublicLiveSnapshot('2026-10-30', games, enabled)
     return null
 }
 afterEach(async () => { await act(async () => screen?.unmount()); vi.unstubAllGlobals(); vi.useRealTimers() })
@@ -70,5 +70,66 @@ it('keeps the wake timer for a future scheduled tipoff',async()=>{
     }]}))})
     expect(fetch).not.toHaveBeenCalled()
     await act(async()=>{await vi.advanceTimersByTimeAsync(1001)})
+    expect(fetch).toHaveBeenCalledOnce()
+})
+
+it('starts polling a newly tipped date while an earlier date is already live', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    const opened = Date.parse('2026-10-30T23:00:00Z')
+    vi.setSystemTime(opened)
+    activity.active = true
+    const fetch = vi.fn(async (url: string) => Response.json({ version: 1, mode: 'public', date: url.slice(-10), capturedAt: Date.now(), games: [] }))
+    vi.stubGlobal('fetch', fetch)
+    const games: LiveViewGame[] = [
+        { nba_game_id: '0020', game_date: '2026-10-29', status: 'InProgress', game_time: null, stats_synced_at: null },
+        { nba_game_id: '0021', game_date: '2026-10-30', status: 'Scheduled', game_time: new Date(opened + 1000).toISOString(), stats_synced_at: null },
+    ]
+    await act(async () => { screen = render(React.createElement(Probe, { games })) })
+    expect(fetch.mock.calls.map(call => call[0])).toEqual(['/api/live/2026-10-29'])
+    expect(latest.snapshots).toHaveLength(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1001) })
+    expect(fetch.mock.calls.map(call => call[0]).sort()).toEqual(['/api/live/2026-10-29', '/api/live/2026-10-30'])
+    expect(latest.snapshots).toHaveLength(2)
+})
+
+it('starts polling immediately when re-enabled after a scheduled tipoff passed', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    const opened = Date.parse('2026-10-30T23:00:00Z')
+    vi.setSystemTime(opened)
+    activity.active = true
+    const fetch = vi.fn(async () => Response.json({ version: 1, mode: 'public', date: '2026-10-30', capturedAt: Date.now(), games: [] }))
+    vi.stubGlobal('fetch', fetch)
+    const games: LiveViewGame[] = [{
+        nba_game_id: '0021', game_date: '2026-10-30', status: 'Scheduled', game_time: new Date(opened + 1000).toISOString(), stats_synced_at: null,
+    }]
+    await act(async () => { screen = render(React.createElement(Probe, { games, enabled: true })) })
+    expect(fetch).not.toHaveBeenCalled()
+    await act(async () => { screen!.rerender(React.createElement(Probe, { games, enabled: false })) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
+    expect(fetch).not.toHaveBeenCalled()
+    await act(async () => { screen!.rerender(React.createElement(Probe, { games, enabled: true })) })
+    expect(latest.active).toBe(true)
+    expect(fetch).toHaveBeenCalledOnce()
+})
+
+it('starts polling immediately when returning to the page after a scheduled tipoff passed', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    const opened = Date.parse('2026-10-30T23:00:00Z')
+    vi.setSystemTime(opened)
+    activity.active = true
+    const fetch = vi.fn(async () => Response.json({ version: 1, mode: 'public', date: '2026-10-30', capturedAt: Date.now(), games: [] }))
+    vi.stubGlobal('fetch', fetch)
+    const games: LiveViewGame[] = [{
+        nba_game_id: '0021', game_date: '2026-10-30', status: 'Scheduled', game_time: new Date(opened + 1000).toISOString(), stats_synced_at: null,
+    }]
+    await act(async () => { screen = render(React.createElement(Probe, { games })) })
+    expect(fetch).not.toHaveBeenCalled()
+    activity.active = false
+    await act(async () => { screen!.rerender(React.createElement(Probe, { games })) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
+    expect(fetch).not.toHaveBeenCalled()
+    activity.active = true
+    await act(async () => { screen!.rerender(React.createElement(Probe, { games })) })
+    expect(latest.active).toBe(true)
     expect(fetch).toHaveBeenCalledOnce()
 })

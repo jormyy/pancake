@@ -55,6 +55,9 @@ function PlayerHead({ side, total, align }: { side: Side; total: number | null; 
                 {side.player ? shortName(side.player.displayName) : '—'}
             </span>
             <span className={cx(styles.status, right && styles.textRight)}>{sideStatus(side)}</span>
+            {side.stats?.source ? <span className={cx(styles.status, right && styles.textRight)}>
+                {side.stats.source === 'nba' ? 'NBA' : 'ESPN'}{side.stats.onCourt ? ' · On court' : ''}
+            </span> : null}
             {total != null ? <span data-testid="score-breakdown-total" className={cx(styles.total, right && styles.textRight)}>{formatPoints(total)}</span> : null}
         </div>
     )

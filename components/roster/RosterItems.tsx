@@ -218,32 +218,43 @@ export const RosterClaimItem = memo(function RosterClaimItem({
 export const RosterPickItem = memo(function RosterPickItem({
     pick,
     myTeamName,
+    onRequest,
+    requestRef,
 }: {
     pick: TradePickItem
     myTeamName: string
+    onRequest?: () => void
+    requestRef?: (button: HTMLButtonElement | null) => void
 }) {
     const isOwn = pick.originalTeamName === myTeamName
     const locks = readAssetLocks(pick)
-    return (
-        <div className={styles.wrap}><MotionView className={styles.row} preset="rise">
-            <div className={styles.pickCircle}>
-                <span className={styles.pickCircleText}>
-                    &apos;{String(pick.seasonYear).slice(2)}
+    const requestable = onRequest && !locks.length
+    const label = pickSpokenLabel(pick)
+    // A native button only takes phrasing content. Keep the read-only row's layout and lock control separate.
+    const Group = requestable ? 'span' : 'div'
+    const contents = <>
+        <Group className={styles.pickCircle} aria-hidden>
+            <span className={styles.pickCircleText}>&apos;{String(pick.seasonYear).slice(2)}</span>
+        </Group>
+        <Group className={styles.info}>
+            <Group className={styles.nameLine}>
+                <span className={styles.name} aria-label={requestable ? undefined : label}>
+                    {pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}
                 </span>
-            </div>
-            <div className={styles.info}>
-                <div className={styles.nameLine}>
-                    <span className={styles.name} aria-label={pickSpokenLabel(pick)}>
-                        {pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}
-                    </span>
-                    <LockedAssetNotice locks={locks} />
-                </div>
-                {!isOwn ? (
-                    <span className={styles.meta}>via {pick.originalTeamName}</span>
-                ) : null}
-            </div>
-        </MotionView></div>
-    )
+                {locks.length > 0 ? <LockedAssetNotice locks={locks} /> : null}
+            </Group>
+            {!isOwn ? <span className={styles.meta}>via {pick.originalTeamName}</span> : null}
+        </Group>
+    </>
+    return <MotionView className={styles.wrap} preset="rise">
+        {requestable ? (
+            <button type="button" className={styles.requestPick} onClick={onRequest} ref={requestRef}
+                aria-label={`Request ${label}${isOwn ? '' : `, via ${pick.originalTeamName}`}, from ${myTeamName}`}>
+                {contents}
+                <span className={styles.requestLabel}>Request</span>
+            </button>
+        ) : <div className={styles.row}>{contents}</div>}
+    </MotionView>
 })
 
 export const RosterPlayerItem = memo(function RosterPlayerItem({

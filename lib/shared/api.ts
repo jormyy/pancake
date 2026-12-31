@@ -4,7 +4,7 @@ import { sessionOwner , sessionGeneration } from '@/lib/session-cache-registry'
 import { supabase } from '@/lib/supabase'
 import { RequestError } from '@/lib/shared/errors'
 import { createMutationFetch, requestId } from '@/lib/api-client'
-import { withPwaMutation } from '@/lib/shared/pwa-mutation'
+import { assertMutationOnline, withPwaMutation } from '@/lib/shared/pwa-mutation'
 
 import { API_URL } from '@/lib/shared/api-url'
 export { API_URL, resolveDefaultApiUrl } from '@/lib/shared/api-url'
@@ -56,6 +56,7 @@ async function authHeaders(options: { accessToken?: string; expectedUserId?: str
 const DEFAULT_TIMEOUT_MS = 30_000
 
 interface ApiRequestOptions {
+    queueLeagueId?: string
     requestId?: string
     timeoutMs?: number
 
@@ -87,6 +88,10 @@ export async function apiReadPost<T = unknown>(
     return sendApiPost<T>(path, JSON.stringify({ ...body, requestId: id }), { ...options, requestId: id })
 }
 
+function requiresLiveDraft(path: string): boolean {
+    return /^\/draft\/[^/]+\/(?:bid|rookie-selection)$/.test(path)
+}
+
 export async function apiPost<T = unknown>(
     path: string,
     body: Record<string, unknown>,
@@ -95,10 +100,22 @@ export async function apiPost<T = unknown>(
     const id = requestId(options.requestId ?? (typeof body.requestId === 'string' ? body.requestId : undefined))
     const payload = JSON.stringify({ ...body, requestId: id })
     const accountId = options.expectedUserId ?? sessionOwner()
-    const leagueId = typeof body.leagueId === 'string' ? body.leagueId : null
-    const rowIds = [...mutationRowIds(body), ...(path.match(/[0-9a-f]{8}-[0-9a-f-]{27}/gi) ?? [])]
-    if (accountId && (typeof navigator !== 'undefined' && navigator.onLine === false || hasBlockingMutations(accountId, leagueId))) return withPwaMutation(`API ${path}`, () => sendApiPost<T>(path, payload, { ...options, requestId: id }), { requestId: id, queued: { accountId, leagueId, rowIds, path, body: payload } })
-    const result = await withPwaMutation(`API ${path}`, () => sendApiPost<T>(path, payload, { ...options, requestId: id }), { requestId: id, waitForOnline: true })
+    const leagueId = options.queueLeagueId ?? (typeof body.leagueId === 'string' ? body.leagueId : null)
+    const memberId = options.queueLeagueId && typeof body.memberId === 'string' ? body.memberId : undefined
+    const liveDraft = requiresLiveDraft(path)
+    const sendOptions = { ...options, requestId: id }
+    if (liveDraft) {
+        assertMutationOnline()
+        if (!accountId) throw new Error('Your account changed. Please retry.')
+        sendOptions.expectedUserId = accountId
+    }
+    const send = () => sendApiPost<T>(path, payload, sendOptions)
+    if (accountId && (typeof navigator !== 'undefined' && navigator.onLine === false || hasBlockingMutations(accountId, leagueId, memberId))) {
+        if (liveDraft) throw new Error(path.endsWith('/bid') ? 'Resolve the pending action in this league before bidding.' : 'Resolve the pending action before drafting.')
+        const rowIds = [...mutationRowIds(body), ...(path.match(/[0-9a-f]{8}-[0-9a-f-]{27}/gi) ?? [])]
+        return withPwaMutation(`API ${path}`, send, { requestId: id, queued: { accountId, leagueId, memberId, rowIds, path, body: payload } })
+    }
+    const result = await withPwaMutation(`API ${path}`, send, { requestId: id, waitForOnline: !liveDraft })
     refreshAfterMutation(path, leagueId)
     return result
 }
@@ -124,9 +141,12 @@ async function sendApiPost<T>(path: string, body: string, options: ApiRequestOpt
     const request = async (): Promise<T> => {
         let res: Response
         try {
+            const generation = sessionGeneration()
             const headers = await authHeaders(options)
             headers['x-request-id'] = options.requestId!
             await options.beforeSend?.()
+            if (options.expectedUserId && generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
+            if (requiresLiveDraft(path)) assertMutationOnline()
             res = await createMutationFetch((input, init) => fetch(input, init), sessionGeneration)(`${apiUrl()}${path}`, {
                 method: 'POST',
                 headers,
@@ -161,6 +181,9 @@ async function sendApiPost<T>(path: string, body: string, options: ApiRequestOpt
 }
 
 configureMutationReplay(async mutation => {
+    // Older clients could queue a bid or pick after its turn. Leave it for discard, never a delayed send.
+    if (requiresLiveDraft(mutation.path)) throw new RequestError(mutation.path.endsWith('/bid')
+        ? 'Check the live draft before bidding again.' : 'Check the board before drafting again.', { status: 409 })
     const result = await withPwaMutation(`API ${mutation.path}`, () => sendApiPost(mutation.path, mutation.body, { requestId: mutation.id, expectedUserId: mutation.accountId }), { requestId: mutation.id })
     refreshAfterMutation(mutation.path, mutation.leagueId)
     return result

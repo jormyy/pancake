@@ -17,7 +17,8 @@ League provides standings, schedule, activity, draft tools, picks, settings, and
 
 ## How to get to it (user POV)
 
-- Select League from main navigation, then its section tabs.
+- Select League for Standings. Schedule and Playoffs are the other primary tabs.
+- On Standings below 560 px, use the League tools row for Picks, Draft, History, Activity or Settings. Wider screens keep More below the standings.
 - Select a team in Standings or a matchup in Schedule.
 - Settings → bracket or commissioner settings.
 - History → the completed season named in `fixture.json`, then Trade History.
@@ -39,7 +40,8 @@ Preconditions:
 - **History.** Select History and require the `pastSeasonYear` from `fixture.json`. Open it and compare final positions and statistics with `fixture.json.history`. Return with All seasons.
 - **Trade History.** At the top of History, select Trade History. Without another tap, require the manager table with an in-progress current-season column and an all-seasons column, plus the current season's trades newest first. Compare every count with `fixture.json.tradeHistory`. The current-season totals, per-manager counts, all-season totals, and the selected past season’s counts must match; pending, rejected, withdrawn, vetoed, expired, and other-league trades must not appear. Require the teams and received players/picks on each row, and state that all seasons means every season played in Pancake. Tap `pastSeasonYear` once and require the first column and the trade list to change; the all-seasons column stays. Switch back to Winners and require the season list unchanged. At 375×812 confirm the season switch scrolls inside its own row without sideways page scroll and trade cards have no horizontal overflow.
 - **Fixture.** `tools/verify/fixture.mjs` prepares completed two-team and three-team trades in the current season, one trade in `pastSeasonYear`, the excluded statuses, and trades in another league; `enrich.mjs` adds one completed pick trade and one completed three-team trade in the current season. Launch fails unless the seeded completed trades and all-season counts are present before enrichment; `fixture.json.tradeHistory` states the final counts after it.
-- **Widths.** At 375×812 scroll the section row and confirm every section remains reachable.
+- **Widths and return.** Run `node tools/verify/league-tools.mjs "$EVIDENCE"` against the launch fixture. Repeat with 20 teams for the scroll check. Both roles use touch at 375×812 and 390×844, then a mouse at 1440×1000. On phones require one tap without scrolling from Standings, then focus on League sections. Sort points for ascending, scroll down, open Picks and return. Require the same sort, bounded offset and focus on Picks. On desktop keep the More card.
+- **Accessibility and failures.** Follow the primary tabs with arrow keys, then Tab through each tool. Activate with Enter or Space. Check the announced section, visible focus, 200% text wrapping, long names and 44 px targets. Hold the standings read: tools must work independently. Fail a read and retry, checking that Back remains available. Go offline with and without a saved section. Check nested returns, new visits and identity changes separately.
 
 ### Dynasty pick calendar years
 

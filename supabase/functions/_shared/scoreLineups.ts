@@ -199,7 +199,8 @@ function buildRosterEligibilityAtCutoff(
 
     return (memberId: string, playerId: string, cutoff: string) => {
         const key = memberPlayerKey(memberId, playerId)
-        const latestOwnershipTransaction = latestTransactionBefore(ownershipTransactionsByMemberPlayer.get(key), cutoff)
+        const ownership = ownershipTransactionsByMemberPlayer.get(key)
+        const latestOwnershipTransaction = latestTransactionBefore(ownership, cutoff)
         if (latestOwnershipTransaction) {
             if (!ROSTER_ADD_TRANSACTION_TYPE_SET.has(latestOwnershipTransaction.transaction_type)) return []
             const latestAvailabilityTransaction = latestAvailabilityAfterOwnership(
@@ -214,6 +215,8 @@ function buildRosterEligibilityAtCutoff(
 
         const currentRoster = currentRosterByMemberPlayer.get(key)
         if (!currentRoster) return []
+        // Legacy transfers can carry the sender's acquired_at. Never use it before a recorded acquisition.
+        if (ownership?.some(tx => ROSTER_ADD_TRANSACTION_TYPE_SET.has(tx.transaction_type))) return []
         if (currentRoster.is_on_ir || currentRoster.is_on_taxi) return []
         if (currentRoster.acquired_at && Date.parse(currentRoster.acquired_at) > Date.parse(cutoff)) return []
         const latestAvailabilityTransaction = latestAvailabilityAfterTime(
@@ -572,7 +575,8 @@ async function loadMaxPossiblePointsInput(
         .in('member_id', memberIds)
         .eq('league_season_id', leagueSeasonId)
         .in('transaction_type', ROSTER_HISTORY_TRANSACTION_TYPES)
-        .lte('occurred_at', endOfETDayUTC(weekEnd))
+        // An incoming trade after this week still rules out the recipient's inherited acquisition date.
+        .or(`occurred_at.lte.${endOfETDayUTC(weekEnd)},transaction_type.eq.trade_in`)
         .order('member_id')
         .order('player_id')
         .order('occurred_at')

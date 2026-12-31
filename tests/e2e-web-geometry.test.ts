@@ -19,9 +19,13 @@ async function stalledPaintPage() {
     const heading = { getClientRects: () => [rectangle()], getBoundingClientRect: rectangle }
     const main = { ...heading, firstElementChild: heading, querySelectorAll: () => populated && visibleHeading ? [heading] : [] }
     const window = { matchMedia: () => ({}), addEventListener: vi.fn() }
+    const addEventListener = vi.fn()
+    class HTMLLinkElement {
+        constructor(readonly href: string, readonly sheet: object) {}
+    }
     const scope = {
-        window, navigator: {},
-        document: { querySelector: (selector: string) => {
+        window, navigator: {}, HTMLLinkElement, URL, location: { origin: 'http://localhost' },
+        document: { addEventListener, querySelector: (selector: string) => {
             if (selector === '[role="main"]') return main
             if (selector === '[aria-label="Open menu"]') return { parentElement: heading }
             if (selector === '[role="navigation"][aria-label="Primary"]') return heading
@@ -44,6 +48,11 @@ async function stalledPaintPage() {
         runInNewContext(`(${script.toString()})(${JSON.stringify(argument)})`, scope)
     }
     return {
+        loadSheet: (href: string, sheet: object) => {
+            for (const [event, handle, capture] of addEventListener.mock.calls) {
+                if (event === 'load' && capture) handle({ target: new HTMLLinkElement(href, sheet) })
+            }
+        },
         mutate: () => mutations.at(-1)?.(),
         resize: () => resizes.at(-1)?.(),
         frames: () => Reflect.get(window, '__webTargetFrames') as Frame[],
@@ -58,6 +67,14 @@ async function stalledPaintPage() {
 
 beforeEach(() => { vi.useFakeTimers(); vi.clearAllMocks() })
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers() })
+
+it('simulates insets in linked app rules without replacing the layout calculation or reading foreign sheets', async () => {
+    const page = await stalledPaintPage()
+    const style = { cssText: 'padding: calc(56px + env(safe-area-inset-top, 0px)) 0 max(env(safe-area-inset-bottom), 12px);' }
+    page.loadSheet('http://localhost/assets/style.css', { cssRules: [{ cssRules: [{ style }] }] })
+    expect(style.cssText).toBe('padding: calc(56px + 59px) 0 max(34px, 12px);')
+    page.loadSheet('https://example.org/fonts.css', { get cssRules() { throw new Error('Cross-origin stylesheet') } })
+})
 
 describe('web layout when the engine stops rendering updates', () => {
     it('coalesces mutation and resize signals into one deferred layout read', async () => {

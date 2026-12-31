@@ -24,7 +24,7 @@ export async function auditWebCommissionerActions({ check, env, season, page, pr
     const rejection = await page.evaluate(async ({ url, key, leagueId }) => {
       const session = JSON.parse(localStorage.getItem(`sb-${new URL(url).hostname.split('.')[0]}-auth-token`))
       const response = await fetch(`${url}/rest/v1/rpc/update_league_configuration_atomic`, {
-        method: 'POST', headers: { apikey: key, authorization: `Bearer ${session.access_token}`, 'content-type': 'application/json' },
+        method: 'POST', headers: { apikey: key, 'x-request-id': crypto.randomUUID(), authorization: `Bearer ${session.access_token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ p_league_id: leagueId, p_settings: { auction_budget: 999 }, p_slots: null }),
       })
       return { status: response.status, body: await response.json() }
@@ -88,7 +88,7 @@ export async function auditWebCommissionerActions({ check, env, season, page, pr
       const receipt = await page.evaluate(async ({ url, supabaseUrl, key, leagueId }) => {
         const session = JSON.parse(localStorage.getItem(`sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`))
         const response = await fetch(url, { method: 'POST',
-          headers: { apikey: key, authorization: `Bearer ${session.access_token}`, 'content-type': 'application/json' },
+          headers: { apikey: key, 'x-request-id': crypto.randomUUID(), authorization: `Bearer ${session.access_token}`, 'content-type': 'application/json' },
           body: JSON.stringify({ leagueId }),
         })
         return { status: response.status, body: await response.json() }
@@ -103,7 +103,13 @@ export async function auditWebCommissionerActions({ check, env, season, page, pr
   await run('commissioner-utility-success-feedback', async () => {
     await open('/commissioner-settings')
     const operations = []
-    for (const [label, endpoint] of [['Process Waiver Claims', '/waivers/process'], ['Sync Player Stats', '/sync/stats'], ['Sync Scores Now', '/sync/scores'], ['Sync Dynasty Rankings', '/sync/rankings'], ['Sync Projections', '/sync/projections'], ['Sync NBA Game Schedule', '/sync/schedule']]) {
+    // Commissioners can generate schedules and run playoffs, not dispatch global provider jobs.
+    for (const [label, endpoint, message] of [
+      ['Generate Season Schedule', '/sync/matchups', 'Schedule generated successfully.'],
+      ['Generate Playoff Bracket', '/playoffs/generate', 'Playoff bracket is ready.'],
+      ['Advance Playoff Round', '/playoffs/advance', 'Next playoff round is ready.'],
+    ]) {
+      const control = page.getByRole('button', { name: new RegExp(`^${label}`) })
       let release = () => {}
       const held = new Promise((resolve) => { release = () => resolve(undefined) })
       const pattern = `**/api${endpoint}`
@@ -116,16 +122,18 @@ export async function auditWebCommissionerActions({ check, env, season, page, pr
         await route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ ok: true }) })
       })
       try {
-        await press(button(label))
+        await press(control)
         await wait(async () => requests === 1)
-        assert.equal(await button(label).isDisabled(), true)
+        assert.equal(await control.isDisabled(), true)
       } finally { release(); await page.context().unrouteAll({ behavior: 'wait' }) }
-      await page.getByText('Done', { exact: true }).last().waitFor()
+      await page.getByText('Done', { exact: true }).waitFor()
+      await page.getByText(message, { exact: true }).waitFor()
       await press(button('Dismiss').last())
-      await wait(async () => await button(label).isEnabled())
+      await wait(async () => await control.isEnabled())
+      assert.equal(requests, 1)
       operations.push({ label, requests, simulatedSuccess: true, disabledWhilePending: true, recovered: true })
     }
-    return { operations, limitation: 'Success responses are simulated. The real local API denies these global operations without an admin allowlist. External provider jobs and global sync writes are not exercised here.' }
+    return { operations, limitation: 'Only the pending state and feedback use simulated success. The schedule and playoff journeys exercise the real local operations.' }
   })
   await check('commissioner-playoffs-rollover-archive', async () => {
     const fixture = await setupScoredPlayoffFixture(env, season)
@@ -150,11 +158,15 @@ export async function auditWebCommissionerActions({ check, env, season, page, pr
     assert.ok(champion)
     await open('/bracket')
     await page.getByText('Champion', { exact: true }).locator('..').getByText(champion.team_name, { exact: true }).waitFor()
-    const championship = page.getByText('Weeks 20–21', { exact: true }).locator('../..')
-    await championship.getByText(final[0].home_points.toFixed(1), { exact: true }).waitFor()
-    await championship.getByText(final[0].away_points.toFixed(1), { exact: true }).waitFor()
+    const championship = page.getByRole('heading', { name: 'Championship · Weeks 20–21', exact: true })
     await championship.getByText('Final', { exact: true }).waitFor()
-    await press(button('Back to league standings'))
+    const team = id => fixture.members.find(member => member.id === id).team_name
+    const matchup = page.getByRole('list', { name: 'Championship matchups', exact: true })
+      .getByRole('button', { name: `Open ${team(final[0].home_member_id)} versus ${team(final[0].away_member_id)}`, exact: true })
+    await matchup.getByText(`${final[0].home_points} – ${final[0].away_points}`, { exact: true }).waitFor()
+    await press(page.getByRole('tab', { name: 'Standings', exact: true }))
+    const standings = page.getByRole('tabpanel', { name: 'Standings', exact: true })
+    await standings.getByRole('listitem').getByText(champion.team_name, { exact: true }).waitFor()
     await open('/commissioner-settings')
     await press(page.getByRole('button', { name: /^Advance to Next Season/ }))
     await press(button('Advance'))

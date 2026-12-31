@@ -47,7 +47,7 @@ it('seeds two averaged seasons and requires Season dropdown interaction', async 
             games.push(...rows)
             return rows
         }
-        if (value.operation === 'insert' && value.table === 'player_game_stats') stats.push(...value.rows)
+        if (value.operation === 'insert' && value.table === 'player_game_stats') { stats.push(...value.rows); return value.rows }
         if (value.table === 'mv_player_season_averages') {
             return refreshed ? [...new Set(stats.map(row => row.season_year))].map(season_year => ({ season_year })) : []
         }
@@ -55,30 +55,53 @@ it('seeds two averaged seasons and requires Season dropdown interaction', async 
     }
     let selectedYear = String(year)
     const selected: string[] = []
-    let gamePage = 0
+    let gamePage = -1
     let gameLoads = 0
     let historyPage = 0
-    let expanded = false
+    const expanded = new Set<string>()
+    const toggles: string[] = []
     const seasonSelect = {
         count: async () => refreshed && new Set(stats.map(row => row.season_year)).size === 2 ? 1 : 0,
         waitFor: async () => { expect(await seasonSelect.count()).toBe(1) },
         inputValue: async () => selectedYear,
         evaluate: async () => ({ label: 'Season', font: 16 }),
-        selectOption: async (value: string) => { selected.push(value); selectedYear = value },
+        selectOption: async (value: string) => { selected.push(value); selectedYear = value; gamePage = 0 },
     }
-    const log = { getByText: (label: string) => ({ count: async () => label !== 'NYK @ BOS' ? 0 : selectedYear === String(year) ? [15, 30, 31][gamePage] : 1 }) }
-    const history = {
-        getByText: (label: string) => label === 'Load More'
-            ? { click: async () => { historyPage += 1 }, count: async () => historyPage < 2 ? 1 : 0 }
-            : { count: async () => [20, 40, 41][historyPage] },
+    const gameCount = () => selectedYear === String(year) ? [5, 15, 30, 31][gamePage + 1] : 1
+    const rowReads: number[] = []
+    const log = {
+        getByText: (label: string) => ({ count: async () => label === 'NYK @ BOS' ? gameCount() : 0 }),
+        locator: () => ({ evaluateAll: async () => {
+            rowReads.push(gameCount())
+            return stats.filter(row => String(row.season_year) === selectedYear).reverse().slice(0, gameCount()).map(row => {
+                const date = new Date(`${row.game_date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+                return { date, points: String(row.points), text: `${date} NYK @ BOS ${row.points}` }
+            })
+        } }),
     }
-    const button = (name: string) => name === 'League history' ? {
-        getAttribute: async () => String(expanded),
-        click: async () => { expanded = !expanded },
-        locator: () => history,
-    } : {
-        click: async () => { gamePage += 1; gameLoads += 1 },
-        count: async () => gamePage < 2 ? 1 : 0,
+    const finished = () => [1, 31].includes(gameCount())
+    const end = { count: async () => Number(finished()), waitFor: async () => { expect(finished()).toBe(true) } }
+    const added = { locator: () => ({ getByText: () => ({ count: async () => expanded.has('League history') ? [20, 40, 41][historyPage] : 0 }) }) }
+    const news = { waitFor: async ({ state = 'visible' } = {}) => { expect(expanded.has('News')).toBe(state === 'visible') } }
+    const button = (name: string) => {
+        if (['Game log', 'News', 'League history'].includes(name)) return {
+            getAttribute: async () => String(expanded.has(name)),
+            click: async () => {
+                toggles.push(name)
+                if (!expanded.delete(name)) expanded.add(name)
+                if (name === 'Game log') gamePage = expanded.has(name) ? 0 : -1
+            },
+        }
+        if (name === 'Load More') return {
+            click: async () => { historyPage += 1 }, count: async () => historyPage < 2 ? 1 : 0,
+        }
+        if (name === 'Show all games') return { click: async () => { gamePage = 0 } }
+        expect(name).toBe('Load more games')
+        return {
+            waitFor: async () => { expect(finished()).toBe(false) },
+            click: async () => { gamePage += 1; gameLoads += 1 },
+            count: async () => Number(!finished()),
+        }
     }
     await auditWebPlayerActions({
         check: async (name: string, run: () => Promise<unknown>) => {
@@ -86,17 +109,14 @@ it('seeds two averaged seasons and requires Season dropdown interaction', async 
         },
         env: {}, season: 0, target: {},
         page: {
-            getByRole: (role: string) => {
-                if (role === 'combobox') return seasonSelect
-                expect(role).toBe('heading')
-                return { locator: () => log }
-            },
-            locator: () => ({ evaluateAll: async () => [] }),
+            getByRole: (role: string) => { expect(role).toBe('combobox'); return seasonSelect },
+            getByTestId: (id: string) => { expect(id).toBe('recent-games-table'); return log },
+            getByText: (label: string) => label === 'All games shown.' ? end : label === 'No recent news.' ? news : added,
         },
         press: async (control: { click: () => Promise<void> }) => control.click(),
         button, open: vi.fn(), signIn: vi.fn(), db,
         wait: async (probe: () => Promise<boolean>) => { expect(await probe()).toBe(true) },
-        inspect: vi.fn(),
+        inspect: vi.fn(), capture: vi.fn(),
     })
     expect([...new Set(games.map(row => row.season_year))].sort()).toEqual([year - 1, year])
     expect(stats.filter(row => row.season_year === year)).toHaveLength(31)
@@ -104,6 +124,8 @@ it('seeds two averaged seasons and requires Season dropdown interaction', async 
     expect(admin.rpc).toHaveBeenCalledWith('refresh_player_search_caches')
     expect(selected).toEqual([String(year - 1), String(year)])
     expect(await seasonSelect.count()).toBe(1)
-    expect(gameLoads).toBe(2)
+    expect(rowReads).toEqual([31, 1, 31])
+    expect(gameLoads).toBe(4)
     expect(historyPage).toBe(2)
+    expect(toggles).toEqual(['Game log', 'Game log', 'News', 'News', 'League history', 'League history'])
 })

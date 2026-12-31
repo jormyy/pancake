@@ -130,3 +130,17 @@ Outbox rows do not prove push delivery or device display.
 - [Season simulator](../scripts/season-sim/README.md)
 - [Mutation tests](../scripts/mutation/live/README.md) and [post-game mutation tests](../scripts/mutation/post/README.md)
 - [Load tests](../scripts/load/README.md)
+
+## Offers decisions
+
+`view_trades` with `tab: "offers"` and `offerDecisions: true` checks the authenticated membership and returns current-season cards, `offerCounts` and an opaque cursor. An alert outside the loaded pages can request its own `offerId` under the same rules. Do not query each trade or walk History. Older requests keep their original shape and cursor. The new client keeps rows usable without `offerCounts` but cannot infer a total or an empty state from one page.
+
+`incoming`, `vetoes`, `fixes`, `waiting` and `review` are totals **before** paging. Only the first three add to **Needs you now**. Both navigation badges count only unanswered pending offers. `validUntil` is the next pending or review deadline; the shared context includes timed reply expiries and a count timestamp so other tabs can remove expired replies and ignore older counts. An indefinite offer has no deadline. Recheck on return, reconnect, expiry and confirmed changes.
+
+Run `tests/db/trade-offer-decisions.sql` on an isolated database with the local guard as for other database recipes. Verify the following in the [seeded Trades journeys](../.claude/skills/verify-pancake/features/trades.md):
+
+1. Start with one reply and one sent trade. Accept a three-team trade while a third answer is missing. Expect two **Waiting on others**, **All clear** and no badges. Undo restores the reply. Reject and withdraw with confirmations to reach **No open offers**. Creating a draft, planning drops and viewing estimates do not create offers.
+2. With no replies, check one open veto and two personal roster issues on one accepted trade: two decisions. Voting moves a still-open window to **Under review**. Check member and commissioner modes, including co-commissioners, participants, prior votes, disabled voting, and the exact deadline. Save a valid plan in Details → Make it legal. Another team's problem, an ordinary reservation, a processing error and optional cancellation do not count.
+3. Check that an accepted trade with neither participant records nor routed terms appears only in History, including when opened from an alert. With routed terms alone, exclude senders and receivers from the veto window but keep it for eligible outsiders. Compare eleven replies with the ten-row first page. Check tied dates, expired and replaced offers, switched accounts and leagues, a linked offer beyond the page, and finished links with the selected History filters. Verify loading, first-load retry, saved/offline and refresh failure without an all-clear claim, then retry a failed page without dropping the loaded cards.
+4. At 320, 375 and 390 px and on desktop, check full terms, progress, deadlines, Details, Revalue, Edit, Counter, Review and optional actions. Check enlarged text, keyboard focus and return, heading names, reply-only labels and 44 px targets. Compare each transition with stored participants, votes, plans and statuses.
+5. On an iPhone with VoiceOver, listen to the reply badges and groups. Accept and undo a partial offer, then return from Details and a cancelled confirmation. Check each spoken update occurs once and focus returns. Browser accessibility data alone cannot establish speech or VoiceOver focus.

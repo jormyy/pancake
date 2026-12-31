@@ -1,7 +1,9 @@
 import type { ErrorBoundaryProps } from '@/lib/navigation'
 import { EmptyState } from '@/components/EmptyState'
+import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 
 export function ScreenErrorFallback({ error, retry }: ErrorBoundaryProps) {
+    useStartsOverOnReturn()
     const detail = __DEV__ && error?.message ? ` ${error.message}` : ''
     return <EmptyState
         icon="error-outline"

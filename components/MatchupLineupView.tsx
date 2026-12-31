@@ -1,5 +1,6 @@
-import { useMemo, type ReactNode } from 'react'
+import { useDeferredValue, type ReactNode } from 'react'
 import { useWindowDimensions } from '@/lib/window-dimensions'
+import { DeferredContent } from '@/components/ui/DeferredContent'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { MatchupColumnHeader, MatchupRow, type MatchupGame } from '@/components/MatchupRow'
 import type { LineupPlayer, LineupMoveData } from '@/lib/lineup'
@@ -13,12 +14,15 @@ import styles from './MatchupLineupView.module.css'
 
 type DetailsRow = { myPlayer: LineupPlayer | null; oppPlayer: LineupPlayer | null; slotType: string }
 
-function LineupHeading() {
-    return (
-        <span className={styles.srOnly} role="heading" aria-level={2}>
-            Lineup
-        </span>
-    )
+export function LineupForDay({ children, failed, gamesReady = true }: { children: ReactNode; failed: boolean; gamesReady?: boolean }) {
+    // Preserve scroll height and reuse the row DOM, but never show yesterday’s points under the selected date.
+    const waiting = !failed && !children
+    return <>
+        {waiting && <span className={styles.noStarters} role="status">Loading lineup…</span>}
+        <DeferredContent ready={failed || (!waiting && gamesReady)} style={{ flex: 'none', minHeight: 0, visibility: waiting ? 'hidden' : undefined }}>
+            {children}
+        </DeferredContent>
+    </>
 }
 
 export function MatchupLineupView({
@@ -40,6 +44,7 @@ export function MatchupLineupView({
     daySelector,
     footer,
     hideSlotCounts = false,
+    reservesBelowFold = false,
     projections,
 }: {
     myLineup: Required<LineupMoveData>
@@ -60,91 +65,42 @@ export function MatchupLineupView({
     dense: boolean
     daySelector?: ReactNode
     hideSlotCounts?: boolean
+    reservesBelowFold?: boolean
     footer?: ReactNode
 
     projections?: Map<string, number>
 }) {
     const { width } = useWindowDimensions()
     const compactTextWidth = compact ? compactPlayerTextWidth(width) : undefined
-    const noStarters = !myLineup.starters.some((slot) => slot.player) && !oppLineup.starters.some((slot) => slot.player)
-    const maxBench = Math.max(myLineup.bench.length, oppLineup.bench.length, capacity.bench)
-    const maxIR = Math.max(myLineup.ir.length, oppLineup.ir.length, capacity.ir)
-    const maxTaxi = Math.max(myLineup.taxi.length, oppLineup.taxi.length, capacity.taxi)
-    const sections = useMemo(
-        () => [
-            {
-                key: 'starters' as const,
-                label: 'Starters',
-                count: myLineup.starters.length,
-                used: `${myLineup.starters.filter((slot) => slot.player).length}/${myLineup.starters.length}`,
-                color: colors.primaryDark,
-                rows: myLineup.starters.map((slot, i) => ({
-                    key: `s${i}`,
-                    myPlayer: slot.player,
-                    oppPlayer: oppLineup.starters[i]?.player ?? null,
-                    slotType: slot.slotType,
-                    slotIndex: i,
-                    isExtraOppRow: false,
-                })),
-            },
-            {
-                key: 'bench' as const,
-                label: 'Bench',
-                count: maxBench,
-                used: myLineup.starters.some(slot => slot.player) && myLineup.bench.length <= capacity.bench
-                    ? `${myLineup.bench.length}/${capacity.bench}` : null,
-                color: colors.textMuted,
-                rows: Array.from({ length: maxBench }, (_, i) => ({
-                    key: `b${i}`,
-                    myPlayer: myLineup.bench[i] ?? null,
-                    oppPlayer: oppLineup.bench[i] ?? null,
-                    slotType: 'BE',
-                    slotIndex: i,
-
-                    isExtraOppRow: i >= Math.max(myLineup.bench.length, capacity.bench),
-                })),
-            },
-            {
-                key: 'ir' as const,
-                label: 'Injured Reserve',
-                count: maxIR,
-                used: `${myLineup.ir.length}/${capacity.ir}`,
-                color: colors.danger,
-                rows: Array.from({ length: maxIR }, (_, i) => ({
-                    key: `ir${i}`,
-                    myPlayer: myLineup.ir[i] ?? null,
-                    oppPlayer: oppLineup.ir[i] ?? null,
-                    slotType: 'IR',
-                    slotIndex: i,
-                    isExtraOppRow: false,
-                })),
-            },
-            {
-                key: 'taxi' as const,
-                label: 'Taxi Squad',
-                count: maxTaxi,
-                used: `${myLineup.taxi.length}/${capacity.taxi}`,
-                color: colors.textMuted,
-                rows: Array.from({ length: maxTaxi }, (_, i) => ({
-                    key: `tx${i}`,
-                    myPlayer: myLineup.taxi[i] ?? null,
-                    oppPlayer: oppLineup.taxi[i] ?? null,
-                    slotType: 'TX',
-                    slotIndex: i,
-                    isExtraOppRow: false,
-                })),
-            },
-        ].filter((section) => section.count > 0),
-        [capacity.bench, capacity.ir, capacity.taxi, maxBench, maxIR, maxTaxi, myLineup, oppLineup],
-    )
+    const starters = myLineup.starters.filter(slot => slot.player).length
+    const noStarters = !starters && !oppLineup.starters.some(slot => slot.player)
+    // Only the initial offscreen reserve DOM is lower priority. All data and every starter stay synchronous.
+    const includeReserves = useDeferredValue(true, !reservesBelowFold || noStarters)
+    function reserve(key: 'bench' | 'ir' | 'taxi', label: string, slotType: string) {
+        const mine = myLineup[key], theirs = oppLineup[key], slots = capacity[key]
+        return {
+            key, label, color: key === 'ir' ? colors.danger : colors.textMuted,
+            used: key === 'bench' && (!starters || mine.length > slots) ? null : `${mine.length}/${slots}`,
+            rows: Array.from({ length: Math.max(mine.length, theirs.length, slots) }, (_, i) => ({
+                myPlayer: mine[i] ?? null, oppPlayer: theirs[i] ?? null, slotType,
+                isExtraOppRow: key === 'bench' && i >= Math.max(mine.length, slots),
+            })),
+        }
+    }
+    const sections = [{
+        key: 'starters', label: 'Starters', color: colors.primaryDark, used: `${starters}/${myLineup.starters.length}`,
+        rows: myLineup.starters.map((slot, i) => ({
+            myPlayer: slot.player, oppPlayer: oppLineup.starters[i]?.player ?? null, slotType: slot.slotType, isExtraOppRow: false,
+        })),
+    }, ...(includeReserves ? [reserve('bench', 'Bench', 'BE'), reserve('ir', 'Injured Reserve', 'IR'), reserve('taxi', 'Taxi Squad', 'TX')] : [])]
 
     return (
         <div className={styles.lineupContainer}>
-            <LineupHeading />
+            <span className={styles.srOnly} role="heading" aria-level={2}>Lineup</span>
             {daySelector}
 
             <div className={styles.lineupRowsContent}>
-                {sections.map((section) => (
+                {sections.filter(section => section.rows.length).map(section => (
                     <div key={section.key} className={styles.lineupSection}>
 
                         <SectionBand label={section.label}
@@ -159,11 +115,9 @@ export function MatchupLineupView({
                                 {statColumns ? <MatchupColumnHeader columns={statColumns} /> : null}
                                 {section.rows.map((row, i) => (
                                     <MatchupRow
-                                        key={row.key}
-                                        myPlayer={row.myPlayer}
-                                        oppPlayer={row.oppPlayer}
-                                        slotType={row.slotType}
-                                        slotIndex={row.slotIndex}
+                                        key={i}
+                                        {...row}
+                                        slotIndex={i}
                                         playingTeams={playingTeams}
                                         liveStats={liveStats}
                                         liveTeams={liveTeams}
@@ -171,7 +125,6 @@ export function MatchupLineupView({
                                         scoringSettings={scoringSettings}
                                         teamMatchups={teamMatchups}
                                         timezone={timezone}
-                                        isExtraOppRow={row.isExtraOppRow}
                                         compact={compact}
                                         compactTextWidth={compactTextWidth}
                                         dense={dense}

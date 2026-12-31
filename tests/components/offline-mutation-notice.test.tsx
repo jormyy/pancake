@@ -54,6 +54,29 @@ afterEach(() => {
 })
 
 describe('OfflineMutationNotice', () => {
+    it('shows pending waiver rows without scanning browser storage per player', async () => {
+        const session = await import('@/lib/session-cache-registry')
+        session.setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const { PendingMutationBadge } = await import('@/components/PendingMutationBadge')
+        const { OfflineMutationNotice } = await import('@/components/OfflineMutationNotice')
+        const claim = '6d226308-5169-4c8a-b2ba-4b176ba59645'
+        const member = 'd6a0edaf-a6cb-415e-a57f-18f1646ed57b'
+        void queue.queueMutation({ accountId: 'user-1', leagueId: 'league-A', rowIds: [claim, member],
+            path: `/waivers/claims/${claim}/cancel`, body: JSON.stringify({ memberId: member }) }).catch(() => {})
+        render(<OfflineMutationNotice />)
+        const reads = vi.spyOn(storage, 'getItem')
+        render(<><PendingMutationBadge rowId={claim} /><PendingMutationBadge rowId={member} /></>)
+        expect(screen.getAllByText('Pending')).toHaveLength(2)
+        expect(reads).not.toHaveBeenCalled()
+        const id = queue.pendingMutations('user-1')[0].id
+        const key = `pancake:offline-mutation-done:v1:user-1:${id}`
+        storage.setItem(key, String(Date.now()))
+        await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key })) })
+        expect(screen.queryByText('Pending')).toBeNull()
+        expect(queue.pendingMutations('user-1')).toEqual([])
+    })
+
     it('shows the server error and Discard button for a permanent 4xx rejection and removes it on Discard', async () => {
         const session = await import('@/lib/session-cache-registry')
         session.setSessionOwner('user-1')

@@ -51,6 +51,8 @@
 .claimPlayerCopy { composes: view from '../../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
 .claimMeta { composes: meta from '../../ui/text.module.css'; }
 .claimFacts { composes: meta from '../../ui/text.module.css'; color: var(--pancake-text-secondary); }
+.phoneFacts { display: flex; flex-wrap: wrap; gap: var(--pancake-space-xxs) var(--pancake-space-xl); }
+.phoneFacts > :first-child { flex-basis: 100%; }
 .bidRow { composes: view from '../../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-md); }
 .bidLabel { composes: rowTitle from '../../ui/text.module.css'; flex: 1; min-width: 0; }
 

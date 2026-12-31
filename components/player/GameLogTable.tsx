@@ -33,18 +33,21 @@ function fmtDate(dateStr: string): string {
     return shortMonthDay.format(d)
 }
 
-function fmtStat(val: number, dnp: boolean): string {
+function fmtStat(val: number | null, dnp: boolean): string {
     if (dnp) return ''
-    return String(val)
+    return val == null ? '—' : String(val)
 }
 
-function fmtShot(made: number, attempted: number, dnp: boolean): string {
+function fmtShot(made: number | null, attempted: number | null, dnp: boolean): string {
     if (dnp) return ''
+    if (made == null && attempted == null) return '—'
+    if (made == null || attempted == null) return `${made ?? '—'}/${attempted ?? '—'}`
     return `${made}-${attempted}`
 }
 
-function fmtPM(val: number, dnp: boolean): string {
+function fmtPM(val: number | null, dnp: boolean): string {
     if (dnp) return ''
+    if (val == null) return '—'
     if (val > 0) return `+${val}`
     return String(val)
 }

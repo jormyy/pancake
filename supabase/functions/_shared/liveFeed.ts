@@ -7,6 +7,7 @@ export type LiveFeedSnapshot = {
   elapsed_seconds: number
   stats?: Json
   nba_witness_player_ids?: string[]
+  on_court_player_ids?: string[]
   status?: string
   home_score?: number
   away_score?: number

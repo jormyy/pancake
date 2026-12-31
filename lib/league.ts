@@ -1,10 +1,10 @@
 import { fetchAllPages } from '@pancake/core'
-import { rememberLeagueTimezone, leagueTimezone } from '@/lib/league-timezones'
-import { todayLeague } from '@/lib/timezone'
+import { rememberLeagueTimezone } from '@/lib/league-timezones'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { notifyLeagueChange } from '@/lib/league-changes'
 import { withPwaMutation } from '@/lib/shared/pwa-mutation'
 import { supabase } from '@/lib/supabase'
+import { todayLeague } from '@/lib/timezone'
 import type { Json, League, LeagueStatus } from '@/types/database'
 import type { LeagueInfo, LeagueMembership, TradeVetoMode } from '@/types/app'
 
@@ -188,6 +188,7 @@ export async function fetchUserLeagues(userId: string) {
 
 const TRADE_OPEN_STATUSES = new Set<LeagueStatus>(['drafting', 'active', 'playoffs', 'offseason'])
 
+// The web build caches this answer until an argument changes, so an open screen locks only if the day is one.
 export function isTradingClosed(
     league: {
         status: LeagueStatus
@@ -196,13 +197,27 @@ export function isTradingClosed(
         trade_deadline?: string | null
         hasStartupAuction?: boolean
     } | null | undefined,
+    easternDay = todayLeague('America/New_York'),
 ): boolean {
     if (!league) return false
     if (!TRADE_OPEN_STATUSES.has(league.status)) return true
     if (league.hasStartupAuction) return true
     if (league.status !== 'active' && league.status !== 'playoffs') return false
     if (!league.trade_deadline) return false
-    return league.trade_deadline < todayLeague(league.timezone ?? leagueTimezone(league.id))
+    return easternDay > league.trade_deadline
+}
+
+export async function hasCurrentChampion(leagueId: string): Promise<boolean> {
+    const { data, error } = await supabase.from('matchups')
+        .select('league_seasons!inner(is_current)')
+        .eq('league_id', leagueId)
+        .eq('league_seasons.is_current', true)
+        .eq('matchup_type', 'playoff_final')
+        .eq('is_finalized', true)
+        .not('winner_member_id', 'is', null)
+        .limit(1)
+    if (error) throw error
+    return data.length > 0
 }
 
 export async function getLeagueMembers(leagueId: string) {

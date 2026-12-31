@@ -8,6 +8,7 @@ import { useLeagueChangeStream } from '@/hooks/use-league-change-stream'
 import { readPersistentCache, removePersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import type { LeagueInfo } from '@/types/app'
 import { rosterLimits } from '@/lib/roster-capacity'
+import { clearTradeComposerDraft } from '@/lib/trade-composer-draft'
 
 type LeagueContextType = {
     memberships: LeagueMembership[]
@@ -66,7 +67,7 @@ export function LeagueProvider({ children }: PropsWithChildren) {
 
     const setCurrent = useCallback((m: LeagueMembership) => {
         if (!userId || !memberships.some((membership) => membership.id === m.id)) return
-        if (m.id !== current?.id) clearScreenViews()
+        if (m.id !== current?.id) { clearScreenViews(); clearTradeComposerDraft() }
         setSelection({ userId, membershipId: m.id })
         writePersistentCache(selectedLeagueCacheKey(userId), m.id)
     }, [memberships, userId, current?.id])

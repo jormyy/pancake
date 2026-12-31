@@ -9,9 +9,19 @@ export type NBAGameRow = {
     game_status_text: string | null
     game_date: string
     game_time?: string | null
+    liveVerified?: boolean
+    liveFeed?: {
+        clockAt: number | null
+        statsAt: number | null
+        source: 'nba' | 'espn' | null
+        players: string[]
+        onCourt: string[]
+    }
 }
 
 export type LiveStatLine = {
+    source?: 'nba' | 'espn'
+    onCourt?: boolean
     points: number
     rebounds: number
     assists: number

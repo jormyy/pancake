@@ -26,7 +26,7 @@ DO $$
 DECLARE m record; original jsonb; prepared jsonb;
 BEGIN
   PERFORM pg_temp.check_rules((SELECT count(*)=15 FROM pipeline_matchups),'fifteen restored matchups cover three weeks');
-  DELETE FROM private.forecast_player_history;
+  DELETE FROM private.forecast_season_points;
   DELETE FROM private.forecast_projection_inputs;
   FOR m IN SELECT * FROM pipeline_matchups LOOP
     original:=pg_temp.pipeline_old_context(m.id);

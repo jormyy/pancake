@@ -2,7 +2,9 @@ import { SectionBand } from '@/components/ui/SectionBand'
 import { pickLabel, pickSlot, pickSpokenLabel } from '@/lib/picks'
 import { pickSlotText } from '@/components/PickSlotText'
 import { TradePlayerLink } from '@/components/trades/TradePlayerLink'
-import { memo, useState, type ReactNode } from 'react'
+import { memo, useContext, useState, type ReactNode } from 'react'
+import { ReturningAcceptance } from '@/hooks/use-trade-player-return'
+import { tradeRosterPlanKey } from '@/lib/trade-roster-preview'
 import { PendingTradeRosterPlan } from './PendingTradeRosterPlan'
 import { useRouter } from '@/lib/navigation'
 
@@ -26,7 +28,9 @@ type ItemOf<Type extends TradeListItem['_type']> = Extract<TradeListItem, { _typ
 
 export const TradeSectionRow = memo(function TradeSectionRow({ item, standalone = false }: { item: ItemOf<'header'>; standalone?: boolean }) {
     if (!item.label) return null
-    if (!standalone) return <SectionBand label={item.label} />
+    if (!standalone) return <SectionBand label={item.label} labelStyle={{ whiteSpace: 'normal', lineHeight: 'normal' }}
+        aria-label={item.count == null ? item.label : `${item.label}, ${item.count}`}
+        detail={item.count == null ? null : <span className={styles.groupCount}>{item.count}</span>} />
     return <div className={styles.bandCard}><SectionBand label={item.label} style={BOTTOMLESS_BAND} /></div>
 })
 
@@ -216,11 +220,12 @@ export const TradeOfferRow = memo(function TradeOfferRow({
     brief = false,
     embedded = false,
     onOpen,
+    managerMatch,
 }: {
     item: ItemOf<'trade'>
     myMemberId: string
     tab: TradeTabKey
-    tradeVetoMode: TradeVetoMode
+    tradeVetoMode?: TradeVetoMode
     isCommissioner: boolean
     acting: boolean
     decisionsDisabled?: boolean
@@ -234,17 +239,23 @@ export const TradeOfferRow = memo(function TradeOfferRow({
     selected?: boolean
     brief?: boolean
     embedded?: boolean
+    managerMatch?: string
     onOpen?: (trade: Trade) => void
 }) {
-    const [accepting, setAccepting] = useState(false)
-    return <><TradeCard trade={item.trade} myMemberId={myMemberId}
+    const returning = useContext(ReturningAcceptance)
+    const ownerKey = `${item.trade.id}:${myMemberId}`
+    const [acceptingState, setAcceptingState] = useState<{ key: string; open: boolean }>()
+    const accepting = acceptingState?.key === ownerKey ? acceptingState.open : undefined
+    const initial = accepting === undefined && returning && returning.tradeKey === tradeRosterPlanKey(item.trade) ? returning : undefined
+    return <><TradeCard managerMatch={managerMatch} trade={item.trade} myMemberId={myMemberId}
         tab={tab} tradeVetoMode={tradeVetoMode} isCommissioner={isCommissioner} holdReady={holdReady}
-        acting={acting} decisionsDisabled={decisionsDisabled} selected={selected} brief={brief} onAccept={() => setAccepting(true)}
+        acting={acting} decisionsDisabled={decisionsDisabled} selected={selected} brief={brief} onAccept={() => setAcceptingState({ key: ownerKey, open: true })}
         embedded={embedded}
         onReject={() => onReject(item.trade.id)} onVeto={() => onVeto(item.trade.id)}
         onWithdraw={() => onWithdraw(item.trade.id)} onUndoAcceptance={onUndoAcceptance ? () => onUndoAcceptance(item.trade) : undefined}
         onAnalyze={() => onAnalyze(item.trade)}
         onOpen={onOpen ? () => onOpen(item.trade) : undefined} />
-        {accepting ? <PendingTradeRosterPlan trade={item.trade} memberId={myMemberId} onCancel={() => setAccepting(false)}
-            onConfirmed={() => { setAccepting(false); onAccept(item.trade) }} /> : null}</>
+        {accepting || initial ? <PendingTradeRosterPlan key={ownerKey} initial={initial} trade={item.trade} memberId={myMemberId} disabled={decisionsDisabled || acting}
+            onCancel={() => setAcceptingState({ key: ownerKey, open: false })}
+            onConfirmed={() => { setAcceptingState({ key: ownerKey, open: false }); onAccept(item.trade) }} /> : null}</>
 })

@@ -123,6 +123,7 @@
     "private.flush_live_hint_broadcasts()": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.flush_pick_refresh_recheck(text,text,text)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.flush_player_stats_hints()": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
+    "private.forecast_clock_phase(numeric)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.future_pick_window(uuid)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.generate_playoff_round(uuid,uuid,integer)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.guard_accepted_trade_capacity()": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},

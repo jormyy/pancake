@@ -1,5 +1,17 @@
 import { createFixtureResourceOwner } from './trade-fixture.mjs'
 
+// The draft pool excludes duplicate picks, including collisions with other leagues on the same stack.
+export async function webRookieClass(fixture, db, count) {
+  const year = fixture.currentSeason.season_year - 1
+  const taken = await db(fixture.admin.from('players').select('draft_overall_pick').eq('draft_year', year).eq('draft_status', 'drafted'))
+  const slots = Array.from({ length: 60 }, (_, i) => i + 1).filter(pick => !taken.some(row => row.draft_overall_pick === pick))
+  if (slots.length < count) throw new Error(`Need ${count} unoccupied picks in the ${year} rookie class`)
+  return slots.slice(0, count).map(pick => ({
+    nba_id: `web-${fixture.runId}-${pick}`, years_exp: 0, nba_draft_number: pick, draft_status: 'drafted',
+    draft_year: year, draft_overall_pick: pick, draft_round: pick <= 30 ? 1 : 2,
+  }))
+}
+
 export async function ensureWebActionCalendar(fixture) {
   const year = fixture.currentSeason.season_year
   const result = await fixture.admin.from('season_weeks').select('week_number,week_start').eq('season_year', year).order('week_number')

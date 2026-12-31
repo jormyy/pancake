@@ -1,7 +1,7 @@
 import { runBounded } from '../_shared/runBounded.ts'
 import { withWorkContext, withPublicCheckpoint } from '../_shared/workContext.ts'
 import { saveLiveFeedSnapshot } from '../_shared/liveFeed.ts'
-import { gameElapsedSeconds } from '../_shared/gameProgress.ts'
+import { gameElapsedSeconds, liveStatusText } from '../_shared/gameProgress.ts'
 import { supabase } from '../_shared/supabase.ts'
 import { mapGameStatus } from '../_shared/nba.ts'
 import type { NBAGame } from '../_shared/nba.ts'
@@ -38,8 +38,10 @@ export async function saveScoreboardGames(games: NBAGame[], work: StoredScoreboa
       const status = mapGameStatus(game.gameStatus)
       const home = game.homeTeam.score ?? 0
       const away = game.awayTeam.score ?? 0
-      const text = game.gameStatusText ?? ''
-      if (stored.status === status && stored.home_score === home && stored.away_score === away && stored.game_status_text === text) return
+      const text = liveStatusText(game)
+      // An unversioned board alone cannot make an unchanged checkpoint clock fresh again.
+      if (stored.status === status && stored.home_score === home && stored.away_score === away
+        && (stored.game_status_text === text || !game.sourceUpdatedAt && stored.game_status_text === game.gameStatusText)) return
       if (game.sourceUpdatedAt && game.gameStatus !== 3) {
         await saveLiveFeedSnapshot(stored.id, game.gameId, { source: 'nba', source_updated_at: game.sourceUpdatedAt,
           elapsed_seconds: gameElapsedSeconds(game), status, home_score: home, away_score: away, status_text: text })

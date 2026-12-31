@@ -11,6 +11,22 @@ const knownTopics = new Set(['roster', 'lineup', 'score', 'stat', 'player_stats'
 const scoreTopics = new Set(['score', 'stat', 'player_stats', 'game']);
 const ignoredInventoryResources = new Set(['picks', 'claims', 'waivers', 'priority', 'faab', 'activity']);
 const scoreTables = new Set(['nba_games', 'player_game_stats', 'matchups', 'matchup_totals']);
+// Tables never read by view_home, view_context, or private.live_score_basis.
+const homeIgnoredTables = new Set([
+    'trade_value_cache',
+    'search_cache_refresh_state',
+    'player_season_averages',
+    'player_projections',
+    'sleeper_projection_rows',
+    'fantasypros_projection_rows',
+    'projection_sync_runs',
+    'dynasty_rankings',
+    'dynasty_news',
+    'lineup_optimizer_settings',
+    'notification_preferences',
+    'league_player_taxi_exits',
+    'league_member_taxi_exits',
+]);
 function homeHintAffects(hint, selection) {
     const topic = hint.topic;
     const details = hint.details;
@@ -69,6 +85,9 @@ function homeVersionAffects(change, selection) {
         return false;
     const rawTopics = Array.isArray(scope.topics) ? scope.topics : [change.topic];
     const rawHints = Array.isArray(scope.hints) ? scope.hints : null;
+    const tables = scope.tables;
+    const allTablesIgnored = scope.homeChanged !== true && Array.isArray(tables) && tables.length > 0
+        && tables.every(table => typeof table === 'string' && homeIgnoredTables.has(table));
     for (let i = 0; i < rawTopics.length; i++) {
         const raw = rawTopics[i];
         const topic = raw === 'members' ? 'member'
@@ -76,7 +95,7 @@ function homeVersionAffects(change, selection) {
                 : raw === 'claims' ? 'claim' : raw;
         if (typeof topic !== 'string' || !knownTopics.has(topic))
             return true;
-        if (!topics.has(topic))
+        if (!topics.has(topic) || allTablesIgnored)
             continue;
         if (topic === 'forecast' && selection.matchupId && Array.isArray(scope.forecastMatchupIds) && scope.forecastMatchupIds.length > 0) {
             let allStr = true;

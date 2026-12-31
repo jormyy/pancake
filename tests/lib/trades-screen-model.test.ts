@@ -44,6 +44,7 @@ const listBase = {
     blockRoster: [], leagueBlockItems: [],
 }
 
+// Offers must separate decisions from waiting conversations without changing History or Block.
 describe('trade screen read model', () => {
     it('keeps every trade involving the current member', () => {
         expect(isTradeVisibleOnScreen(trade(), 'proposer', NOW)).toBe(true)
@@ -68,7 +69,7 @@ describe('trade screen read model', () => {
     it('emits no empty rows while the resource is in error', () => {
         const failed = buildTradeList({ ...listBase, tab: 'offers', tradesError: true })
         expect(failed.filter((row) => row._type === 'empty')).toEqual([])
-        expect(failed.filter((row) => row._type === 'header').map((row) => row.label)).toEqual(['Incoming'])
+        expect(failed.filter((row) => row._type === 'header').map((row) => row.label)).toEqual([])
         const block = buildTradeList({ ...listBase, tab: 'block', blockError: true })
         expect(block.some((row) => row._type === 'empty')).toBe(false)
         const history = buildTradeList({ ...listBase, tab: 'history', tradesError: true })
@@ -76,7 +77,7 @@ describe('trade screen read model', () => {
         const withRows = buildTradeList({ ...listBase, tab: 'offers', tradesError: true, incomingTrades: [trade({ id: 'live' })] })
         expect(withRows.some((row) => row._type === 'trade' && row.trade.id === 'live')).toBe(true)
         expect(withRows.some((row) => row._type === 'empty')).toBe(false)
-        expect(buildTradeList({ ...listBase, tab: 'offers' }).filter((row) => row._type === 'empty')).toHaveLength(1)
+        expect(buildTradeList({ ...listBase, tab: 'offers' }).filter((row) => row._type === 'empty')).toHaveLength(0)
     })
 
     it('keeps actionable veto trades ahead of incoming and outgoing sections', () => {
@@ -88,8 +89,44 @@ describe('trade screen read model', () => {
             outgoingTrades: [trade({ id: 'outgoing' })],
         })
         expect(rows.map((row) => row._type === 'trade' ? row.trade.id : row._type === 'header' ? row.label : row._type)).toEqual([
-            'Veto Window', 'veto', 'Incoming', 'incoming', 'Outgoing', 'outgoing',
+            'Veto window', 'veto', 'Incoming', 'incoming', 'Waiting on others', 'outgoing',
         ])
+    })
+
+    it('keeps recorded, disabled and unknown veto permissions in review until the exact closing instant', () => {
+        // Before activation the server can still return an incomplete window that belongs only in History.
+        const incomplete = trade({ id: 'incomplete', status: 'accepted', vetoWindowExpiresAt: '2026-07-09T13:00:00Z' })
+        const window = trade({ ...incomplete, id: 'trade-1', routedItems: [
+            { kind: 'faab', amount: 5, fromMemberId: 'proposer', toMemberId: 'recipient' },
+        ] })
+        const thirdParty = trade({ ...window, id: 'three-team', isMultiTeam: true, routedItems: [
+            ...window.routedItems, { kind: 'faab', amount: 2, fromMemberId: 'recipient', toMemberId: 'observer' },
+        ] })
+        const select = (tradeVetoMode?: 'member_vote' | 'commissioner' | 'disabled', isCommissioner = false, now = NOW) =>
+            selectTradeScreenSections([incomplete, thirdParty, window, { ...window, id: 'recorded', myVetoed: true }], [], 'observer',
+                { tradeVetoMode, isCommissioner, now })
+        expect(select('member_vote').vetoableTrades).toEqual([window])
+        expect(select('commissioner', true).vetoableTrades).toEqual([window])
+        for (const groups of [select(), select('commissioner'), select('disabled', true)]) {
+            expect(groups.reviewTrades.map(row => row.id)).toEqual(['trade-1', 'recorded'])
+            expect(groups.vetoableTrades).toEqual([])
+        }
+        const closed = select('member_vote', false, Date.parse(window.vetoWindowExpiresAt!))
+        expect([...closed.vetoableTrades, ...closed.reviewTrades]).toEqual([])
+    })
+
+    it('moves a partial acceptance back to replies on undo and skips expired and replaced offers', () => {
+        const party = { memberId: 'third', teamName: 'Third', sortOrder: 2, isInitiator: false, acceptedAt: '2026-07-09T11:00:00Z' }
+        const pending = trade({ isMultiTeam: true, participants: [party] })
+        const undo = { ...pending, id: 'undone', participants: [{ ...party, acceptedAt: null }] }
+        const held = trade({ id: 'held', status: 'accepted', participants: [party], rosterFix: { rule: 'active_slots', count: 1, limit: 16 } })
+        const groups = selectTradeScreenSections([pending, undo, held,
+            { ...held, id: 'other', rosterFix: null, completionFailureReason: 'Another roster is full' },
+            { ...undo, id: 'expired', expiresAt: new Date(NOW).toISOString() },
+            { ...pending, id: 'replaced', replacedByTradeId: 'new' }], [], 'third', { now: NOW })
+        expect(groups.outgoingTrades).toEqual([pending])
+        expect(groups.incomingTrades).toEqual([undo])
+        expect(groups.fixTrades).toEqual([held])
     })
 
     it('classifies trades and owned block items in one read-model pass', () => {

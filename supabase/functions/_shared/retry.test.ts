@@ -84,3 +84,24 @@ Deno.test('a caller deadline aborts a body that stalls after headers', async () 
   assert(thrown != null, 'expected the stalled body read to be aborted')
   assert((thrown as { name?: string }).name === 'TimeoutError', `expected TimeoutError, got ${String(thrown)}`)
 })
+
+Deno.test('a caller abort cancels the retry backoff wait promptly without starting a second attempt', async () => {
+  let calls = 0
+  const controller = new AbortController()
+  let abortTimer: ReturnType<typeof setTimeout> | undefined
+  let thrown: unknown = null
+  const started = Date.now()
+  await withFetch(async () => {
+    calls += 1
+    abortTimer = setTimeout(() => controller.abort(new Error('caller deadline')), 15)
+    return new Response('boom', { status: 503 })
+  }, () => fetchWithRetry(
+    'https://cdn.test/x',
+    { signal: controller.signal },
+    { retryDelayMs: () => 600 },
+  ).catch((error) => { thrown = error }).finally(() => clearTimeout(abortTimer)))
+  const elapsed = Date.now() - started
+  assert(calls === 1, `expected 1 attempt, saw ${calls}`)
+  assert((thrown as Error)?.message === 'caller deadline', `expected caller abort reason, got ${String(thrown)}`)
+  assert(elapsed < 300, `expected backoff abort well under 600ms, saw ${elapsed}ms`)
+})

@@ -93,9 +93,9 @@
 
 .pickCircle {
     composes: view from '../ui/base.module.css';
-    width: var(--pancake-avatar-md);
-    height: var(--pancake-avatar-md);
-    border-radius: calc(var(--pancake-avatar-md) / 2);
+    width: max(var(--pancake-avatar-md), calc(2 * var(--pancake-type-small-size)));
+    aspect-ratio: 1;
+    border-radius: 50%;
     background-color: var(--pancake-info);
     justify-content: center;
     align-items: center;
@@ -157,3 +157,17 @@
     color: var(--pancake-text-placeholder);
 }
 .wrap { composes: view from '../ui/base.module.css'; }
+
+.requestPick {
+    composes: button from '../ui/base.module.css';
+    composes: row;
+    width: 100%;
+    min-height: max(var(--pancake-touch), var(--pancake-table-row-height));
+    text-align: start;
+}
+.requestPick:focus-visible {
+    outline: var(--pancake-border-strong) solid var(--pancake-primary-dark);
+    outline-offset: calc(-1 * var(--pancake-border-strong));
+}
+.requestPick:is(:hover, :active) { background-color: var(--pancake-primary-light); }
+.requestLabel { composes: actionButtonText; color: var(--pancake-primary-dark); }

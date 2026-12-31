@@ -60,6 +60,19 @@ const probe = async (label, name, target = { name: `View ${name} stats` }, empty
   await capture(label + '-before')
   const before = await command('observe')
   assert.equal(before.inputMode, width < 960 ? 'touch' : 'mouse', 'Use touch input at phone sizes and desktop input at desktop size')
+  if (label === 'sent-card' && width < 960) assert.ok(before.scroll.some(view => view.top > 0), 'Scroll to the sent offer before opening its player')
+  if (label === 'league-completed-activity' && width < 960) assert.ok(before.scroll.some(view => view.top > 0), 'Open a player below the first screen of Activity')
+  if (label === 'picker-search') {
+    assert.equal(before.controls.find(control => control.placeholder === 'Search players')?.value, 'Player0')
+    assert.ok(before.scroll.at(-1)?.top > 0, 'The filtered picker has scrolled before opening the profile')
+    assert.ok(!before.controls.some(control => control.label?.startsWith('FAAB sent by ')))
+    assert.equal(before.controls.find(control => control.placeholder === 'Add a message to your trade offer...')?.value, `Keep these choices ${width}`)
+    assert.equal(before.controls.find(control => control.label === 'Trade offer expiration in days')?.value, '5')
+    for (const asset of ['E2E Team 2', 'E2E Player003', 'E2E Player023', '$7 FAAB to E2E Team 2']) {
+      assert.ok(before.selectionLabels.includes(`Remove ${asset} from trade`), asset + ' is in the draft')
+    }
+    assert.ok(before.selectionLabels.some(label => /^Remove .* pick via E2E Team 1 from trade$/.test(label)))
+  }
   if (key) await command('key', key)
   else await click(target)
   await wait(text => text.includes(`heading "${name}" [level=1]`) && !hasDialog(text))
@@ -74,9 +87,11 @@ const probe = async (label, name, target = { name: `View ${name} stats` }, empty
   await click('Back')
   await wait(asyncText => !asyncText.includes(`heading "${name}" [level=1]`))
   let after
+  const restored = () => after.url === before.url && JSON.stringify(controlState(after.controls)) === JSON.stringify(controlState(before.controls)) &&
+    JSON.stringify(after.scroll) === JSON.stringify(before.scroll) && JSON.stringify([...after.selectionLabels].sort()) === JSON.stringify([...before.selectionLabels].sort())
   for (let attempt = 0; attempt < 50; attempt++) {
     after = await command('observe')
-    if (after.url === before.url && JSON.stringify(controlState(after.controls)) === JSON.stringify(controlState(before.controls))) break
+    if (restored() && await command('shown', JSON.stringify(target))) break
     await pause(100)
   }
   assert.equal(after.url, before.url, label + ' returns to the same trade route')
@@ -86,6 +101,9 @@ const probe = async (label, name, target = { name: `View ${name} stats` }, empty
   assert.equal(after.overflow, false, label + ' fits the viewport')
   assert.deepEqual(after.nested, [], label + ' has no nested interactive targets')
   await capture(label + '-back')
+  assert.ok(await command('shown', JSON.stringify(target)), label + ' restores the original player control')
+  after = await command('observe')
+  assert.ok(restored(), label + ' remains restored after layout settles')
   const sendersAfter = await readSenderControls()
   assertTradeSenderStates(sendersBefore, sendersAfter)
   await writeFile(path.join(dir, `trade-player-stats-${width}-${label}-state.json`), JSON.stringify({ attemptId, before, after, sendersBefore, sendersAfter }, null, 2))
@@ -99,11 +117,11 @@ const trades = async () => {
     const next = await snapshot()
     if (next.includes('Discard this trade?')) await click('Discard')
   }
-  const tradeLink = (await snapshot()).match(/- link "(Trades[^"]*)"/)?.[1]
-  assert.ok(tradeLink, 'Trades navigation link is visible')
-  await click({ role: 'link', name: tradeLink })
+  // The pending count can arrive between the accessibility snapshot and the click.
+  await wait(text => /- link "Trades(, 1 offer to answer)?"/.test(text))
+  await click({ selector: '[role="navigation"][aria-label="Primary"] :is(a[href="/trades"],[role="link"]):is([aria-label="Trades"],[aria-label="Trades, 1 offer to answer"])' })
   await wait(text => text.includes('Trade sections'))
-  if (!(await snapshot()).includes('tab "Offers, 1" [selected]')) await click({ role: 'tab', name: 'Offers, 1' })
+  if (!(await wait(text => text.includes('tab "Offers, 1 offer to answer"'))).includes('tab "Offers, 1 offer to answer" [selected]')) await click({ role: 'tab', name: 'Offers, 1 offer to answer' })
   await wait(text => text.includes('heading "Incoming"'))
 }
 const cancel = async () => {
@@ -111,7 +129,8 @@ const cancel = async () => {
   if ((await snapshot()).includes('Discard this trade?')) await click('Discard')
   await wait(text => text.includes('Trade sections'))
 }
-const cardTarget = (tradeId, name) => ({ selector: `div:has(> [data-testid="trade-details-${tradeId}"]) [aria-label="View ${name} stats"]` })
+const card = tradeId => `div:has(> div > [data-testid="trade-details-${tradeId}"])`
+const cardTarget = (tradeId, name) => ({ selector: `${card(tradeId)} [aria-label="View ${name} stats"]` })
 const add = name => click(`Add ${name} to trade`)
 const builderTarget = (memberId, name) => ({ selector: `div:has(> [aria-label="View ${name} stats"]):has(> [data-testid="trade-remove-${memberId}-player-${fixture.playerIdsByName[name]}"]) > [aria-label="View ${name} stats"]` })
 const openAssets = async memberId => {
@@ -127,16 +146,17 @@ const choosePartner = async teamName => {
   const text = await wait(text => text.includes('Choose a team to trade with') || text.includes('Add another team to this trade'))
   await click(text.includes('Choose a team to trade with') ? 'Choose a team to trade with' : 'Add another team to this trade')
   await click(`Trade with ${teamName}`)
-  await wait(text => !hasDialog(text))
+  await wait(text => !hasDialog(text) && buttons(text).includes(`Remove ${teamName} from trade`))
 }
 const exerciseColumnSelection = async label => {
   const name = 'E2E Player003'
   const id = `trade-${fixture.memberId}-player-${fixture.playerIdsByName[name]}`
   const target = { selector: `[data-testid="${id}"]` }
-  const sendersBefore = await readSenderControls(label + '-column-before')
+  await wait(text => text.includes('Trade offer expiration in days') && text.includes('from your team'))
   const proposalBefore = await command('observe')
   await openAssets(fixture.memberId)
   await command('scroll', JSON.stringify(target))
+  const sendersBefore = await readSenderControls(label + '-column-before')
   await capture(label + '-column-selection-before')
   const before = await command('observe')
   assert.equal(before.targets.find(target => target.testID === id)?.selected, 'false')
@@ -174,7 +194,7 @@ const review = async () => { await click('Review trade proposal'); await wait(te
 const valueDetails = async () => {
   await wait(text => text.includes('Show trade value details') || text.includes('Hide trade value details'))
   if ((await snapshot()).includes('Show trade value details')) await click('Show trade value details')
-  await wait(text => text.includes('Dynasty trade analysis'))
+  await wait(text => text.includes('Estimate breakdown') && text.includes('Source'))
 }
 const selection = async () => {
   await wait(text => text.split('\n').some(line => line.includes('button "Add E2E Player003 to trade"') && !line.includes('[disabled]')))
@@ -230,7 +250,12 @@ const proposal = async () => {
   await add('E2E Player023')
   await wait(text => hasDialog(text) && text.includes('Remove E2E Player023 from trade'))
   await closeSheet()
+  await fill('[aria-label="Trade offer expiration in days"]', '5')
   await probe('propose-partner', 'E2E Player023', builderTarget(fixture.otherMemberId, 'E2E Player023'))
+  await openAssets(fixture.otherMemberId)
+  await fill('[placeholder="Search players"]', 'Player0')
+  await probe('picker-search', 'E2E Player034', { selector: '[role="dialog"] [aria-label="View E2E Player034 stats"]' })
+  await closeSheet()
   await valueDetails()
   await probe('propose-value', 'E2E Player003', { selector: '[aria-label="Dynasty trade analysis"] [aria-label="View E2E Player003 stats"]' })
   await review()
@@ -242,15 +267,16 @@ const proposal = async () => {
 const existingOffers = async () => {
   await trades()
   await probe('received-card', 'E2E Player022', cardTarget(fixture.receivedTradeId, 'E2E Player022'))
+  await command('scroll', JSON.stringify({ selector: `[data-testid="trade-details-${fixture.sentTradeId}"]` }))
   await probe('sent-card', 'E2E Player001', cardTarget(fixture.sentTradeId, 'E2E Player001'))
   await click({ selector: `[data-testid="trade-details-${fixture.sentTradeId}"]` })
   await wait(text => text.includes('Proposed by'))
-  await probe('sent-details', 'E2E Player001', { name: 'View E2E Player001 stats', index: width >= 960 ? 1 : 0 })
-  if (width < 960) await click('Back to trades')
+  await probe('sent-details', 'E2E Player001', { name: 'View E2E Player001 stats' })
+  await click('Back to trades')
   await click({ selector: `[data-testid="trade-details-${fixture.receivedTradeId}"]` })
   await wait(text => text.includes('Proposed by'))
-  await probe('received-details', 'E2E Player022', { name: 'View E2E Player022 stats', index: width >= 960 ? 1 : 0 })
-  if (width < 960) await click('Back to trades')
+  await probe('received-details', 'E2E Player022', { name: 'View E2E Player022 stats' })
+  await click('Back to trades')
   await click({ name: 'Accept trade with E2E Team 2', index: 0 })
   await wait(text => hasDialog(text) && text.includes('Valid roster'))
   await click({ role: 'radio', name: 'Drop E2E Player004 at completion' })
@@ -274,9 +300,9 @@ const existingOffers = async () => {
   await probe('history-card', 'E2E Player011', cardTarget(fixture.completedTradeId, 'E2E Player011'))
   await click({ selector: `[data-testid="trade-details-${fixture.completedTradeId}"]` })
   await wait(text => text.includes('Proposed by'))
-  await probe('history-details', 'E2E Player031', { name: 'View E2E Player031 stats', index: width >= 960 ? 1 : 0 })
-  if (width < 960) await click('Back to trades')
-  const pickTarget = { selector: `div:has(> [data-testid="trade-details-${fixture.pickTradeId}"]) [aria-label^="Show trade details for"]`, index: 0 }
+  await probe('history-details', 'E2E Player031', { name: 'View E2E Player031 stats' })
+  await click('Back to trades')
+  const pickTarget = { selector: `${card(fixture.pickTradeId)} [aria-label^="Show trade details for"]`, index: 0 }
   await command('scroll', JSON.stringify(pickTarget))
   await capture('pick-details-before')
   await click(pickTarget)
@@ -284,12 +310,12 @@ const existingOffers = async () => {
   assert.equal(new URL((await command('observe')).url).searchParams.get('tradeId'), fixture.pickTradeId)
   await capture('pick-details-after')
   receipts.push({ kind: 'pick', width, label: 'pick-card-details', tradeId: fixture.pickTradeId })
-  if (width < 960) await click('Back to trades')
+  await click('Back to trades')
   await probe('multi-history-card', 'E2E Player013', cardTarget(fixture.multiTradeId, 'E2E Player013'))
   await click({ selector: `[data-testid="trade-details-${fixture.multiTradeId}"]` })
   await wait(text => text.includes('Verification completed multi-team stats'))
-  await probe('multi-history-details', 'E2E Player013', { name: 'View E2E Player013 stats', index: width >= 960 ? 1 : 0 })
-  if (width < 960) await click('Back to trades')
+  await probe('multi-history-details', 'E2E Player013', { name: 'View E2E Player013 stats' })
+  await click('Back to trades')
 }
 const multi = async () => {
   await trades()
@@ -304,7 +330,9 @@ const multi = async () => {
   await click(await matchingButton(/^Choose who receives E2E Player003\./))
   await click(`Route E2E Player003 to ${fixture.thirdTeamName}`)
   await wait(text => !hasDialog(text))
+  await openAssets(fixture.memberId)
   await fill('[aria-label="FAAB sent by E2E Team 1 to E2E Team 2"]', '9')
+  await closeSheet()
   await fill('[placeholder="Add a message to your trade offer..."]', 'Keep multi-team routes')
   await probe('selected-routes', 'E2E Player003', builderTarget(fixture.memberId, 'E2E Player003'))
   await openAssets(fixture.otherMemberId)
@@ -324,8 +352,7 @@ const multi = async () => {
   await closeSheet()
   await probe('multi-builder', 'E2E Player003', builderTarget(fixture.memberId, 'E2E Player003'))
   const sendersBefore = await readSenderControls('multi-remove-before')
-  const completeControls = sendersBefore.flatMap(sender => sender.controls)
-  assert.equal(completeControls.find(control => control.label === 'FAAB sent by E2E Team 1 to E2E Team 2')?.value, '9')
+  assert.ok(buttons(await snapshot()).includes('Edit $9 FAAB sent by E2E Team 1 to E2E Team 2'))
   assert.ok(buttons(await snapshot()).some(name => name === `Choose who receives E2E Player003. Now to ${fixture.thirdTeamName}`))
   await capture('multi-remove-before')
   const before = await command('observe')
@@ -362,9 +389,9 @@ const multi = async () => {
 const analyzer = async () => {
   await trades()
   await click('Revalue trade from E2E Team 1 with current inputs')
-  await wait(text => text.includes('Revalue trade analysis') && text.includes('Dynasty trade analysis'))
+  await wait(text => text.includes('Revalue trade analysis') && text.includes('View E2E Player001 stats') && text.includes('View E2E Player021 stats'))
   await probe('analyzer-prefill', 'E2E Player001', { name: 'View E2E Player001 stats', index: 0 })
-  await probe('analyzer-values', 'E2E Player001', { selector: '[aria-label="Dynasty trade analysis"] [aria-label="View E2E Player001 stats"]' })
+  await probe('analyzer-values', 'E2E Player021', { selector: '[aria-label="Dynasty trade analysis"] [aria-label="View E2E Player021 stats"]' })
   await click('Back to trades')
   await wait(text => text.includes('Trade sections'))
 }
@@ -405,15 +432,16 @@ const block = async () => {
 const activity = async () => {
   await click({ role: 'link', name: 'League' })
   await wait(text => text.includes('Activity'))
-  await click({ role: 'tab', name: 'Activity' })
+  await click('Activity')
   await matchingButton(/^View E2E Player0(?:11|31|13|33|45) stats$/)
   const links = await command('links')
   const individual = links.find(link => /^View E2E Player0(?:11|31|13|33|45) stats$/.test(link.label) && !link.ancestors.some(id => id.startsWith('trade-activity-')))
   assert.ok(individual, 'Individual trade activity contains a player stats control')
   await probe('league-trade-activity', individual.label.slice(5, -6), { name: individual.label, index: links.filter(link => link.label === individual.label).indexOf(individual) })
-  const grouped = (await command('links')).find(link => link.ancestors.some(id => id.startsWith('trade-activity-')))
+  // The first completed trade can fit above the fold even when returning resets the list to the top.
+  const grouped = (await command('links')).findLast(link => link.ancestors.some(id => id.startsWith('trade-activity-')))
   assert.ok(grouped, 'Completed trade activity contains a player stats control')
-  await probe('league-completed-activity', grouped.label.slice(5, -6), { selector: `[data-testid^="trade-activity-"] [aria-label="${grouped.label}"]`, index: 0 })
+  await probe('league-completed-activity', grouped.label.slice(5, -6), { selector: `[data-testid^="trade-activity-"] [aria-label="${grouped.label}"]`, index: -1 })
 }
 const onlyFlags = options.filter(option => option.startsWith('--only='))
 assert.ok(onlyFlags.length <= 1 && onlyFlags.every(option => option.length > 7), 'Unknown journey filter: supply one nonempty --only value')

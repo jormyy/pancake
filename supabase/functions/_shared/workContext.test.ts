@@ -58,12 +58,40 @@ await t.step('only leased public checkpoints carry the database-only marker', as
 await t.step('work deadline cancels a real response body after headers arrive', async () => {
   const started = Date.now()
   await assert.rejects(withWorkContext({ signal: AbortSignal.timeout(100), livePollHolder: crypto.randomUUID() }, async () => {
-    const response = await workFetch(`http://127.0.0.1:${external.addr.port}/body`)
+    const response = await workFetch(`http://127.0.0.1:${external.addr.port}/body`, { signal: AbortSignal.timeout(5000) })
     assert.equal(response.status, 200)
     await response.json()
   }), /abort|timeout/i)
   assert.ok(Date.now() - started >= 90)
   assert.ok(Date.now() - started < 2000)
+})
+
+await t.step('nested work contexts and combined fetch signals deliver aborts even under GC pressure', async () => {
+  const gc = (globalThis as { gc?: () => void }).gc
+  if (typeof gc !== 'function') assert.fail('Run with --v8-flags=--expose-gc so GC reachability is exercised')
+  const original = globalThis.fetch
+  globalThis.fetch = (_input, init) => new Promise((_resolve, reject) => {
+    const signal = init?.signal
+    if (signal?.aborted) { reject(signal.reason); return }
+    signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+  })
+  const gcTimer = setTimeout(() => gc(), 10)
+  let guardTimer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await assert.rejects(
+      Promise.race([
+        withWorkContext({ signal: AbortSignal.timeout(5000) }, () =>
+          withWorkContext({ signal: AbortSignal.timeout(40) }, () =>
+            workFetch(`http://127.0.0.1:${external.addr.port}`, { signal: AbortSignal.timeout(5000) }))),
+        new Promise<never>((_resolve, reject) => { guardTimer = setTimeout(() => reject(new Error('deadline_missed')), 250) }),
+      ]),
+      /abort|timeout/i,
+    )
+  } finally {
+    clearTimeout(gcTimer)
+    clearTimeout(guardTimer)
+    globalThis.fetch = original
+  }
 })
 
 await t.step('failure bookkeeping can finish after a work deadline without leaking its lease', async () => {

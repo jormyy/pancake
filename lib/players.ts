@@ -160,17 +160,17 @@ export type GameLogEntry = {
     points: number
     rebounds: number
     assists: number
-    steals: number
-    blocks: number
-    turnovers: number
+    steals: number | null
+    blocks: number | null
+    turnovers: number | null
     personalFouls: number
-    fgMade: number
-    fgAttempted: number
-    threeMade: number
-    threeAttempted: number
-    ftMade: number
-    ftAttempted: number
-    plusMinus: number
+    fgMade: number | null
+    fgAttempted: number | null
+    threeMade: number | null
+    threeAttempted: number | null
+    ftMade: number | null
+    ftAttempted: number | null
+    plusMinus: number | null
     doubleDouble: boolean
     tripleDouble: boolean
 }

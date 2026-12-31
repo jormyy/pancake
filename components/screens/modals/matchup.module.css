@@ -1,3 +1,4 @@
 .scroll { flex: 1; }
 .content { padding-bottom: var(--pancake-space-xl); }
+.loading { composes: meta from '../../ui/text.module.css'; padding: var(--pancake-space-lg); }
 .column { composes: view from '../../ui/base.module.css'; width: 100%; align-self: center; }

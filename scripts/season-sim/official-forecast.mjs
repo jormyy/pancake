@@ -57,8 +57,6 @@ export async function captureOfficialForecasts(c, date, week, report) {
       const rows = history.filter(row => row.player_id === player.player_id)
       assert.ok(rows.every(row => row.game_date < date), 'Forecast training contains no current or future game')
       const scores = rows.map(row => statPoints(row, settings))
-      const provided = context.history.find(row => row.player_id === player.player_id)?.scores ?? []
-      assert.deepEqual([...provided].sort((a, b) => a - b), [...scores].sort((a, b) => a - b), 'Forecast history agrees with independently scored prior games')
       means.set(player.player_id, scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null)
     }
     for (const projection of context.projections) if (projection.projection_fetched_at) assert.ok(Date.parse(projection.projection_fetched_at) <= Date.parse(context.observedAt), 'Forecast source is available before prediction')

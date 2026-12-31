@@ -47,10 +47,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
             if (next.status === 'missing' && current.status === 'expired') next = { session: null, status: 'expired' }
             clearTimeout(expiryTimer)
-            const pending = !settled && next.status === 'expired' && !!next.refreshIdentity && online()
-            const keepPublished = pending && publishedUserId === next.refreshIdentity?.userId
-            const nextOwner = next.session?.user.id ?? (pending ? next.refreshIdentity?.userId ?? null : null)
+            // An offline expiry hides private data but retains ownership of saved actions until refresh settles.
+            const refreshOwner = !settled && next.status === 'expired' ? next.refreshIdentity?.userId ?? null : null
+            const pending = !!refreshOwner && online()
+            const keepPublished = pending && publishedUserId === refreshOwner
+            const nextOwner = next.session?.user.id ?? refreshOwner
             if (forceClear || (cacheOwnerId !== null && cacheOwnerId !== nextOwner)) clearPersistentCaches()
+            else if (refreshOwner && !pending) clearPersistentCaches({ preservePending: true })
             cacheOwnerId = nextOwner
             current = next
             if (!keepPublished) {

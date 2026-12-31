@@ -144,12 +144,14 @@ Run `supabase/sql/player-data-audit.sql` to see missing source fields and pendin
 ## Live scores
 
 `GET /api/live/YYYY-MM-DD` in `api/live/[date].js` serves compact NBA game lines for today and yesterday, Eastern time.
-NBA box scores come first, and ESPN is the checked fallback.
-Visible live screens poll every 20 seconds and add live deltas to the saved score.
+NBA box scores come first. After an ESPN 403, the worker backs off for two minutes. It suppresses repeated scoreboard warnings, but per-game source logs can still show summary backoff.
+Run `npm run generate:live-route` after changing the shared live sources to keep the web handler in sync.
+Visible live screens poll every 20 seconds and add live deltas to the saved score. If a starter cannot be matched to a provider line, the matchup keeps its saved total while individually verified player lines remain visible.
+The score breakdown labels the provider of the player stats. A matching scoreboard can advance the clock within the same period and score without changing the stat timestamp. An ESPN completion is pending until the NBA certifies the final.
 Late schedule rows use the current clock to decide whether polling must start.
 A snapshot over two minutes old shows saved scores in a stale state; stale mode rereads saved views every 20 seconds, and fresh public mode checks every ten minutes.
 
-Postgres receives status changes, finals, corrections, and 30-minute recovery checkpoints.
+Postgres receives status changes, finals, corrections, and 30-minute recovery checkpoints. A versioned checkpoint records which players appeared in that box and which were on court. Home returns only the displayed lineups’ player IDs and expires court indicators after two minutes.
 Start receipts lock lineups when a game starts early, before stat imports run.
 Each game imports on its own, and a failure never advances a successful checkpoint.
 A missing or stale shared snapshot cannot block due direct-provider recovery.
@@ -185,13 +187,19 @@ The header reads one shared forecast per matchup and never computes odds during 
 Pregame points come from `get_league_projection_rows`, and the source must be fresh for the game date.
 Completed games never add projection points again.
 Input changes mark affected forecasts stale, and a three-minute lease prevents overlapping work.
+A scoring line, matchup total, lineup, roster or injury change requests a check for the affected matchup. Schedule changes, including tipoff and the final, use the bounded scan.
+The dispatcher combines pending requests under one work key per minute, with up to ten claims per Edge invocation. It only sends a changed fingerprint to the worker; an expired but unchanged forecast can renew without another calculation.
+Optimizer timestamps alone do not invalidate claims. If the input job missed a dispatcher minute, the next turn also checks up to 25 queued inputs. It starts no further checks after 100 ms or while a writer waits.
+The clock alone changes the fingerprint at each quarter and each minute from the last two minutes of regulation through overtime. The next calculation after a scoring change uses the latest clock.
 A finished matchup is due for its final forecast until seven days after its week ends, when retention removes its queue row.
 A newer input revision rejects an older result, so stale work cannot publish.
 Completion locks league and matchup rows before the forecast queue, the same order scoring uses.
 Synthetic projections must remain labeled in any forecast evidence.
 
-When a projection is missing, a live game uses its frozen value, then its daily projection, then the recent-game mean, then zero.
-A pregame game uses the league's current-season average, then zero.
+When a projection is missing, a live game uses its frozen value, then its daily projection, then the league's current-season average, then zero.
+A pregame game uses the current-season average, then zero.
+Expected points weight a Sleeper or internal projection 70% and the season average 30%. The odds spread comes from the two rosters' season averages and the days left, not from recent games.
+Replay any change to those numbers with the [forecast audit](../scripts/backtest/forecasts/README.md) before shipping it.
 Substituted games appear in `missingInputs`, and the header marks those totals with `~`.
 
 When you change the shared forecast cache or its invalidation, run `npm run test:db:matchup-forecast-cache` only against the local stack.

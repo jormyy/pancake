@@ -2,19 +2,7 @@
 
 ## Setup
 
-Use the isolated [local stack recipe](../../docs/verification.md#local-stack).
-The runner loads `.env` and accepts the app's public URL, public key, API URL, and local server secret.
-`E2E_ADMIN_SECRET` must match the local Edge API value when a check uses E2E routes.
-Never use production for fixture writes.
-
-```sh
-npm run e2e:seed
-npm run build:web:release
-node tests/e2e/static-web-server.mjs --root=dist --port=8082
-```
-
-Run the server in a separate terminal and set `E2E_FRONTEND_URL` to its URL.
-Seeding removes the previous seed's owned resources; its generated state file contains local test credentials and stays untracked.
+Follow the [isolated stack recipe](../../docs/verification.md#local-stack) through seed, release build and static server. The runner reads `.env`; `E2E_ADMIN_SECRET` must match the local Edge API for E2E routes. Never seed production. The generated state file contains local credentials and stays untracked.
 
 ## Supported web clients
 
@@ -50,7 +38,7 @@ Run one with `node tests/e2e/browser-ci-scenario.mjs --scenario=smoke`.
 Common scenarios also have npm aliases; use the manifest and each scenario's source for flags.
 
 [`isTaxiEligible`](../../core/src/roster/eligibility.ts) defines taxi eligibility.
-The [installed-iPhone guide](../../docs/verification.md#installed-iphone-checks) covers Rookie and Taxi tags and acquisition controls.
+Check Rookie and Taxi tags and acquisition controls on the [installed app](../../docs/verification.md#installed-iphone-checks).
 Trade fixtures must use an open trade window and legal participating rosters.
 The public activity feed shows completed trades without pending offers or trade-block changes.
 A route-load screenshot does not prove settlement or full-season behavior.

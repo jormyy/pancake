@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
+import { RequestError } from '@/lib/shared/errors'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import { act, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '../helpers/detached-render'
@@ -16,24 +17,19 @@ const mocks = vi.hoisted(() => ({
     getRevision: vi.fn(), version: null as null | ((snapshot: { changes: { topic: string }[] }) => void),
     getRoster: vi.fn(),
     getState: vi.fn(),
-    getPlayers: vi.fn(),
     makePick: vi.fn(),
     select: vi.fn(),
     subscribe: vi.fn(),
     unsubscribe: vi.fn(),
 }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
-vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: async (scope: { params: { draftId: string; query?: string } }, options: { checkVersion: boolean }) => options.checkVersion === false
-    ? { prospects: await mocks.getPlayers(scope.params.draftId, scope.params.query) }
-    : await mocks.getState(scope.params.draftId),
-}))
+vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: (scope: { params: { draftId: string } }) => mocks.getState(scope.params.draftId) }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: (_league: string, listener: typeof mocks.version) => { mocks.version = listener; return () => { mocks.version = null } } }))
 vi.mock('@/lib/rookieDraft', () => ({
     activateRookieDraftLeague: mocks.activate,
     commissionerSnakePick: vi.fn(),
     getRookieDraftPollRevision: mocks.getRevision,
     getRookieDraftState: mocks.getState,
-    getRookiePlayers: mocks.getPlayers,
     makeSnakePick: mocks.makePick,
     makeRookieSelection: mocks.select,
     processExpiredSnakePick: vi.fn(),
@@ -49,6 +45,7 @@ setSessionOwner('draft-test-user')
 
 
 const draftState = (id: string, status = 'in_progress'): RookieDraftState => ({
+    prospects: [],
     draft: {
         id, leagueId: 'league', leagueSeasonId: 'draft-season', isCurrentSeason: true, status, isMock: false, pickTimerSeconds: 60,
         timerExpiryBehavior: 'auto_pick', rounds: 3, startedAt: null, completedAt: null,
@@ -75,7 +72,6 @@ beforeEach(() => {
     mocks.visibility = 'visible'
     screenCache.clear()
     vi.clearAllMocks()
-    mocks.getPlayers.mockResolvedValue([])
     mocks.getRevision.mockResolvedValue('stable')
     mocks.getRoster.mockResolvedValue([])
     mocks.activate.mockResolvedValue(true)
@@ -86,9 +82,7 @@ beforeEach(() => {
 describe('useRookieDraftRoomController', () => {
     it('hides old read errors before rendering another draft', async () => {
         const nextRoom = deferred<RookieDraftState>()
-        const nextPool = deferred<never[]>()
         mocks.getState.mockImplementation((id: string) => id === 'a' ? Promise.reject(new Error('Old room failure')) : nextRoom.promise)
-        mocks.getPlayers.mockImplementation((id: string) => id === 'a' ? Promise.reject(new Error('Old pool failure')) : nextPool.promise)
         const snapshots: { draftId: string; room: string | null; pool: string | null }[] = []
         const Harness = ({ draftId }: { draftId: string }) => {
             const value = useRookieDraftRoomController({ draftId, memberId: 'member', leagueId: 'league', rosterSize: 1 })
@@ -97,16 +91,16 @@ describe('useRookieDraftRoomController', () => {
         }
         let renderer!: RenderResult
         await act(async () => { renderer = renderDetached(React.createElement(Harness, { draftId: 'a' })) })
-        expect(snapshots.at(-1)).toMatchObject({ room: 'Old room failure', pool: 'Old pool failure' })
+        expect(snapshots.at(-1)).toMatchObject({ room: 'Old room failure', pool: null })
         await act(async () => renderer.rerender(React.createElement(Harness, { draftId: 'b' })))
         expect(snapshots.filter((value) => value.draftId === 'b').every((value) => value.room === null && value.pool === null)).toBe(true)
-        await act(async () => { nextRoom.resolve(draftState('b')); nextPool.resolve([]) })
+        await act(async () => { nextRoom.resolve(draftState('b')) })
         await act(async () => renderer.unmount())
     })
 
     it('keeps prospect read failures separate and retryable', async () => {
         mocks.getState.mockResolvedValue(draftState('draft'))
-        mocks.getPlayers.mockRejectedValueOnce(new Error('Prospects read unavailable'))
+        mocks.getState.mockResolvedValueOnce({ ...draftState('draft'), prospects: null })
         let latest!: ReturnType<typeof useRookieDraftRoomController>
         let renderer!: RenderResult
         await act(async () => { renderer = renderDetached(React.createElement(() => {
@@ -295,8 +289,7 @@ describe('useRookieDraftRoomController', () => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
         const players = ['a', 'b'].map((id) => ({ id, display_name: id, nba_team: null, position: 'PG', nba_id: null, nba_draft_number: 1 }))
         const board = draftState('draft')
-        mocks.getState.mockImplementation(async () => ({ ...board }))
-        mocks.getPlayers.mockResolvedValue(players)
+        mocks.getState.mockImplementation(async () => ({ ...board, prospects: players }))
         let latest!: ReturnType<typeof useRookieDraftRoomController>
         let renderer!: RenderResult
         try {
@@ -307,22 +300,22 @@ describe('useRookieDraftRoomController', () => {
             await act(async () => { latest.setQuery('PG'); await vi.advanceTimersByTimeAsync(300) })
             await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
             expect(latest.prospects.map(p => p.id)).toEqual(['a', 'b'])
-            const before = mocks.getPlayers.mock.calls.length
+            const before = mocks.getState.mock.calls.length
             board.picks = [{ overallPick: 1, round: 1, pickInRound: 1, memberId: 'other', teamName: 'Other', pickedAt: 'now',
                 skippedAt: null, skipReason: null, timerExpiresAt: null,
                 player: { id: 'a', displayName: 'a', nbaTeam: null, position: 'PG', nbaId: null } }]
-            mocks.getPlayers.mockRejectedValueOnce(new Error('Prospects unavailable')).mockResolvedValue([players[1]])
             await act(async () => { mocks.subscribe.mock.calls.at(-1)?.[1](); await vi.advanceTimersByTimeAsync(300) })
-            expect(mocks.getPlayers.mock.calls.length).toBe(before)
+            expect(mocks.getState.mock.calls.length).toBe(before + 1)
+            mocks.getState.mockResolvedValueOnce({ ...board, prospects: null })
             expect(latest.prospects.map(p => p.id)).toEqual(['b'])
             await act(async () => { await latest.refresh() })
-            expect(mocks.getPlayers.mock.calls.length).toBe(before + 1)
-            expect(latest.prospectsLoadError).toContain('Prospects unavailable')
+            expect(mocks.getState.mock.calls.length).toBe(before + 2)
+            expect(latest.prospectsLoadError).toContain('Prospects read unavailable')
             await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
-            expect(mocks.getPlayers.mock.calls.length).toBe(before + 1)
-            expect(mocks.getPlayers).toHaveBeenLastCalledWith('draft', 'PG')
+            expect(mocks.getState.mock.calls.length).toBe(before + 2)
+            expect(latest.query).toBe('PG')
             await act(async () => { await latest.refresh() })
-            expect(mocks.getPlayers.mock.calls.length).toBe(before + 2)
+            expect(mocks.getState.mock.calls.length).toBe(before + 3)
             expect(latest.prospects.map(p => p.id)).toEqual(['b'])
         } finally {
             await act(async () => { renderer?.unmount() })
@@ -412,6 +405,64 @@ describe('useRookieDraftRoomController', () => {
         expect(mocks.activate).toHaveBeenCalledWith('a')
         await act(async () => { renderer.unmount() })
     })
+    describe('when a finished room joins its live connection', () => {
+        const active = (...ids: string[]) => ids.map(id => ({ id, is_on_ir: false, is_on_taxi: false }))
+        async function openFinishedRoom() {
+            const joined = deferred<RookieDraftState>()
+            mocks.getState.mockResolvedValue(draftState('draft', 'completed'))
+            const room = {} as { latest: ReturnType<typeof useRookieDraftRoomController> }
+            const Probe = () => {
+                room.latest = useRookieDraftRoomController({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 1 })
+                return null
+            }
+            const renderer = await act(async () => renderDetached(React.createElement(Probe)))
+            return {
+                room,
+                join: async () => {
+                    mocks.getState.mockReturnValueOnce(joined.promise)
+                    await act(async () => { void mocks.subscribe.mock.calls.at(-1)![2]() })
+                    expect(room.latest.actionsReady).toBe(false)
+                },
+                finishJoin: async () => {
+                    await act(async () => { joined.resolve(draftState('draft', 'completed')) })
+                    expect(room.latest.actionsReady).toBe(true)
+                },
+                close: () => act(async () => { renderer.unmount() }),
+            }
+        }
+
+        // Opening the room starts the roster check before the join re-reads the room.
+        it.each([
+            ['asks a manager over the limit to drop a player', active('veteran', 'rookie'), 1, 0],
+            ['finishes the draft for a manager within it', active('rookie'), undefined, 1],
+        ])('%s', async (_result, players, excess, activations) => {
+            const roster = deferred<typeof players>()
+            mocks.getRoster.mockReturnValueOnce(roster.promise)
+            const { room, join, finishJoin, close } = await openFinishedRoom()
+            await join()
+            await act(async () => { roster.resolve(players) })
+            await finishJoin()
+            expect(room.latest.trimOverflow?.excess).toBe(excess)
+            expect(mocks.activate).toHaveBeenCalledTimes(activations)
+            await close()
+        })
+
+        it('asks for the next drop after one that was accepted during the join', async () => {
+            const drop = deferred<undefined>()
+            mocks.getRoster.mockResolvedValue(active('first', 'second', 'third'))
+            mocks.drop.mockReturnValueOnce(drop.promise)
+            const { room, join, finishJoin, close } = await openFinishedRoom()
+            await act(async () => { void room.latest.handleTrimDrop('first') })
+            expect(mocks.drop).toHaveBeenCalledWith('first', 'draft-season', 'draft')
+            await join()
+            mocks.getRoster.mockResolvedValue(active('second', 'third'))
+            await act(async () => { drop.resolve(undefined) })
+            await finishJoin()
+            expect(room.latest.trimOverflow).toMatchObject({ excess: 1, dropList: [{ id: 'second' }, { id: 'third' }] })
+            await close()
+        })
+    })
+
     it('gates the previous board on the first render after the draft changes', async () => {
         const second = deferred<RookieDraftState | null>()
         mocks.getState.mockImplementation((id: string) => id === 'a' ? Promise.resolve(draftState('a')) : second.promise)
@@ -600,8 +651,7 @@ it('restarts a completion check discarded while the app is hidden', async () => 
 
 
 it('paints a saved rookie room and prospect pool throughout remount revalidation', async () => {
-    mocks.getState.mockResolvedValue(draftState('saved'))
-    mocks.getPlayers.mockResolvedValue([{ id: 'prospect', displayName: 'Saved Prospect' }])
+    mocks.getState.mockResolvedValue({ ...draftState('saved'), prospects: [{ id: 'prospect', display_name: 'Saved Prospect' }] })
     let latest!: ReturnType<typeof useRookieDraftRoomController>
     const frames: (string | undefined)[] = []
     const Probe = () => {
@@ -613,7 +663,6 @@ it('paints a saved rookie room and prospect pool throughout remount revalidation
     await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     await act(async () => renderer.unmount())
     mocks.getState.mockReturnValue(new Promise(() => {}))
-    mocks.getPlayers.mockReturnValue(new Promise(() => {}))
     frames.length = 0
     await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     expect(frames.length).toBeGreaterThan(0)
@@ -961,7 +1010,7 @@ describe('annual draft trim prompt after roster settings change', () => {
 describe('rookie selection', () => {
     const rookie = { id: 'rookie', display_name: 'Rookie', nba_team: 'FA', position: 'PG', nba_id: null, draft_overall_pick: 3, taxi_eligible: true }
     const onClock = (memberId = 'member', overallPick = 2): RookieDraftState => ({
-        ...draftState('draft'),
+        ...draftState('draft'), prospects: [rookie],
         picks: [{ overallPick, round: 1, pickInRound: overallPick, memberId, teamName: 'Mine', pickedAt: null, skippedAt: null, skipReason: null, timerExpiresAt: null, player: null }],
         nextPick: { overallPick, round: 1, pickInRound: overallPick, memberId, teamName: 'Mine', pickedAt: null, skippedAt: null, skipReason: null, timerExpiresAt: null, player: null },
     })
@@ -1021,8 +1070,8 @@ describe('rookie selection', () => {
 
     it('keeps the choice open with the server refusal and a fresh request id', async () => {
         mocks.getState.mockResolvedValue(onClock())
-        mocks.getRoster.mockResolvedValue([veteran])
-        mocks.select.mockRejectedValueOnce(new Error('Your active roster would be 1 over the limit of 1. Choose a player to drop.'))
+        mocks.getRoster.mockResolvedValueOnce([]).mockResolvedValue([veteran])
+        mocks.select.mockRejectedValueOnce(new RequestError('Your active roster would be 1 over the limit of 1. Choose a player to drop.', { status: 409 }))
         const room = await mount()
         await act(async () => { await room.latest.beginSelection(rookie) })
         const sent = room.latest.selection?.requestId
@@ -1036,7 +1085,7 @@ describe('rookie selection', () => {
 
     it('turns a lost reply into the confirmed result once the refreshed board shows the pick', async () => {
         mocks.getState.mockResolvedValue(onClock())
-        mocks.getRoster.mockResolvedValue([veteran])
+        mocks.getRoster.mockResolvedValueOnce([]).mockResolvedValue([veteran])
         mocks.select.mockRejectedValueOnce(new Error('Network request failed'))
         const room = await mount()
         await act(async () => { await room.latest.beginSelection(rookie) })

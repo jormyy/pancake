@@ -5,7 +5,7 @@ import { findMock } from '@/tests/helpers/mock-host'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as TabsLayout from '@/app/(tabs)/_layout'
 
-vi.mock('@/components/navigation/WebTabShell', () => ({ default: () => null }))
+vi.mock('@/components/navigation/KeptTabs', () => ({ KeptTabs: () => null }))
 vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
 let screen: RenderResult
 

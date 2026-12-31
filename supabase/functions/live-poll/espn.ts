@@ -1,6 +1,6 @@
 import { workFetch } from '../_shared/workContext.ts'
 import { sourceTimestamp } from '../_shared/sourceTimestamp.ts'
-import { gameElapsedSeconds } from '../_shared/gameProgress.ts'
+import { gameElapsedSeconds, periodBreakPeriod } from '../_shared/gameProgress.ts'
 import type { NBAGame, NBABoxScorePlayer } from '../_shared/nba.ts'
 import { sourceEnvironment } from '../_shared/sourceEnvironment.ts'
 
@@ -27,11 +27,19 @@ export type EspnPlayer = { espnId: string; player: NBABoxScorePlayer; team: stri
 
 async function get<T>(path: string, timeoutMs = 2500): Promise<T> {
   const response = await workFetch(`${ESPN}${path}`, { signal: AbortSignal.timeout(timeoutMs), redirect: 'error' })
-  if (!response.ok) throw new Error(`ESPN ${response.status} for ${path}`)
+  if (!response.ok) throw new EspnHttpError(response.status, path)
   return await response.json() as T
 }
 
+class EspnHttpError extends Error {
+  readonly status: number
+  constructor(status: number, path: string) {
+    super(`ESPN ${status} for ${path}`)
+    this.status = status
+  }
+}
 class EspnSnapshotError extends Error {}
+export class EspnBackoff extends Error {}
 
 type Backoff = { failures: number; retryAt: number }
 
@@ -48,14 +56,17 @@ export class EspnLiveSource {
 
   private async request<T>(key: string, run: () => Promise<T>): Promise<T> {
     const previous = this.backoffs.get(key)
-    if (previous && this.now() < previous.retryAt) throw new Error(`ESPN ${key}: backoff until ${new Date(previous.retryAt).toISOString()}`)
+    if (previous && this.now() < previous.retryAt) throw new EspnBackoff(`ESPN ${key}: backoff until ${new Date(previous.retryAt).toISOString()}`)
     try {
       const value = await run()
       this.backoffs.delete(key)
       return value
     } catch (error) {
       const failures = error instanceof EspnSnapshotError ? 1 : Math.min((previous?.failures ?? 0) + 1, 4)
-      const delay = error instanceof EspnSnapshotError ? 10_000 : Math.min(120_000, 20_000 * 2 ** (failures - 1))
+      // Retrying an explicit denial every tick wastes the time available for the NBA fallback.
+      const delay = error instanceof EspnSnapshotError ? 10_000
+        : error instanceof EspnHttpError && error.status === 403 ? 120_000
+        : Math.min(120_000, 20_000 * 2 ** (failures - 1))
       this.backoffs.set(key, { failures, retryAt: this.now() + delay })
       throw error
     }
@@ -76,7 +87,7 @@ export class EspnLiveSource {
         const sides=event.competitions[0].competitors
         if(sides.length!==2 || sides.some(side=>!side || !['home','away'].includes(side.homeAway) || !/^[A-Z]{2,4}$/.test(side.team?.abbreviation)))return false
         if(new Set(sides.map(side=>side.homeAway)).size!==2)return false
-        try {if(event.status.type.state!=='pre')espnGame(event.id,event.competitions[0]);return true}catch{return false}
+        try {if(event.status.type.state!=='pre')espnGame(event.id,{...event.competitions[0],status:event.status});return true}catch{return false}
       })
       if(!events.length && payload.events.length)throw new Error([...counts.values()].some(count=>count>1)
         ?'ESPN scoreboard has duplicate games':'ESPN scoreboard has invalid events')
@@ -105,12 +116,17 @@ export function espnGame(id: string, competition: Competition): NBAGame {
   const away = competition.competitors.find(team => team.homeAway === 'away')
   const status = competition.status
   if (!home || !away || !['in', 'post'].includes(status.type.state)) throw new Error(`ESPN ${id}: live sides/status missing`)
-  const clock = /^(?:(\d+):)?(\d{1,2})(?:\.(\d+))?$/.exec(status.displayClock)
-  if (!clock) throw new Error(`ESPN ${id}: invalid clock`)
+  const detail = firstText(status.type.detail, status.type.shortDetail, status.type.description)
+  const rawClock = typeof status.displayClock === 'string' ? status.displayClock.trim() : ''
+  const clock = rawClock ? /^(?:(\d+):)?(\d{1,2})(?:\.(\d+))?$/.exec(rawClock) : null
+  const breakPeriod = periodBreakPeriod(detail)
+  const blankBreak = !rawClock && (status.type.state === 'post' || (breakPeriod !== null && status.period === breakPeriod))
+  if (!clock && !blankBreak) throw new Error(`ESPN ${id}: invalid clock`)
+  const period = status.period
   const game = {
-    gameId: id, gameStatus: 2, period: status.period,
-    gameClock: `PT${clock[1] ?? '0'}M${clock[2].padStart(2, '0')}${clock[3] ? '.' + clock[3] : ''}S`,
-    gameStatusText: status.type.state === 'post' ? 'Awaiting final stats' : firstText(status.type.detail) ?? `${status.displayClock} Q${status.period}`,
+    gameId: id, gameStatus: 2, period,
+    gameClock: clock ? `PT${clock[1] ?? '0'}M${clock[2].padStart(2, '0')}${clock[3] ? '.' + clock[3] : ''}S` : 'PT0M00S',
+    gameStatusText: status.type.state === 'post' ? 'Awaiting final stats' : firstText(status.type.detail) ?? (rawClock ? `${rawClock} Q${period}` : detail ?? `Q${period}`),
     homeTeam: { teamTricode: teamCode(home.team.abbreviation), score: Number(home.score) },
     awayTeam: { teamTricode: teamCode(away.team.abbreviation), score: Number(away.score) },
   }
@@ -146,7 +162,7 @@ export function fallbackReason(nba: NBAGame | undefined, espn: NBAGame, now = Da
 export function parseEspnSummary(summary: EspnSummary, event: EspnEvent): { game: NBAGame; players: EspnPlayer[]; sourceUpdatedAt: string } {
   if (summary.header.id !== event.id || summary.header.season.type !== 2 || summary.header.season.year !== event.season?.year) throw new Error(`ESPN ${event.id}: summary identity changed`)
   const header = summary.header.competitions[0]
-  const final = header.status.type.state === 'post' && header.status.displayClock == null
+  const final = header.status.type.state === 'post' && !firstText(header.status.displayClock)
   const game = espnGame(event.id, final ? { ...header, status: { ...event.status, type: header.status.type } } : header)
   const reference = espnGame(event.id, { ...event.competitions[0], status: event.status })
   if (game.homeTeam.teamTricode !== reference.homeTeam.teamTricode || game.awayTeam.teamTricode !== reference.awayTeam.teamTricode) throw new Error(`ESPN ${event.id}: summary sides changed`)
@@ -181,11 +197,13 @@ export function parseEspnSummary(summary: EspnSummary, event: EspnEvent): { game
         if (!match || Number(match[1]) > Number(match[2]) || !Number.isSafeInteger(Number(match[2])) || Number(match[2]) > 2_147_483_647) throw new Error(`ESPN ${event.id}/${id}: invalid ${name}`)
         return [Number(match[1]), Number(match[2])]
       }
-      const minutes = /^(\d+)(?::(\d{2}))?$/.exec(values.MIN ?? '')
-      if (!minutes || Number(minutes[2] ?? 0) > 59) throw new Error(`ESPN ${event.id}/${id}: invalid MIN`)
+      const rawMin = (values.MIN ?? '').trim()
+      const unknownMin = rawMin === '-' || rawMin === '--'
+      const minutes = unknownMin ? null : /^(\d+)(?::(\d{2}))?$/.exec(rawMin)
+      if (!unknownMin && (!minutes || Number(minutes[2] ?? 0) > 59)) throw new Error(`ESPN ${event.id}/${id}: invalid MIN`)
       const [fgm, fga] = pair('FG'), [tpm, tpa] = pair('3PT'), [ftm, fta] = pair('FT')
       const statistics = {
-        minutes: `PT${minutes[1]}M${minutes[2] ?? '00'}S`, points: count('PTS'), reboundsTotal: count('REB'), assists: count('AST'),
+        minutes: minutes ? `PT${minutes[1]}M${minutes[2] ?? '00'}S` : '', points: count('PTS'), reboundsTotal: count('REB'), assists: count('AST'),
         reboundsOffensive: count('OREB'), reboundsDefensive: count('DREB'), steals: count('STL'), blocks: count('BLK'),
         turnovers: count('TO'), foulsPersonal: count('PF'), plusMinusPoints: count('+/-', true),
         fieldGoalsMade: fgm, fieldGoalsAttempted: fga, threePointersMade: tpm, threePointersAttempted: tpa, freeThrowsMade: ftm, freeThrowsAttempted: fta,

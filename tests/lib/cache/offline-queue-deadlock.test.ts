@@ -214,6 +214,135 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         expect(queue.pendingMutations('user-1')).toEqual([])
     })
 
+    it('sends a live bid in B during a failed cancellation in A, without reordering A or changing payloads', async () => {
+        const session = await import('@/lib/session-cache-registry')
+        session.setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const { cancelWaiverClaim, editWaiverClaim, reorderWaiverClaim } = await import('@/lib/waivers')
+        const { placeBid } = await import('@/lib/draft')
+        const calls: { path: string; id: string | null; body: Record<string, unknown> }[] = []
+        let failing = true
+        vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+            const path = new URL(url).pathname.split('/api')[1]
+            calls.push({ path, id: new Headers(init.headers).get('x-request-id'), body: JSON.parse(String(init.body)) })
+            if (failing && path.endsWith('/cancel')) return Response.json({ error: 'Unavailable' }, { status: 503 })
+            return Response.json({ ok: true, claimOrder: 2 })
+        })
+        const cancellation = cancelWaiverClaim('claim', 'member-A', 'A')
+        const rejection = expect(cancellation).rejects.toMatchObject({ status: 503 })
+        const originalId = queue.pendingMutations()[0].id
+        online = true
+        await queue.replayMutations()
+        await rejection
+        const bid = placeBid('draft-B', 'member-B', 'nomination', 12, true, 'B')
+        expect(queue.pendingMutations().map(job => job.path)).toEqual(['/waivers/claims/claim/cancel'])
+        await bid
+        expect(calls[2]).toEqual({ path: '/draft/draft-B/bid', id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+            body: { memberId: 'member-B', nominationId: 'nomination', amount: 12, toTaxi: true, requestId: calls[2].id } })
+        expect(queue.pendingMutations()).toEqual([expect.objectContaining({ id: originalId, status: 'failed', leagueId: 'A' })])
+        const edit = editWaiverClaim('other', 'member-A', { dropPlayerId: null, bidAmount: 8 }, 'A')
+        const reorder = reorderWaiverClaim('other', 'member-A', 'up', 'A')
+        const blockedBid = placeBid('draft-A', 'member-A', 'nomination', 10, false, 'A')
+        expect(queue.pendingMutations().map(job => [job.leagueId, job.status])).toEqual([['A', 'failed'], ['A', 'pending'], ['A', 'pending']])
+        await expect(blockedBid).rejects.toThrow(/pending action/i)
+        expect(calls).toHaveLength(3)
+        failing = false
+        queue.retryMutation(originalId)
+        await queue.replayMutations()
+        await edit
+        await expect(reorder).resolves.toBe(2)
+        console.log(JSON.stringify({ originalId, calls }))
+        expect(calls.map(call => call.path)).toEqual([
+            '/waivers/claims/claim/cancel', '/waivers/claims/claim/cancel', '/draft/draft-B/bid',
+            '/waivers/claims/claim/cancel', '/waivers/claims/other/edit', '/waivers/claims/other/reorder',
+        ])
+        for (const call of calls) {
+            expect(call.body).not.toHaveProperty('leagueId')
+            expect(call.body.requestId).toBe(call.id)
+            if (call.path.endsWith('/cancel')) expect(call.body).toEqual({ memberId: 'member-A', requestId: originalId })
+        }
+        expect(queue.pendingMutations()).toEqual([])
+    })
+
+    it('keeps same-member writes behind an unscoped cancellation saved before upgrade', async () => {
+        const session = await import('@/lib/session-cache-registry')
+        session.setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const { apiPost } = await import('@/lib/shared/api')
+        const { editWaiverClaim } = await import('@/lib/waivers')
+        const { placeBid } = await import('@/lib/draft')
+        const sent: string[] = []
+        vi.stubGlobal('fetch', async (url: string) => {
+            sent.push(new URL(url).pathname.split('/api')[1])
+            if (url.endsWith('/cancel')) return Response.json({ error: 'Try again' }, { status: 429 })
+            return Response.json({ ok: true })
+        })
+        const old = apiPost('/waivers/claims/old/cancel', { memberId: 'member-A' })
+        const rejected = expect(old).rejects.toMatchObject({ status: 429 })
+        const id = queue.pendingMutations()[0].id
+        online = true
+        await queue.replayMutations()
+        await rejected
+        await expect(placeBid('draft-A', 'member-A', 'nomination', 8, false, 'A')).rejects.toThrow(/pending action/i)
+        const edit = editWaiverClaim('new', 'member-A', { dropPlayerId: null }, 'A')
+        await queue.replayMutations()
+        await placeBid('draft-B', 'member-B', 'nomination', 8, false, 'B')
+        expect(sent).toEqual(['/waivers/claims/old/cancel', '/draft/draft-B/bid'])
+        queue.discardMutation(id)
+        await edit
+        expect(sent).toEqual(['/waivers/claims/old/cancel', '/draft/draft-B/bid', '/waivers/claims/new/edit'])
+    })
+
+    it('rejects an offline live bid without saving it and never sends it on reconnect', async () => {
+        const session = await import('@/lib/session-cache-registry')
+        session.setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const { placeBid } = await import('@/lib/draft')
+        const send = vi.fn(async () => Response.json({ ok: true }))
+        vi.stubGlobal('fetch', send)
+        const bid = placeBid('draft', 'member', 'nomination', 12, false, 'league')
+        expect(queue.pendingMutations()).toEqual([])
+        await expect(bid).rejects.toThrow('Connect to the internet')
+        online = true
+        await queue.replayMutations()
+        expect(send).not.toHaveBeenCalled()
+    })
+
+    it('never replays a bid stored by a previous client after the nomination has expired', async () => {
+        const session = await import('@/lib/session-cache-registry')
+        session.setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        await import('@/lib/shared/api')
+        const send = vi.fn(async () => Response.json({ ok: true }))
+        vi.stubGlobal('fetch', send)
+        const id = crypto.randomUUID()
+        values.set('pancake:offline-mutations:v1', JSON.stringify([{
+            id, accountId: 'user-1', leagueId: null, rowIds: [], path: '/draft/old/bid', status: 'pending',
+            body: JSON.stringify({ memberId: 'member', nominationId: 'old', amount: 5, requestId: id }), createdAt: Date.now() - 86_400_000,
+        }]))
+        online = true
+        await queue.replayMutations()
+        expect(send).not.toHaveBeenCalled()
+        expect(queue.pendingMutations()).toEqual([expect.objectContaining({ id, permanent: true, status: 'failed' })])
+        queue.retryMutation(id)
+        await queue.replayMutations()
+        expect(send).not.toHaveBeenCalled()
+        expect(queue.hasBlockingMutations()).toBe(false)
+    })
+
+    it('rejects a bid if the active account changes during session lookup', async () => {
+        const session = await import('@/lib/session-cache-registry')
+        session.setSessionOwner('user-1')
+        const { placeBid } = await import('@/lib/draft')
+        const send = vi.fn(async () => Response.json({ ok: true }))
+        vi.stubGlobal('fetch', send)
+        online = true
+        const bid = placeBid('draft', 'member', 'nomination', 12, false, 'league')
+        session.setSessionOwner('user-2')
+        await expect(bid).rejects.toThrow('account changed')
+        expect(send).not.toHaveBeenCalled()
+    })
+
     it('prevents cross-transport deadlock when an offline apiPost with leagueId=null gets HTTP 409', async () => {
         const session = await import('@/lib/session-cache-registry')
         session.setSessionOwner('user-1')

@@ -30,8 +30,9 @@ const published = await checked(admin.from('matchup_forecasts').select('forecast
 const justin = published.forecast.teams.find(team => team.memberId === member)
 assert.equal(typeof justin.projectedFinal, 'number')
 assert.equal(typeof justin.winProbability, 'number')
-assert.equal(published.forecast.status, 'available')
-assert.ok(published.forecast.games.some(game => game.source === 'Recent games'))
+// The restored matchup has starters without a provider number, so the worker substitutes one and says so.
+assert.equal(published.forecast.status, 'limited')
+assert.ok(published.forecast.games.some(game => game.source === 'Season average estimate' && game.projection > 0))
 await writeFile(path.join(output, 'worker-forecast.json'), JSON.stringify({ worker, forecast: published.forecast }, null, 2))
 const actor = (await checked(admin.from('league_members').select('id,user_id').eq('league_id', league).neq('id', member).neq('id', 'a0886fc8-37ba-4fe7-bec7-8a58c3c330c3').limit(1)))[0]
 const email = `matchup-${randomUUID()}@example.invalid`

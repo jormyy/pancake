@@ -1,11 +1,10 @@
 import type { ForecastContext } from './compute.ts'
 
-type PackedContext = Omit<ForecastContext,'teams'|'roster'|'games'|'history'|'projections'|'lineups'|'templates'|'seasonAverages'|'previous'> & {
+type PackedContext = Omit<ForecastContext,'teams'|'roster'|'games'|'projections'|'lineups'|'templates'|'seasonAverages'|'previous'> & {
   wireVersion: number
   teams: unknown[][]
   roster: unknown[][]
   games: unknown[][]
-  history: unknown[][]
   projections: unknown[][]
   lineups: unknown[][]
   templates: unknown[][]
@@ -29,7 +28,6 @@ export function readForecastContext(value: unknown): ForecastContext {
       ({member_id,player_id,is_on_ir,is_on_taxi,nba_team,eligible_positions,injury_status})),
     games:rows(input.games,9).map(([id,game_date,home_team,away_team,status,game_time,started_at,live_scoreboard_elapsed_seconds,live_stats_elapsed_seconds])=>
       ({id,game_date,home_team,away_team,status,game_time,started_at,live_scoreboard_elapsed_seconds,live_stats_elapsed_seconds})),
-    history:rows(input.history,2).map(([player_id,scores])=>({player_id,scores})),
     projections:rows(input.projections,7).map(([requested_date,player_id,projection_fantasy_points,projection_source_label,projection_fetched_at,projection_date,projection_is_fresh])=>
       ({requested_date,player_id,projection_fantasy_points,projection_source_label,projection_fetched_at,projection_date,projection_is_fresh})),
     lineups:rows(input.lineups,5).map(([member_id,player_id,game_date,slot_type,is_auto_set])=>({member_id,player_id,game_date,slot_type,is_auto_set})),

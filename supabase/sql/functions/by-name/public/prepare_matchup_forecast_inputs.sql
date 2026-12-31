@@ -4,7 +4,7 @@
 
 CREATE OR REPLACE FUNCTION public.prepare_matchup_forecast_inputs(p_matchup_id uuid,p_game_date date DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE c record; v_ids uuid[]; v_missing uuid[]; v_roster_hash text; v_history_revision bigint;
+DECLARE c record; v_ids uuid[]; v_roster_hash text;
   v_projection_revision bigint; v_dates date[]; v_game_date date; v_rows jsonb; v_expires timestamptz;
   v_today date:=(now() AT TIME ZONE 'America/New_York')::date;
 BEGIN
@@ -20,7 +20,6 @@ BEGIN
     md5(COALESCE(string_agg(player_id::text,',' ORDER BY player_id),'')) INTO v_ids,v_roster_hash
   FROM public.roster_players WHERE league_id=c.league_id AND league_season_id=c.league_season_id
     AND member_id IN(c.home_member_id,c.away_member_id);
-  SELECT revision INTO STRICT v_history_revision FROM private.forecast_input_revisions WHERE kind='history';
   SELECT revision INTO STRICT v_projection_revision FROM private.forecast_input_revisions WHERE kind='projection';
   SELECT COALESCE(array_agg(DISTINCT g.game_date ORDER BY g.game_date),'{}'::date[]) INTO v_dates
   FROM public.nba_games g WHERE g.season_year=c.season_year
@@ -42,27 +41,6 @@ BEGIN
     ORDER BY a.player_id
     ON CONFLICT(league_id,season_year,player_id) DO UPDATE SET scoring_hash=EXCLUDED.scoring_hash,
       source_revision=EXCLUDED.source_revision,fantasy_points=EXCLUDED.fantasy_points;
-    SELECT array_agg(r.player_id) INTO v_missing FROM unnest(v_ids) r(player_id)
-    LEFT JOIN private.forecast_player_history h ON h.league_id=c.league_id AND h.season_year=c.season_year AND h.player_id=r.player_id
-    WHERE h.player_id IS NULL OR h.observed_date<>v_today OR h.revision<>v_history_revision OR h.scoring_hash<>c.scoring_hash;
-    IF cardinality(v_missing)>0 THEN
-      INSERT INTO private.forecast_player_history(league_id,season_year,player_id,observed_date,revision,scoring_hash,scores)
-      SELECT c.league_id,c.season_year,r.player_id,v_today,v_history_revision,c.scoring_hash,
-        (SELECT array_agg(public.projection_stat_fantasy_points(h.points,h.rebounds,h.assists,h.steals,h.blocks,
-          h.three_pointers_made,h.turnovers,h.field_goals_made,h.field_goals_attempted,h.free_throws_made,h.free_throws_attempted,
-          CASE WHEN h.double_double THEN 1 ELSE 0 END,CASE WHEN h.triple_double THEN 1 ELSE 0 END,c.scoring_settings)
-          ORDER BY h.game_date,h.id) FROM (
-            SELECT s.* FROM public.player_game_stats s
-            WHERE s.player_id=r.player_id AND NOT s.did_not_play
-              AND s.game_date<v_today AND s.season_year BETWEEN c.season_year-1 AND c.season_year
-              AND (SELECT g.status='Final' AND public.is_regular_season_game_id(g.nba_game_id)
-                FROM public.nba_games g WHERE g.id=s.game_id)
-            ORDER BY s.game_date DESC,s.id LIMIT 30
-          ) h)
-      FROM unnest(v_missing) r(player_id)
-      ON CONFLICT(league_id,season_year,player_id) DO UPDATE SET observed_date=EXCLUDED.observed_date,
-        revision=EXCLUDED.revision,scoring_hash=EXCLUDED.scoring_hash,scores=EXCLUDED.scores;
-    END IF;
     DELETE FROM private.forecast_projection_inputs p WHERE p.matchup_id=p_matchup_id AND p.game_date<v_today;
   END IF;
   SELECT COALESCE(array_agg(d.game_date ORDER BY d.game_date),'{}'::date[]) INTO v_dates

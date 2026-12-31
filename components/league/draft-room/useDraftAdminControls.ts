@@ -17,6 +17,7 @@ export function useDraftAdminControls({
     onStopped,
     onReset,
     canAct = () => true,
+    isCurrentVisit = canAct,
 }: {
     draftId?: string
     confirmCopy: DraftAdminConfirmCopy
@@ -24,6 +25,7 @@ export function useDraftAdminControls({
     onStopped: () => void
     onReset?: () => void
     canAct?: () => boolean
+    isCurrentVisit?: () => boolean
 }) {
     const activeDraftIdRef = useRef(draftId)
     const generationRef = useRef(0)
@@ -42,8 +44,9 @@ export function useDraftAdminControls({
             }
         }
     }, [draftId])
+    // canAct gates only the first press. A live update can clear it before the confirmation or the reply arrives.
     const ownsDraft = (capturedDraftId: string, generation: number) =>
-        canAct() && activeDraftIdRef.current === capturedDraftId && generationRef.current === generation
+        isCurrentVisit() && activeDraftIdRef.current === capturedDraftId && generationRef.current === generation
 
     async function runAction(
         capturedDraftId: string,
@@ -52,7 +55,7 @@ export function useDraftAdminControls({
         failureTitle: string,
         after: () => void | Promise<void>,
     ) {
-        if (!canAct() || !ownsDraft(capturedDraftId, generation) || pendingDraftsRef.current.has(capturedDraftId)) return
+        if (!ownsDraft(capturedDraftId, generation) || pendingDraftsRef.current.has(capturedDraftId)) return
         pendingDraftsRef.current.add(capturedDraftId)
         setBusyDrafts(new Set(pendingDraftsRef.current))
         try {

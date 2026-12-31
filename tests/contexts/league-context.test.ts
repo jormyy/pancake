@@ -86,8 +86,11 @@ describe('LeagueProvider selection ownership', () => {
         let renderer!: RenderResult
         await act(async () => { renderer = render(tree()) })
 
+        // An unsent trade belongs to the league it was built in.
+        sessionStorage.setItem('pancake:trade-composer-draft', '{}')
         await act(async () => { latest.setCurrent(selected) })
         expect(latest.current?.id).toBe(selected.id)
+        expect(sessionStorage.getItem('pancake:trade-composer-draft')).toBeNull()
         await act(async () => { renderer.unmount() })
         await act(async () => { renderer = render(tree()) })
 

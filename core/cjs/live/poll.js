@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.LIVE_PHONE_POLL_MS = void 0;
 exports.fetchLiveSnapshot = fetchLiveSnapshot;
 exports.readLiveSnapshot = readLiveSnapshot;
+exports.keepNewestGames = keepNewestGames;
 exports.createLivePoller = createLivePoller;
 const codec_1 = require("./codec");
 exports.LIVE_PHONE_POLL_MS = 20000;
@@ -61,7 +62,9 @@ function readLiveSnapshot(value, date, now) {
         const src = game.source;
         if (src !== undefined && src !== 'nba' && src !== 'espn')
             continue;
-        if (!Number.isFinite(game.updatedAt))
+        if (!Number.isFinite(game.updatedAt) || game.updatedAt > now + 5000)
+            continue;
+        if (game.statusText != null && typeof game.statusText !== 'string' || game.clock != null && typeof game.clock !== 'string')
             continue;
         const home = game.home, away = game.away;
         if (!home || !away || !isTeamCode(home.team) || !isTeamCode(away.team) || home.team === away.team
@@ -103,9 +106,38 @@ function readLiveSnapshot(value, date, now) {
             continue;
         }
         ids.add(game.id);
-        games.push(game);
+        if (game.onCourt != null && (!Array.isArray(game.onCourt) || game.onCourt.length > 10 || game.onCourt.some(id => !playerIds.has(id)))) {
+            games.push({ ...game, onCourt: undefined });
+        }
+        else
+            games.push(game);
     }
-    return srcGames.length && !games.length ? null : { version: 1, mode: 'public', date, capturedAt: source.capturedAt, games };
+    const unavailable = Array.isArray(source.unavailable) ? source.unavailable.filter(id => typeof id === 'string').slice(0, 15) : [];
+    return srcGames.length && !games.length ? null : { version: 1, mode: 'public', date, capturedAt: source.capturedAt, games,
+        ...(unavailable.length ? { unavailable } : {}) };
+}
+function keepNewestGames(previous, next) {
+    if (!next)
+        return previous ?? null;
+    if (next.mode !== 'public')
+        return next;
+    const prior = previous?.mode === 'public' && previous.date === next.date ? previous : null;
+    const key = (game) => `${game.away.team}@${game.home.team}`;
+    const games = new Map();
+    if (prior)
+        for (const game of prior.games)
+            games.set(key(game), game.observedAt == null ? { ...game, observedAt: prior.capturedAt } : game);
+    for (const game of next.games) {
+        const kept = games.get(key(game));
+        const nextObservedAt = game.observedAt ?? next.capturedAt;
+        // A certified final supersedes a live hint even when provider timestamps disagree.
+        const final = game.status === 'Final';
+        const replace = !kept || ((kept.status === 'Final') !== final ? final
+            : game.updatedAt > kept.updatedAt || game.updatedAt === kept.updatedAt && nextObservedAt >= (kept.observedAt ?? 0));
+        if (replace)
+            games.set(key(game), { ...game, observedAt: nextObservedAt });
+    }
+    return { ...next, capturedAt: Math.max(prior?.capturedAt ?? 0, next.capturedAt), games: [...games.values()] };
 }
 function createLivePoller(options) {
     const now = options.now ?? Date.now;
@@ -114,8 +146,7 @@ function createLivePoller(options) {
     let controller;
     let generation = 0;
     let retriedSnapshot = -1;
-    const accepted = new Map();
-    let acceptedDate;
+    let accepted = options.initialSnapshot ?? null;
     const stop = () => {
         generation++;
         clearTimeout(timer);
@@ -135,25 +166,9 @@ function createLivePoller(options) {
             const result = await options.load(date, request.signal);
             if (generation === version && !request.signal.aborted) {
                 const snapshot = readLiveSnapshot(result.body, date, now());
-                if (acceptedDate !== date || snapshot?.mode === 'database')
-                    accepted.clear();
-                acceptedDate = date;
-                if (snapshot?.mode === 'public') {
-                    for (const game of snapshot.games) {
-                        const key = `${game.home.team}:${game.away.team}`;
-                        const previous = accepted.get(key);
-                        const observedAt = game.observedAt ?? snapshot.capturedAt;
-                        if (!previous || game.updatedAt >= previous.updatedAt
-                            && (previous.status !== 'Final' || game.status === 'Final'))
-                            accepted.set(key, {
-                                ...game,
-                                observedAt: previous && game.updatedAt === previous.updatedAt && previous.observedAt !== undefined
-                                    ? Math.max(previous.observedAt, observedAt) : observedAt,
-                            });
-                    }
-                    snapshot.games = [...accepted.values()];
-                }
-                options.onSnapshot(snapshot);
+                if (snapshot)
+                    accepted = keepNewestGames(accepted, snapshot);
+                options.onSnapshot(snapshot ? accepted : null);
                 if (snapshot && result.cache === 'STALE' && retriedSnapshot !== snapshot.capturedAt) {
                     retriedSnapshot = snapshot.capturedAt;
                     delay = 1000;

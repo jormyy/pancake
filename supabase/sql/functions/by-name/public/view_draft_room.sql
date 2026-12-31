@@ -10,7 +10,51 @@ CREATE OR REPLACE FUNCTION public.view_draft_room(p_league_id uuid, p_member_id 
 AS $function$
 DECLARE context jsonb; draft public.drafts%ROWTYPE; orders jsonb; budgets jsonb; nominations jsonb; picks jsonb;
   open_nomination jsonb; active_bids jsonb; current_member uuid; prospects jsonb; search_results jsonb; class_year int; class_status jsonb; picked_ids uuid[];
+  current_season_id uuid;
 BEGIN
+  IF p_params->>'mode' = 'rookiePreparation' THEN
+    -- A supplied season is a freshness check, never a selector. Ordinary views can select history.
+    context := public.view_context(p_league_id, p_member_id, '{"skipTradeCount":true}');
+    current_season_id := (context->>'seasonId')::uuid;
+    IF context#>'{season,is_current}' IS DISTINCT FROM 'true'::jsonb
+       OR (p_params->>'seasonId' IS NOT NULL AND p_params->>'seasonId' <> current_season_id::text) THEN
+      RAISE EXCEPTION 'This season is not available.' USING ERRCODE = '42501';
+    END IF;
+    IF p_params->>'draftId' IS NOT NULL OR p_params ?| ARRAY['seasonYear', 'draftYear'] THEN
+      RAISE EXCEPTION 'Rookie preparation takes no draft ID or year.' USING ERRCODE = '22023';
+    END IF;
+
+    -- A room can open between the league screen and this read. Its picks now determine availability.
+    SELECT * INTO draft FROM public.drafts
+      WHERE league_id = p_league_id AND league_season_id = current_season_id AND NOT is_mock AND draft_type = 'snake'
+      ORDER BY CASE WHEN status IN ('in_progress', 'paused') THEN 0 WHEN status = 'pending' THEN 1 ELSE 2 END,
+        created_at DESC, id LIMIT 1;
+    IF FOUND THEN
+      RETURN jsonb_build_object('preparation', NULL, 'draft', jsonb_build_object('id', draft.id,
+        'leagueId', draft.league_id, 'leagueSeasonId', draft.league_season_id, 'status', draft.status,
+        'draftType', draft.draft_type, 'isMock', draft.is_mock));
+    END IF;
+    IF context#>>'{league,status}' IS DISTINCT FROM 'offseason' THEN
+      RAISE EXCEPTION 'Rookie preparation is only available in the offseason.' USING ERRCODE = '42501';
+    END IF;
+
+    class_year := private.draft_year_for_season((context->>'seasonYear')::int);
+    class_status := private.rookie_class_status(class_year);
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('id', player.id, 'display_name', player.display_name,
+      'position', player.position, 'nba_team', player.nba_team, 'nba_id', player.nba_id,
+      'draft_round', pool.draft_round, 'draft_overall_pick', pool.draft_overall_pick)
+      ORDER BY pool.draft_overall_pick, player.id), '[]') INTO prospects
+      FROM private.rookie_class_players(class_year) pool JOIN public.players player ON player.id = pool.player_id
+      WHERE NOT EXISTS (SELECT 1 FROM public.roster_players roster
+        WHERE roster.league_id = p_league_id AND roster.league_season_id = current_season_id
+          AND roster.player_id = pool.player_id);
+    RETURN jsonb_build_object('draft', NULL, 'preparation', jsonb_build_object(
+      'leagueId', p_league_id, 'memberId', p_member_id, 'seasonId', current_season_id, 'seasonYear', context->'seasonYear',
+      'prospects', prospects, 'classStatus', jsonb_build_object('draftYear', class_year, 'state', class_status->'state',
+        'officialCount', class_status->'officialCount', 'eligibleCount', class_status->'eligibleCount',
+        'availableCount', jsonb_array_length(prospects))));
+  END IF;
+
   context := public.view_context(p_league_id, p_member_id, p_params);
   SELECT * INTO draft FROM public.drafts WHERE id = (p_params->>'draftId')::uuid AND league_id = p_league_id;
   IF NOT FOUND THEN RETURN jsonb_build_object('context', context, 'draft', NULL); END IF;

@@ -1,5 +1,5 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import { ReactNode, useEffect, useId, useRef } from 'react'
+import { ReactNode, useEffect, useId, useLayoutEffect, useRef, type RefObject } from 'react'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { breakpoints, colors, controlSize } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
@@ -11,6 +11,7 @@ import styles from './Sheet.module.css'
 export function Sheet({
     visible,
     suspended = false,
+    scrollPosition,
     title,
     'aria-label': ariaLabel,
     onClose,
@@ -18,6 +19,7 @@ export function Sheet({
 }: {
     visible: boolean
     suspended?: boolean
+    scrollPosition?: RefObject<number>
     title?: string
     'aria-label'?: string
     onClose: () => void
@@ -31,7 +33,7 @@ export function Sheet({
     const shown = visible && !suspended
     const scrollRef = useRef<HTMLDivElement>(null)
     const scrollY = useRef(0)
-    const restoreY = useRef<number | null>(null)
+    const restoreY = useRef<number | null>(scrollPosition?.current ?? null)
 
     useEffect(() => {
         if (!visible) {
@@ -55,7 +57,7 @@ export function Sheet({
     }, [visible])
 
     // Restore the scroll position a suspended sheet had once its content lays out again.
-    useEffect(() => {
+    useLayoutEffect(() => {
         const body = scrollRef.current
         const y = restoreY.current
         if (!shown || !body || y == null) return
@@ -85,7 +87,11 @@ export function Sheet({
                     <div
                         ref={scrollRef}
                         className={styles.body}
-                        onScroll={event => { if (restoreY.current == null) scrollY.current = event.currentTarget.scrollTop }}
+                        onScroll={event => {
+                            if (restoreY.current != null) return
+                            scrollY.current = event.currentTarget.scrollTop
+                            if (scrollPosition) scrollPosition.current = scrollY.current
+                        }}
                     >
                         <div className={styles.bodyContent}>{children}</div>
                     </div>

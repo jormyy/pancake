@@ -24,21 +24,6 @@ WITH context AS MATERIALIZED (
   FROM context c JOIN public.nba_games g ON g.season_year=c.season_year
     AND g.game_date BETWEEN GREATEST(c.week_start,c.today) AND c.week_end
   WHERE public.is_regular_season_game_id(g.nba_game_id) AND private.lineup_game_available(g.status,g.game_status_text)
-), history AS (
-  SELECT r.player_id,array_agg(public.projection_stat_fantasy_points(
-    h.points,h.rebounds,h.assists,h.steals,h.blocks,h.three_pointers_made,h.turnovers,
-    h.field_goals_made,h.field_goals_attempted,h.free_throws_made,h.free_throws_attempted,
-    CASE WHEN h.double_double THEN 1 ELSE 0 END,CASE WHEN h.triple_double THEN 1 ELSE 0 END,
-    c.scoring_settings) ORDER BY h.game_date,h.id) AS scores
-  FROM context c CROSS JOIN roster r
-  CROSS JOIN LATERAL (
-    SELECT pgs.* FROM public.player_game_stats pgs
-    JOIN public.nba_games g ON g.id=pgs.game_id
-    WHERE pgs.player_id=r.player_id AND NOT pgs.did_not_play AND g.status='Final'
-      AND pgs.game_date<c.today AND pgs.season_year BETWEEN c.season_year-1 AND c.season_year
-      AND public.is_regular_season_game_id(g.nba_game_id)
-    ORDER BY pgs.game_date DESC,pgs.id LIMIT 30
-  ) h GROUP BY r.player_id
 ), projections AS (
   SELECT d.game_date AS requested_date,p.player_id,p.projection_fantasy_points,p.projection_source_label,
     p.projection_fetched_at,p.projection_date,p.projection_is_fresh
@@ -52,7 +37,6 @@ SELECT jsonb_build_object(
     jsonb_build_object('memberId',c.away_member_id,'currentPoints',COALESCE(c.away_points,0))),
   'roster',COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.member_id,r.player_id) FROM roster r),'[]'::jsonb),
   'games',COALESCE((SELECT jsonb_agg(to_jsonb(g) ORDER BY g.game_date,g.id) FROM games g),'[]'::jsonb),
-  'history',COALESCE((SELECT jsonb_agg(to_jsonb(h) ORDER BY h.player_id) FROM history h),'[]'::jsonb),
   'projections',COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.requested_date,p.player_id) FROM projections p),'[]'::jsonb),
   'lineups',COALESCE((SELECT jsonb_agg(jsonb_build_object('member_id',l.member_id,'player_id',l.player_id,
     'game_date',l.game_date,'slot_type',l.slot_type,'is_auto_set',l.is_auto_set) ORDER BY l.game_date,l.member_id,l.player_id)

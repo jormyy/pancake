@@ -5,7 +5,7 @@ import type { StatLine } from './scoringCore.ts'
 
 type LiveLine = [id: string, points: number, rebounds: number, assists: number, steals: number, blocks: number,
     turnovers: number, threesMade: number, fieldGoalsMade: number, fieldGoalsAttempted: number,
-    freeThrowsMade: number, freeThrowsAttempted: number, fouls: number, minutes: number, didNotPlay: number]
+    freeThrowsMade: number, freeThrowsAttempted: number, fouls: number, minutes: number | null, didNotPlay: number]
 
 type PublicLiveGame = {
     id: string
@@ -25,10 +25,10 @@ type PublicLiveGame = {
     onCourt?: string[]
 }
 
-export type LiveSnapshot = { version: 1; mode: 'public' | 'database'; date: string; capturedAt: number; games: PublicLiveGame[] }
+export type LiveSnapshot = { version: 1; mode: 'public' | 'database'; date: string; capturedAt: number; games: PublicLiveGame[]; unavailable?: string[] }
 
 type PublicLiveStats = StatLine & {
-    minutesPlayed: number
+    minutesPlayed: number | null
     fouls: number
 }
 
@@ -67,10 +67,12 @@ function isDigits(s: string): boolean {
 
 function isValidLiveLine(row: LiveLine): boolean {
     if (row.length !== 15 || !isDigits(row[0])) return false
-    for (let i = 1; i < 15; i++) {
+    for (let i = 1; i < 13; i++) {
         const v = row[i] as number
         if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 2147483647) return false
     }
+    const minutes = row[13]
+    if (minutes !== null && (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes < 0 || minutes > 2147483647)) return false
     const dnp = row[14]
     return dnp === 0 || dnp === 1
 }
@@ -135,7 +137,8 @@ export function readLiveSnapshot(value: unknown, date: string, now: number): Liv
         if (game.observedAt !== undefined && !Number.isFinite(game.observedAt)) continue
         const src = game.source
         if (src !== undefined && src !== 'nba' && src !== 'espn') continue
-        if (!Number.isFinite(game.updatedAt)) continue
+        if (!Number.isFinite(game.updatedAt) || game.updatedAt > now + 5000) continue
+        if (game.statusText != null && typeof game.statusText !== 'string' || game.clock != null && typeof game.clock !== 'string') continue
         const home = game.home, away = game.away
         if (!home || !away || !isTeamCode(home.team) || !isTeamCode(away.team) || home.team === away.team
             || !Number.isFinite(home.score) || !Number.isFinite(away.score)
@@ -164,7 +167,11 @@ export function readLiveSnapshot(value: unknown, date: string, now: number): Liv
             continue
         }
         ids.add(game.id)
-        games.push(game)
+        if (game.onCourt != null && (!Array.isArray(game.onCourt) || game.onCourt.length > 10 || game.onCourt.some(id => !playerIds.has(id)))) {
+            games.push({ ...game, onCourt: undefined })
+        } else games.push(game)
     }
-    return srcGames.length && !games.length ? null : { version: 1, mode: 'public', date, capturedAt: source.capturedAt, games }
+    const unavailable = Array.isArray(source.unavailable) ? source.unavailable.filter(id => typeof id === 'string').slice(0, 15) : []
+    return srcGames.length && !games.length ? null : { version: 1, mode: 'public', date, capturedAt: source.capturedAt, games,
+        ...(unavailable.length ? { unavailable } : {}) }
 }

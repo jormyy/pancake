@@ -25,6 +25,7 @@ import { useQuickAdd, type PickupClaimSelection } from '@/hooks/use-quick-add'
 import { useAuth } from '@/hooks/use-auth'
 import { useSavedPlayers } from '@/hooks/use-saved-players'
 import { QuickAddModals } from '@/components/QuickAddModals'
+import wingspans from '@/lib/nba-wingspans.json'
 import { rosterLimits } from '@/lib/roster-capacity'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { dropPlayer, type RosterPlayer, type PlayerRosterStatus } from '@/lib/roster'
@@ -37,6 +38,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncE
 import { useGoBack } from '@/components/ui/useGoBack'
 import { formatLeagueDate } from '@/lib/timezone'
 
+const WINGSPANS: Readonly<Record<string, string | undefined>> = wingspans
 const TWO_COLUMN_MIN = breakpoints.desktop
 
 const CARD = { overflow: 'hidden' } as const
@@ -230,6 +232,7 @@ export default function PlayerDetailScreen() {
     const injuryDetails = loadedPlayer?.injury_status && (loadedPlayer.injury_reason || loadedPlayer.injury_expected_return)
         ? [loadedPlayer.injury_status, loadedPlayer.injury_reason, loadedPlayer.injury_expected_return].filter(Boolean).join(' · ') : null
     const bioLine = playerBioLine(player)
+    const wingspan = player.nba_id ? WINGSPANS[player.nba_id] : null
     const onTaxi = (rosterStatus?.status === 'mine' || rosterStatus?.status === 'taken') && rosterStatus.isOnTaxi === true
     const infoLine = taxiGamesLabel(player.years_exp, player.career_regular_season_games, onTaxi, taxiSlots)
     const statColumns = 5
@@ -256,6 +259,7 @@ export default function PlayerDetailScreen() {
                 <PlayerSummaryRow player={player} />
                 {infoLine ? <span className={styles.infoLine} data-testid="player-info-line">{infoLine}</span> : null}
                 {bioLine ? <span className={styles.meta} data-testid="player-bio-line">{bioLine}</span> : null}
+                {typeof wingspan === 'string' ? <span className={styles.meta}>Wingspan {wingspan} (NBA.com combine)</span> : null}
                 {injuryDetails ? <span className={styles.meta}>{injuryDetails}</span> : null}
             </div>
         </Card>

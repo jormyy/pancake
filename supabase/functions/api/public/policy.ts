@@ -21,6 +21,8 @@ export function listShape(resource: Resource, extensions: ReadonlySet<string>): 
   return kept.length === Object.keys(fields).length ? list : { ...list, items: { ...list.items, properties: Object.fromEntries(kept) } }
 }
 
+const fieldsByShape = new WeakMap<Shape, [string, Shape][]>()
+
 export function publicValue(value: unknown, schema: Shape): unknown {
   if (schema.const !== undefined) {
     if (value !== schema.const) throw new Error('Invalid public constant')
@@ -34,16 +36,26 @@ export function publicValue(value: unknown, schema: Shape): unknown {
   if (types.includes('object')) {
     if (typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid public object')
     const row = value as Record<string, unknown>
-    return Object.fromEntries(Object.entries(schema.properties ?? {}).map(([key, shape]) => [key, publicValue(row[key], shape)]))
+    // Cache only the contract fields, never row keys or data from the previous request.
+    let fields = fieldsByShape.get(schema)
+    if (!fields) {
+      fields = Object.entries(schema.properties ?? {})
+      fieldsByShape.set(schema, fields)
+    }
+    const projected: Record<string, unknown> = {}
+    for (const [key, shape] of fields) projected[key] = publicValue(row[key], shape)
+    return projected
   }
   if (types.includes('array')) {
     if (!Array.isArray(value)) throw new Error('Invalid public list')
     if (value.length > (schema.maxItems ?? 50) && schema['x-overflow'] !== 'truncate') throw new Error('Invalid public list')
-    return value.slice(0,schema.maxItems ?? 50).map(item => publicValue(item, schema.items!))
+    const items = value.length > (schema.maxItems ?? 50) ? value.slice(0, schema.maxItems ?? 50) : value
+    return items.map(item => publicValue(item, schema.items!))
   }
   if (schema.enum && !schema.enum.includes(value)) throw new Error('Invalid public enum')
   if (typeof value === 'string' && types.includes('string')) {
-    const characters=Array.from(value)
+    if (value.length <= (schema.maxLength ?? 1024)) return value
+    const characters = Array.from(value)
     if (characters.length <= (schema.maxLength ?? 1024)) return value
     if (schema['x-overflow']==='truncate') return characters.slice(0,schema.maxLength ?? 1024).join('')
   }

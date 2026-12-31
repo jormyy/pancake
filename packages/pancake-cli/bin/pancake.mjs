@@ -13,6 +13,14 @@ const maximumBytes = 2 * 1024 * 1024
 const defaultApiUrl = 'https://ceeytbfmwsnzalxlkalc.supabase.co/functions/v1/api'
 const exitCodes = { success: 0, usage: 2, missing: 4, limited: 5, network: 6, server: 7 }
 const resources = Object.keys(contract.resources)
+const views = {
+  web: 'web [resource|agents.md|llms.txt] [filters] — public Markdown index, page or guide',
+  'push-config': 'push-config — public web push configuration, not a subscription',
+  live: 'live [--date YYYY-MM-DD] — today or yesterday in New York',
+  'games-today': 'games-today — regular-season games in New York today',
+  health: 'health — API release and availability',
+  headshot: 'headshot NBA_ID — redirect to a PNG file or use --json for base64',
+}
 // Fields added after v2 shipped belong to a named extension; asking for the ones this schema knows keeps a server
 // from sending them to clients installed earlier, whose schema would reject them.
 const extensions = [...new Set(Object.values(contract.resources).flatMap(resource =>
@@ -20,7 +28,7 @@ const extensions = [...new Set(Object.values(contract.resources).flatMap(resourc
 const filters = [...new Set(['league', 'limit', 'cursor', 'season', 'week', 'team', 'player', 'draft', 'trade', 'query', 'position', 'sort', 'direction',
   ...Object.values(supported).flatMap(item => item.filters)])]
 const idLookups = { league: 'leagues', team: 'teams', player: 'players', draft: 'drafts', trade: 'trades' }
-const values = new Set([...filters, 'api-url', 'fixture', 'cache-dir'])
+const values = new Set([...filters, 'api-url', 'web-url', 'fixture', 'cache-dir'])
 const flags = new Set(['json', 'text', 'no-cache', 'help', 'version'])
 class CliError extends Error {
   constructor(message, code) { super(message); this.code = code }
@@ -47,10 +55,11 @@ function parse(args) {
 }
 function description(name) {
   const selected = name ? { [name]: contract.resources[name] } : contract.resources
-  if (name && !contract.resources[name]) throw new CliError('Unknown resource', 2)
+  if (name && !resources.includes(name)) throw new CliError('Unknown resource', 2)
   const requires = Object.fromEntries(Object.entries(supported).filter(([, item]) => item.requiredAny).map(([key, item]) => [key, item.requiredAny]))
   return { $schema: 'urn:pancake:cli:v2:description', version: 2,
-    commands: [...resources, 'describe', 'explain'], filters, defaultApiUrl,
+    commands: [...resources, ...Object.keys(views), 'describe', 'explain'], views, filters, defaultApiUrl,
+    resources: name ? { [name]: supported[name] } : supported,
     options: [...values, ...flags], exitCodes, requires, schemas: selected }
 }
 function explain(target) {
@@ -65,16 +74,19 @@ function explain(target) {
   return { $schema: 'urn:pancake:cli:v2:explanation', version: 2, object: target, definition: schema }
 }
 function validate(value, schema) {
-  if ((typeof value === 'string' && Array.from(value).length > (schema.maxLength ?? 100000)) || (Array.isArray(value) && value.length > (schema.maxItems ?? 50))) throw new CliError('Response exceeds schema bounds', 7)
+  const maxLength = schema.maxLength ?? 100000
+  if ((typeof value === 'string' && value.length > maxLength && Array.from(value).length > maxLength) || (Array.isArray(value) && value.length > (schema.maxItems ?? 50))) throw new CliError('Response exceeds schema bounds', 7)
   if (schema.const !== undefined && value !== schema.const) throw new CliError('Response schema does not match', 7)
   if (schema.enum && !schema.enum.includes(value)) throw new CliError('Response contains an invalid field', 7)
   const types = Array.isArray(schema.type) ? schema.type : [schema.type]
   if (value === null && types.includes('null')) return
   if (schema.properties) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new CliError('Invalid response object', 7)
-    if (Object.keys(value).some(key => !Object.hasOwn(schema.properties, key))) throw new CliError('Unexpected response field', 7)
     if (schema.required.some(key => !Object.hasOwn(value, key))) throw new CliError('Missing response field', 7)
-    for (const key of Object.keys(value)) validate(value[key], schema.properties[key])
+    for (const key of Object.keys(value)) {
+      if (!Object.hasOwn(schema.properties, key)) throw new CliError('Unexpected response field', 7)
+      validate(value[key], schema.properties[key])
+    }
   } else if (schema.items) {
     if (!Array.isArray(value)) throw new CliError('Invalid response list', 7)
     value.forEach(item => validate(item, schema.items))
@@ -87,14 +99,11 @@ function numberOption(value, fallback, max) {
   if (!/^[0-9]+$/.test(value) || Number(value) < 1 || Number(value) > max) throw new CliError('Invalid numeric filter', 2)
   return Number(value)
 }
+function calendarDate(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !value.startsWith('0000') && Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().startsWith(value)
+}
 function queryOptions(options, name) {
-  const calendarDate = (value) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
-    const [year, month, day] = value.split('-').map(Number)
-    if (year < 1 || month < 1 || month > 12 || day < 1) return false
-    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
-    return day <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
-  }
   const params = new URLSearchParams()
   numberOption(options.limit, 25, 50)
   numberOption(options.week, 1, 60)
@@ -165,20 +174,82 @@ async function trimCache(directory) {
   files.sort((a, b) => b.time - a.time || a.file.localeCompare(b.file))
   await Promise.all(files.slice(128).map(entry => unlink(entry.file)))
 }
-async function remoteRead(name, options, params, environment, fetcher) {
+function endpoint(value) {
   let base
-  try { base = new URL(options['api-url'] ?? environment.PANCAKE_API_URL ?? defaultApiUrl) } catch { throw new CliError('Invalid API URL; use --api-url with an HTTPS URL', 2) }
+  try { base = new URL(value) } catch { throw new CliError('Invalid API URL; use --api-url with an HTTPS URL', 2) }
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash ||
     (base.protocol === 'http:' && !['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname))) throw new CliError('Use HTTPS or a loopback HTTP API URL', 2)
-  const url = `${base.href.replace(/\/+$/, '')}/public/v2/${name}?${params}`
+  return base.href.replace(/\/+$/, '')
+}
+const guides = ['agents.md', 'llms.txt']
+function viewUrl(name, target, options, environment, base) {
+  if (options.fixture) throw new CliError('Fixtures support only JSON league resources', 2)
+  if (name === 'web' && !guides.includes(target)) {
+    if (target && !resources.includes(target)) throw new CliError('Unknown resource', 2)
+    const params = queryOptions(options, target ?? 'leagues')
+    return `${base}/public/web${target ? `/${target}` : ''}${params.size ? `?${params}` : ''}`
+  }
+  for (const key of filters) {
+    if (options[key] !== undefined && !(key === 'date' && name === 'live')) throw new CliError(`--${key} is not supported for ${name}`, 2)
+  }
+  if (name === 'headshot') {
+    if (!/^\d{3,10}$/.test(target)) throw new CliError('Use headshot NBA_ID with 3 to 10 digits', 2)
+    return `${base}/players/headshot/${target}`
+  }
+  if (name === 'web' || name === 'live') {
+    const origin = base === defaultApiUrl ? 'https://pancakedynasty.vercel.app' : new URL(base).origin
+    const web = endpoint(options['web-url'] ?? environment.PANCAKE_WEB_URL ?? origin)
+    if (name === 'web') return `${web}/${target}`
+    const date = options.date ?? new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+    if (!calendarDate(date)) throw new CliError('Invalid live date', 2)
+    return `${web}/api/live/${date}`
+  }
+  if (name === 'push-config') return `${base}/profile/web-push/config`
+  return `${base}/${name === 'health' ? 'health' : 'games/today'}`
+}
+const text = value => typeof value === 'string' && value.trim().length > 0
+const score = value => Number.isSafeInteger(value) && value >= 0
+function validSide(side) {
+  return text(side?.team) && score(side.score) && Array.isArray(side.players) && side.players.every(row =>
+    Array.isArray(row) && row.length === 15 && text(row[0]) && /^\d+$/.test(row[0]) &&
+    row.every((value, i) => !i || (i === 13 && value === null) || (Number.isFinite(value) && value >= 0)) && [0, 1].includes(row[14]))
+}
+function validView(name, body, url) {
+  if (name === 'health') return body?.ok === true && body.service === 'pancake-supabase-api' &&
+    body.runtime === 'supabase-edge' && text(body.commitSha) && text(body.edgeArtifactDigest)
+  if (!Array.isArray(body?.games)) return false
+  if (name === 'live') return body.version === 1 && body.date === url.split('/').at(-1) &&
+    ['public', 'database'].includes(body.mode) && Number.isFinite(body.capturedAt) && body.games.every(game =>
+      text(game?.id) && ['Scheduled', 'InProgress', 'Final'].includes(game.status) && Number.isFinite(game.updatedAt) &&
+      validSide(game.home) && validSide(game.away) && game.home.team !== game.away.team)
+  return body.games.every(game => text(game?.id) && text(game.nba_game_id) && calendarDate(game.game_date) &&
+    text(game.status) && (game.game_status_text === null || typeof game.game_status_text === 'string') &&
+    text(game.home_team) && text(game.away_team) && game.home_team !== game.away_team && score(game.home_score) && score(game.away_score))
+}
+function completePng(data) {
+  // Walk chunk boundaries without inflating an untrusted image or mistaking compressed bytes for the end marker.
+  if (data.length < 33 || data.toString('hex', 0, 16) !== '89504e470d0a1a0a0000000d49484452' ||
+    !data.readUInt32BE(16) || !data.readUInt32BE(20)) return false
+  let pixels = false
+  for (let offset = 33; offset + 12 <= data.length;) {
+    const length = data.readUInt32BE(offset)
+    const type = data.toString('latin1', offset + 4, offset + 8)
+    if (type === 'IDAT' && length) pixels = true
+    if (type === 'IEND') return pixels && length === 0 && offset + 12 === data.length
+    offset += length + 12
+  }
+  return false
+}
+async function remoteRead(name, options, url, fetcher) {
+  const schema = contract.resources[name]
+  const cache = schema && !options['no-cache']
   const directory = options['cache-dir'] ?? path.join(homedir(), '.cache', 'pancake')
-  const key = createHash('sha256').update(url).digest('hex')
-  const filename = path.join(directory, `${key}.json`)
+  const filename = cache && path.join(directory, `${createHash('sha256').update(url).digest('hex')}.json`)
   let cached
-  if (!options['no-cache']) {
+  if (cache) {
     try {
       cached = JSON.parse(await readFile(filename, 'utf8'))
-      validate(cached.body, contract.resources[name])
+      validate(cached.body, schema)
       if (typeof cached.etag !== 'string') cached = undefined
     } catch { cached = undefined }
   }
@@ -186,9 +257,13 @@ async function remoteRead(name, options, params, environment, fetcher) {
   let receivedResponse = false
   const exhausted = () => new CliError(receivedResponse ? 'Public API did not recover within the request budget' : 'Could not reach the public API', receivedResponse ? 7 : 6)
   const signal = AbortSignal.timeout(15000)
+  // Public push configuration is a read, but the profile router requires POST and a request ID.
+  const request = name === 'push-config'
+    ? { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json', 'x-request-id': globalThis.crypto.randomUUID() } }
+    : { headers: { ...(schema && extensions.length ? { 'Pancake-Extensions': extensions.join(', ') } : {}), ...(cached ? { 'If-None-Match': cached.etag } : {}) } }
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      response = await fetcher(url, { headers: { ...(extensions.length ? { 'Pancake-Extensions': extensions.join(', ') } : {}), ...(cached ? { 'If-None-Match': cached.etag } : {}) }, redirect: 'error', signal })
+      response = await fetcher(url, { ...request, redirect: 'error', signal })
       receivedResponse = true
       if (![502,503,504].includes(response.status) || attempt === 2) break
       await response.body?.cancel()
@@ -223,11 +298,28 @@ async function remoteRead(name, options, params, environment, fetcher) {
     if (signal.aborted || error?.name === 'AbortError' || error instanceof TypeError) throw new CliError('Public API returned an incomplete response', 7)
     throw new CliError('Public API returned an invalid response body', 7)
   } finally { try { await reader.cancel() } catch { } }
+  const data = Buffer.concat(chunks, bytes)
+  if (name === 'headshot') {
+    if (!completePng(data)) throw new CliError('Expected a PNG headshot', 7)
+    return data
+  }
+  if (name === 'web') {
+    const page = data.toString('utf8')
+    const guide = guides.includes(new URL(url).pathname.split('/').at(-1))
+    if (guide ? !page.startsWith('# Pancake') : !response.headers.get('content-type')?.startsWith('text/markdown')) throw new CliError('Expected a Markdown page', 7)
+    return page
+  }
   let body
-  try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')) }
+  try { body = JSON.parse(data.toString('utf8')) }
   catch { throw new CliError('Public API returned invalid JSON', 7) }
-  validate(body, contract.resources[name])
-  if (!options['no-cache'] && response.headers.has('etag')) {
+  if (schema) validate(body, schema)
+  else if (name === 'push-config') {
+    if (body?.ok !== true || !(body.publicKey === null || typeof body.publicKey === 'string')) throw new CliError('Invalid public push configuration', 7)
+    return { ok: true, publicKey: body.publicKey }
+  } else if (!validView(name, body, url)) {
+    throw new CliError('Response schema does not match', 7)
+  }
+  if (cache && response.headers.has('etag')) {
     try {
       await mkdir(directory, { recursive: true, mode: 0o700 })
       await writeFile(filename, JSON.stringify({ etag: response.headers.get('etag'), body }), { mode: 0o600 })
@@ -246,18 +338,32 @@ export async function run(args, io = {}) {
     const { options, positional } = parse(args)
     json = options.json || (!options.text && !output.isTTY)
     const [name, target, ...extra] = positional
-    if (extra.length || (target && !['describe', 'explain'].includes(name))) throw new CliError('Unexpected arguments', 2)
+    if (extra.length || (target && !['describe', 'explain', 'web', 'headshot'].includes(name))) throw new CliError('Unexpected arguments', 2)
     let result
     if (options.version) result = { version: '2.1.0', schemaVersion: 2 }
     else if (options.help || !name || name === 'describe') result = description(target)
     else if (name === 'explain') result = explain(target)
-    else if (resources.includes(name)) {
-      const params = queryOptions(options, name)
-      result = options.fixture ? await fixtureRead(options.fixture, name, params) : await remoteRead(name, options, params, environment, fetcher)
-      validate(result, contract.resources[name])
+    else if (resources.includes(name) || Object.hasOwn(views, name)) {
+      if (options['web-url'] && name !== 'live' && !(name === 'web' && guides.includes(target))) throw new CliError('--web-url applies only to live scores and guides', 2)
+      if (name === 'headshot' && (options.text || (output.isTTY && !options.json))) throw new CliError('Redirect the PNG or use --json', 2)
+      const params = resources.includes(name) ? queryOptions(options, name) : null
+      if (params && options.fixture) {
+        result = await fixtureRead(options.fixture, name, params)
+        validate(result, contract.resources[name])
+      } else {
+        const base = endpoint(options['api-url'] ?? environment.PANCAKE_API_URL ?? defaultApiUrl)
+        const url = params ? `${base}/public/v2/${name}?${params}` : viewUrl(name, target, options, environment, base)
+        result = await remoteRead(name, options, url, fetcher)
+        if (name === 'web' && !options.json) { output.write(result); return 0 }
+        if (name === 'headshot') {
+          if (!options.json) { output.write(result); return 0 }
+          result = { contentType: 'image/png', base64: result.toString('base64') }
+        }
+      }
     } else throw new CliError(`Unknown command: ${name}`, 2)
-    if (Buffer.byteLength(JSON.stringify(result)) > maximumBytes) throw new CliError('Response exceeds output limit', 7)
-    if (json) output.write(`${JSON.stringify(result)}\n`)
+    const encoded = JSON.stringify(result)
+    if (Buffer.byteLength(encoded) > maximumBytes) throw new CliError('Response exceeds output limit', 7)
+    if (json) output.write(`${encoded}\n`)
     else if (result.items) output.write(result.items.map(item => Object.entries(item).map(([key, value]) => `${key}=${typeof value === 'object' ? JSON.stringify(value) : value}`).join('  ')).join('\n') + `\n${result.nextCursor ? `nextCursor=${result.nextCursor}\n` : ''}`)
     else output.write(`${JSON.stringify(result, null, 2)}\n`)
     return 0

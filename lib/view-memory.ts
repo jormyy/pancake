@@ -1,7 +1,7 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import { onSessionCachesCleared } from '@/lib/session-cache-registry'
 
-// Only the active route is mounted, so state that must outlive a visit to another screen lives here.
+// Pages outside the main tabs unmount every tab, so state that must outlive a visit to one lives here.
 const values = new Map<string, unknown>()
 onSessionCachesCleared(() => values.clear())
 

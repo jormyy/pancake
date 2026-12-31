@@ -2,8 +2,12 @@ import { isMultiTeamTradeItemPayload } from '@/lib/multi-team-trade-state'
 import { onSessionCachesCleared } from '@/lib/session-cache-registry'
 import type { MultiTeamTradeItemPayload, TradeRosterPlan } from '@/lib/trades'
 
+export type TradePicker = { memberId: string; query: string; scrollTop: number }
+
 type TradeComposerDraft = {
+    picker?: TradePicker
     ownerIdentity: string
+    visit?: string
     seasonId?: string
     mode: string
     sourceTradeId: string | null
@@ -31,7 +35,7 @@ function parseDraft(raw: string): TradeComposerDraft | null {
     try {
         const draft = JSON.parse(raw) as Record<string, unknown>
         const optionalId = (value: unknown) => value === null || typeof value === 'string'
-        if (typeof draft.ownerIdentity !== 'string' || (draft.seasonId !== undefined && typeof draft.seasonId !== 'string') || typeof draft.mode !== 'string' ||
+        if (typeof draft.ownerIdentity !== 'string' || (draft.visit !== undefined && typeof draft.visit !== 'string') || (draft.seasonId !== undefined && typeof draft.seasonId !== 'string') || typeof draft.mode !== 'string' ||
             !optionalId(draft.sourceTradeId) || typeof draft.multiTeamMode !== 'boolean' ||
             !optionalId(draft.selectedRecipientId) || typeof draft.notes !== 'string' ||
             typeof draft.expirationDays !== 'string' ||
@@ -45,49 +49,92 @@ function parseDraft(raw: string): TradeComposerDraft | null {
         const moves = (plan as Record<string, unknown>).rosterMoves
         if (moves !== undefined && (!Array.isArray(moves) || !moves.every(move => move && typeof move === 'object'
             && typeof move.playerId === 'string' && (move.destination === 'active' || move.destination === 'ir' || move.destination === 'taxi')))) return null
+        const picker = draft.picker as Partial<TradePicker> | undefined
+        if (!picker || typeof picker.memberId !== 'string' || !draft.participantIds.includes(picker.memberId) || typeof picker.query !== 'string' ||
+            typeof picker.scrollTop !== 'number' || !Number.isFinite(picker.scrollTop) || picker.scrollTop < 0) delete draft.picker
         return { ...draft, rosterPlan: plan } as TradeComposerDraft
     } catch {
         return null
     }
 }
 
+// The original key can hold an open proposal across an update. A new visit must never claim that slot from it.
+function visitKey(storage: Storage, visit?: string) {
+    if (!visit) return DRAFT_KEY
+    const separate = `${DRAFT_KEY}:${visit}`
+    if (visit.startsWith('roster:') || storage.getItem(separate) !== null) return separate
+    const primary = storage.getItem(DRAFT_KEY)
+    const existingVisit = primary && parseDraft(primary)?.visit
+    return existingVisit && existingVisit !== visit ? separate : DRAFT_KEY
+}
+
+function draftKeys(storage: Storage) {
+    const keys = [DRAFT_KEY]
+    for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i)
+        if (key?.startsWith(`${DRAFT_KEY}:`)) keys.push(key)
+    }
+    return keys
+}
+
 export function saveTradeComposerDraft(serialized: string): boolean {
     try {
         const storage = draftStorage()
         if (!storage) return false
-        storage.setItem(DRAFT_KEY, serialized)
-        return true
+        const key = visitKey(storage, JSON.parse(serialized).visit)
+        storage.setItem(key, serialized)
+        return storage.getItem(key) === serialized
     } catch {
-
         return false
     }
 }
 
-export function clearTradeComposerDraft(): void {
+// Reserve the complete selection before leaving the roster. A missing copy on Back is never permission to reselect.
+export function startRosterPickDraft(account: string, league: string, seasonId: string, viewer: string, owner: string, pickId: string) {
+    const rosterVisit = crypto.randomUUID()
+    const draft: TradeComposerDraft = {
+        ownerIdentity: `${account}:${league}:${viewer}`, visit: `roster:${rosterVisit}`, seasonId,
+        mode: 'propose', sourceTradeId: null, multiTeamMode: false, selectedRecipientId: owner,
+        participantIds: [viewer, owner], items: [{ kind: 'pick', pickId, fromMemberId: owner, toMemberId: viewer }],
+        notes: '', expirationDays: '3', rosterPlan: { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] },
+    }
+    return saveTradeComposerDraft(JSON.stringify(draft)) ? rosterVisit : null
+}
+
+export function clearTradeComposerDraft(visit?: string): void {
     try {
-        draftStorage()?.removeItem(DRAFT_KEY)
+        const storage = draftStorage()
+        if (!storage) return
+        if (visit) storage.removeItem(visitKey(storage, visit))
+        else for (const key of draftKeys(storage)) storage.removeItem(key)
     } catch {
     }
 }
 
 export function readTradeComposerDraft(
     ownerIdentity: string,
+    visit: string,
     mode: string,
     sourceTradeId: string | null,
     seasonId?: string,
 ): TradeComposerDraft | null {
-    let raw: string | null | undefined
     try {
-        raw = draftStorage()?.getItem(DRAFT_KEY)
+        const storage = draftStorage()
+        if (!storage) return null
+        for (const key of draftKeys(storage)) {
+            const raw = storage.getItem(key)
+            if (!raw) continue
+            const draft = parseDraft(raw)
+            if (!draft || draft.ownerIdentity !== ownerIdentity || (seasonId && draft.seasonId !== seasonId)) storage.removeItem(key)
+        }
+        const raw = storage.getItem(visitKey(storage, visit))
+        const draft = raw && parseDraft(raw)
+        // Earlier versions saved no visit. Only the original proposal path can inherit those drafts.
+        if (draft && (draft.visit ?? visit) === visit && draft.mode === mode && draft.sourceTradeId === sourceTradeId) return draft
     } catch {
         return null
     }
-    if (!raw) return null
-    const draft = parseDraft(raw)
-    if (draft?.ownerIdentity === ownerIdentity && draft.mode === mode && draft.sourceTradeId === sourceTradeId &&
-        (!seasonId || draft.seasonId === seasonId)) return draft
-    clearTradeComposerDraft()
     return null
 }
 
-onSessionCachesCleared(clearTradeComposerDraft)
+onSessionCachesCleared(() => clearTradeComposerDraft())

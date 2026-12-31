@@ -9,18 +9,18 @@
 
 .cardSelected { border-color: var(--pancake-primary); border-width: var(--pancake-border-medium); }
 .cardEmbedded { border-width: 0; border-radius: 0; background-color: transparent; }
-.cardHeader { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-md); }
+.cardHeader { composes: view from '../ui/base.module.css'; flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--pancake-space-md); }
 
 .cardOpponent {
     composes: rowTitle from '../ui/text.module.css';
-    composes: oneLine from '../ui/base.module.css';
+    overflow-wrap: anywhere;
     font-size: var(--pancake-type-title-size);
     line-height: var(--pancake-type-title-line);
-    flex: 1;
+    flex: 1 1 8ch;
     min-width: 0;
 }
 
-.cardHeaderControls { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-sm); flex-shrink: 0; }
+.cardHeaderControls { composes: view from '../ui/base.module.css'; flex-direction: row; max-width: 100%; flex-wrap: wrap; align-items: center; gap: var(--pancake-space-sm); flex-shrink: 0; }
 
 .linkButton {
     flex-shrink: 0;
@@ -100,7 +100,7 @@
 }
 
 .actions { composes: view from '../ui/base.module.css'; flex-direction: row; flex-wrap: wrap; gap: var(--pancake-space-md); }
-.actionsShared { flex-wrap: nowrap; gap: var(--pancake-space-sm); }
+.actionsShared { flex-wrap: wrap; gap: var(--pancake-space-sm); }
 
 .actionBtn {
     flex-shrink: 0;
@@ -112,7 +112,7 @@
     justify-content: center;
 }
 
-.actionBtnShared { flex-grow: 1; flex-shrink: 1; flex-basis: auto; min-width: 0; padding: var(--pancake-space-xs) var(--pancake-space-md); }
+.actionBtnShared { flex-grow: 1; flex-shrink: 1; flex-basis: min-content; min-width: var(--pancake-touch); padding: var(--pancake-space-xs) var(--pancake-space-md); }
 .actionBtnFixed { flex-shrink: 0; }
 .actionTextShared { text-align: center; }
 .actionBtnPrimary { background-color: var(--pancake-primary); }

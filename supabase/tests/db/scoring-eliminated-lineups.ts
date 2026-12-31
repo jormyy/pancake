@@ -64,12 +64,14 @@ const provider = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, r
     : [...games.values()].find(game => path.endsWith(`boxscore_${game.providerId}.json`))
   assert.ok(entry, path)
   const status = entry.final ? 3 : 2
-  const team = (home: boolean) => ({ teamTricode: home ? 'BOS' : 'MIA', score: 100, players: personIds
-    .map((personId, index) => ({ personId, name: `Synthetic Persisted ${personId}`, played: '1', statistics: {
+  const team = (home: boolean) => {
+    const side = personIds.map((personId, index) => ({ personId, name: `Synthetic Persisted ${personId}`, played: '1', statistics: {
       minutes: 'PT20M00.00S', points: entry.points[index], reboundsTotal: 0, reboundsOffensive: 0, reboundsDefensive: 0,
       assists: 0, steals: 0, blocks: 0, turnovers: 0, foulsPersonal: 0, fieldGoalsMade: 0, fieldGoalsAttempted: 0,
       threePointersMade: 0, threePointersAttempted: 0, freeThrowsMade: 0, freeThrowsAttempted: 0, plusMinusPoints: 0,
-    } })).filter((_, index) => home ? index < 8 : index >= 8) })
+    } })).filter((_, index) => home ? index < 8 : index >= 8)
+    return { teamTricode: home ? 'BOS' : 'MIA', score: side.reduce((sum, player) => sum + player.statistics.points, 0), players: side }
+  }
   const game = { gameId: entry.providerId, gameStatus: status, gameStatusText: entry.final ? 'Final' : 'Q1',
     period: entry.final ? 4 : 1, gameClock: entry.final ? 'PT00M00.00S' : 'PT08M00.00S', homeTeam: team(true), awayTeam: team(false) }
   if (path.endsWith('todaysScoreboard_00.json')) return Response.json({ scoreboard: { games: [game] } })

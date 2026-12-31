@@ -4,7 +4,7 @@ import { homeHarness, homePayload } from '../helpers/home-view-fixture'
 import { act } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { notifyLeagueChange, setLeagueChangesConnected } from '@/lib/league-changes'
-import { cachedScreenView, saveScreenView } from '@/lib/cache/screen-cache'
+import { cachedScreenView, invalidateScreenViews, saveScreenView } from '@/lib/cache/screen-cache'
 
 const h = homeHarness()
 const games = (status = 'InProgress', game_time = '2026-10-30T00:00:00Z') => [{ id: 'game', status, game_time, game_date: '2026-10-29' }]
@@ -236,4 +236,70 @@ it('uses the saved unfinished-game dates without another slate read', async () =
     expect(boundary.games).not.toHaveBeenCalled()
     await advance(20250)
     expect(boundary.checks).toHaveBeenCalledOnce()
+})
+
+// Live score broadcasts dispatch game and stat hints immediately before the version packet.
+it('preserves section=scores partial Home reloads across game, stat, and version broadcast hints', async () => {
+    const base = { ...payload(200), forecast: { stale: false, teams: [] }, myLineup: { ...payload(200).myLineup!, benchSlots: 5 } }
+    boundary.read.mockImplementation(async scope => {
+        if (scope.params.section !== 'scores') return base
+        return { section: 'scores', context: { ...base.context, version: '2' }, matchup: { ...base.matchup!, myPoints: 214 },
+            selectedDate: base.selectedDate, weekDays: base.weekDays, leagueMatchups: base.leagueMatchups,
+            todaysGames: base.todaysGames, liveStats: {}, liveBasis: [], startedTeams: ['BOS'], teamMatchups: {}, forecastStale: true }
+    })
+    await h.render(); connected()
+    expect(boundary.read).toHaveBeenCalledOnce()
+    await act(async () => {
+        notifyLeagueChange('league', { topic: 'game', scopes: null })
+        notifyLeagueChange('league', { topic: 'stat', scopes: null })
+        boundary.version = '2'
+        boundary.changes = [{ version: '2', topic: 'game', scope: { topics: ['game', 'stat'], tables: ['nba_games', 'player_game_stats'] }, created_at: '2026-10-30T01:00:00Z' }]
+        for (const listener of boundary.listeners.get('league') ?? []) listener({ version: boundary.version, changes: boundary.changes })
+    })
+    await advance(250)
+    expect(boundary.read).toHaveBeenCalledTimes(2)
+    expect(boundary.read.mock.lastCall?.[0].params.section).toBe('scores')
+    expect(h.latest.matchup?.myPoints).toBe(214)
+    expect(h.latest.myLineup?.benchSlots).toBe(5)
+    expect(h.latest.forecastState.stale).toBe(true)
+})
+
+it('falls back to a full Home reload if a non-score invalidation already dirtied Home before score hints', async () => {
+    const base = payload(200)
+    const full = { ...payload(214), context: { ...base.context, version: '2' } }
+    boundary.read.mockImplementation(async scope => {
+        if (boundary.read.mock.calls.length === 1) return base
+        if (scope.params.section === 'scores') {
+            return { section: 'scores', context: { ...base.context, version: '2' }, matchup: { ...base.matchup!, myPoints: 214 },
+                selectedDate: base.selectedDate, weekDays: base.weekDays, leagueMatchups: base.leagueMatchups,
+                todaysGames: base.todaysGames, liveStats: {}, liveBasis: [], startedTeams: ['BOS'], teamMatchups: {}, forecastStale: null }
+        }
+        return full
+    })
+    await h.render(); connected()
+    await act(async () => {
+        invalidateScreenViews('league')
+        notifyLeagueChange('league', { topic: 'game', scopes: null })
+        boundary.version = '2'
+        boundary.changes = [{ version: '2', topic: 'game', scope: { topics: ['game'], tables: ['nba_games'] }, created_at: '2026-10-30T01:00:01Z' }]
+        for (const listener of boundary.listeners.get('league') ?? []) listener({ version: boundary.version, changes: boundary.changes })
+    })
+    await advance(250)
+    expect(boundary.read).toHaveBeenCalledTimes(2)
+    expect(boundary.read.mock.lastCall?.[0].params.section).toBeUndefined()
+    expect(h.latest.matchup?.myPoints).toBe(214)
+})
+
+it('invalidates Home on earlier-week score hints during a multi-week matchup', async () => {
+    const playoff = payload(200)
+    playoff.context.weekNumber = 2
+    playoff.matchup = { ...playoff.matchup!, weekNumber: 2, roundStartWeek: 1, roundEndWeek: 2 }
+    boundary.read.mockResolvedValueOnce(playoff).mockResolvedValueOnce({ ...playoff, matchup: { ...playoff.matchup, myPoints: 205 } })
+    await h.render(); connected()
+    await act(async () => {
+        notifyLeagueChange('league', { topic: 'score', scopes: [{ season_id: 'season', week: 1 }] })
+    })
+    await advance(250)
+    expect(boundary.read).toHaveBeenCalledTimes(2)
+    expect(h.latest.matchup?.myPoints).toBe(205)
 })

@@ -27,10 +27,17 @@ it('opens Standings and returns there on a fresh League entry', async () => {
     await act(async () => screen.rerender(React.createElement(Controller)))
     expect(state.tab).toBe('results')
 })
-it.each(['results', 'history', 'picks', 'draft', 'settings', 'bracket'])('opens the direct League section %s', async tab => {
+it.each([
+    ['results', 'results'], ['standings', 'results'], ['schedule', 'schedule'], ['bracket', 'bracket'], ['playoffs', 'bracket'],
+    ['picks', 'picks'], ['draftBoard', 'picks'], ['draft-board', 'picks'],
+    ['draft', 'draft'], ['auctions', 'draft'], ['mockRooms', 'draft'], ['mock-rooms', 'draft'],
+    ['seasons', 'seasons'], ['history', 'history'], ['activity', 'history'], ['settings', 'settings'],
+])('preserves saved League link %s as %s without pushing a room or replacing the link', async (tab, section) => {
     boundary.params = { tab }
     await act(async () => { screen = render(React.createElement(Controller)) })
-    expect(state.tab).toBe(tab)
+    expect(state.tab).toBe(section)
+    expect(boundary.push).not.toHaveBeenCalled()
+    expect(boundary.setParams).not.toHaveBeenCalled()
 })
 it('opens Playoffs inside League without pushing a modal', async () => {
     await act(async () => { screen = render(React.createElement(Controller)) })

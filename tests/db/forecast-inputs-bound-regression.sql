@@ -5,12 +5,11 @@ SET LOCAL app.supabase_url='http://127.0.0.1:1';
 SET LOCAL app.edge_internal_token='local-forecast-bound-probe';
 DO $$
 BEGIN
-  IF NOT EXISTS(SELECT 1 FROM pg_index WHERE indexrelid='public.idx_pgs_forecast_history'::regclass AND indrelid='public.player_game_stats'::regclass AND indisvalid) THEN RAISE EXCEPTION 'The regular table lacks its history index'; END IF;
-  IF (SELECT relkind FROM pg_class WHERE oid='public.idx_pgs_forecast_history'::regclass)<>'i' OR EXISTS(SELECT 1 FROM pg_inherits WHERE inhparent='public.player_game_stats'::regclass) THEN RAISE EXCEPTION 'Stats history remains partitioned'; END IF;
+  IF EXISTS(SELECT 1 FROM pg_inherits WHERE inhparent='public.player_game_stats'::regclass) THEN RAISE EXCEPTION 'Stats history remains partitioned'; END IF;
 END;
 $$;
 DO $$
-DECLARE matchup uuid; dates jsonb; day jsonb; histories text[]; projections text[]; season_rows text[];
+DECLARE matchup uuid; dates jsonb; day jsonb; projections text[]; season_rows text[];
   player uuid; league uuid; season integer; points numeric;
 BEGIN
   SELECT id,league_id INTO STRICT matchup,league FROM public.matchups WHERE id::text LIKE '07ad4dd3%';
@@ -19,15 +18,13 @@ BEGIN
   FOR day IN SELECT value FROM jsonb_array_elements(dates) LOOP
     PERFORM public.prepare_matchup_forecast_inputs(matchup,(day#>>'{}')::date);
   END LOOP;
-  SELECT array_agg(ctid::text ORDER BY player_id) INTO histories FROM private.forecast_player_history WHERE league_id=league;
   SELECT array_agg(ctid::text ORDER BY game_date) INTO projections FROM private.forecast_projection_inputs WHERE matchup_id=matchup;
   SELECT array_agg(ctid::text ORDER BY player_id) INTO season_rows FROM private.forecast_season_points WHERE league_id=league;
   IF public.prepare_matchup_forecast_inputs(matchup)<>'[]'::jsonb THEN RAISE EXCEPTION 'Unchanged inputs request projection work'; END IF;
   FOR day IN SELECT value FROM jsonb_array_elements(dates) LOOP
     PERFORM public.prepare_matchup_forecast_inputs(matchup,(day#>>'{}')::date);
   END LOOP;
-  IF histories IS DISTINCT FROM (SELECT array_agg(ctid::text ORDER BY player_id) FROM private.forecast_player_history WHERE league_id=league)
-    OR projections IS DISTINCT FROM (SELECT array_agg(ctid::text ORDER BY game_date) FROM private.forecast_projection_inputs WHERE matchup_id=matchup)
+  IF projections IS DISTINCT FROM (SELECT array_agg(ctid::text ORDER BY game_date) FROM private.forecast_projection_inputs WHERE matchup_id=matchup)
     OR season_rows IS DISTINCT FROM (SELECT array_agg(ctid::text ORDER BY player_id) FROM private.forecast_season_points WHERE league_id=league) THEN
     RAISE EXCEPTION 'Unchanged inputs rewrite prepared rows';
   END IF;
@@ -56,5 +53,5 @@ BEGIN
 END;
 $$;
 RESET ROLE;
-SELECT 'Regular table history index, unchanged input reuse, and source xmin isolation pass' AS result;
+SELECT 'Regular stats table, unchanged input reuse, and source xmin isolation pass' AS result;
 ROLLBACK;

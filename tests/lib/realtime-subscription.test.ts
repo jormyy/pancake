@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { setSessionOwner } from '@/lib/session-cache-registry'
+import { session } from '../helpers/realtime-session'
 
 const realtime = vi.hoisted(() => {
     const callbacks: { kind: string; config: Record<string, unknown>; callback: (payload: unknown) => void }[] = []
@@ -26,12 +28,10 @@ const realtime = vi.hoisted(() => {
     }
 })
 
-vi.mock('@/lib/supabase', () => ({
-    supabase: {
-        channel: realtime.channelFactory,
-        removeChannel: realtime.removeChannel,
-    },
-}))
+vi.mock('@/lib/supabase', async () => {
+    const { realtime: client, readStoredAuthState } = await import('../helpers/realtime-session')
+    return { readStoredAuthState, supabase: { realtime: client, channel: realtime.channelFactory, removeChannel: realtime.removeChannel } }
+})
 
 import {
     debounceRealtimeRefresh,
@@ -232,6 +232,16 @@ describe('realtime subscriptions', () => {
         realtime.callbacks[1].callback({ row: 2 })
         expect(tradesChanged).toHaveBeenCalledWith({ row: 1 })
         expect(itemsChanged).toHaveBeenCalledWith({ row: 2 })
+    })
+
+    it('drops pending Postgres changes when ownership passes to another manager', () => {
+        const refresh = vi.fn()
+        subscribeToTableChanges('draft', { mode: 'fallback', watches: [{ table: 'nominations' }], onChange: refresh })
+        try {
+            setSessionOwner('other-manager')
+            realtime.callbacks[0].callback({ table: 'nominations', eventType: 'UPDATE' })
+            expect(refresh).not.toHaveBeenCalled()
+        } finally { setSessionOwner(session.user.id) }
     })
 
     it('uses the required fallback for handler-free watches', () => {

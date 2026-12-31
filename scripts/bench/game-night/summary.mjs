@@ -111,7 +111,7 @@ The Docker probe cost belongs to this lab. Do not rank it as a product regressio
 | resolve_player_imports_atomic | Cache verified identities within an invocation. | Preserve conflict checks and unknown-player imports. |
 | assert_nba_game_unambiguous | Reuse identity proofs until relevant inputs change. | Keep ambiguity rejection and concurrent-change protection. |
 | refresh-views and scheduler chunks | Coalesce dirty work and reuse shared reads. | Preserve cursors, queues, and saved-screen freshness. |
-| Forecasts | Reuse inputs and defer repeated dirty recomputations. | Keep the approved thirty-minute cycle and final update. |
+| Forecasts | Reuse inputs and defer repeated dirty recomputations. | Refresh changed inputs in the next dispatch batch and preserve the final update. |
 | Cron frequency and backend forks | Test fewer empty dispatches or a persistent scheduler connection. | Preserve waivers, deadlines, leases, and recovery. |
 | Pooled PostgREST connections | Test smaller idle pools and bounded active workers. | Measure peak latency and queue growth. |
 | Realtime sends | Coalesce equal hints and count subscribers. | Preserve authenticated delivery and revisions. |

@@ -1,4 +1,4 @@
-import { Children, Component, cloneElement, isValidElement, useCallback, useEffect, useMemo, type ReactElement, type ReactNode, type CSSProperties } from 'react'
+import { Component, useEffect, useMemo, type ComponentPropsWithoutRef, type ReactNode } from 'react'
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import linkStyles from './navigation.module.css'
 
@@ -130,7 +130,7 @@ export function useGlobalSearchParams<T extends SearchParams = SearchParams>(): 
     return useMergedParams<T>()
 }
 
-/** Only the active route is mounted, so a mounted screen is always focused. */
+/** A background tab runs no effects and nothing else stays mounted, so a screen whose code runs is always focused. */
 export function useIsFocused() {
     return true
 }
@@ -143,50 +143,36 @@ export function Redirect({ href }: { href: Href }) {
     return <Navigate to={resolveHref(href)} replace />
 }
 
-type PressEvent = { defaultPrevented?: boolean; preventDefault?: () => void; metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean; button?: number; nativeEvent?: PressEvent }
-
-function isModifiedPress(event: PressEvent | undefined) {
-    const press = event?.nativeEvent ?? event
-    return !!press && (!!press.metaKey || !!press.ctrlKey || !!press.shiftKey || !!press.altKey || (press.button !== undefined && press.button !== 0))
-}
-
-type LinkProps = {
+type LinkProps = Omit<ComponentPropsWithoutRef<'a'>, 'href'> & {
     href: Href
     replace?: boolean
     dismissTo?: boolean
-    asChild?: boolean
-    onClick?: (event: PressEvent) => void
-    style?: CSSProperties
-    children?: ReactNode
 }
 
-export function Link({ href, replace, dismissTo, asChild, onClick, style, children }: LinkProps) {
+export function Link({ href, replace, dismissTo, onClick, className = linkStyles.link, ...props }: LinkProps) {
     const router = useRouter()
     const target = resolveHref(href)
-    const handlePress = useCallback((event: PressEvent) => {
+    return <a {...props} href={target} className={className} onClick={event => {
         onClick?.(event)
-        const press = event?.nativeEvent ?? event
-        if (event?.defaultPrevented || press?.defaultPrevented || isModifiedPress(event)) return
-        event?.preventDefault?.()
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+        event.preventDefault()
         if (dismissTo) router.dismissTo(target)
         else if (replace) router.replace(target)
         else router.push(target)
-    }, [dismissTo, onClick, replace, router, target])
-
-    if (asChild) {
-        const child = Children.only(children)
-        if (!isValidElement(child)) return null
-        return cloneElement(child as ReactElement<{ href?: string; onClick?: (event: PressEvent) => void }>, { href: target, onClick: handlePress })
-    }
-    return <a href={target} className={linkStyles.link} style={style} onClick={handlePress}>{children}</a>
+    }} />
 }
 
 export type ErrorBoundaryProps = { error: Error; retry: () => Promise<void> }
 
-type RouteBoundaryProps = { fallback: (props: ErrorBoundaryProps) => ReactNode; children?: ReactNode }
+type RouteBoundaryProps = { layout?: boolean; fallback: (props: ErrorBoundaryProps) => ReactNode; children?: ReactNode }
 
-class RouteBoundaryInner extends Component<RouteBoundaryProps, { error: Error | null }> {
-    state = { error: null as Error | null }
+class RouteBoundaryInner extends Component<RouteBoundaryProps & { pathname: string }, { error: Error | null; pathname: string }> {
+    state = { error: null as Error | null, pathname: this.props.pathname }
+
+    // A pathname key would also discard the healthy outer shell and restart its subscriptions.
+    static getDerivedStateFromProps({ pathname }: { pathname: string }, state: { pathname: string }) {
+        return state.pathname === pathname ? null : { pathname, error: null }
+    }
 
     static getDerivedStateFromError(error: unknown) {
         return { error: error instanceof Error ? error : new Error(String(error)) }
@@ -200,10 +186,9 @@ class RouteBoundaryInner extends Component<RouteBoundaryProps, { error: Error | 
     }
 }
 
-/** Per-route error boundary that resets when the path changes, matching Expo Router's ErrorBoundary export. */
 export function RouteBoundary(props: RouteBoundaryProps) {
     const { pathname } = useLocation()
-    return <RouteBoundaryInner key={pathname} {...props} />
+    return <RouteBoundaryInner key={props.layout ? undefined : pathname} pathname={pathname} {...props} />
 }
 
 const navigationListeners = new Set<() => void>()

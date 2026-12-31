@@ -1,11 +1,12 @@
-import { readFileSync } from 'node:fs'
+import { documentWorkerScript } from './helpers/document-worker-script'
 import { runInNewContext } from 'node:vm'
 import { afterEach, expect, it, vi } from 'vitest'
 import { requestPwaReload } from '@/lib/pwa-update-guard'
 
-const script = readFileSync('web/document.tsx', 'utf8').split("const SW_REGISTER = process.env.NODE_ENV === 'production' ? `")[1].split('` : `')[0].replace(/\$\{[^}]+\}/g, 'inherit')
+const script = documentWorkerScript()
 
-async function boot(waiting = true) {
+async function boot(waiting = true, denied?: 'getter' | 'read' | 'write') {
+    const unavailable = () => { throw new DOMException('Storage unavailable', 'SecurityError') }
     const window = new EventTarget() as EventTarget & { isSecureContext: boolean; location: { pathname: string; reload: ReturnType<typeof vi.fn> }; __pancakePwaHolds: Map<string, unknown> }
     Object.assign(window, { isSecureContext: true, location: { pathname: '/players', reload: vi.fn() }, __pancakePwaHolds: new Map() })
     const workerEvents = new Map<string, () => void>()
@@ -18,8 +19,9 @@ async function boot(waiting = true) {
     const serviceWorker = { controller: worker, register: async () => registration, addEventListener: (name: string, fn: () => void) => workerEvents.set(name, fn) }
     const scope = { window, navigator: { onLine: true, serviceWorker },
         document: { querySelector: () => ({ content: 'old' }), readyState: 'complete', visibilityState: 'visible', getElementById: () => null, createElement: element, body: { appendChild: vi.fn() }, addEventListener: vi.fn() },
-        sessionStorage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() }, setTimeout: vi.fn(), clearTimeout: vi.fn(), setInterval: vi.fn(),
+        sessionStorage: { getItem: () => denied === 'read' ? unavailable() : null, setItem: () => { if (denied === 'write') unavailable() }, removeItem: vi.fn() }, setTimeout: vi.fn(), clearTimeout: vi.fn(), setInterval: vi.fn(),
         MessageChannel: class { port1 = { onmessage: undefined as ((event: unknown) => void) | undefined, close: vi.fn() }; port2 = {}; constructor() { ports.push(this.port1) } } }
+    if (denied === 'getter') Object.defineProperty(scope, 'sessionStorage', { get: unavailable })
     runInNewContext(script, scope)
     window.dispatchEvent(new Event('load'))
     await Promise.resolve()
@@ -72,4 +74,16 @@ it('keeps active mutations blocking both manual and automatic recovery', async (
     f.window.__pancakePwaHolds.clear()
     f.window.dispatchEvent(new Event('pancake-pwa-hold-change'))
     expect(f.candidate.postMessage).toHaveBeenCalled()
+})
+
+it.each(['getter', 'read', 'write'] as const)('lets the manager recover a missing chunk once when storage %s fails', async denied => {
+    const f = await boot(false, denied)
+    vi.stubGlobal('window', f.window)
+    await f.flush()
+    f.reply('candidate')
+    expect(f.window.location.reload).not.toHaveBeenCalled()
+    requestPwaReload()
+    await f.flush()
+    f.reply('candidate')
+    expect(f.window.location.reload).toHaveBeenCalledOnce()
 })

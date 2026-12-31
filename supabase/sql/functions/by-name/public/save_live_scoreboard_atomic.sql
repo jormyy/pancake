@@ -7,7 +7,7 @@ CREATE OR REPLACE FUNCTION public.save_live_scoreboard_atomic(
   p_status_text text, p_elapsed_seconds numeric
 )
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE v_game public.nba_games%ROWTYPE; v_year integer; v_changed integer;
+DECLARE v_game public.nba_games%ROWTYPE; v_year integer; v_changed integer; v_elapsed numeric;
 BEGIN
   IF p_status NOT IN ('Scheduled','InProgress','Final') OR p_status IS NULL
     OR p_home_score IS NULL OR p_away_score IS NULL OR p_home_score<0 OR p_away_score<0
@@ -31,17 +31,20 @@ BEGIN
   IF p_status='Final' AND current_setting('app.verified_stats_game',true)=p_game_id::text THEN
     PERFORM private.reconcile_espn_live_stats(p_game_id);
   END IF;
-  IF p_status<>'Final' AND (v_game.status='Final' OR v_game.live_scoreboard_elapsed_seconds>p_elapsed_seconds
+  IF p_status<>'Final' AND (v_game.status='Final' OR ((current_setting('app.live_feed_game',true) IS DISTINCT FROM p_game_id::text OR current_setting('app.live_feed_scoreboard_correction',true) IS DISTINCT FROM p_game_id::text) AND v_game.live_scoreboard_elapsed_seconds>p_elapsed_seconds)
     OR (v_game.status='InProgress' AND p_status='Scheduled')) THEN RETURN false; END IF;
+  -- Keep live progress monotonic so repeated review clock resets cannot ratchet backward past the bound.
+  v_elapsed := CASE WHEN p_status='Final' THEN p_elapsed_seconds
+    ELSE GREATEST(coalesce(v_game.live_scoreboard_elapsed_seconds,p_elapsed_seconds),p_elapsed_seconds) END;
   UPDATE public.nba_games SET status=p_status,home_score=p_home_score,away_score=p_away_score,
     game_status_text=CASE WHEN NOT private.lineup_game_available(v_game.status,v_game.game_status_text)
       AND p_status='Scheduled' AND private.lineup_game_available(p_status,p_status_text)
-      THEN v_game.game_status_text ELSE p_status_text END,live_scoreboard_elapsed_seconds=p_elapsed_seconds,updated_at=clock_timestamp()
+      THEN v_game.game_status_text ELSE p_status_text END,live_scoreboard_elapsed_seconds=v_elapsed,updated_at=clock_timestamp()
     WHERE id=p_game_id AND ROW(status,home_score,away_score,game_status_text,live_scoreboard_elapsed_seconds)
       IS DISTINCT FROM ROW(p_status,p_home_score,p_away_score,
         CASE WHEN NOT private.lineup_game_available(v_game.status,v_game.game_status_text)
           AND p_status='Scheduled' AND private.lineup_game_available(p_status,p_status_text)
-          THEN v_game.game_status_text ELSE p_status_text END,p_elapsed_seconds);
+          THEN v_game.game_status_text ELSE p_status_text END,v_elapsed);
   GET DIAGNOSTICS v_changed = ROW_COUNT;
   IF v_changed>0 AND p_status<>'Final' AND current_setting('app.live_feed_game',true) IS DISTINCT FROM p_game_id::text THEN
     INSERT INTO private.live_feed_audit(game_id,source,source_updated_at,elapsed_seconds,stat_rows_changed,scoreboard_changed)

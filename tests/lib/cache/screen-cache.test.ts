@@ -382,9 +382,9 @@ it('keeps a newer Home entry when legacy and current cache keys coexist', () => 
     const parts = JSON.parse(key.slice('pancake:screen-view:v1:'.length))
     delete parts.versionClock
     const legacyKey = 'pancake:screen-view:v1:' + JSON.stringify(parts)
-    const entry = (version: string, savedAt: number, value: unknown) => JSON.stringify({ schema: 1, scope: selected, version, savedAt, value, dirty: false })
-    const fresh = entry('3', 2, { fresh: true })
-    const values = new Map([[legacyKey, entry('900', 1, { old: true })], [key, fresh]])
+    const entry = (schema: number, version: string, savedAt: number, value: unknown) => JSON.stringify({ schema, scope: selected, version, savedAt, value, dirty: false })
+    const fresh = entry(2, '3', 2, { fresh: true })
+    const values = new Map([[legacyKey, entry(1, '900', 1, { old: true })], [key, fresh]])
     const localStorage = { get length() { return values.size }, key: (index: number) => [...values.keys()][index],
         getItem: (name: string) => values.get(name) ?? null, removeItem: (name: string) => values.delete(name), setItem: (name: string, value: string) => values.set(name, value) }
     vi.stubGlobal('window', { localStorage })
@@ -411,10 +411,98 @@ it('reads a multi-week total after a change to its earlier week', async () => {
 const localStore = (values: Map<string, string>) => ({ get length() { return values.size }, key: (index: number) => [...values.keys()][index],
     getItem: (name: string) => values.get(name) ?? null, removeItem: (name: string) => values.delete(name), setItem: (name: string, value: string) => values.set(name, value) })
 
+it.each(['season', null])('serves repeated single-entry hits from memory without hiding siblings (season: %s)', seasonId => {
+    const selected = { ...scope, seasonId }
+    const sibling: ScreenScope = { ...scope, screen: 'league' }
+    const values = new Map<string, string>()
+    const localStorage = localStore(values)
+    vi.stubGlobal('window', { localStorage })
+    try {
+        saveScreenView(selected, { context: { seasonId: 'season' }, rows: ['first'] }, '7')
+        saveScreenView(sibling, { rows: ['second'] }, '7')
+        const saved = [...values]
+        clearScreenViews()
+        for (const [key, raw] of saved) values.set(key, raw)
+        const read = vi.spyOn(localStorage, 'getItem')
+        const scan = vi.spyOn(localStorage, 'key')
+        const length = vi.spyOn(localStorage, 'length', 'get')
+        const first = cachedScreenView(selected)
+        expect(first?.value).toMatchObject({ rows: ['first'] })
+        expect(first?.scope.seasonId).toBe('season')
+        expect(read).toHaveBeenCalledOnce()
+        expect(scan).not.toHaveBeenCalled()
+        read.mockClear(); scan.mockClear(); length.mockClear()
+        for (let index = 0; index < 100; index++) expect(cachedScreenView(selected)).toBe(first)
+        expect(read).not.toHaveBeenCalled()
+        expect(scan).not.toHaveBeenCalled()
+        expect(length).not.toHaveBeenCalled()
+        invalidateScreenViews('league')
+        expect(first?.dirty).toBe(true)
+        expect(JSON.parse(values.get(screenCacheKey(sibling))!).dirty).toBe(true)
+        expect(cachedScreenView(sibling)).toMatchObject({ dirty: true, value: { rows: ['second'] } })
+        clearScreenViews()
+        expect(cachedScreenView(selected)).toBeUndefined()
+    } finally { vi.stubGlobal('window', undefined) }
+})
+
+it('migrates a legacy season lookup without removing a subsequently saved explicit season', () => {
+    const lookup = { ...scope, seasonId: null }
+    const legacy = JSON.stringify({ schema: 1, scope, lookupScope: lookup, version: '900', savedAt: 1, value: { rows: ['legacy'] }, dirty: false })
+    const values = new Map([[screenCacheKey(scope), legacy]])
+    vi.stubGlobal('window', { localStorage: localStore(values) })
+    try {
+        expect(cachedScreenView(lookup)).toMatchObject({ value: { rows: ['legacy'] }, dirty: true })
+        saveScreenView(scope, { rows: ['explicit'] }, '7')
+        saveScreenView(lookup, { rows: ['current'], context: { seasonId: 'season' } }, '7')
+        const saved = [...values]
+        clearScreenViews()
+        for (const [key, raw] of saved) values.set(key, raw)
+        expect(cachedScreenView(lookup)?.value).toMatchObject({ rows: ['current'] })
+        expect(cachedScreenView(scope)?.value).toEqual({ rows: ['explicit'] })
+    } finally { vi.stubGlobal('window', undefined) }
+})
+
+it('invalidates a new on-disk sibling after a complete restore and a hot hit', () => {
+    const sibling: ScreenScope = { ...scope, screen: 'league' }
+    const values = new Map<string, string>()
+    const localStorage = localStore(values)
+    vi.stubGlobal('window', { localStorage })
+    try {
+        saveScreenView(scope, { rows: ['first'] }, '7')
+        invalidateScreenViews('league', () => false)
+        const length = vi.spyOn(localStorage, 'length', 'get')
+        values.set(screenCacheKey(sibling), JSON.stringify({ ...cachedScreenView(scope), scope: sibling, lookupScope: sibling }))
+        expect(cachedScreenView(scope)?.dirty).toBe(false)
+        expect(length).not.toHaveBeenCalled()
+        invalidateScreenViews('league')
+        expect(JSON.parse(values.get(screenCacheKey(sibling))!).dirty).toBe(true)
+    } finally { vi.stubGlobal('window', undefined) }
+})
+
+it('retains mixed-clock screens offline but never checks a restored or untouched refresh counter as a league version', async () => {
+    const sibling: ScreenScope = { ...scope, screen: 'league' }
+    const legacy = (selected: ScreenScope) => JSON.stringify({ schema: 1, scope: selected, version: '900', savedAt: 1, dirty: false, value: { context: { version: 900 } } })
+    const values = new Map([[screenCacheKey(scope), legacy(scope)], [screenCacheKey(sibling), legacy(sibling)]])
+    vi.stubGlobal('window', { localStorage: localStore(values) })
+    try {
+        vi.stubGlobal('navigator', { onLine: false })
+        expect(await readScreenView(scope)).toEqual({ context: { version: 900 } })
+        expect(cachedScreenView(scope)).toMatchObject({ version: '0', dirty: true })
+        expect(mocks.fetch).not.toHaveBeenCalled()
+        vi.stubGlobal('navigator', { onLine: true })
+        mocks.version = '0'
+        mocks.fetch.mockResolvedValue(Response.json({ context: { version: 901 }, rows: ['updated'] }))
+        expect(await readScreenView(scope)).toMatchObject({ rows: ['updated'] })
+        expect(mocks.check).toHaveBeenCalledWith('0')
+        expect(cachedScreenView(scope)).toMatchObject({ version: '0', dirty: false })
+        expect(cachedScreenView(sibling)).toMatchObject({ version: '0', dirty: true })
+    } finally { vi.stubGlobal('window', undefined) }
+})
+
 it('dirties an unrestored entry by its envelope version instead of a nested payload version', async () => {
     const stale: ScreenScope = { ...scope, screen: 'roster' }
     const staleKey = screenCacheKey(stale)
-    const values = new Map([[staleKey, JSON.stringify({ schema: 1, scope: stale, version: '5', savedAt: Date.now(), value: { context: { version: '99' }, version: 99 }, dirty: false })]])
+    const values = new Map([[staleKey, JSON.stringify({ schema: 2, scope: stale, version: '5', savedAt: Date.now(), value: { context: { version: '99' }, version: 99 }, dirty: false })]])
     vi.stubGlobal('window', { localStorage: localStore(values) })
     try {
         mocks.version = '10'
@@ -422,6 +510,7 @@ it('dirties an unrestored entry by its envelope version instead of a nested payl
         await readScreenView({ ...scope, screen: 'home' }, { checkVersion: false })
         expect(JSON.parse(values.get(staleKey)!)).toMatchObject({ version: '5', dirty: true })
         expect(values.get(staleKey)!.endsWith(',"dirty":true}')).toBe(true)
+        expect(cachedScreenView(stale)).toMatchObject({ version: '5', dirty: true })
     } finally { vi.stubGlobal('window', undefined) }
 })
 
@@ -445,7 +534,7 @@ it('dirties an unrestored saveScreenView entry whose nested value carries a newe
 it('starts the version cursor from the envelope version instead of a nested payload version', async () => {
     const stale: ScreenScope = { ...scope, screen: 'roster' }
     const staleKey = screenCacheKey(stale)
-    const values = new Map([[staleKey, JSON.stringify({ schema: 1, scope: stale, version: '5', savedAt: Date.now(), value: { context: { version: '99' }, version: 99 }, dirty: false })]])
+    const values = new Map([[staleKey, JSON.stringify({ schema: 2, scope: stale, version: '5', savedAt: Date.now(), value: { context: { version: '99' }, version: 99 }, dirty: false })]])
     vi.stubGlobal('window', { localStorage: localStore(values) })
     try {
         mocks.version = '0'
@@ -499,7 +588,7 @@ describe('direct PostgREST views', () => {
         expect(new Headers((mocks.fetch.mock.calls[0][1] as RequestInit).headers).get('Authorization')).toBe('Bearer stored-token')
         expect(mocks.getSession).not.toHaveBeenCalled()
         expect(mocks.check).not.toHaveBeenCalled()
-        expect(cachedScreenView(scope)?.version).toBe('4')
+        expect(cachedScreenView(scope)?.version).toBe('0')
     })
 
     it('sets the server clock from the Date header of a view response', async () => {
@@ -520,14 +609,46 @@ describe('direct PostgREST views', () => {
         expect(new Headers((mocks.fetch.mock.calls[0][1] as RequestInit).headers).get('Authorization')).toBe('Bearer local-test')
     })
 
-    it('sends compact Home parameters and rejects a different matchup', async () => {
+    it('reduces repeated game-night Home payloads without reusing changed stats or another day’s data', async () => {
         const matchupId = 'A1B2C3D4-0000-4000-8000-000000000000'
         const selected: ScreenScope = { ...scope, screen: 'home', params: { matchupId } }
-        mocks.fetch.mockResolvedValue(Response.json({ context: { version: '1' }, matchup: { id: matchupId.toLowerCase() } }))
-        expect(await readScreenView(selected, { checkVersion: false })).toEqual({ context: { version: '1' }, matchup: { id: matchupId.toLowerCase() } })
+        const matchup = { id: matchupId.toLowerCase() }
+        const player = '47fe2815-eba0-4643-b703-b910693ad805'
+        const liveStats = { [player]: [12, 3, 4, 1, 0, 2, 2, 4, 10, 2, 2, 1, false, false, 20, false] }
+        const todaysGames = [{ nba_game_id: '0022600001', status: 'InProgress', liveFeed: { players: [player], onCourt: [player] } }]
+        const homeTags = { liveStats: 'first-line', todaysGames: 'first-slate' }
+        const opening = { wireVersion: 1, context: { version: '1' }, matchup, liveStats, todaysGames, homeTags }
+        mocks.fetch.mockResolvedValueOnce(Response.json(opening))
+        const initial = await readScreenView<{ todaysGames: typeof todaysGames }>(selected, { checkVersion: false })
+        expect(initial).toMatchObject({ matchup, liveStats: { [player]: { points: 12 } }, todaysGames })
+        expect(initial).not.toHaveProperty('homeTags')
         const call = viewCall()
         expect(call.url).toBe('http://127.0.0.1:54321/rest/v1/rpc/view_home')
-        expect(call.args.p_params).toEqual({ matchupId, compact: true })
+        expect(call.args.p_params).toEqual({ matchupId, compact: true, homeTags: {} })
+
+        initial.todaysGames[0].liveFeed.onCourt.length = 0
+        const changed = { ...opening, context: { version: '2' }, homeTags: { ...homeTags, liveStats: 'next-line' },
+            liveStats: { [player]: [15, 3, 4, 1, 0, 2, 3, 5, 11, 2, 2, 1, false, false, 21, false] } }
+        mocks.fetch.mockResolvedValueOnce(Response.json({ ...changed, todaysGames: undefined }))
+        const updated = await readScreenView(selected, { force: true })
+        expect(viewCall(mocks.fetch.mock.calls[1]).args.p_params.homeTags).toEqual(homeTags)
+        expect(updated).toMatchObject({ context: { version: '2' }, liveStats: { [player]: { points: 15, minutesPlayed: 21 } }, todaysGames })
+
+        mocks.fetch.mockResolvedValueOnce(Response.json({ ...changed, todaysGames: undefined, liveStats: undefined }))
+        expect(await readScreenView(selected, { force: true })).toEqual(updated)
+        expect(viewCall(mocks.fetch.mock.calls[2]).args.p_params.homeTags).toEqual(changed.homeTags)
+        mocks.fetch.mockResolvedValueOnce(Response.json({ matchup, context: { version: '2' }, todaysGames: [] }))
+        await readScreenView({ ...selected, params: { matchupId, date: '2026-10-28' } }, { force: true })
+        expect(viewCall(mocks.fetch.mock.calls[3]).args.p_params.homeTags).toEqual({})
+
+        const omitted = { ...changed, todaysGames: undefined, liveStats: undefined }
+        mocks.fetch.mockResolvedValueOnce(Response.json({ ...omitted, homeTags }))
+        await expect(readScreenView(selected, { force: true })).rejects.toThrow('Missing Home data')
+        expect(cachedScreenView(selected)?.value).toEqual(updated)
+        saveScreenView(selected, JSON.parse(JSON.stringify(updated)), '2')
+        mocks.fetch.mockResolvedValueOnce(Response.json(changed))
+        expect(await readScreenView(selected, { force: true })).toEqual(updated)
+        expect(viewCall(mocks.fetch.mock.lastCall!).args.p_params.homeTags).toEqual({})
     })
 
     it('rejects a Home response for another matchup this week', async () => {

@@ -78,7 +78,7 @@ BEGIN
         NULL::text,
         NULL::text;
     EXCEPTION
-      WHEN SQLSTATE 'PA010' OR SQLSTATE 'PT409' THEN
+      WHEN SQLSTATE 'PA004' OR SQLSTATE 'PA010' OR SQLSTATE 'PT409' THEN
         v_error_code := SQLSTATE;
         v_error_message := SQLERRM;
 

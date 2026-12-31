@@ -6,6 +6,7 @@ CREATE OR REPLACE FUNCTION private.invalidate_forecast_inputs()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_history boolean:=false; v_projection boolean:=false; v_source boolean:=false;
   v_today date:=(now() AT TIME ZONE 'America/New_York')::date;
+  live_players uuid[];
 BEGIN
   IF TG_TABLE_NAME='search_cache_refresh_state' THEN RETURN NULL; END IF;
   IF TG_OP='DELETE' AND TG_TABLE_NAME IN('projection_sync_runs','fantasypros_projection_rows','sleeper_projection_rows')
@@ -58,6 +59,24 @@ BEGIN
         WHERE o.game_date<v_today AND g.status='Final' AND public.is_regular_season_game_id(g.nba_game_id)) INTO v_history;
       END IF;
     END IF;
+    -- A live line can arrive before its matchup total. Wake only teams owning a changed scoring
+    -- line, not every matchup in every league that received the same day's stat hint.
+    IF NOT v_history THEN
+      IF TG_OP='UPDATE' THEN
+        SELECT array_agg(DISTINCT player) INTO live_players FROM forecast_old o JOIN forecast_new n USING(id)
+          CROSS JOIN LATERAL unnest(ARRAY[o.player_id,n.player_id]) player
+        WHERE GREATEST(o.game_date,n.game_date)>=v_today-1 AND
+          (o.game_id,o.player_id,o.did_not_play,o.points,o.rebounds,o.assists,o.steals,o.blocks,o.turnovers,
+           o.three_pointers_made,o.field_goals_made,o.field_goals_attempted,o.free_throws_made,o.free_throws_attempted,o.double_double,o.triple_double)
+          IS DISTINCT FROM
+          (n.game_id,n.player_id,n.did_not_play,n.points,n.rebounds,n.assists,n.steals,n.blocks,n.turnovers,
+           n.three_pointers_made,n.field_goals_made,n.field_goals_attempted,n.free_throws_made,n.free_throws_attempted,n.double_double,n.triple_double);
+      ELSIF TG_OP='INSERT' THEN
+        SELECT array_agg(DISTINCT player_id) INTO live_players FROM forecast_new WHERE game_date>=v_today-1;
+      ELSE
+        SELECT array_agg(DISTINCT player_id) INTO live_players FROM forecast_old WHERE game_date>=v_today-1;
+      END IF;
+    END IF;
   ELSIF TG_TABLE_NAME='nba_games' AND TG_OP='UPDATE' THEN
     SELECT EXISTS(SELECT 1 FROM forecast_old o JOIN forecast_new n USING(id)
       WHERE (o.game_date<v_today OR n.game_date<v_today)
@@ -66,8 +85,17 @@ BEGIN
       INTO v_history;
     SELECT EXISTS(SELECT 1 FROM forecast_old o JOIN forecast_new n USING(id)
       WHERE (o.game_date,o.season_year,o.status,o.nba_game_id,o.home_team,o.away_team,o.game_time,o.started_at)
-        IS DISTINCT FROM (n.game_date,n.season_year,n.status,n.nba_game_id,n.home_team,n.away_team,n.game_time,n.started_at))
+        IS DISTINCT FROM (n.game_date,n.season_year,n.status,n.nba_game_id,n.home_team,n.away_team,n.game_time,n.started_at)
+        OR private.lineup_game_available(o.status,o.game_status_text) IS DISTINCT FROM private.lineup_game_available(n.status,n.game_status_text))
       INTO v_projection;
+    IF NOT v_projection THEN
+      SELECT array_agg(DISTINCT p.id) INTO live_players
+      FROM forecast_old o JOIN forecast_new n USING(id)
+      JOIN public.players p ON p.nba_team IN(n.home_team,n.away_team)
+      WHERE n.status='InProgress' AND n.game_date>=v_today-1 AND public.is_regular_season_game_id(n.nba_game_id)
+        AND private.forecast_clock_phase(GREATEST(o.live_scoreboard_elapsed_seconds,o.live_stats_elapsed_seconds))
+          IS DISTINCT FROM private.forecast_clock_phase(GREATEST(n.live_scoreboard_elapsed_seconds,n.live_stats_elapsed_seconds));
+    END IF;
   ELSIF TG_TABLE_NAME='players' AND TG_OP='UPDATE' THEN
     SELECT EXISTS(SELECT 1 FROM forecast_old o JOIN forecast_new n USING(id)
       WHERE (o.nba_team,o.first_name,o.last_name,o.display_name)
@@ -88,7 +116,25 @@ BEGIN
   END IF;
   UPDATE private.forecast_input_revisions SET revision=revision+1
     WHERE kind='history' AND v_history OR kind='projection' AND v_projection OR kind='source' AND v_source;
-  IF v_history OR v_projection THEN PERFORM private.queue_matchup_forecasts(); END IF;
+  IF v_history OR v_projection THEN
+    -- The bounded input worker, not the provider write, walks the season. A change behind the
+    -- cursor needs another pass even when this scope is already due.
+    INSERT INTO private.forecast_refresh_requests AS request(scope,available_at) VALUES('all',now())
+    ON CONFLICT(scope) DO UPDATE SET revision=request.revision+1,after_matchup_id=NULL,available_at=now()
+      WHERE request.available_at>now() OR request.after_matchup_id IS NOT NULL;
+  ELSIF live_players IS NOT NULL THEN
+    INSERT INTO private.forecast_refresh_requests AS request(scope,league_id,matchup_id,available_at)
+    SELECT DISTINCT 'matchup:'||m.id,m.league_id,m.id,now()
+    FROM public.roster_players r JOIN public.league_seasons s ON s.id=r.league_season_id AND s.is_current
+    JOIN public.matchups m ON m.league_season_id=s.id AND r.member_id IN(m.home_member_id,m.away_member_id)
+    JOIN public.season_weeks w ON w.season_year=s.season_year AND w.week_number=m.week_number
+    JOIN public.season_weeks e ON e.season_year=s.season_year AND e.week_number=COALESCE(m.end_week_number,m.week_number)
+    WHERE r.player_id=ANY(live_players) AND NOT m.is_finalized AND NOT m.is_voided
+      AND w.week_start<=v_today AND e.week_end>=v_today-1
+    ORDER BY m.id
+    ON CONFLICT(scope) DO UPDATE SET revision=request.revision+1,available_at=now()
+      WHERE request.available_at>now();
+  END IF;
   RETURN NULL;
 END;
 $$;

@@ -90,28 +90,37 @@ $$;
 CREATE TEMP TABLE chunk_race_fired(matchup_id uuid);
 GRANT SELECT ON chunk_fixture TO postgres;
 GRANT ALL ON chunk_race_fired TO postgres;
+-- An injury can land after a league-wide pass reads its inputs. Its trigger leaves an already due request as it is.
 DO $$
-DECLARE original text; instrumented text; result jsonb; target uuid;
+DECLARE fixture chunk_fixture%ROWTYPE; original text; request text; input_change text; result jsonb;
 BEGIN
-  SELECT matchup_id INTO target FROM chunk_fixture;
+  SELECT * INTO fixture FROM chunk_fixture;
   SELECT pg_get_functiondef('private.refresh_matchup_forecast_input(uuid)'::regprocedure) INTO original;
-  instrumented:=replace(original,'  RETURN due;','  IF p_matchup_id IN(SELECT matchup_id FROM pg_temp.chunk_fixture) AND NOT EXISTS(SELECT 1 FROM pg_temp.chunk_race_fired) THEN
-    INSERT INTO pg_temp.chunk_race_fired VALUES(p_matchup_id);
-    UPDATE public.matchups SET home_points=COALESCE(home_points,0)+1 WHERE id=p_matchup_id;
-  END IF; RETURN due;');
-  EXECUTE instrumented;
-  PERFORM private.queue_matchup_forecasts((SELECT league_id FROM chunk_fixture));
-  FOR step IN 1..10 LOOP
-    result:=public.run_scheduler_chunk('forecasts');
-    EXIT WHEN EXISTS(SELECT 1 FROM chunk_race_fired);
+  FOREACH request IN ARRAY ARRAY['parked','already due'] LOOP
+    input_change:=CASE request WHEN 'parked' THEN 'UPDATE public.matchups SET home_points=COALESCE(home_points,0)+1 WHERE id=p_matchup_id;'
+      ELSE 'UPDATE public.players SET injury_status=''Questionable'' WHERE first_name=''Chunk'' AND last_name=''Available'';' END;
+    EXECUTE replace(original,'  RETURN due;',format('  IF p_matchup_id=%L AND NOT EXISTS(SELECT 1 FROM pg_temp.chunk_race_fired) THEN
+      INSERT INTO pg_temp.chunk_race_fired VALUES(p_matchup_id); %s
+    END IF; RETURN due;',fixture.matchup_id,input_change));
+    DELETE FROM chunk_race_fired;
+    IF request='already due' THEN
+      UPDATE public.matchups SET home_points=COALESCE(home_points,0)+1 WHERE id=fixture.matchup_id;
+    END IF;
+    PERFORM pg_temp.check_rules(private.matchup_forecast_refresh_pending(fixture.matchup_id)=(request='already due'),
+      'the matchup request starts '||request);
+    PERFORM private.queue_matchup_forecasts(fixture.league_id);
+    FOR step IN 1..10 LOOP
+      result:=public.run_scheduler_chunk('forecasts');
+      EXIT WHEN EXISTS(SELECT 1 FROM chunk_race_fired);
+    END LOOP;
+    EXECUTE original;
+    PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM chunk_race_fired),'the race changes inputs between fingerprinting and deadline publication: '||request);
+    PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.forecast_refresh_requests WHERE matchup_id=fixture.matchup_id AND available_at<=now()),
+      'a concurrent input change retains its immediate deadline: '||request);
+    PERFORM pg_temp.drain_forecast_chunks();
+    PERFORM pg_temp.check_rules((SELECT input_fingerprint->>'inputs'=private.matchup_forecast_input_fingerprint(fixture.matchup_id)->>'inputs'
+      FROM private.matchup_forecast_queue WHERE matchup_id=fixture.matchup_id),'the retained request computes the newer inputs: '||request);
   END LOOP;
-  EXECUTE original;
-  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM chunk_race_fired),'the race changes inputs between fingerprinting and deadline publication');
-  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.forecast_refresh_requests WHERE matchup_id=target AND available_at<=now()),
-    'a concurrent input change retains its immediate deadline');
-  PERFORM pg_temp.drain_forecast_chunks();
-  PERFORM pg_temp.check_rules((SELECT input_fingerprint->>'inputs'=private.matchup_forecast_input_fingerprint(target)->>'inputs'
-    FROM private.matchup_forecast_queue WHERE matchup_id=target),'the retained request computes the newer inputs');
 END;
 $$;
 DELETE FROM public.notification_outbox;

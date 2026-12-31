@@ -20,7 +20,9 @@ WITH context AS MATERIALIZED (
   JOIN public.players p ON p.id=r.player_id
 ), games AS MATERIALIZED (
   SELECT g.id,g.game_date,g.home_team,g.away_team,g.status,g.game_time,g.started_at,
-    g.live_scoreboard_elapsed_seconds,g.live_stats_elapsed_seconds
+    g.live_scoreboard_elapsed_seconds,g.live_stats_elapsed_seconds,
+    private.lineup_game_available(g.status,g.game_status_text) AS available,
+    EXISTS(SELECT 1 FROM roster r WHERE r.nba_team IN(g.home_team,g.away_team)) AS rostered
   FROM context c JOIN public.nba_games g ON g.season_year=c.season_year
     AND g.game_date BETWEEN c.week_start AND c.week_end
   WHERE public.is_regular_season_game_id(g.nba_game_id)
@@ -44,9 +46,15 @@ SELECT jsonb_build_object(
     'context',to_jsonb(c),
     'revisions',(SELECT jsonb_object_agg(kind,revision) FROM private.forecast_input_revisions WHERE kind IN('source','history')),
     'roster',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.member_id,r.player_id) FROM roster r),
+    -- An empty schedule is itself a missing input, even if neither roster has a game today.
+    'hasSchedule',EXISTS(SELECT 1 FROM games WHERE available AND game_date>=c.today),
     'games',(SELECT jsonb_agg(jsonb_build_array(g.id,g.game_date,g.home_team,g.away_team,g.status,g.game_time,g.started_at,
-      COALESCE(g.game_time<=now(),false) OR COALESCE(g.started_at<=now(),false)) ORDER BY g.game_date,g.id) FROM games g),
-    'stats',(SELECT jsonb_agg(to_jsonb(s)-ARRAY['updated_at','created_at','fetched_at'] ORDER BY s.game_id,s.player_id)
+      COALESCE(g.game_time<=now(),false) OR COALESCE(g.started_at<=now(),false)) ORDER BY g.game_date,g.id)
+      FROM games g WHERE g.rostered AND g.available AND g.game_date>=c.today),
+    -- Only scoring columns, not minutes, on-court indicators or feed bookkeeping, affect fantasy points.
+    'stats',(SELECT jsonb_agg(jsonb_build_array(s.game_id,s.player_id,s.did_not_play,s.points,s.rebounds,s.assists,
+      s.steals,s.blocks,s.turnovers,s.three_pointers_made,s.field_goals_made,s.field_goals_attempted,
+      s.free_throws_made,s.free_throws_attempted,s.double_double,s.triple_double) ORDER BY s.game_id,s.player_id)
       FROM public.player_game_stats s JOIN games g ON g.id=s.game_id WHERE s.player_id IN(SELECT player_id FROM roster)),
     'lineups',(SELECT jsonb_agg(jsonb_build_array(l.member_id,l.player_id,l.game_date,l.slot_type,l.is_auto_set)
       ORDER BY l.game_date,l.member_id,l.player_id) FROM public.weekly_lineups l
@@ -58,12 +66,13 @@ SELECT jsonb_build_object(
       WHERE s.league_season_id=c.league_season_id AND s.member_id IN(c.home_member_id,c.away_member_id) AND s.enabled),
     'freshness',(SELECT jsonb_agg(jsonb_build_array(f.source,f.id,f.expires>=now()) ORDER BY f.source,f.id) FROM freshness f)
   )::text),
-  'clock',md5(COALESCE((SELECT jsonb_agg(jsonb_build_array(g.id,g.live_scoreboard_elapsed_seconds,g.live_stats_elapsed_seconds)
-    ORDER BY g.id) FROM games g WHERE g.status='InProgress'
-      AND EXISTS(SELECT 1 FROM roster r WHERE r.nba_team IN(g.home_team,g.away_team)))::text,'')),
-  'validUntil',LEAST(now()+interval '30 minutes',(c.today+1)::timestamp AT TIME ZONE 'America/New_York',
-    (SELECT min(g.game_time) FROM games g WHERE g.game_time>now()),
-    (SELECT min(g.started_at) FROM games g WHERE g.started_at>now()),
+  'clock',md5(COALESCE((SELECT jsonb_agg(jsonb_build_array(g.id,
+    private.forecast_clock_phase(GREATEST(g.live_scoreboard_elapsed_seconds,g.live_stats_elapsed_seconds)))
+    ORDER BY g.id) FROM games g WHERE g.status='InProgress' AND g.rostered AND g.available)::text,'')),
+  -- Match the worker's maximum validity, but never cross a tipoff, day change or source expiry.
+  'validUntil',LEAST(now()+interval '6 hours',(c.today+1)::timestamp AT TIME ZONE 'America/New_York',
+    (SELECT min(g.game_time) FROM games g WHERE g.rostered AND g.available AND g.game_time>now()),
+    (SELECT min(g.started_at) FROM games g WHERE g.rostered AND g.available AND g.started_at>now()),
     (SELECT min(f.expires) FROM freshness f WHERE f.expires>=now()))
 ) FROM context c;
 $$;

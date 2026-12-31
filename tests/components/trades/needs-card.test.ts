@@ -18,22 +18,25 @@ afterEach(async () => {
 
 const texts = () => textHosts(screen!.baseElement)
     .map(node => React.Children.toArray(node.textContent).join(''))
+const empty = { incoming: 0, vetoes: 0, fixes: 0, waiting: 0, review: 0, validUntil: null }
 const button = () => findAllMocks(screen!.baseElement, 'Button')[0]
 
 async function renderCard(overrides: Partial<React.ComponentProps<typeof TradeNeedsCard>> = {}) {
     await act(async () => {
         screen = render(React.createElement(TradeNeedsCard, {
-            incoming: 0, awaitingVote: 0, outgoing: 0, proposeDisabled: false, onPropose: vi.fn(),
+            counts: empty, proposeDisabled: false, onPropose: vi.fn(),
             ...overrides,
         }))
     })
 }
 
-it('counts every trade that needs the manager now', async () => {
-    await renderCard({ incoming: 2, awaitingVote: 1 })
-    expect(texts()).toContain('3')
+// The Offers decision summary counts trades, not optional actions or individual roster problems.
+it('counts replies, eligible vetoes and personal fixes without waiting or review', async () => {
+    await renderCard({ counts: { ...empty, incoming: 2, vetoes: 1, fixes: 1, waiting: 8, review: 5 } })
+    expect(texts()).toContain('4')
     expect(texts()).toContain('offers to answer')
-    expect(texts()).toContain('trade awaiting your vote')
+    expect(texts()).toContain('veto available')
+    expect(texts()).toContain('roster fix')
     expect(texts()).not.toContain('pending offers')
     expect(findAllByLabel(screen!.baseElement, '2 offers to answer')).toHaveLength(1)
 })
@@ -41,8 +44,8 @@ it('counts every trade that needs the manager now', async () => {
 it('offers one large propose action when nothing needs the manager', async () => {
     const onPropose = vi.fn()
     await renderCard({ onPropose })
-    expect(texts()).toContain('All caught up')
-    expect(texts()).toContain('All clear')
+    expect(texts()).toContain('No open offers')
+    expect(texts()).not.toContain('All clear')
     const actions = findAllMocks(screen!.baseElement, 'Button')
     expect(actions).toHaveLength(1)
     expect(button().props.title).toBe('Propose trade')
@@ -53,19 +56,34 @@ it('offers one large propose action when nothing needs the manager', async () =>
     expect(onPropose).toHaveBeenCalledTimes(1)
 })
 
-it('disables the propose action when trading is closed', async () => {
-    await renderCard({ proposeDisabled: true })
+it('disables the propose action when trading is closed even with replies due', async () => {
+    await renderCard({ counts: { ...empty, incoming: 1 }, proposeDisabled: true })
+    expect(texts()).toContain('offer to answer')
     expect(button().props.disabled).toBe(true)
 })
 
-it('keeps the one-tap propose action under the needs rows', async () => {
+it('keeps the one-tap propose action above waiting rows at zero decisions', async () => {
     const onPropose = vi.fn()
-    await renderCard({ incoming: 1, outgoing: 2, proposeLabel: 'Locked', onPropose })
+    await renderCard({ counts: { ...empty, waiting: 2 }, proposeLabel: 'Locked', onPropose })
     const actions = findAllMocks(screen!.baseElement, 'Button')
     expect(actions).toHaveLength(1)
+    expect(texts()).toContain('All clear')
+    expect(texts()).not.toContain('All caught up')
     expect(button().props.title).toBe('Locked')
     expect(button().props.fullWidth).toBe(true)
     expect(button().props['aria-label']).toBe('Propose trade')
     await act(async () => { await press(button()) })
     expect(onPropose).toHaveBeenCalledTimes(1)
+})
+
+it('labels a saved snapshot instead of claiming current decisions', async () => {
+    await renderCard({ counts: { ...empty, incoming: 1 }, saved: true })
+    expect(texts()).toContain('Saved decisions')
+    expect(texts()).not.toContain('Needs you now')
+})
+
+it('never claims all clear for a legacy payload with no totals', async () => {
+    await renderCard({ counts: undefined })
+    expect(texts()).not.toContain('All clear')
+    expect(texts()).not.toContain('No open offers')
 })

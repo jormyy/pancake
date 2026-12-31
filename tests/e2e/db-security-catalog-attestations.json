@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115070000",
+  "candidateVersion": "20270115094000",
   "common": {
     "functions": [
       {
@@ -3036,6 +3036,42 @@
     {
       "filename": "20270115070000_trade_attention_notifs_and_league_id.sql",
       "sha256": "f4b3895c6c5ab165c59981ad1856b46a0ab8ba1e7ac82ab3c9ada7f8dc80199c"
+    },
+    {
+      "filename": "20270115080000_trade_settlement_ownership.sql",
+      "sha256": "06db1ee79f6b1eecded58536c8150fed64f2aa38c6482bd3efaf40c70ca71e7c"
+    },
+    {
+      "filename": "20270115090200_event_driven_forecasts.sql",
+      "sha256": "1fd0d62fc2591c26a87896a598d81e1b54aad6364337a56f8ce4be0a83315f3b"
+    },
+    {
+      "filename": "20270115090300_live_player_observations.sql",
+      "sha256": "91154e55b9b179931878053c7292ee7f8134bd3ee5520f98b6ecc0aa4bff314d"
+    },
+    {
+      "filename": "20270115090700_home_response_tags.sql",
+      "sha256": "d266cc6c4319570bc1a9cb32563e8e7253113e5e3ba0f7e67b53ddaccac34893"
+    },
+    {
+      "filename": "20270115090800_trade_history_filters.sql",
+      "sha256": "4b5198ffa5cccaafc510030818831c4edb09b6cf563ecc5434cd29424958306c"
+    },
+    {
+      "filename": "20270115090900_trade_offer_decisions.sql",
+      "sha256": "306b7f1e3965b175f50d9f5c7a7201630b3ca6f6bd4476dbca20a44d8a249ed4"
+    },
+    {
+      "filename": "20270115091000_rookie_draft_preparation.sql",
+      "sha256": "a8b22c0d4a15c435d91972d521d998ed9280f6c8d6418be04b0ade8ededbaf50"
+    },
+    {
+      "filename": "20270115091100_live_clock_review_corrections.sql",
+      "sha256": "74bd5cc0d55b936d51cc65ea78ad1393ac073d75cbdc951c6d672930fea3fb29"
+    },
+    {
+      "filename": "20270115094000_forecast_history_retired.sql",
+      "sha256": "222e1efd2484014a807fd3027cec01ecbdb13d843893e8d639c72f7f84588031"
     }
   ],
   "preMigration": {

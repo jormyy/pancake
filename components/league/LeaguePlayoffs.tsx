@@ -2,7 +2,7 @@ import { Badge } from '@/components/ui/Badge'
 import { PressButton } from '@/components/Motion'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
 import { useRouter } from '@/lib/navigation'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
 import { getPlayoffBracket, PlayoffBracket, BracketMatchup } from '@/lib/bracket'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
@@ -71,7 +71,9 @@ export function LeaguePlayoffs({ standings, playoffEntrants }: { standings: Stan
     const myMemberId = current?.id
     const currentId = current?.id
     const currentLeagueId = currentLeague?.id
-    const projection = projectPlayoffs(standings, currentLeague ? { playoffEntrants: playoffEntrants ?? null } : null, bracket)
+    const projection = useMemo(() => projectPlayoffs(standings,
+        currentLeagueId ? { playoffEntrants: playoffEntrants ?? null } : null, bracket),
+    [standings, currentLeagueId, playoffEntrants, bracket])
 
     useEffect(() => {
         const requestId = ++requestRef.current

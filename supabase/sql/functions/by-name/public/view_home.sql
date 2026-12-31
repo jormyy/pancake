@@ -12,7 +12,7 @@ DECLARE context jsonb; matchup public.matchups%ROWTYPE; opponent uuid; subject u
   league_today date; league_week integer; basis jsonb; forecast_data jsonb;
   week_days jsonb; games_data jsonb; started_teams jsonb; team_matchups jsonb; live_stats jsonb;
   all_player_ids uuid[]; bench_slots integer;
-  payload jsonb; live_games jsonb;
+  payload jsonb; live_games jsonb; home_tags jsonb;
 BEGIN
   context := public.view_context(p_league_id, p_member_id, p_params);
   context := context || jsonb_build_object('version',COALESCE((SELECT version FROM public.league_versions WHERE league_id=p_league_id),0)::text);
@@ -204,7 +204,15 @@ BEGIN
       ) t), '[]')) ORDER BY day) FROM dates), '[]'),
     COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'nba_game_id', nba_game_id, 'home_team', home_team,
       'away_team', away_team, 'home_score', home_score, 'away_score', away_score, 'status', status,
-      'game_status_text', game_status_text, 'game_date', game_date, 'game_time', game_time) ORDER BY game_time, id) FROM slate WHERE nba_game_id LIKE '002%'), '[]'),
+      'game_status_text', game_status_text, 'game_date', game_date, 'game_time', game_time)
+      || CASE WHEN status='InProgress' THEN COALESCE((
+        SELECT jsonb_build_object('liveFeed',jsonb_build_object(
+          'clockAt',floor(extract(epoch FROM feed.scoreboard_updated_at)*1000),
+          'statsAt',floor(extract(epoch FROM feed.stats_updated_at)*1000),'source',feed.stats_source,
+          'players',ARRAY(SELECT player FROM unnest(feed.stats_player_ids) player WHERE player=ANY(all_player_ids)),
+          'onCourt',ARRAY(SELECT player FROM unnest(feed.on_court_player_ids) player WHERE player=ANY(all_player_ids))))
+        FROM private.live_feed_state feed WHERE feed.game_id=slate.id
+      ),'{}'::jsonb) ELSE '{}'::jsonb END ORDER BY game_time, id) FROM slate WHERE nba_game_id LIKE '002%'), '[]'),
     COALESCE((SELECT jsonb_agg(DISTINCT team) FILTER (WHERE started AND team IS NOT NULL) FROM teams), '[]'),
     COALESCE((SELECT jsonb_object_agg(team, jsonb_build_object('opponent', opp_team, 'isHome', home) ORDER BY id) FILTER (WHERE team IS NOT NULL AND opp_team IS NOT NULL) FROM teams), '{}')
   INTO week_days, games_data, started_teams, team_matchups;
@@ -321,9 +329,19 @@ BEGIN
     payload := payload || jsonb_build_object('wireVersion', 1);
   END IF;
   IF p_params->>'section'='scores' THEN
-    RETURN (payload-ARRAY['myLineup','oppLineup','forecast','announcements'])||jsonb_build_object('section','scores',
+    payload := (payload-ARRAY['myLineup','oppLineup','forecast','announcements'])||jsonb_build_object('section','scores',
       'context',jsonb_build_object('leagueId',p_league_id,'seasonId',context->'seasonId','version',context->'version'),
       'forecastStale',payload->'forecast'->'stale');
+  END IF;
+  IF is_compact AND jsonb_typeof(p_params->'homeTags')='object' THEN
+    -- A league version alone cannot validate a clock, a pending forecast or an official correction.
+    -- Tag only the authorized response, after section selection. Keep identity and small fields inline.
+    SELECT COALESCE(jsonb_object_agg(part.key,encode(sha256(convert_to(part.value::text,'UTF8')),'base64')), '{}')
+      INTO home_tags FROM jsonb_each(payload) part
+      WHERE part.key NOT IN ('context','matchup') AND jsonb_typeof(part.value) IN ('array','object')
+        AND pg_column_size(part.value)>128;
+    payload := (payload - ARRAY(SELECT tag.key FROM jsonb_each(home_tags) tag
+      WHERE tag.value=p_params->'homeTags'->tag.key)) || jsonb_build_object('homeTags',home_tags);
   END IF;
   RETURN payload;
 END;

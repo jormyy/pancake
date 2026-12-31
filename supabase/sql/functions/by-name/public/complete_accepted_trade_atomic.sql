@@ -241,8 +241,9 @@ BEGIN
       UPDATE roster_players
          SET member_id = v_to_member,
              acquired_via = 'trade',
+             acquired_at = now(),
              is_on_taxi = v_item.to_taxi OR (v_league.allow_inactive_trades AND is_on_taxi),
-             is_on_ir = CASE WHEN v_league.allow_inactive_trades THEN v_item.to_ir ELSE is_on_ir END
+             is_on_ir = v_item.to_ir
        WHERE league_id = v_trade.league_id
          AND league_season_id = v_trade.league_season_id
          AND member_id = v_from_member
@@ -276,6 +277,11 @@ BEGIN
       VALUES
         (v_trade.league_id, v_trade.league_season_id, v_from_member, v_item.player_id, 'trade_out', false, p_trade_id),
         (v_trade.league_id, v_trade.league_season_id, v_to_member, v_item.player_id, 'trade_in', v_item.to_taxi, p_trade_id);
+      IF v_item.to_ir THEN
+        -- Scorers compare milliseconds and break ties by UUID. Order the designation as for season carry-over.
+        INSERT INTO roster_transactions (league_id, league_season_id, member_id, player_id, transaction_type, related_trade_id, occurred_at)
+        VALUES (v_trade.league_id, v_trade.league_season_id, v_to_member, v_item.player_id, 'ir_designate', p_trade_id, now() + interval '1 millisecond');
+      END IF;
     ELSIF v_item.pick_id IS NOT NULL THEN
       UPDATE draft_picks
          SET current_owner_id = v_to_member

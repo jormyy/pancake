@@ -96,6 +96,11 @@ for (const [index, year] of years.entries()) {
 }
 await checked(admin.from('dynasty_news').delete().eq('source', 'verification'))
 await checked(admin.from('dynasty_news').insert([players[0], players[51]].map(player => ({ player_id: player.id, source: 'verification', title: `${player.display_name} ready for the next game`, summary: 'The player completes practice and prepares for the next game.', url: `${run.url}/verification-news.html?player=${player.id}`, published_at: new Date().toISOString() }))))
+// Completed trades are grouped in Activity. A legacy transfer without a related trade has its own player link.
+const individual = await checked(admin.from('roster_transactions').select('id').eq('league_id', fixture.leagueId)
+  .eq('player_id', players[10].id).eq('transaction_type', 'trade_in').is('related_trade_id', null).limit(1))
+if (!individual.length) await checked(admin.from('roster_transactions').insert({ league_id: fixture.leagueId, league_season_id: fixture.seasonId,
+  member_id: fixture.otherMemberId, player_id: players[10].id, transaction_type: 'trade_in' }))
 const history = await checked(admin.from('roster_transactions').select('id').eq('league_id', fixture.leagueId).eq('player_id', players[0].id).limit(1))
 if (!history.length) await checked(admin.from('roster_transactions').insert({ league_id: fixture.leagueId, league_season_id: fixture.seasonId, member_id: fixture.memberId, player_id: players[0].id, transaction_type: 'fa_add' }))
 await writeFile(path.join(run.work, 'dist/verification-news.html'), '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verification player news</title><h1>Player practice report</h1><p>The player completes practice and prepares for the next game.</p></html>')

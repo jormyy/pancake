@@ -1,3 +1,4 @@
+import { hash } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -13,6 +14,21 @@ const root = import.meta.dirname
 const ENTRY = 'web/main.tsx'
 
 type RenderModule = { renderDocument: (pathname: string, assets: DocumentAssets) => string }
+
+// Each module has the same local declaration order in the browser and document builds.
+// A shared prefix compresses better than an independent random name for every selector.
+function compactSelectors() {
+    const modules = new Map<string, { file: string; names: Map<string, string> }>()
+    return (name: string, file: string) => {
+        const relative = path.relative(root, file).split(path.sep).join('/')
+        const prefix = hash('sha256', relative, 'base64url').slice(0, 6)
+        if (!modules.has(prefix)) modules.set(prefix, { file, names: new Map() })
+        const scope = modules.get(prefix)!
+        if (scope.file !== file) throw new Error(`CSS module collision between ${scope.file} and ${file}`)
+        if (!scope.names.has(name)) scope.names.set(name, `_${prefix}${scope.names.size.toString(36)}`)
+        return scope.names.get(name)!
+    }
+}
 
 function validateIconSubset() {
     const { collectMaterialIconNames } = require('./assets/fonts/collect-icons.js')
@@ -121,6 +137,7 @@ export default defineConfig(({ mode }) => {
     return {
         envDir: false,
         publicDir: 'public',
+        css: production ? { modules: { generateScopedName: compactSelectors() } } : undefined,
         define: {
             __DEV__: JSON.stringify(!production),
             'process.env.NODE_ENV': JSON.stringify(production ? 'production' : 'development'),

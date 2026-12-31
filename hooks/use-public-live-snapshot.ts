@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { createLivePoller, fetchLiveSnapshot, gamePhase, type LiveSnapshot } from '@pancake/core'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { usePanelActivity } from '@/contexts/panel-activity'
@@ -12,44 +12,38 @@ export function liveSnapshotDates(games: readonly LiveViewGame[], date: string, 
     }).map(game => game.game_date || date))].sort().join(',')
 }
 
-export function keepNewestGames(previous: LiveSnapshot | null | undefined, next: LiveSnapshot | null): LiveSnapshot | null {
-    if (!next) return previous ?? null
-    if (!previous || previous.mode !== 'public' || next.mode !== 'public' || previous.date !== next.date) return next
-    const key = (game: LiveSnapshot['games'][number]) => `${game.away.team}@${game.home.team}`
-    const games = new Map(previous.games.map(game => [key(game), { ...game, observedAt: game.observedAt ?? previous.capturedAt }]))
-    for (const game of next.games) {
-        const kept = games.get(key(game))
-        const nextObservedAt = game.observedAt ?? next.capturedAt
-        if (!kept || kept.updatedAt <= game.updatedAt && (kept.status !== 'Final' || game.status === 'Final')) {
-            games.set(key(game), { ...game, observedAt: kept && kept.updatedAt === game.updatedAt && kept.observedAt !== undefined
-                ? Math.max(kept.observedAt, nextObservedAt) : nextObservedAt })
-        }
-    }
-    return { ...next, capturedAt: Math.max(previous.capturedAt, next.capturedAt), games: [...games.values()] }
-}
+export { keepNewestGames } from '@pancake/core'
 
 export function usePublicLiveSnapshot(date: string, games: readonly LiveViewGame[], enabled: boolean) {
     const activity = useBrowserReadActivity()
     const panelActive = usePanelActivity()
     const [snapshots, setSnapshots] = useState<Record<string, LiveSnapshot | null>>({})
+    const retainedDay = useEffectEvent((day: string) => snapshots[day])
     const [time, setTime] = useState(Date.now)
     const pollers = useRef(new Map<string, ReturnType<typeof createLivePoller>>())
-    const datesKey = liveSnapshotDates(games, date, Date.now())
+    // Pass state time rather than Date.now() so the React Compiler invalidates datesKey when the wake timer fires.
+    const datesKey = liveSnapshotDates(games, date, time)
     useEffect(() => {
-        const next = games.filter(game => gamePhase(game) === 'upcoming' && game.game_time)
-            .map(game => Date.parse(game.game_time!)).filter(value => Number.isFinite(value) && value > Date.now())
-        if (!next.length || !enabled) return
-        const timer = setTimeout(() => setTime(Date.now()), Math.max(1, Math.min(...next) - Date.now() + 1))
+        if (!enabled || !activity.active || !panelActive) return
+        const now = Date.now()
+        const upcoming = games.filter(game => gamePhase(game) === 'upcoming' && game.game_time)
+            .map(game => Date.parse(game.game_time!)).filter(Number.isFinite)
+        if (upcoming.some(value => value <= now && value > time)) { setTime(now); return }
+        const next = upcoming.filter(value => value > now)
+        if (!next.length) return
+        const timer = setTimeout(() => setTime(Date.now()), Math.min(2_147_483_647, Math.max(1, Math.min(...next) - now + 1)))
         return () => clearTimeout(timer)
-    }, [games, enabled, time])
+    }, [games, enabled, time, activity.active, panelActive])
     useEffect(() => {
         const dates = new Set(datesKey ? datesKey.split(',') : [])
         for (const [day, poller] of pollers.current) if (!dates.has(day)) { poller.dispose(); pollers.current.delete(day) }
         for (const day of dates) {
             let poller = pollers.current.get(day)
             if (!poller) {
-                poller = createLivePoller({ load: (day, signal) => fetchLiveSnapshot(`/api/live/${day}`, signal),
-                    onSnapshot: snapshot => { if (pollers.current.has(day)) setSnapshots(previous => ({ ...previous, [day]: keepNewestGames(previous[day], snapshot) })) } })
+                // An uncached date can briefly remove every game. A replacement poller's first reply may be older.
+                poller = createLivePoller({ initialSnapshot: retainedDay(day),
+                    load: (day, signal) => fetchLiveSnapshot(`/api/live/${day}`, signal),
+                    onSnapshot: snapshot => { if (pollers.current.has(day)) setSnapshots(previous => ({ ...previous, [day]: snapshot ?? previous[day] ?? null })) } })
                 pollers.current.set(day, poller)
             }
             poller.update({ date: day, active: enabled, visible: activity.active && panelActive, online: activity.active })

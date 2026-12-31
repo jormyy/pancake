@@ -2,16 +2,12 @@ import { orderTradeAssets, tradeRosterAssetOrder } from '@/lib/trade-assets'
 import type { RosterPlayer } from '@/lib/roster'
 import type { Trade, TradeBlockItem, TradePickItem } from '@/lib/trades'
 import type { TradeTabKey } from '@/lib/trade-ui-model'
-import {
-    needsMemberAcceptance,
-    isOutgoingTradeForMember,
-    isTradeHistoryForMember,
-    isVetoableTradeForMember,
-} from '@/lib/trade-perspective'
+import { isTradeHistoryForMember } from '@/lib/trade-perspective'
+import { offerSection, type OfferRules } from '@/lib/trade-offers'
 
 export type TradeListItem =
     | { _type: 'trade'; trade: Trade }
-    | { _type: 'header'; label: string }
+    | { _type: 'header'; label: string; count?: number }
     | { _type: 'empty'; key: string; message: string }
     | { _type: 'blockItem'; item: TradeBlockItem }
     | { _type: 'blockPlayer'; player: RosterPlayer }
@@ -19,6 +15,9 @@ export type TradeListItem =
 
 type TradeListInput = {
     tab: TradeTabKey
+    waitingCount?: number
+    fixTrades?: Trade[]
+    reviewTrades?: Trade[]
     vetoableTrades: Trade[]
     incomingTrades: Trade[]
     outgoingTrades: Trade[]
@@ -36,25 +35,27 @@ type TradeListInput = {
     leagueBlockItems: TradeBlockItem[]
 }
 
-type TradeScreenSections = Pick<TradeListInput,
-    'vetoableTrades' | 'incomingTrades' | 'outgoingTrades' | 'historyTrades' | 'myBlockItems'>
+type TradeScreenSections = Required<Pick<TradeListInput,
+    'vetoableTrades' | 'incomingTrades' | 'outgoingTrades' | 'historyTrades' | 'myBlockItems' | 'fixTrades' | 'reviewTrades'>>
 
 export function selectTradeScreenSections(
     trades: Trade[],
     blockItems: TradeBlockItem[],
     memberId: string,
+    rules?: OfferRules,
 ): TradeScreenSections {
     const sections: TradeScreenSections = {
         vetoableTrades: [],
+        fixTrades: [],
+        reviewTrades: [],
         incomingTrades: [],
         outgoingTrades: [],
         historyTrades: [],
         myBlockItems: [],
     }
     for (const trade of trades) {
-        if (isVetoableTradeForMember(trade, memberId)) sections.vetoableTrades.push(trade)
-        if (needsMemberAcceptance(trade, memberId)) sections.incomingTrades.push(trade)
-        if (isOutgoingTradeForMember(trade, memberId)) sections.outgoingTrades.push(trade)
+        const section = offerSection(trade, memberId, rules)
+        if (section) sections[section].push(trade)
         if (isTradeHistoryForMember(trade, memberId)) sections.historyTrades.push(trade)
     }
     for (const item of blockItems) {
@@ -64,6 +65,7 @@ export function selectTradeScreenSections(
 }
 
 type TradeScreenModelInput = Omit<TradeListInput, keyof TradeScreenSections> & {
+    rules?: OfferRules
     trades: Trade[]
     historyTrades?: Trade[]
     blockItems: TradeBlockItem[]
@@ -71,12 +73,11 @@ type TradeScreenModelInput = Omit<TradeListInput, keyof TradeScreenSections> & {
 }
 
 export function buildTradeScreenModel(input: TradeScreenModelInput) {
-    const selected = selectTradeScreenSections(input.trades, input.blockItems, input.memberId)
+    const selected = selectTradeScreenSections(input.trades, input.blockItems, input.memberId, input.rules)
     const sections = { ...selected, historyTrades: input.historyTrades ?? selected.historyTrades }
     return {
         ...sections,
         listData: buildTradeList({ ...input, ...sections }),
-        pendingInboxCount: sections.incomingTrades.length,
     }
 }
 
@@ -101,20 +102,16 @@ export function tradeScreenResource(tab: TradeTabKey): TradeScreenResource {
 export function buildTradeList(input: TradeListInput): TradeListItem[] {
     const result: TradeListItem[] = []
     if (input.tab === 'offers') {
-        const settled = input.tradesSettled || (!input.tradesError && (input.vetoableTrades.length > 0 || input.incomingTrades.length > 0 || input.outgoingTrades.length > 0))
-        if (input.vetoableTrades.length > 0) {
-            result.push({ _type: 'header', label: 'Veto Window' })
-            input.vetoableTrades.forEach((trade) => result.push({ _type: 'trade', trade }))
+        const group = (label: string, trades?: Trade[], count?: number) => {
+            if (!trades?.length) return
+            result.push({ _type: 'header', label, count })
+            trades.forEach(trade => result.push({ _type: 'trade', trade }))
         }
-        result.push({ _type: 'header', label: 'Incoming' })
-        input.incomingTrades.forEach((trade) => result.push({ _type: 'trade', trade }))
-        if (input.incomingTrades.length === 0 && (settled || (!input.tradesLoading && !input.tradesError))) {
-            result.push({ _type: 'empty', key: 'incoming-offers', message: 'No incoming offers.' })
-        }
-        if (input.outgoingTrades.length > 0) {
-            result.push({ _type: 'header', label: 'Outgoing' })
-            input.outgoingTrades.forEach((trade) => result.push({ _type: 'trade', trade }))
-        }
+        group('Veto window', input.vetoableTrades)
+        group('Roster fixes', input.fixTrades)
+        group('Incoming', input.incomingTrades)
+        group('Waiting on others', input.outgoingTrades, input.waitingCount)
+        group('Under review', input.reviewTrades)
         return result
     }
     if (input.tab === 'block') {

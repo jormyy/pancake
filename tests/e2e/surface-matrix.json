@@ -226,7 +226,7 @@
       "source": "app/(modals)/commissioner-settings.tsx",
       "path": "/commissioner-settings",
       "functionIds": ["commissioner-controls"],
-      "navigation": {"entryFromHome": "League > Commissioner", "tapsFromHome": 2, "firstView": "League rules, scoring, lifecycle and member controls", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
+      "navigation": {"entryFromHome": "League > Settings > Commissioner settings", "tapsFromHome": 3, "firstView": "League rules, scoring, lifecycle and member controls", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
       "contracts": {
         "cache": { "mode": "required", "dataClassIds": ["app-shell", "league-memberships"], "proofIds": ["browser.surface_online", "backend.settings"] },
         "freshness": { "mode": "required", "dataClassIds": ["league-memberships", "league-tabs"], "proofIds": ["backend.settings"] },
@@ -256,7 +256,7 @@
       "source": "app/(modals)/draft-room.tsx",
       "path": "/draft-room?draftId=:id",
       "functionIds": ["auction-draft", "realtime-convergence"],
-      "navigation": {"entryFromHome": "League > Draft setup and mock rooms > Open room", "tapsFromHome": 3, "firstView": "Nomination deadline, bids, budgets and draft controls", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
+      "navigation": {"entryFromHome": "League > Draft > Open room", "tapsFromHome": 3, "firstView": "Nomination deadline, bids, budgets and draft controls", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
       "contracts": {
         "cache": { "mode": "required", "dataClassIds": ["app-shell", "auction-room"], "proofIds": ["browser.surface_online", "browser.auction"] },
         "freshness": { "mode": "required", "dataClassIds": ["auction-room"], "proofIds": ["browser.auction", "backend.auction"] },
@@ -316,7 +316,7 @@
       "source": "app/(modals)/rookie-draft-room.tsx",
       "path": "/rookie-draft-room?draftId=:id",
       "functionIds": ["rookie-draft", "realtime-convergence"],
-      "navigation": {"entryFromHome": "League > Draft Room", "tapsFromHome": 2, "firstView": "Pick clock, order, prospects and commissioner controls", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
+      "navigation": {"entryFromHome": "League > Draft > Join or view rookie results", "tapsFromHome": 3, "firstView": "Pick clock, order, prospects and commissioner controls", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
       "contracts": {
         "cache": { "mode": "required", "dataClassIds": ["app-shell", "rookie-room"], "proofIds": ["browser.surface_online", "browser.rookie_draft"] },
         "freshness": { "mode": "required", "dataClassIds": ["rookie-room"], "proofIds": ["browser.rookie_draft", "backend.rookie_draft"] },
@@ -331,7 +331,7 @@
       "source": "app/(modals)/team-roster.tsx",
       "path": "/team-roster?memberId=:id",
       "functionIds": ["player-discovery", "trade-workflows", "league-dashboard"],
-      "navigation": {"entryFromHome": "League > Standings > Team", "tapsFromHome": 3, "firstView": "Selected team roster, draft picks, and player links", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
+      "navigation": {"entryFromHome": "League > Team in Standings", "tapsFromHome": 2, "firstView": "Selected team roster, draft picks, and player links", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
       "contracts": {
         "cache": { "mode": "required", "dataClassIds": ["app-shell", "roster", "draft-picks"], "proofIds": ["browser.surface_online", "browser.smoke"] },
         "freshness": { "mode": "required", "dataClassIds": ["roster", "draft-picks"], "proofIds": ["browser.smoke", "browser.surface_reconnect"] },
@@ -391,7 +391,7 @@
       "source": "app/(tabs)/league.tsx",
       "path": "/league",
       "functionIds": ["league-dashboard", "commissioner-controls", "auction-draft", "rookie-draft", "playoff-workflow", "realtime-convergence"],
-      "navigation": {"entryFromHome": "League > Standings / Activity / Picks / Draft / Settings", "tapsFromHome": 2, "firstView": "Selected league section; the League entry itself shows all section links", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
+      "navigation": {"entryFromHome": "League > Picks / Draft / History / Activity / Settings", "tapsFromHome": 2, "firstView": "Standings by default; below 560 px all five tools stay above the scrolling table, otherwise in More", "verification": "tools/verify/league-tools.mjs: signed-in WebKit touch at 375 and 390, mouse at 1440, both roles"},
       "contracts": {
         "cache": { "mode": "required", "dataClassIds": ["app-shell", "league-tabs", "active-draft"], "proofIds": ["browser.surface_online", "browser.smoke"] },
         "freshness": { "mode": "required", "dataClassIds": ["league-tabs", "active-draft"], "proofIds": ["browser.smoke", "backend.settings"] },
@@ -571,7 +571,7 @@
     { "id": "league-tabs", "owner": "useLeagueTabResources and useLeagueScreenState", "cacheKey": "pancake:league-tab:v1:<tab>:<league-or-member>", "warmSource": "prefetched persistent tab snapshots", "coldSource": "standings, activity, waiver order, picks, and mock-room queries", "ttl": "24-hour storage maximum with focus and event refresh", "invalidation": "tab action, realtime table change, league switch, pagination, or focus", "realtimeEvent": "member, transaction, waiver, draft, room, and pick changes", "reconnect": "focus and resubscribe refresh active resources", "crossTab": "each active league screen receives scoped events", "autoUpdate": "inactive tabs mark stale and active tabs refresh", "sizeBound": "one first page per league tab plus bounded activity pages", "failureFallback": "retain cached tab content and show a tab retry", "writePolicy": "league actions use authorized RPCs" },
     { "id": "active-draft", "owner": "useLeagueDraftController and draft launcher", "cacheKey": "pancake:active-draft:v1:<league>", "warmSource": "cached current draft or explicit no-draft value", "coldSource": "joinable draft query", "ttl": "24-hour maximum with every-focus refresh", "invalidation": "draft start, completion, room event, league change, or focus", "realtimeEvent": "draft and draft-room changes invalidate league state", "reconnect": "focus and event refresh current draft", "crossTab": "database events reach each league screen", "autoUpdate": "queued refresh follows concurrent draft events", "sizeBound": "one draft status per league", "failureFallback": "keep the last draft status and show retry", "writePolicy": "start and reseed actions require commissioner RPCs" },
     { "id": "auction-room", "owner": "useAuctionDraftRoomController", "cacheKey": "no persistent API cache; current draft state in screen memory", "warmSource": "mounted room state", "coldSource": "draft-state API", "ttl": "until a realtime event or poll revision", "invalidation": "bid, nomination, close, withdrawal, event, draft change, or poll revision", "realtimeEvent": "nomination, bid, draft, order, and budget changes", "reconnect": "five-second revision polling while realtime is down", "crossTab": "all subscribed rooms receive the same auction changes", "autoUpdate": "debounced realtime reload plus 60-second healthy poll", "sizeBound": "one draft room, bounded history, and current search results", "failureFallback": "retain definite room state and reject bids without a live channel", "writePolicy": "bids and nominations require server validation" },
-    { "id": "rookie-room", "owner": "useRookieDraftRoomController", "cacheKey": "no persistent API cache; current draft state in screen memory", "warmSource": "mounted room and prospects", "coldSource": "rookie draft state and prospect APIs", "ttl": "until a realtime event, 15-second revision poll, or foreground", "invalidation": "pick, timer expiry, roster correction, event, draft change, or query", "realtimeEvent": "draft and snake-pick changes", "reconnect": "revision poll and foreground check recover missed events", "crossTab": "subscribed rooms converge on the same pick state", "autoUpdate": "event reload, timer processing, and revision polling", "sizeBound": "one draft board and one bounded prospect result", "failureFallback": "retain last draft state and show a pick error", "writePolicy": "picks require ownership, timer, roster, and server checks" },
+    { "id": "rookie-room", "owner": "useRookieDraftRoomController", "cacheKey": "room by account/member/league/draft; private IDs by account/member/league/season and real draft", "warmSource": "mounted board and complete prospect pool", "coldSource": "saved room while the draft view revalidates; member-only preparation before launch", "ttl": "room rechecks on join and foreground; private IDs survive until removed or site data cleared", "invalidation": "pick, timer expiry, roster correction, league event or draft change; search stays local", "realtimeEvent": "draft and snake-pick changes", "reconnect": "reload board and pool before editing or picking", "crossTab": "rooms converge on picks, not rankings", "autoUpdate": "event reload, timer processing and rejoin", "sizeBound": "one board and class per room, one ordered ID per private target", "failureFallback": "label last known availability and offer retry", "writePolicy": "rank locally only; manual picks require ownership, timer, roster and server checks" },
     { "id": "playoff-bracket", "owner": "bracket route and playoff API", "cacheKey": "screen memory for the selected league", "warmSource": "mounted bracket", "coldSource": "playoff bracket query", "ttl": "route lifetime", "invalidation": "route open, round advance, finalization, or league change", "realtimeEvent": "none", "reconnect": "retry or reopen reads current bracket", "crossTab": "server state is authoritative on each read", "autoUpdate": "post-action refresh replaces bracket", "sizeBound": "one league bracket", "failureFallback": "show a retry error without inventing a bracket", "writePolicy": "round actions require commissioner or season automation" },
     { "id": "profile-data", "owner": "useProfileResource", "cacheKey": "screen memory scoped by authenticated user", "warmSource": "mounted profile and preferences", "coldSource": "profile and notification preference reads", "ttl": "route lifetime with explicit retry", "invalidation": "user change, profile save, preference save, avatar save, or sign-out", "realtimeEvent": "none", "reconnect": "retry reloads both resources", "crossTab": "auth change clears the owner scope", "autoUpdate": "successful writes replace local profile state", "sizeBound": "one profile and one preference record", "failureFallback": "keep only owner-matched values and show specific errors", "writePolicy": "profile and preference writes require the server" },
     { "id": "source-health", "owner": "Edge sync jobs and sync_run/source health tables", "cacheKey": "database health rows per source and run", "warmSource": "last good validated rows plus last run status", "coldSource": "configured public upstream", "ttl": "source-specific schedule and freshness budget", "invalidation": "every scheduled or manual sync attempt", "realtimeEvent": "downstream screens refresh database changes", "reconnect": "later good runs replace failed status and stale data", "crossTab": "all clients read the same validated database truth", "autoUpdate": "cron and live poll rerun configured sources", "sizeBound": "bounded telemetry retention and atomic source replacement", "failureFallback": "refuse malformed or incomplete payloads and keep last good truth", "writePolicy": "only validated server jobs write source data" }
@@ -729,9 +729,16 @@
     },
     {
       "feature": "League standings / record",
-      "entryFromHome": "League > Standings",
-      "tapsFromHome": 2,
+      "entryFromHome": "League",
+      "tapsFromHome": 1,
       "firstView": "Team records and standings",
+      "daily": false
+    },
+    {
+      "feature": "League winners and completed trades",
+      "entryFromHome": "League > History",
+      "tapsFromHome": 2,
+      "firstView": "Winners and completed seasons, with Trade History by season",
       "daily": false
     },
     {
@@ -743,16 +750,16 @@
     },
     {
       "feature": "Picks / draft board",
-      "entryFromHome": "League > Picks and draft board",
+      "entryFromHome": "League > Picks",
       "tapsFromHome": 2,
       "firstView": "Current and future pick ownership",
       "daily": false
     },
     {
       "feature": "League rules / invite / waiver order",
-      "entryFromHome": "League > League settings",
+      "entryFromHome": "League > Settings",
       "tapsFromHome": 2,
-      "firstView": "League rules, invite action and waiver priority",
+      "firstView": "My deadlines when available, league rules, invite action and waiver priority",
       "daily": false
     },
     {
@@ -764,43 +771,43 @@
     },
     {
       "feature": "Draft start / rookie warning / reseed",
-      "entryFromHome": "League > Draft setup and mock rooms > Action",
+      "entryFromHome": "League > Draft > Action",
       "tapsFromHome": 3,
       "firstView": "Setup and timer controls with opening-night warning",
       "daily": false
     },
     {
       "feature": "Mock room create / join / leave / start / delete",
-      "entryFromHome": "League > Draft setup and mock rooms > Room action",
+      "entryFromHome": "League > Draft > Room action",
       "tapsFromHome": 3,
       "firstView": "Room list and eligible owner actions",
       "daily": false
     },
     {
       "feature": "Auction nominate / bid / withdraw",
-      "entryFromHome": "League > Draft Room > Action",
-      "tapsFromHome": 3,
+      "entryFromHome": "League > Draft > Join room > Action",
+      "tapsFromHome": 4,
       "firstView": "Live deadline, current bid and available budget",
       "daily": false
     },
     {
       "feature": "Rookie pick / auto-pick / commissioner pick",
-      "entryFromHome": "League > Draft Room > Action",
-      "tapsFromHome": 3,
+      "entryFromHome": "League > Draft > Join room > Action",
+      "tapsFromHome": 4,
       "firstView": "Pick clock, eligible prospects and pick controls",
       "daily": false
     },
     {
       "feature": "Draft stop / reset / pause / resume",
-      "entryFromHome": "League > Draft Room > Controls > Action",
-      "tapsFromHome": 4,
+      "entryFromHome": "League > Draft > Join room > Controls > Action",
+      "tapsFromHome": 5,
       "firstView": "Eligible commissioner controls",
       "daily": false
     },
     {
       "feature": "League configuration / scoring / member control",
-      "entryFromHome": "League > Commissioner",
-      "tapsFromHome": 2,
+      "entryFromHome": "League > Settings > Commissioner settings",
+      "tapsFromHome": 3,
       "firstView": "Rules, scoring and authorized member actions",
       "daily": false
     },

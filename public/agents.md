@@ -77,7 +77,11 @@ pancake describe teams
 pancake explain trades.completedAt
 ```
 
-`describe` lists commands, options, response schemas, and exit codes.
+`describe` lists commands, options, response schemas, and exit codes. `describe RESOURCE` includes its exact filters and sort choices.
+Use `pancake web` for the Markdown index or `pancake web RESOURCE` with the same flags as a JSON read.
+`pancake web agents.md` and `pancake web llms.txt` read the public guides. `pancake push-config` reads the public key without registering a device.
+`pancake health`, `pancake games-today`, `pancake headshot NBA_ID --json` (base64 PNG) and `pancake live` need no league.
+Live scores accept `--date YYYY-MM-DD` for today or yesterday in New York. Use `--web-url` to select a separate web origin.
 `explain` returns the schema for a resource or field. Both commands work offline.
 The package includes the [v2 JSON schemas](https://github.com/jormyy/pancake/blob/main/packages/pancake-cli/schemas/v2.json).
 The [option definitions](https://github.com/jormyy/pancake/blob/main/packages/pancake-cli/schemas/options-v2.json) list each resource's filters, sort fields, and default order.

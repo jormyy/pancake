@@ -7,7 +7,7 @@ import { clearScreenViews, saveScreenView, type ScreenScope } from '@/lib/cache/
 import { setSessionOwner } from '@/lib/session-cache-registry'
 
 const state = vi.hoisted(() => ({ owner: 'account', league: 'league', reads: vi.fn() }))
-vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: state.league } }) }))
+vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: state.league }, current: { id: 'member' } }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: state.owner ? { id: state.owner } : null }) }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: state.reads, rpc: state.reads } }))
 let screen: RenderResult | undefined
@@ -76,4 +76,31 @@ it('shows zero when signed out even if another owner has cached views', async ()
     state.owner = ''
     await mount()
     expect(count).toBe(0)
+})
+
+// Reply badges must expire together, including when another screen returns late.
+it('ages out only the due replies and ignores an older screen arriving after a newer count', async () => {
+    vi.useFakeTimers()
+    try {
+        const publish = (value: number, at: string) => saveScreenView(scope(), { context: {
+            pendingIncomingCount: value, tradeCountAt: at, pendingIncomingExpiries: ['2027-01-08T13:00:00Z'],
+        } }, '1')
+        vi.setSystemTime(new Date('2027-01-08T12:59:59Z'))
+        publish(2, '2027-01-08T12:59:59Z')
+        await mount()
+        await act(async () => { publish(4, '2027-01-08T12:59:00Z') })
+        expect(count).toBe(2)
+        await act(async () => save(0, { screen: 'lineup', params: { skipTradeCount: true } }))
+        expect(count).toBe(2)
+        await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+        expect(count).toBe(1)
+    } finally { vi.useRealTimers() }
+})
+
+// The account may rejoin the league with a different team while earlier views are still saved.
+it('never shows replies from a previous membership of this account', async () => {
+    const previous = scope({ memberId: 'former' })
+    saveScreenView(previous, { context: { memberId: 'former', pendingIncomingCount: 3 } }, '1')
+    await mount()
+    expect(frames[0]).toBe(0)
 })

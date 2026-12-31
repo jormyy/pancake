@@ -17,13 +17,26 @@ function measure(): WindowDimensions {
     return current
 }
 
+// Reading visualViewport during React's post-commit snapshot checks can force layout for the entire lineup.
+const listeners = new Set<() => void>()
+function resize() {
+    const before = current
+    if (measure() !== before) listeners.forEach(notify => notify())
+}
 function subscribe(onChange: () => void) {
     const target: EventTarget = window.visualViewport ?? window
-    target.addEventListener('resize', onChange)
-    return () => target.removeEventListener('resize', onChange)
+    if (!listeners.size) {
+        target.addEventListener('resize', resize)
+        measure()
+    }
+    listeners.add(onChange)
+    return () => {
+        listeners.delete(onChange)
+        if (!listeners.size) target.removeEventListener('resize', resize)
+    }
 }
 
-const getSnapshot = () => measure()
+const getSnapshot = () => listeners.size && current ? current : measure()
 const getServerSnapshot = () => HYDRATION
 
 export function useWindowDimensions(): WindowDimensions {

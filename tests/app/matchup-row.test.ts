@@ -246,3 +246,19 @@ it('detects a clock availability change on otherwise identical games', () => {
     expect(sameMatchupGame({ ...game, clockUnavailable: true }, { ...game, clockUnavailable: true })).toBe(true)
     expect(sameMatchupGame({ ...game, clockUnavailable: true }, { ...game, clockUnavailable: false })).toBe(false)
 })
+
+it('leaves room for the team abbreviation after a compact logo fails without losing the player suffix', async () => {
+    const myPlayer = rowPlayer('E2E Player001', 'ATL')
+    const props = { ...rowProps(), myPlayer, oppPlayer: null, compactTextWidth: compactPlayerTextWidth(390) }
+    screen = render(React.createElement(MatchupRow, props))
+    const name = findByTestId(screen.baseElement, 'matchup-player-name')
+    const withLogo = name.textContent!
+    fireEvent.error(name.parentElement!.querySelector('img')!)
+    expect(name.nextElementSibling?.textContent).toBe('ATL')
+    expect(name.textContent!.length).toBeLessThan(withLogo.length)
+    expect(name.textContent).toMatch(/^E\. P.+…001$/)
+    expect(findByLabel(screen.baseElement, 'Open E2E Player001 player profile')).toBeTruthy()
+    screen.rerender(React.createElement(MatchupRow, { ...props, myPlayer: rowPlayer('E2E Player008', 'MIA') }))
+    screen.rerender(React.createElement(MatchupRow, props))
+    expect(findByTestId(screen.baseElement, 'matchup-player-name').textContent).toBe(withLogo)
+})

@@ -15,12 +15,12 @@ export function summarizePlayerSeason(lines: PlayerSeasonLine[], team: string | 
             opponent: isHome ? `vs ${game.away_team}` : side === false ? `@ ${game.home_team}` : `${game.away_team} @ ${game.home_team}`, isHome,
             live: game.status.toLowerCase().replaceAll('_', '') === 'inprogress', didNotPlay: row.did_not_play,
             minutes: row.minutes_played == null ? null : Number(row.minutes_played), points: row.points ?? 0,
-            rebounds: row.rebounds ?? 0, assists: row.assists ?? 0, steals: row.steals ?? 0,
-            blocks: row.blocks ?? 0, turnovers: row.turnovers ?? 0, personalFouls: row.personal_fouls ?? 0,
-            fgMade: row.field_goals_made ?? 0, fgAttempted: row.field_goals_attempted ?? 0,
-            threeMade: row.three_pointers_made ?? 0, threeAttempted: row.three_pointers_attempted ?? 0,
-            ftMade: row.free_throws_made ?? 0, ftAttempted: row.free_throws_attempted ?? 0,
-            plusMinus: row.plus_minus ?? 0, doubleDouble: row.double_double ?? false,
+            rebounds: row.rebounds ?? 0, assists: row.assists ?? 0, steals: row.steals,
+            blocks: row.blocks, turnovers: row.turnovers, personalFouls: row.personal_fouls ?? 0,
+            fgMade: row.field_goals_made, fgAttempted: row.field_goals_attempted,
+            threeMade: row.three_pointers_made, threeAttempted: row.three_pointers_attempted,
+            ftMade: row.free_throws_made, ftAttempted: row.free_throws_attempted,
+            plusMinus: row.plus_minus, doubleDouble: row.double_double ?? false,
             tripleDouble: row.triple_double ?? false,
         }
     }).sort((a, b) => b.gameDate.localeCompare(a.gameDate) || b.gameId.localeCompare(a.gameId))

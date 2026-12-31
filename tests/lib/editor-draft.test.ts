@@ -49,9 +49,25 @@ it('rejects malformed claim and lineup selections', () => {
 it('rejects trade drafts whose season cannot be proved current', () => {
     const trade = { ownerIdentity: 'owner', mode: 'propose', sourceTradeId: null, multiTeamMode: false, selectedRecipientId: null, participantIds: [], items: [], notes: 'Unsent', expirationDays: '3', rosterPlan: { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] } }
     saveTradeComposerDraft(JSON.stringify(trade))
-    expect(readTradeComposerDraft('owner', 'propose', null, 'current')).toBeNull()
+    expect(readTradeComposerDraft('owner', 'visit', 'propose', null, 'current')).toBeNull()
     saveTradeComposerDraft(JSON.stringify({ ...trade, seasonId: 'previous' }))
-    expect(readTradeComposerDraft('owner', 'propose', null, 'current')).toBeNull()
+    expect(readTradeComposerDraft('owner', 'visit', 'propose', null, 'current')).toBeNull()
     saveTradeComposerDraft(JSON.stringify({ ...trade, seasonId: 'current' }))
-    expect(readTradeComposerDraft('owner', 'propose', null, 'current')?.notes).toBe('Unsent')
+    expect(readTradeComposerDraft('owner', 'visit', 'propose', null, 'current')?.notes).toBe('Unsent')
+})
+
+it('recovers the picker only for a participant, without losing the trade to a damaged picker', () => {
+    const trade = { ownerIdentity: 'owner', visit: 'visit', seasonId: 'current', mode: 'propose', sourceTradeId: null,
+        multiTeamMode: false, selectedRecipientId: 'them', participantIds: ['me', 'them'], items: [], notes: 'Keep me', expirationDays: '5' }
+    const read = (picker: unknown) => {
+        saveTradeComposerDraft(JSON.stringify({ ...trade, picker }))
+        const restored = readTradeComposerDraft('owner', 'visit', 'propose', null, 'current')
+        expect(restored).toMatchObject(trade)
+        return restored?.picker
+    }
+    const picker = { memberId: 'them', query: 'Player0', scrollTop: 163 }
+    expect(read(picker)).toEqual(picker)
+    for (const invalid of [undefined, null, { ...picker, memberId: 'other' }, { ...picker, query: 1 }, { ...picker, scrollTop: -1 }]) {
+        expect(read(invalid)).toBeUndefined()
+    }
 })

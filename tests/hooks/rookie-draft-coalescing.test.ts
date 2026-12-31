@@ -12,7 +12,7 @@ const boundary = vi.hoisted(() => ({
     state: vi.fn(), prospects: vi.fn(), revision: vi.fn(), pick: vi.fn(), expire: vi.fn(),
     subscribe: vi.fn(), unsubscribe: vi.fn(), callbacks: [] as (() => void)[],
     board: null as RookieDraftState | null, players: [] as RookieProspect[], version: 'initial',
-    stateDelay: 50, prospectDelay: 50, revisionDelay: 50, failState: false, failProspects: false,
+    stateDelay: 50, revisionDelay: 50, failState: false,
     activeState: 0, activeProspects: 0, activeRevision: 0, maxState: 0, maxProspects: 0, maxRevision: 0,
 }))
 vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: async (scope: { params: { draftId: string; query?: string } }, options: { checkVersion: boolean }) => options.checkVersion === false
@@ -114,13 +114,13 @@ beforeEach(() => {
     boundary.board = board()
     boundary.players = structuredClone(players)
     boundary.version = 'initial'
-    boundary.stateDelay = 50; boundary.prospectDelay = 50; boundary.revisionDelay = 50
-    boundary.failState = false; boundary.failProspects = false
+    boundary.stateDelay = 50; boundary.revisionDelay = 50
+    boundary.failState = false
     boundary.activeState = 0; boundary.activeProspects = 0; boundary.activeRevision = 0
     boundary.maxState = 0; boundary.maxProspects = 0; boundary.maxRevision = 0
     boundary.callbacks = []
     boundary.state.mockReset().mockImplementation((id: string) => {
-        const value = structuredClone({ ...boundary.board!, draft: { ...boundary.board!.draft, id } })
+        const value = structuredClone({ ...boundary.board!, prospects: boundary.players, draft: { ...boundary.board!.draft, id } })
         const delay = boundary.stateDelay, fail = boundary.failState
         boundary.stateDelay = 50; boundary.failState = false
         boundary.maxState = Math.max(boundary.maxState, ++boundary.activeState)
@@ -128,17 +128,7 @@ beforeEach(() => {
             setTimeout(() => { boundary.activeState--; if (fail) reject(new Error('Board unavailable')); else resolve(value) }, delay)
         })
     })
-    boundary.prospects.mockReset().mockImplementation((_id: string, query?: string) => {
-        const picked = new Set(boundary.board!.picks.flatMap((pick) => pick.player ? [pick.player.id] : []))
-        const value = structuredClone(boundary.players.filter((player) => !picked.has(player.id)
-            && (!query || player.display_name.toLowerCase().includes(query.toLowerCase()))))
-        const delay = boundary.prospectDelay, fail = boundary.failProspects
-        boundary.prospectDelay = 50; boundary.failProspects = false
-        boundary.maxProspects = Math.max(boundary.maxProspects, ++boundary.activeProspects)
-        return new Promise<RookieProspect[]>((resolve, reject) => {
-            setTimeout(() => { boundary.activeProspects--; if (fail) reject(new Error('Prospects unavailable')); else resolve(value) }, delay)
-        })
-    })
+    boundary.prospects.mockReset().mockResolvedValue([])
     boundary.revision.mockReset().mockImplementation(() => {
         const value = boundary.version, delay = boundary.revisionDelay
         boundary.revisionDelay = 50
@@ -167,7 +157,7 @@ it('loads the initial empty-query prospects once', async () => {
     await mount(false)
     report('startup', signalAt)
     expect(boundary.state).toHaveBeenCalledTimes(1)
-    expect(boundary.prospects).toHaveBeenCalledExactlyOnceWith('draft', undefined)
+    expect(boundary.prospects).not.toHaveBeenCalled()
     expect(latest.prospects).toHaveLength(2)
 })
 
@@ -195,7 +185,7 @@ it('catches up a missed pick and prospect removal after rejoin', async () => {
     expect(latest.state?.nextPick?.overallPick).toBe(2)
     expect(latest.prospects.map(player => player.id)).toEqual(['b'])
     expect(boundary.state).toHaveBeenCalledTimes(1)
-    expect(boundary.prospects).toHaveBeenCalledTimes(1)
+    expect(boundary.prospects).not.toHaveBeenCalled()
     expect(boundary.revision).not.toHaveBeenCalled()
     await act(async () => { renderer?.unmount() })
     const reads = boundary.state.mock.calls.length
@@ -228,7 +218,7 @@ it('coalesces a 20-event reset and returns picked players to prospects', async (
     expect(latest.state?.draft.status).toBe('pending')
     expect(latest.prospects.map((p) => p.id)).toEqual(['a', 'b'])
     expect(measured.stateReads).toBe(1)
-    expect(measured.prospectReads).toBe(1)
+    expect(measured.prospectReads).toBe(0)
 })
 
 it('defers hidden notifications and catches up once on resume', async () => {
@@ -265,7 +255,7 @@ it('keeps failed board reads due without reloading unchanged prospects', async (
     const measured = report('failed-view/explicit-recovery', signalAt)
     expect(latest.prospects.map((p) => p.id)).toEqual(['b'])
     expect(measured.stateReads).toBe(2)
-    expect(measured.prospectReads).toBe(1)
+    expect(measured.prospectReads).toBe(0)
     expect(measured.revisionProbes).toBe(0)
 })
 
@@ -280,7 +270,7 @@ it('retries prospects as well as the board on explicit refresh', async () => {
     await refreshed
     report('explicit-refresh/new-prospect', signalAt)
     expect(latest.prospects.map((p) => p.id)).toEqual(['b', 'c'])
-    expect(boundary.prospects).toHaveBeenCalledTimes(1)
+    expect(boundary.prospects).not.toHaveBeenCalled()
 })
 
 it('keeps skipped picks available and advances to the next unskipped pick', async () => {
@@ -317,18 +307,18 @@ it('keeps taxi selection and merges mutation replies with realtime notifications
     expect(measured.prospectReads).toBe(0)
 })
 
-it('preserves search debounce and resets the search on a new draft without a duplicate load', async () => {
+it('keeps searches local and resets the search on a new draft without a duplicate load', async () => {
     await mount()
     await act(async () => { latest.setQuery('Beta') })
     await advance(400)
     expect(latest.prospects.map((p) => p.id)).toEqual(['b'])
-    expect(boundary.prospects).toHaveBeenLastCalledWith('draft', 'Beta')
+    expect(boundary.prospects).not.toHaveBeenCalled()
     const before = boundary.prospects.mock.calls.length
     await act(async () => { renderer!.rerender(React.createElement(Probe, { draftId: 'other' })) })
     await advance(500)
     expect(latest.query).toBe('')
     expect(latest.prospects.map((p) => p.id)).toEqual(['a', 'b'])
-    expect(boundary.prospects.mock.calls.length - before).toBe(1)
+    expect(boundary.prospects.mock.calls.length - before).toBe(0)
 })
 
 it('filters loaded prospects immediately by name, team, and position and restores them when cleared', async () => {
@@ -346,7 +336,7 @@ it('filters loaded prospects immediately by name, team, and position and restore
     expect(latest.prospects.map(player => player.id)).toEqual(['b'])
     expect(boundary.prospects.mock.calls.length).toBe(reads)
     await advance(300)
-    expect(boundary.prospects).toHaveBeenLastCalledWith('draft', 'beta')
+    expect(boundary.prospects).not.toHaveBeenCalled()
     await act(async () => { latest.setQuery('') })
     expect(latest.prospects.map(player => player.id)).toEqual(['a', 'b'])
 })
@@ -480,17 +470,17 @@ it('loads initial prospects beside the board without another request', async () 
     boundary.stateDelay = 200
     await act(async () => { renderer = renderDetached(tree()) })
     await advance(260)
-    expect(boundary.prospects).toHaveBeenCalledOnce()
+    expect(boundary.prospects).not.toHaveBeenCalled()
     expect(latest.prospects.map(player => player.id)).toEqual(['a', 'b'])
     await advance(250)
     expect(latest.state?.draft.id).toBe('draft')
     expect(latest.actionsReady).toBe(true)
     expect(boundary.state).toHaveBeenCalledOnce()
-    expect(boundary.prospects).toHaveBeenCalledOnce()
+    expect(boundary.prospects).not.toHaveBeenCalled()
 })
 
-it('shows the first board and prospects together when the prospect read finishes last', async () => {
-    boundary.prospectDelay = 200
+it('never paints the first board before its unfiltered prospects arrive', async () => {
+    boundary.stateDelay = 200
     await act(async () => { renderer = renderDetached(tree()) })
     await advance(60)
     expect(latest.state).toBeNull()

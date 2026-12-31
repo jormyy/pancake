@@ -1,0 +1,43 @@
+.rows { composes: view from '../ui/base.module.css'; }
+.link { composes: pressable row from '../settings/SettingsGroup.module.css'; }
+.copy { composes: labelBlock from '../settings/SettingsGroup.module.css'; }
+.title { composes: rowTitle from '../ui/text.module.css'; }
+.detail { composes: meta from '../ui/text.module.css'; }
+.srOnly { composes: srOnly from '../ui/base.module.css'; }
+
+.count {
+    composes: pageTitle from '../ui/text.module.css';
+    font-variant-numeric: tabular-nums;
+    color: var(--pancake-primary-dark);
+    max-width: 40%;
+}
+
+.status {
+    composes: meta from '../ui/text.module.css';
+    padding: var(--pancake-space-md) var(--pancake-space-lg);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
+}
+
+.retry {
+    composes: button from '../ui/base.module.css';
+    composes: rowTitle from '../ui/text.module.css';
+    min-height: var(--pancake-touch);
+    justify-content: center;
+    text-align: center;
+    color: var(--pancake-primary-dark);
+}
+
+.rows > * + *::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: var(--pancake-space-lg);
+    right: 0;
+    height: var(--pancake-border-thin);
+    background-color: var(--pancake-separator);
+}
+
+.rows > :focus-visible {
+    outline: var(--pancake-space-xxs) solid var(--pancake-primary-dark);
+    outline-offset: calc(-1 * var(--pancake-space-xxs));
+}

@@ -22,7 +22,7 @@ type AddLimitStatus = {
 export const ADD_LIMIT_BLOCKED_TITLE = 'Weekly add limit reached'
 const ON_WAIVERS_TITLE = 'Still on waivers'
 
-function getAddLimitStatus(state: AddLimitSource | null | undefined, now = Date.now()): AddLimitStatus | null {
+export function getAddLimitStatus(state: AddLimitSource | null | undefined, now = Date.now()): AddLimitStatus | null {
     if (!state || state.weeklyAddLimit == null) return null
     const weekEnded = state.addLimitResetsAt != null && Date.parse(state.addLimitResetsAt) <= now
     return {

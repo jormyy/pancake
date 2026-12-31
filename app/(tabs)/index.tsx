@@ -1,5 +1,5 @@
 import { OtherMatchups } from '@/components/OtherMatchups'
-import { MatchupLineupView } from '@/components/MatchupLineupView'
+import { LineupForDay, MatchupLineupView } from '@/components/MatchupLineupView'
 import { useScrollRestoration } from '@/lib/scroll-restoration'
 import { MatchupForecastSummary } from '@/components/MatchupForecastSummary'
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh'
@@ -9,14 +9,14 @@ import { PageScrollView } from '@/components/ui/PageScrollView'
 import type { VirtualListRef } from '@/components/ui/VirtualList'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { useRouter } from '@/lib/navigation'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { WeekOffNotice } from '@/components/WeekOffNotice'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorBanner, Page, usePageMetrics } from '@/components/ui'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useAuth } from '@/hooks/use-auth'
 import type { LineupPlayer } from '@/lib/lineup'
-import { breakpoints, layout } from '@/constants/tokens'
+import { breakpoints, componentTokens, controlSize, layout, spacing, typeScale } from '@/constants/tokens'
 import { DaySelector } from '@/components/DaySelector'
 import { ScoreCard } from '@/components/ScoreCard'
 import { NoLeagueState } from '@/components/NoLeagueState'
@@ -47,23 +47,16 @@ export default function HomeScreen() {
     const dense = height < 620
     const { openDraftRoom } = useDraftRoomLauncher(league?.id, { notifyOnError: true })
 
-    const { matchup, leagueMatchups, weekDays, selectedDate, setSelectedDate, myLineup, oppLineup, matchupLoading, matchupRefreshing, lineupLoading, lineupError, loadLineups, matchupRef, error, refresh, emptyConfirmed, forecastState, liveSnapshot, timezone } = useMatchupData(current, user, league, membershipValidated, membershipError, refreshMemberships)
-    const retainedLineups = useRef<{ scope: string; my: typeof myLineup; opp: typeof oppLineup } | null>(null)
-    const refreshHome = refresh
-    const refreshingHome = Boolean(matchupRefreshing)
+    const { matchup, leagueMatchups, weekDays, selectedDate, setSelectedDate, myLineup, oppLineup, matchupLoading, matchupRefreshing, lineupLoading, lineupError, loadLineups, error, refresh, emptyConfirmed, forecastState, liveSnapshot, timezone } = useMatchupData(current, user, league, membershipValidated, membershipError, refreshMemberships)
     const homeSurface = resolveHomeSurface({ leagueStatus: league?.status, hasMatchup: Boolean(matchup), loading: matchupLoading, error, emptyConfirmed })
 
     const gameScope = JSON.stringify([user?.id, league?.id, current?.id, matchup?.seasonId, matchup?.id])
-    if (myLineup && oppLineup) retainedLineups.current = { scope: gameScope, my: myLineup, opp: oppLineup }
-    const heldLineups = !myLineup && !lineupError && retainedLineups.current?.scope === gameScope ? retainedLineups.current : null
-    const shownMyLineup = myLineup ?? heldLineups?.my ?? null
-    const shownOppLineup = oppLineup ?? heldLineups?.opp ?? null
-    const livePlayerIds = useMemo(() => [shownMyLineup, shownOppLineup].flatMap(lineup => lineup ? [
+    const livePlayerIds = useMemo(() => [myLineup, oppLineup].flatMap(lineup => lineup ? [
         ...lineup.starters.flatMap(slot => slot.player ? [slot.player.playerId] : []),
         ...lineup.bench.map(player => player.playerId),
         ...lineup.ir.map(player => player.playerId),
         ...lineup.taxi.map(player => player.playerId),
-    ] : []), [shownMyLineup, shownOppLineup])
+    ] : []), [myLineup, oppLineup])
     const gamePlayers = useMemo(() => JSON.stringify([...new Set(livePlayerIds)].sort()), [livePlayerIds])
     const { todaysGames: gameRows = [], liveStats: gameStats, startedTeams: gameStartedTeams, teamMatchups: gameMatchups, freshness = 'fresh' } = liveSnapshot
     const gameSnapshot = useMemo(() => ({ todaysGames: gameRows, liveStats: gameStats, startedTeams: gameStartedTeams, teamMatchups: gameMatchups }), [gameRows, gameStats, gameStartedTeams, gameMatchups])
@@ -77,12 +70,7 @@ export default function HomeScreen() {
     const pageRef = useRef<VirtualListRef>(null)
     const pageScroll = useScrollRestoration(JSON.stringify([user?.id, league?.id, current?.id, selectedDate]), pageRef)
     // Pull-to-refresh reads the scroll offset through restoration's handler, so a drag mid-page only scrolls.
-    const pullRefresh = usePullToRefresh(refreshHome, refreshingHome, pageScroll.onScroll)
-
-    const handleDaySelect = useCallback((date: string) => {
-        if (!matchupRef.current) return
-        setSelectedDate(date)
-    }, [matchupRef, setSelectedDate])
+    const pullRefresh = usePullToRefresh(refresh, matchupRefreshing, pageScroll.onScroll)
 
     const todayPlayingTeams = useMemo(
         () => new Set(weekDays.find((d) => d.date === selectedDate)?.playingTeams ?? []),
@@ -100,9 +88,12 @@ export default function HomeScreen() {
     )
 
     const statColumns = useMemo(() => lineupStatColumns(scoringSettings), [scoringSettings])
-    const statLineupMin = statLineupWidth(statColumns)
-    const showStatColumns = !narrow && usableWidth >= statLineupMin
-    const lineupWidth = showStatColumns ? layout.statLineupMaxWidth : layout.lineupMaxWidth
+    const showStatColumns = !narrow && usableWidth >= statLineupWidth(statColumns)
+    // Count only guaranteed height: phone bars or desktop row padding, week, arrows, score, forecast, days, starters and total.
+    const { rowHeight, paddingVertical } = componentTokens.matchupRow
+    const aboveReserves = (narrow ? layout.shell.topbarHeight + layout.shell.bottomBarHeight : 0)
+        + typeScale.micro.lineHeight + typeScale.small.lineHeight + 2 * (controlSize.minTouch + typeScale.score.lineHeight + spacing.lg)
+        + componentTokens.sectionBand.minHeight + (myLineup?.starters.length ?? 0) * (rowHeight + (narrow || dense ? 0 : 2 * paddingVertical))
 
     const [detailsRow, setDetailsRow] = useState<DetailsRow | null>(null)
     const [previewPlayer, setPreviewPlayer] = useState<LineupPlayer | null>(null)
@@ -121,13 +112,13 @@ export default function HomeScreen() {
             <PageScrollView {...pullRefresh} onViewportResize={pageScroll.onViewportResize} onContentResize={pageScroll.onContentResize} ref={pageRef}
                 data-testid="matchup-page-scroll" className={styles.scroll} contentClassName={styles.content}>
 
-            {error && homeSurface !== 'error' && <ErrorBanner onRetry={refreshHome} />}
+            {error && homeSurface !== 'error' && <ErrorBanner onRetry={refresh} />}
 
             {lineupError && matchup ? <ErrorBanner message="Couldn't load this day. Tap to retry." onRetry={() => { void loadLineups(matchup, selectedDate) }} /> : null}
-            <DeferredContent ready={homeSurface !== 'loading' && (homeSurface !== 'matchup' || lineupError || Boolean(shownMyLineup && shownOppLineup && gamesReady))} busy={refreshingHome || lineupLoading}>
+            <DeferredContent key={JSON.stringify([user.id, league?.id, current?.id])} ready={homeSurface !== 'loading'} busy={matchupRefreshing || lineupLoading}>
             {matchup ? (
                 <div className={styles.playSurface} style={{ paddingLeft: padX, paddingRight: padX }}>
-                    <div className={styles.mainColumn} style={{ maxWidth: lineupWidth }}>
+                    <div className={styles.mainColumn} style={{ maxWidth: showStatColumns ? layout.statLineupMaxWidth : layout.lineupMaxWidth }}>
 
                     <ScoreCard matchup={matchup} compact={compact}
                         onPreviousMatchup={() => openMatchup(adjacentMatchupId(leagueMatchups, matchup.id, -1))}
@@ -135,34 +126,19 @@ export default function HomeScreen() {
                         <MatchupForecastSummary {...forecastState} myMemberId={matchup.myMemberId} opponentMemberId={matchup.opponentMemberId} />
                     </ScoreCard>
 
-                    {shownMyLineup && shownOppLineup ? (
-                        <MatchupLineupView
-                            myLineup={shownMyLineup}
-                            oppLineup={shownOppLineup}
-                            playingTeams={todayPlayingTeams}
-                            liveStats={liveStats}
-                            liveTeams={liveTeams}
-                            onCourt={liveSnapshot.onCourt}
-                            scoringSettings={scoringSettings}
-                            teamMatchups={teamMatchups}
-                            timezone={timezone}
+                    {weekDays.length > 0 && <DaySelector timezone={league?.timezone} days={weekDays} selectedDate={selectedDate} onSelect={setSelectedDate} compact={compact} />}
+                    <LineupForDay key={gameScope} failed={lineupError} gamesReady={gamesReady}>
+                        {myLineup && oppLineup && <MatchupLineupView
+                            reservesBelowFold={!pageScroll.restoring && weekDays.length > 0 && height <= aboveReserves}
+                            myLineup={myLineup} oppLineup={oppLineup} playingTeams={todayPlayingTeams}
+                            liveStats={liveStats} liveTeams={liveTeams} onCourt={liveSnapshot.onCourt}
+                            scoringSettings={scoringSettings} teamMatchups={teamMatchups} timezone={timezone}
                             statColumns={showStatColumns ? statColumns : null}
-                            onOpenDetails={setDetailsRow}
-                            onOpenPlayer={setPreviewPlayer}
-                            capacity={{
-                                bench: shownMyLineup.benchSlots ?? 0,
-                                ir: limits?.irSlots ?? 0,
-                                taxi: limits?.taxiSlots ?? 0,
-                            }}
-                            compact={narrow}
-                            dense={dense}
-                            daySelector={weekDays.length > 0 ? (
-                                <DaySelector timezone={league?.timezone} days={weekDays} selectedDate={selectedDate} onSelect={handleDaySelect} compact={compact} />
-                            ) : null}
-                        />
-                    ) : weekDays.length > 0 ? (
-                        <DaySelector timezone={league?.timezone} days={weekDays} selectedDate={selectedDate} onSelect={handleDaySelect} compact={compact} />
-                    ) : null}
+                            onOpenDetails={setDetailsRow} onOpenPlayer={setPreviewPlayer}
+                            capacity={{ bench: myLineup.benchSlots ?? 0, ir: limits?.irSlots ?? 0, taxi: limits?.taxiSlots ?? 0 }}
+                            compact={narrow} dense={dense}
+                        />}
+                    </LineupForDay>
                     <OtherMatchups matchups={leagueMatchups} currentMatchupId={matchup.id} onOpen={openMatchup} />
                     </div>
                 </div>
@@ -188,7 +164,7 @@ export default function HomeScreen() {
                         message="Couldn't load your matchup"
                         description="Check your connection and try again. Nothing here is stale data."
                         actionLabel="Retry"
-                        onAction={refreshHome}
+                        onAction={refresh}
                     />
                 </div>
             ) : (

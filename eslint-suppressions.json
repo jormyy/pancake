@@ -51,7 +51,7 @@
   },
   "components/screens/tabs/roster.tsx": {
     "pancake/scoped-resource": {
-      "count": 9
+      "count": 8
     }
   },
   "components/screens/player/[id].tsx": {
@@ -117,11 +117,6 @@
   "components/settings/NotificationAnnouncementComposer.tsx": {
     "pancake/scoped-resource": {
       "count": 2
-    }
-  },
-  "components/trades/PendingTradeRosterPlan.tsx": {
-    "pancake/scoped-resource": {
-      "count": 10
     }
   },
   "components/trades/TradeAnalyzer.tsx": {
@@ -271,7 +266,7 @@
   },
   "hooks/useRookieDraftRoomController.ts": {
     "pancake/scoped-resource": {
-      "count": 43
+      "count": 32
     }
   }
 }

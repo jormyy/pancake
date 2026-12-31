@@ -191,10 +191,10 @@ describe('public live route', () => {
     expect((await read(21000)).games[0]).toMatchObject({status:'Final',statusText:'Final'})
   })
 
-  it('bounds per-game box work when one of ten simultaneous games is at a period boundary', async () => {
+  it('revalidates live boxes on the next origin refresh while keeping final games cached across ten simultaneous games', async () => {
     let clock = now
     const boxes = Array.from({length:10},(_,index)=> liveBox(`00226002${String(index).padStart(2,'0')}`,'BOS','NYK',
-      index === 0 ? {period:2,clock:'PT00M00.00S',statusText:'End of 2nd Qtr'} : {period:2,clock:'PT05M30S',statusText:'Q2'}))
+      index === 0 ? {period:2,clock:'PT00M00.00S',statusText:'End of 2nd Qtr'} : {gameStatus:3,period:4,clock:'PT00M00.00S',statusText:'Final'}))
     const boards = boxes.map(boardRow)
     const calls: string[] = []
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
@@ -216,7 +216,7 @@ describe('public live route', () => {
     expect(boxes.slice(1).map(item => boxFetches(item.gameId))).toEqual(Array(9).fill(1))
   })
 
-  it.each(halftimeClocks)('refreshes an unchanged Halftime scoreboard on the next origin tick ($label)', async ({value}) => {
+  it.each(halftimeClocks)('refreshes an unchanged Halftime scoreboard and live midquarter box on the next origin tick ($label)', async ({value}) => {
     const clock = { value: now }
     const feed = halftimeRefreshFeed(clock, value)
     const handler = createLiveHandler({now:()=>clock.value})
@@ -229,10 +229,10 @@ describe('public live route', () => {
     expect(next.games.find((game: {id:string}) => game.id === feed.halftimeId).statusText).toBe('Q3 11:52')
     expect(next.games.find((game: {id:string}) => game.id === feed.midquarterId).statusText).toBe('Q2')
     expect(feed.boxFetches(feed.halftimeId)).toBe(2)
-    expect(feed.boxFetches(feed.midquarterId)).toBe(1)
+    expect(feed.boxFetches(feed.midquarterId)).toBe(2)
   })
 
-  it.each(halftimeClocks)('keeps the bundled live route in parity for Halftime refresh ($label)', async ({value}) => {
+  it.each(halftimeClocks)('keeps the bundled live route in parity for Halftime and live refresh ($label)', async ({value}) => {
     const clock = { value: now }
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock.value)
     try {
@@ -246,7 +246,7 @@ describe('public live route', () => {
       expect(next.games.find((game: {id:string}) => game.id === feed.halftimeId).statusText).toBe('Q3 11:52')
       expect(next.games.find((game: {id:string}) => game.id === feed.midquarterId).statusText).toBe('Q2')
       expect(feed.boxFetches(feed.halftimeId)).toBe(2)
-      expect(feed.boxFetches(feed.midquarterId)).toBe(1)
+      expect(feed.boxFetches(feed.midquarterId)).toBe(2)
     } finally {
       nowSpy.mockRestore()
     }
@@ -299,7 +299,7 @@ describe('public live route', () => {
     expect(result.calls.some(path=>path.endsWith('/summary'))).toBe(false)
   })
 
-  it('reuses an unchanged live game for a minute and a finished one for five minutes', async () => {
+  it('shares a live game within the 20s refresh window, revalidates on the next origin tick, and reuses completion-pending for five minutes', async () => {
     let clock = now
     const source = structuredClone(event)
     const calls: string[] = []
@@ -313,9 +313,9 @@ describe('public live route', () => {
     const summaries = () => calls.filter(path=>path.endsWith('/summary')).length
     const read = async (step: number) => { clock += step; return (await handler(new Request(`http://local/api/live/${date}`))).json() }
     expect((await read(0)).games[0].home.score).toBe(5)
-    await read(20000)
+    await read(10000)
     expect(summaries()).toBe(1)
-    await read(41000)
+    await read(10000)
     expect(summaries()).toBe(2)
     source.status = source.competitions[0].status = {period:1,displayClock:'6:40',type:{state:'in'}}
     source.competitions[0].competitors[0].score = '7'
@@ -534,6 +534,192 @@ describe('public live route', () => {
     } finally {
       nowSpy.mockRestore()
     }
+  })
+
+  it.each([
+    { statusText: 'Half', period: 2, nextPeriod: 3, nextStatus: 'Q3 11:52' },
+    { statusText: 'End Q1', period: 1, nextPeriod: 2, nextStatus: 'Q2 11:50' },
+    { statusText: 'End of 3rd Qtr', period: 3, nextPeriod: 4, nextStatus: 'Q4 11:55' },
+  ])('serves blank-clock $statusText without 503, clears onCourt, and refreshes on the next origin tick', async ({ statusText, period, nextPeriod, nextStatus }) => {
+    let clock = now
+    let resumed = false
+    const paused = liveBox('0022600411', 'BOS', 'NYK', { period, clock: '', statusText })
+    paused.homeTeam.players[0] = { ...paused.homeTeam.players[0], oncourt: '1' } as typeof paused.homeTeam.players[0]
+    const board = boardRow(paused)
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (url.hostname === 'site.api.espn.com') return Response.json({ events: [] })
+      const meta = { time: new Date(clock).toISOString() }
+      if (url.pathname.includes('scoreboard')) return Response.json({ meta, scoreboard: { games: [board] } })
+      const game = resumed ? { ...paused, period: nextPeriod, gameClock: 'PT11M50S', gameStatusText: nextStatus } : paused
+      return Response.json({ meta, game })
+    })
+    const handler = createLiveHandler({ now: () => clock })
+    const first = await handler(new Request(`http://local/api/live/${date}`))
+    expect(first.status).toBe(200)
+    const firstBody = await first.json()
+    expect(firstBody.games[0]).toMatchObject({ statusText, status: 'InProgress' })
+    expect(firstBody.games[0].onCourt).toBeUndefined()
+    resumed = true
+    clock += 21000
+    const next = await handler(new Request(`http://local/api/live/${date}`))
+    expect(next.status).toBe(200)
+    expect((await next.json()).games[0].statusText).toBe(nextStatus)
+  })
+
+  it('never borrows a running ESPN clock for an NBA box with blank clock and text', async () => {
+    const blankNba = liveBox('0022600412', 'BOS', 'NYK', { period: 1, clock: '', statusText: '' })
+    const espnRunning = structuredClone(event)
+    espnRunning.status = { period: 2, displayClock: '5:00', type: { state: 'in', detail: 'Q2 5:00' } } as typeof event.status
+    espnRunning.competitions[0].status = espnRunning.status
+    const calls: string[] = []
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      calls.push(url.pathname)
+      if (url.hostname === 'site.api.espn.com') {
+        return Response.json(url.pathname.endsWith('scoreboard') ? { events: [espnRunning] } : summary(espnRunning))
+      }
+      const meta = { time: new Date(now).toISOString() }
+      return Response.json(url.pathname.includes('scoreboard') ? { meta, scoreboard: { games: [boardRow(blankNba)] } } : { meta, game: blankNba })
+    })
+    const response = await createLiveHandler({ now: () => now })(new Request(`http://local/api/live/${date}`))
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.games[0]).toMatchObject({ source: 'espn', statusText: 'Q2 5:00' })
+    expect(calls.some(path => path.endsWith('/summary'))).toBe(true)
+  })
+
+  it('prefers ESPN Halftime over a preloaded NBA Q3 12:00 clock on unchanged score and suppresses onCourt until play resumes', async () => {
+    let clock = now
+    let resumed = false
+    const preloaded = liveBox('0022600463', 'BOS', 'NYK', { period: 3, clock: 'PT12M00.00S', statusText: 'Q3 12:00' })
+    preloaded.homeTeam.players[0] = { ...preloaded.homeTeam.players[0], oncourt: '1' } as typeof preloaded.homeTeam.players[0]
+    const espnHalf = structuredClone(event)
+    espnHalf.status = { period: 2, displayClock: '0.0', type: { state: 'in', detail: 'Halftime' } } as typeof event.status
+    espnHalf.competitions[0].status = espnHalf.status
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (url.hostname === 'site.api.espn.com') return Response.json({ events: [espnHalf] })
+      const meta = { time: new Date(clock).toISOString() }
+      const current = resumed ? { ...preloaded, gameClock: 'PT11M49.00S', gameStatusText: 'Q3 11:49' } : preloaded
+      return Response.json(url.pathname.includes('scoreboard') ? { meta, scoreboard: { games: [boardRow(current)] } } : { meta, game: current })
+    })
+    const handler = createLiveHandler({ now: () => clock })
+    const first = await (await handler(new Request(`http://local/api/live/${date}`))).json()
+    expect(first.games[0]).toMatchObject({ source: 'nba', period: 2, clock: 'PT0M00S', statusText: 'Halftime' })
+    expect(first.games[0].onCourt).toBeUndefined()
+    resumed = true
+    clock += 21000
+    const next = await (await handler(new Request(`http://local/api/live/${date}`))).json()
+    expect(next.games[0]).toMatchObject({ source: 'nba', period: 3, clock: 'PT11M49.00S', statusText: 'Q3 11:49', onCourt: [String(preloaded.homeTeam.players[0].personId)] })
+  })
+
+  it('revalidates a warm live box on the next 20s refresh even when both scoreboards are unchanged', async () => {
+    let clock = now
+    const initial = liveBox('0022600464', 'BOS', 'NYK', { period: 3, clock: 'PT05M19.00S', statusText: 'Q3 5:19' })
+    const homeStarter = initial.homeTeam.players[0] as typeof initial.homeTeam.players[0] & { oncourt?: string }
+    const homeSub = { ...structuredClone(homeStarter), personId: homeStarter.personId + 100, statistics: { ...stats, points: 0, fieldGoalsMade: 0, fieldGoalsAttempted: 0, threePointersMade: 0, threePointersAttempted: 0 }, oncourt: '0' }
+    homeStarter.oncourt = '1'
+    initial.homeTeam.players.push(homeSub)
+    const board = boardRow(initial)
+    let boxUpdated = false
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (url.hostname === 'site.api.espn.com') return Response.json({ events: [] })
+      const meta = { time: new Date(clock).toISOString() }
+      if (url.pathname.includes('scoreboard')) return Response.json({ meta, scoreboard: { games: [board] } })
+      const current = structuredClone(initial)
+      if (boxUpdated) {
+        current.homeTeam.score = (current.homeTeam.score ?? 0) + 1
+        current.homeTeam.players[0].statistics = {
+          ...current.homeTeam.players[0].statistics,
+          points: (current.homeTeam.players[0].statistics.points ?? 0) + 1,
+          freeThrowsMade: 1,
+          freeThrowsAttempted: 1,
+          steals: 3,
+        }
+        ;(current.homeTeam.players[0] as { oncourt?: string }).oncourt = '0'
+        ;(current.homeTeam.players[1] as { oncourt?: string }).oncourt = '1'
+        current.gameClock = 'PT05M17.00S'
+        current.gameStatusText = 'Q3 5:17'
+      }
+      return Response.json({ meta, game: current })
+    })
+    const handler = createLiveHandler({ now: () => clock })
+    const first = await (await handler(new Request(`http://local/api/live/${date}`))).json()
+    const initialHomeScore = first.games[0].home.score
+    expect(first.games[0].onCourt).toEqual([String(homeStarter.personId)])
+    boxUpdated = true
+    clock += 21000
+    const next = await (await handler(new Request(`http://local/api/live/${date}`))).json()
+    expect(next.games[0].home.score).toBe(initialHomeScore + 1)
+    expect(next.games[0].home.players[0][4]).toBe(3)
+    expect(next.games[0].statusText).toBe('Q3 5:17')
+    expect(next.games[0].onCourt).toEqual([String(homeSub.personId)])
+  })
+
+  it('reuses a verified same-day NBA game ID on a transient NBA scoreboard timeout', async () => {
+    let clock = now
+    let boardDown = false
+    const nbaGame = liveBox('0022600465', 'BOS', 'NYK', { period: 4, clock: 'PT03M24.00S', statusText: 'Q4 3:24' })
+    const espnLive = structuredClone(event)
+    espnLive.status = { period: 4, displayClock: '3:24', type: { state: 'in', detail: '3:24 - 4th Quarter' } } as typeof event.status
+    espnLive.competitions[0].status = espnLive.status
+    const calls: string[] = []
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      calls.push(url.pathname)
+      if (url.hostname === 'site.api.espn.com') {
+        return Response.json(url.pathname.endsWith('scoreboard') ? { events: [espnLive] } : summary(espnLive))
+      }
+      if (url.pathname.includes('scoreboard') && boardDown) return Response.json({}, { status: 503 })
+      const meta = { time: new Date(clock).toISOString() }
+      return Response.json(url.pathname.includes('scoreboard') ? { meta, scoreboard: { games: [boardRow(nbaGame)] } } : { meta, game: nbaGame })
+    })
+    const handler = createLiveHandler({ now: () => clock })
+    const warm = await (await handler(new Request(`http://local/api/live/${date}`))).json()
+    expect(warm.games[0]).toMatchObject({ id: '0022600465', source: 'nba' })
+    boardDown = true
+    clock += 21000
+    const recovered = await (await handler(new Request(`http://local/api/live/${date}`))).json()
+    expect(recovered.games[0]).toMatchObject({ id: '0022600465', nbaId: '0022600465', source: 'nba' })
+    expect(calls.some(path => path.endsWith('/summary'))).toBe(false)
+  })
+
+  it('refuses an older higher ESPN score when an inconsistent NBA box reflects a score reversal', async () => {
+    const reversalNba = liveBox('0022600466', 'BOS', 'NYK', { period: 4, clock: 'PT01M00.00S', statusText: 'Q4 1:00' })
+    // Score dropped from 5 to 2 while player sum is still 5.
+    reversalNba.homeTeam.score = 2
+    const espnOlder = structuredClone(event)
+    espnOlder.status = { period: 4, displayClock: '1:07', type: { state: 'in', detail: '1:07 - 4th Quarter' } } as typeof event.status
+    espnOlder.competitions[0].status = espnOlder.status
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (url.hostname === 'site.api.espn.com') {
+        return Response.json(url.pathname.endsWith('scoreboard') ? { events: [espnOlder] } : summary(espnOlder))
+      }
+      const meta = { time: new Date(now).toISOString() }
+      return Response.json(url.pathname.includes('scoreboard') ? { meta, scoreboard: { games: [boardRow(reversalNba)] } } : { meta, game: reversalNba })
+    })
+    const response = await createLiveHandler({ now: () => now })(new Request(`http://local/api/live/${date}`))
+    expect(response.status).toBe(503)
+  })
+
+  it('keeps unknown dash ESPN minutes nullable in the compact public line instead of rejecting the game', async () => {
+    const espnOnly = structuredClone(event)
+    const dashedSummary = summary(espnOnly)
+    const minIdx = dashedSummary.boxscore.players[0].statistics[0].names.indexOf('MIN')
+    dashedSummary.boxscore.players[0].statistics[0].athletes[0].stats[minIdx] = '-'
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (url.hostname === 'cdn.nba.com') return Response.json({}, { status: 503 })
+      return Response.json(url.pathname.endsWith('scoreboard') ? { events: [espnOnly] } : dashedSummary)
+    })
+    const response = await createLiveHandler({ now: () => now })(new Request(`http://local/api/live/${date}`))
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.games[0].source).toBe('espn')
+    expect(body.games[0].home.players[0][13]).toBeNull()
   })
 })
 

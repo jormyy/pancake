@@ -5,7 +5,7 @@ import type {
     TradeProposalPayload,
     TradeRosterPlan,
 } from '@/lib/trades'
-import { endOfETDayUTC } from '@/lib/shared/dates'
+import { tradeCutoffAt } from '@/lib/trade-cutoff'
 import type { LeagueStatus } from '@/types/database'
 import { isMultiTeamTradeSubmittable, validateTradeFaabInput } from '@/lib/multi-team-trade-state'
 import { MAX_TRADE_EXPIRATION_DAYS, MAX_TRADE_NOTES_BYTES, utf8ByteLength } from '@pancake/core'
@@ -208,7 +208,7 @@ function generatedExpirationMs(
         (input.leagueStatus === 'active' || input.leagueStatus === 'playoffs') &&
         input.tradeDeadline
     ) {
-        const deadlineEndMs = Date.parse(endOfETDayUTC(input.tradeDeadline)) - 1
+        const deadlineEndMs = tradeCutoffAt(input.tradeDeadline) - 1
         if (Number.isFinite(deadlineEndMs) && expiresAtMs > deadlineEndMs) {
             expiresAtMs = deadlineEndMs
         }

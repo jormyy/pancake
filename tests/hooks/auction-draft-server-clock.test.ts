@@ -90,6 +90,7 @@ it('lets a manager whose phone runs 75 seconds fast bid until the server deadlin
 it('asks the server to close the nomination only once its deadline has passed', async () => {
     vi.setSystemTime(new Date('2026-06-25T19:01:15.000Z'))
     serverAnswers()
+    runtime.state.mockResolvedValueOnce(room).mockResolvedValue({ ...room, openNomination: null })
     await act(async () => { screen = renderDetached(React.createElement(Probe)) })
     // The earliest the server can reach its deadline is 52.9 seconds after the response; the latest is 55.
     await act(async () => { await vi.advanceTimersByTimeAsync(52_000) })
@@ -98,6 +99,8 @@ it('asks the server to close the nomination only once its deadline has passed', 
     expect(auction.timeLeft).toBe(0)
     expect(runtime.close).toHaveBeenCalledOnce()
     expect(runtime.close).toHaveBeenCalledWith('draft')
+    expect(runtime.state).toHaveBeenLastCalledWith({ force: true })
+    expect(auction.state?.openNomination).toBeNull()
 })
 
 it('shows a phone running 45 seconds slow the time the server has left', async () => {

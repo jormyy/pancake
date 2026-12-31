@@ -19,6 +19,7 @@ export function useDraftActivity(ownerKey: string | null) {
     const focusRef = useRef(focused)
     const mountedRef = useRef(true)
     const epochRef = useRef(0)
+    const visitRef = useRef(0)
     const readyRef = useRef<number | null>(null)
     const [, render] = useState(0)
     const environmentAllowsReads = readsAllowed
@@ -27,6 +28,7 @@ export function useDraftActivity(ownerKey: string | null) {
         ownerRef.current = identity
         focusRef.current = focused
         epochRef.current += 1
+        visitRef.current += 1
         readyRef.current = null
     }
     const canRead = useCallback(() => Boolean(ownerKey) && mountedRef.current && ownerRef.current === identity
@@ -37,6 +39,9 @@ export function useDraftActivity(ownerKey: string | null) {
     const canQueue = useCallback(() => Boolean(ownerKey) && mountedRef.current && ownerRef.current === identity && focusRef.current && user != null && sessionGeneration() === generation && sessionOwner() === user, [ownerKey, identity, user, generation])
     const capture = useCallback(() => epochRef.current, [])
     const isCurrent = useCallback((epoch: number) => canRead() && epochRef.current === epoch, [canRead])
+    // Unlike the epoch, a visit survives going offline or leaving the app and coming back.
+    const visit = visitRef.current
+    const isCurrentVisit = useCallback(() => canRead() && visitRef.current === visit, [canRead, visit])
     const canAct = useCallback(() => canRead() && readyRef.current === epochRef.current, [canRead])
     const markReady = useCallback((epoch: number) => {
         if (!isCurrent(epoch)) return
@@ -71,5 +76,5 @@ export function useDraftActivity(ownerKey: string | null) {
             stop()
         }
     }, [identity, invalidate, environmentAllowsReads])
-    return { identity, capture, epoch: epochRef.current, canRead, isCurrent, canAct, canQueue, markReady, blockActions, ready: canAct() }
+    return { identity, visit, capture, epoch: epochRef.current, canRead, isCurrent, isCurrentVisit, canAct, canQueue, markReady, blockActions, ready: canAct() }
 }

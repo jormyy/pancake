@@ -2,6 +2,7 @@ import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { formatLeagueDateTime, leagueTimezoneLabel } from '@/lib/timezone'
 import { Badge } from '@/components/ui/Badge'
 import { useEffect, useState, type ReactNode } from 'react'
+import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { getMockDraftRoomStatus } from '@/lib/mockDraftRooms'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
@@ -272,6 +273,7 @@ export function MockRoomsPanel({
     const { padX } = usePageMetrics()
     const compactComposer = viewportHeight < 500
     const [creating, setCreating] = useState(false)
+    useStartsOverOnReturn(creating)
     const [initialInput, setInitialInput] = useState('')
     const input = JSON.stringify([roomName, roomDraftType, roomScheduledAt, nominationMode, draftTimerSeconds, rookieRounds, rookieTimerExpiryBehavior])
     useUnsentFormUpdate(creating && input !== initialInput, 'mock room form')

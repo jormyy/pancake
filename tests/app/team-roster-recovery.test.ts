@@ -6,6 +6,7 @@ import { elements, findAllByText } from '@/tests/helpers/dom-tree'
 import { findAllMocks, allMocks } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import TeamRosterScreen from '@/components/screens/modals/team-roster'
+import { clearTradeComposerDraft, readTradeComposerDraft } from '@/lib/trade-composer-draft'
 import { storedDraftYear } from '@/lib/picks'
 import type { RosterPlayer } from '@/lib/roster'
 import type { TradePickItem } from '@/lib/trades'
@@ -14,7 +15,7 @@ const mocks = vi.hoisted(() => ({
     context: {
         current: { id: 'own-member', team_name: 'Own Team' } as { id: string; team_name?: string | null } | null,
         currentLeague: { id: 'league-a' } as { id: string; roster_size?: number; ir_slots?: number; taxi_slots?: number } | null,
-        membershipStatus: 'available', refresh: vi.fn(),
+        online: true, membershipValidated: true, membershipStatus: 'available', refresh: vi.fn(),
     },
     params: { memberId: 'other-member', teamName: 'Other team' } as { memberId: string; teamName?: string },
     changeListener: null as ((change: {
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
         details?: { resource: string; season_id: string; member_id?: string }[] | null
         changes?: { topic: string; scope?: { topics?: string[] } }[]
     }) => void) | null,
+    push: vi.fn(), tradable: vi.fn(), closed: false,
     getRoster: vi.fn(),
     getPicks: vi.fn(),
     getStats: vi.fn(),
@@ -32,15 +34,21 @@ vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: async (scope: { lea
     const roster = await mocks.getRoster(scope.params.targetMemberId, scope.leagueId)
     const picks = await mocks.getPicks(scope.params.targetMemberId, scope.leagueId)
     const stats = await mocks.getStats()
-    return { roster, picks, avgMap: Object.fromEntries(stats.avgMap), avgStatsMap: Object.fromEntries(stats.avgStatsMap) }
+    return { roster, picks, context: { leagueId: scope.leagueId, memberId: 'own-member', seasonId: 'season', stale: false }, avgMap: Object.fromEntries(stats.avgMap), avgStatsMap: Object.fromEntries(stats.avgStatsMap) }
 } }))
 vi.mock('@/lib/shared/api', () => ({ API_URL: 'http://127.0.0.1:54321/functions/v1/api' }))
-vi.mock('@/lib/navigation', () => ({ useLocalSearchParams: () => mocks.params, useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/lib/navigation', () => ({ useLocalSearchParams: () => mocks.params, useRouter: () => ({ push: mocks.push }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => mocks.context }))
 vi.mock('@/lib/league-changes', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/league-changes')>(), listenForLeagueChanges: (_league: string, listener: typeof mocks.changeListener) => {
     mocks.changeListener = listener; return () => { mocks.changeListener = null }
 } }))
-vi.mock('@/lib/league', () => ({ isTradingClosed: () => false }))
+vi.mock('@/lib/league', () => ({
+    isTradingClosed: () => mocks.closed,
+    fetchUserLeagues: async () => [{ id: 'own-member', leagues: mocks.context.currentLeague }],
+    getLeagueMembers: async () => [{ id: 'own-member', user_id: 'account' }, { id: 'other-member', user_id: 'other-account', team_name: 'Other team' }],
+}))
+vi.mock('@/lib/trades', () => ({ getPicksForMembers: mocks.tradable, getCurrentSeasonId: async () => 'season' }))
+vi.mock('@/lib/shared/season', () => ({ invalidateSeasonCache: vi.fn() }))
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.getRoster }))
 vi.mock('@/lib/roster-stats', () => ({ EMPTY_AVG_MAP: new Map(), EMPTY_STATS_MAP: new Map(), getRosterStatsMaps: mocks.getStats }))
 vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
@@ -311,6 +319,11 @@ describe('team roster draft picks', () => {
         mocks.params.teamName = 'Other team'
         mocks.getRoster.mockResolvedValue(roster)
         mocks.getPicks.mockResolvedValue(ownedPicks)
+        mocks.context.online = true
+        mocks.context.membershipValidated = true
+        mocks.closed = false
+        mocks.tradable.mockResolvedValue({ 'other-member': [ownedPicks[3], ownedPicks[4]] })
+        clearTradeComposerDraft()
         mocks.getStats.mockResolvedValue({ avgMap: new Map(), avgStatsMap: new Map() })
         vi.spyOn(console, 'error').mockImplementation(() => {})
     })
@@ -323,6 +336,62 @@ describe('team roster draft picks', () => {
     const mount = async () => {
         await act(async () => { screen = render(React.createElement(TeamRosterScreen)) })
     }
+
+    // One-tap roster requests must select the current owner's exact pick once, without starting an offer.
+    it('reserves only the verified pick towards me and ignores a second tap', async () => {
+        await mount()
+        const rows = findAllMocks(screen.baseElement, 'RosterPickItem')
+        const request = rows[0].props.onRequest
+        expect(request).toBeTypeOf('function')
+        expect(rows[1].props.onRequest).toBeUndefined()
+        await act(async () => { await Promise.all([request(), request()]) })
+        expect(mocks.push).toHaveBeenCalledTimes(1)
+        const { pathname, params } = mocks.push.mock.calls[0][0]
+        expect(pathname).toBe('/(modals)/propose-trade')
+        expect(params).toMatchObject({ recipientMemberId: 'other-member', requestPickId: 'p-2027-1-traded' })
+        const saved = readTradeComposerDraft('account:league-a:own-member', `roster:${params.rosterVisit}`, 'propose', null, 'season')
+        expect(saved?.participantIds).toEqual(['own-member', 'other-member'])
+        expect(saved?.items).toEqual([{ kind: 'pick', pickId: 'p-2027-1-traded', fromMemberId: 'other-member', toMemberId: 'own-member' }])
+    })
+
+    it('keeps locks separate and suppresses offline, unverified, own and closed requests', async () => {
+        mocks.getPicks.mockResolvedValue([{ ...ownedPicks[3], assetLocks: [{ assetKind: 'pick', assetId: ownedPicks[3].pickId,
+            sourceKind: 'trade', sourceId: 'accepted', reason: 'Locked' }] }, ownedPicks[4]])
+        await mount()
+        const requests = () => findAllMocks(screen.baseElement, 'RosterPickItem').filter(row => row.props.onRequest)
+        expect(requests().map(row => row.props.pick.pickId)).toEqual(['p-2028-1-proj'])
+        const renderAgain = async () => act(async () => { screen.rerender(React.createElement(TeamRosterScreen)) })
+        mocks.context.online = false
+        await renderAgain()
+        expect(requests()).toHaveLength(0)
+        mocks.context.online = true
+        mocks.context.membershipValidated = false
+        await renderAgain()
+        expect(requests()).toHaveLength(0)
+        mocks.context.membershipValidated = true
+        mocks.closed = true
+        mocks.context.currentLeague = { id: 'league-a' }
+        await renderAgain()
+        expect(requests()).toHaveLength(0)
+        mocks.closed = false
+        mocks.params.memberId = 'own-member'
+        await renderAgain()
+        expect(requests()).toHaveLength(0)
+    })
+
+    it('does not substitute the other first after ownership changes or leave when storage fails', async () => {
+        await mount()
+        const request = () => findAllMocks(screen.baseElement, 'RosterPickItem')[0].props.onRequest()
+        mocks.tradable.mockResolvedValueOnce({ 'other-member': [ownedPicks[4]] })
+        await act(async () => { await request() })
+        expect(screen.baseElement.textContent).toContain('Pick unavailable from Other team')
+        expect(mocks.push).not.toHaveBeenCalled()
+        await act(async () => { screen.getByRole('button', { name: 'Refresh' }).click() })
+        vi.spyOn(globalThis, 'sessionStorage', 'get').mockImplementation(() => { throw new Error('Storage disabled') })
+        await act(async () => { await request() })
+        expect(findAllMocks(screen.baseElement, 'ErrorBanner')[0].props.message).toContain('save')
+        expect(mocks.push).not.toHaveBeenCalled()
+    })
 
     it('renders the viewed team’s draft picks below roster sections in year, round and shown-slot order', async () => {
         await mount()

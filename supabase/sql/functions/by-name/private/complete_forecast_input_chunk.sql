@@ -54,8 +54,10 @@ BEGIN
       UPDATE private.forecast_refresh_requests SET after_matchup_id=matchup WHERE scope=requested.scope;
       IF due IS NOT NULL THEN
         IF input_revision IS NOT NULL THEN
+          -- An event leaves the revision of an already due request alone, so parking one here could hide newer
+          -- inputs. Its own pass locks it first. A long turn's now() would miss a request that came due since.
           UPDATE private.forecast_refresh_requests SET available_at=due,after_matchup_id=NULL
-            WHERE scope='matchup:'||matchup AND revision=input_revision;
+            WHERE scope='matchup:'||matchup AND revision=input_revision AND available_at>clock_timestamp();
         ELSE
           INSERT INTO private.forecast_refresh_requests(scope,matchup_id,available_at)
             VALUES('matchup:'||matchup,matchup,due) ON CONFLICT DO NOTHING;
