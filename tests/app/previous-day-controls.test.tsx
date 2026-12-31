@@ -45,7 +45,6 @@ vi.mock('@/components/league/prefetchLeagueViews', () => ({ prefetchLeagueViews:
 
 let router: ReturnType<typeof createMemoryRouter>
 const address = () => router.state.location.pathname + router.state.location.search
-const readsOf = (name: string) => boundary.read.mock.calls.filter(([scope]) => scope.screen === name)
 const dated = () => screen.queryAllByRole('status').some(node => node.textContent?.includes('Oct 27, 2026'))
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name })
 const press = (control: HTMLElement) => act(async () => {
