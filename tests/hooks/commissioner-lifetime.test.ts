@@ -93,7 +93,7 @@ describe('originating screen lifetime', () => {
         await act(async () => { latest.updateField('rosterSize', '22') })
         let pending!: Promise<void>
         await act(async () => { pending = latest.save() })
-        expect(mocks.updateLeagueConfiguration).toHaveBeenCalledWith('league-a', { roster_size: 22 }, null)
+        expect(mocks.updateLeagueConfiguration).toHaveBeenCalledWith('league-a', { roster_size: 22 }, null, 2027)
         if (phase === 'refresh') {
             await act(async () => { update.resolve(); await refreshEntered.promise })
             expect(refresh).toHaveBeenCalledOnce()
@@ -123,7 +123,7 @@ describe('originating screen lifetime', () => {
         expect(latest.authorityReady).toBe(true)
         await act(async () => { latest.updateField('rosterSize', '22') })
         await act(async () => { await latest.save() })
-        expect(mocks.updateLeagueConfiguration).toHaveBeenCalledWith('league-a', { roster_size: 22 }, null)
+        expect(mocks.updateLeagueConfiguration).toHaveBeenCalledWith('league-a', { roster_size: 22 }, null, 2027)
         expect(refresh).toHaveBeenCalledOnce()
         expect(onSaved).toHaveBeenCalledOnce()
         expect(mocks.fetchUserLeagues).toHaveBeenCalledTimes(2)

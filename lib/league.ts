@@ -54,8 +54,9 @@ function numericRecordPayload(values: Record<string, number>): JsonObject {
     return payload
 }
 
-function leagueSettingsPayload(updates: LeagueSettingsUpdate): Json {
+function leagueSettingsPayload(updates: LeagueSettingsUpdate, expectedSeasonYear?: number | null): Json {
     const payload: JsonObject = {}
+    if (expectedSeasonYear !== undefined) payload.expected_season_year = expectedSeasonYear
     if (updates.timezone !== undefined) payload.timezone = updates.timezone
     for (const key of ['future_pick_years','team_limit','taxi_max_seasons','allow_inactive_trades','playoff_entrants','playoff_round_lengths','skipped_weeks'] as const) {
         if (updates[key] !== undefined) payload[key] = updates[key]
@@ -259,12 +260,13 @@ export async function updateLeagueConfiguration(
     leagueId: string,
     updates: LeagueSettingsUpdate,
     slots: LineupSlotUpdate[] | null,
+    expectedSeasonYear?: number | null,
 ) {
     return withPwaMutation('updateLeagueConfiguration', async () => {
         const generation = sessionGeneration()
         const { error } = await supabase.rpc('update_league_configuration_atomic', {
             p_league_id: leagueId,
-            p_settings: leagueSettingsPayload(updates),
+            p_settings: leagueSettingsPayload(updates, expectedSeasonYear),
             p_slots: slots ? lineupSlotsPayload(slots) : undefined,
         })
         if (error) throw error

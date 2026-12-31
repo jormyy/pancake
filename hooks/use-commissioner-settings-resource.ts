@@ -7,7 +7,7 @@ import type { LeagueInfo } from '@/types/app'
 import { fetchUserLeagues, getLeagueMembers, getLeaguePlayoffCalendar, getLineupSlots, updateLeagueConfiguration } from '@/lib/league'
 import { apiReadPost } from '@/lib/shared/api'
 import { showAlert } from '@/lib/alert'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { errorCode, getErrorMessage } from '@/lib/shared/errors'
 import { COMMISSIONER_SCORING_FIELDS } from '@/lib/commissioner-settings-fields'
 import { rosterLimits } from '@/lib/roster-capacity'
 import { defaultPlayoffEntrants } from '@/lib/playoff-projection'
@@ -91,6 +91,7 @@ export function useCommissionerSettingsResource({
     const draftRef = useRef(draft)
     const baselineRef = useRef(baseline)
     const hydratedOwnerKey = useRef<string | null>(null)
+    const hydratedSeasonYear = useRef<number | undefined>(undefined)
     const forceHydrate = useRef(false)
     draftRef.current = draft
     baselineRef.current = baseline
@@ -100,7 +101,8 @@ export function useCommissionerSettingsResource({
     const [loadOwnerKey, setLoadOwnerKey] = useState<string | null>(null)
     const [loadError, setLoadError] = useState<string | null>(null)
     const [loadAttempt, setLoadAttempt] = useState(0)
-    const ownerKey = league && ownerId && isCommissioner ? `${ownerId}:${league.id}` : null
+    const [seasonRevision, setSeasonRevision] = useState(0)
+    const ownerKey = league && ownerId && isCommissioner ? `${ownerId}:${league.id}:${seasonRevision}` : null
     const leagueId = league?.id
     const { canRead, capture, isCurrent, canAct, markReady, blockActions, epoch, ready } = useModalActivity(ownerKey)
     const activeOwnerKey = useRef(ownerKey)
@@ -108,6 +110,11 @@ export function useCommissionerSettingsResource({
     const [savingOwnerKey, setSavingOwnerKey] = useState<string | null>(null)
     activeOwnerKey.current = ownerKey
     const ownsDraft = hydratedOwnerKey.current === ownerKey
+    const reloadSeason = () => {
+        // Membership refresh can lag Advance. Retire the old editor before another action can use it.
+        blockActions()
+        setSeasonRevision(revision => revision + 1)
+    }
     useUnsentFormUpdate(Boolean(ownerKey && ownsDraft && JSON.stringify(draft) !== JSON.stringify(baseline)), 'league settings form')
 
     useEffect(() => {
@@ -117,7 +124,7 @@ export function useCommissionerSettingsResource({
             activeOwnerKey.current = null
             mutation.current = null
         }
-    }, [ownerKey])
+    }, [ownerKey, playoffCalendar?.seasonYear])
 
     useEffect(() => {
         let cancelled = false
@@ -143,13 +150,15 @@ export function useCommissionerSettingsResource({
                 if (!membership) { setLoadState('unauthorized'); return }
                 const league = membership.leagues
                 const nextDraft = { ...remoteDraft(league, slotData, memberData.length), skippedWeeks: calendar?.skippedWeeks ?? [] }
+                const seasonChanged = hydratedSeasonYear.current !== calendar?.seasonYear
+                if (seasonChanged) mutation.current = null
                 const hydration = commissionerHydrationDecision({
                     incomingLeagueId: ownerKey ?? league.id,
                     hydratedLeagueId: hydratedOwnerKey.current,
                     draft: draftRef.current,
                     baseline: baselineRef.current,
                     remote: nextDraft,
-                    force: forceHydrate.current,
+                    force: forceHydrate.current || seasonChanged,
                 })
                 forceHydrate.current = false
                 setMembers(memberData)
@@ -161,6 +170,7 @@ export function useCommissionerSettingsResource({
                 }
                 if (hydration === 'hydrate') {
                     hydratedOwnerKey.current = ownerKey
+                    hydratedSeasonYear.current = calendar?.seasonYear
                     setDraft(nextDraft)
                     setBaseline(nextDraft)
                 }
@@ -174,7 +184,7 @@ export function useCommissionerSettingsResource({
                 }
             })
         return () => { cancelled = true }
-    }, [isCommissioner, leagueId, ownerId, loadAttempt, ownerKey, canRead, capture, isCurrent, markReady, blockActions, epoch])
+    }, [isCommissioner, leagueId, league?.status, ownerId, loadAttempt, ownerKey, canRead, capture, isCurrent, markReady, blockActions, epoch])
 
     const skipConflict = playoffSkipConflict(draft, baseline)
     const playoffFitPreview = playoffFit(playoffCalendar?.weeks ?? [], Number(draft.playoffWeek), draft.playoffRoundWeeks.map(Number))
@@ -219,7 +229,9 @@ export function useCommissionerSettingsResource({
     }
 
     const save = async () => {
-        if (!canAct() || loadState !== 'ready' || !league || !ownerKey || activeOwnerKey.current !== ownerKey || mutation.current?.ownerKey === ownerKey) return
+        if (!canAct() || !ownsDraft || loadState !== 'ready' || !league || !ownerKey) return
+        if (activeOwnerKey.current !== ownerKey || mutation.current?.ownerKey === ownerKey ||
+            hydratedSeasonYear.current !== playoffCalendar?.seasonYear) return
         const mutationOwnerKey = ownerKey
         const mutationToken = Symbol('commissioner-settings-save')
         const submittedDraft = draft
@@ -249,7 +261,7 @@ export function useCommissionerSettingsResource({
                 if (!ownsMutation()) return
             }
             if (Object.keys(change.updates).length > 0 || change.slotsChanged) {
-                await updateLeagueConfiguration(league.id, change.updates, change.slotUpdates)
+                await updateLeagueConfiguration(league.id, change.updates, change.slotUpdates, playoffCalendar?.seasonYear ?? null)
             }
             if (!ownsMutation()) return
             setBaseline(submittedDraft)
@@ -257,7 +269,12 @@ export function useCommissionerSettingsResource({
             if (!ownsMutation() || !sameCommissionerSettingsDraft(draftRef.current, submittedDraft)) return
             onSaved()
         } catch (error) {
-            if (ownsMutation()) showAlert('Error', getErrorMessage(error))
+            if (!ownsMutation()) return
+            showAlert('Error', getErrorMessage(error))
+            if (errorCode(error) === 'PA014') {
+                reloadSeason()
+                await refresh()
+            }
         } finally {
             if (mutation.current?.token === mutationToken) {
                 mutation.current = null
@@ -271,6 +288,7 @@ export function useCommissionerSettingsResource({
         hasDraft: Boolean(ownerKey && ownsDraft),
         authorityReady: ready && loadState === 'ready',
         revalidateAuthority,
+        reloadSeason,
         draft: ownsDraft ? draft : EMPTY_COMMISSIONER_SETTINGS_DRAFT,
         loadError: loadOwnerKey === ownerKey ? loadError : null,
         loadState: ownerKey && loadOwnerKey !== ownerKey ? 'loading' : loadState,

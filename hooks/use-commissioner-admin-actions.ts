@@ -20,12 +20,14 @@ export function useCommissionerAdminActions({
     league,
     refresh,
     onDeleted,
+    onSeasonAdvanced,
     scheduleStart,
 }: {
     ownerId: string | null
     league: LeagueInfo | null
     refresh: () => Promise<void>
     onDeleted: () => void
+    onSeasonAdvanced?: () => void
     scheduleStart?: string | null
 }) {
     const ownerKey = ownerId && league ? `${ownerId}:${league.id}` : null
@@ -145,10 +147,9 @@ export function useCommissionerAdminActions({
                         invalidateSeasonCache(league.id)
                         invalidateWeekNumberCache()
                         if (!ownsMutation(mutation)) return
+                        showSuccess('Done', 'Season advanced. Start the rookie draft when ready.')
+                        onSeasonAdvanced?.()
                         await refresh()
-                        if (ownsMutation(mutation)) {
-                            showSuccess('Done', 'Season advanced. Start the rookie draft when ready.')
-                        }
                     } catch (error) {
                         if (ownsMutation(mutation)) showAlert('Error', getErrorMessage(error))
                     } finally {
@@ -164,7 +165,7 @@ export function useCommissionerAdminActions({
             annualCycleActions,
             scheduleActions,
         })
-    }, [beginMutation, finishMutation, league, ownerKey, ownsMutation, refresh, runAdmin, scheduleStart])
+    }, [beginMutation, finishMutation, league, onSeasonAdvanced, ownerKey, ownsMutation, refresh, runAdmin, scheduleStart])
 
     const handleDeleteLeague = () => {
         if (!league) return

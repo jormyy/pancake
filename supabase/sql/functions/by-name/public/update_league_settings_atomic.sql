@@ -72,6 +72,19 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  -- Advance locks the league first. Read the year only after that lock, and
+  -- after request replay, so an old retry succeeds but a late first delivery fails.
+  IF p_settings ? 'expected_season_year' THEN
+    SELECT season_year INTO v_season_year FROM public.league_seasons
+      WHERE league_id = p_league_id AND is_current FOR UPDATE;
+    IF p_settings->'expected_season_year' IS DISTINCT FROM COALESCE(to_jsonb(v_season_year), 'null'::jsonb) THEN
+      RAISE EXCEPTION 'The season changed. No settings were saved. Review the new calendar before saving.'
+        USING ERRCODE = 'PA014';
+    END IF;
+    -- A slots-only edit must not issue a settings update.
+    IF p_settings - 'expected_season_year' = '{}'::jsonb THEN EXIT request_write; END IF;
+  END IF;
+
   IF p_settings ? 'future_pick_years' THEN
     IF jsonb_typeof(p_settings->'future_pick_years') <> 'number'
       OR (p_settings->>'future_pick_years') !~ '^[0-9]+$'

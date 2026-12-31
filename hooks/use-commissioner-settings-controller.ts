@@ -27,6 +27,7 @@ export function useCommissionerSettingsController() {
         ownerId: settings.authorityReady ? user?.id ?? null : null,
         league,
         refresh,
+        onSeasonAdvanced: settings.reloadSeason,
         scheduleStart: settings.playoffCalendar?.ranges?.find(week => !settings.playoffCalendar?.skippedWeeks?.includes(week.week_number))?.week_start,
         onDeleted: () => {
             if (canGoBack()) back()
