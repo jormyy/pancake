@@ -197,3 +197,25 @@ it.each(['membership', 'sign-out', 'account', 'league'])('clears the offline tim
     expect(mocks.read).toHaveBeenCalledOnce()
     view.unmount()
 })
+
+// Reconnect used to drop every page below the first, taking the reader back to the top of the timeline.
+it('keeps older events until a refreshed window has been read through the new cursor', async () => {
+    const older = deferred()
+    mocks.read.mockResolvedValueOnce(page(['3', '2'], true)).mockResolvedValueOnce(page(['1']))
+        .mockResolvedValueOnce(page(['4', '3'], true)).mockReturnValueOnce(older.promise)
+    const view = renderHook((online: boolean) => useTeamTimeline({ leagueId: 'league', memberId: 'a', online }), { initialProps: true })
+    const ids = () => view.result.current.events.map(item => item.id)
+    try {
+        await waitFor(() => expect(ids()).toEqual(['3', '2']))
+        await act(async () => { await view.result.current.loadMore() })
+        view.rerender(false)
+        expect(ids()).toEqual(['3', '2', '1'])
+        await act(async () => view.rerender(true))
+        expect(ids()).toEqual(['3', '2', '1'])
+        expect(view.result.current.canPage).toBe(false)
+        expect(mocks.read).toHaveBeenLastCalledWith('league', 'a', { createdAt: '2026-10-27T10:00:00Z', id: '3' })
+        await act(async () => older.resolve(page(['2', '1'])))
+        expect(ids()).toEqual(['4', '3', '2', '1'])
+        expect(view.result.current.hasMore).toBe(false)
+    } finally { view.unmount() }
+})

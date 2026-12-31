@@ -40,8 +40,22 @@ export function useTeamTimeline({ leagueId, memberId, enabled = true, online = t
         setState(previous => ({ ...(previous.key === key ? previous : emptyState(key)), loading: true, loadingMore: false, error: null, errorSource: null }))
         const valid = () => activeKey.current === key && sequence.current === request && sessionGeneration() === generation
         try {
-            const page = await getTeamTimeline(leagueId, memberId)
-            if (valid()) setState({ key, ...page, cursor: page.nextCursor, loading: false, loadingMore: false, error: null, errorSource: null })
+            // A reconnect must not briefly publish just page one or append old rows to a newly authorized result.
+            const depth = stateRef.current.events.length
+            let page = await getTeamTimeline(leagueId, memberId)
+            const events = [...page.events]
+            const known = new Set(events.map(event => event.id))
+            while (valid() && page.hasMore && page.nextCursor && events.length < depth) {
+                page = await getTeamTimeline(leagueId, memberId, page.nextCursor)
+                const before = events.length
+                for (const event of page.events) {
+                    if (known.has(event.id)) continue
+                    known.add(event.id)
+                    events.push(event)
+                }
+                if (events.length === before && page.hasMore) throw new Error('The timeline changed. Try again.')
+            }
+            if (valid()) setState({ key, events, hasMore: page.hasMore, cursor: page.nextCursor, loading: false, loadingMore: false, error: null, errorSource: null })
         } catch (cause) {
             if (valid()) setState(previous => ({ ...previous, loading: false, error: message(cause), errorSource: 'refresh' }))
         }
