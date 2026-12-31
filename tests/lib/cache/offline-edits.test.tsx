@@ -252,6 +252,51 @@ it.each(['held', 'held through a reload', 'refused until Retry', 'refused until 
     await act(async () => firstPage.resolve(Response.json({ ok: true })))
 })
 
+// Work saved offline goes out in two lines on reconnecting. Neither waits for the other's reply, and each keeps its own order.
+it.each(['alert', 'removal'])('sends the other line while a reconnecting %s is held', async slow => {
+    let queue = await start()
+    const remove = 'Remove 2027 Round 1 pick from trade block'
+    const alerts = async () => {
+        const view = await open('alerts')
+        await act(async () => { tap(offer); tap(counter) })
+        view.unmount()
+    }
+    if (slow === 'alert') await alerts()
+    const block = await open('block')
+    await act(async () => { tap(remove); tap(list(2)) })
+    block.unmount()
+    if (slow === 'removal') await alerts()
+    const isAlert = ({ path }: { path: string }) => path.endsWith('save_client_settings_atomic')
+    const line = (alert: boolean) => sent.filter(request => isAlert(request) === alert).map(request => request.id)
+    const [alertIds, blockIds] = [true, false].map(alert => queue.pendingMutations().filter(job => isAlert(job) === alert).map(job => job.id))
+    expect([alertIds.length, blockIds.length]).toEqual([2, 2])
+
+    queue = await start()
+    const reply = Promise.withResolvers<Response>()
+    device.reply.mockImplementation(async (_id, body) => {
+        const alert = body.p_kind === 'notification_patch'
+        return alert === (slow === 'alert') ? (await reply.promise).clone() : Response.json({ ok: true, tradeBlockItemId: 'listing' })
+    })
+    await act(async () => {
+        // The page left behind before the restart would answer an online event too.
+        device.onLine = true
+        void queue.replayMutations()
+        await vi.waitFor(() => expect(line(slow !== 'alert')).toHaveLength(2))
+    })
+    expect(line(true)).toEqual(slow === 'alert' ? alertIds.slice(0, 1) : alertIds)
+    expect(line(false)).toEqual(slow === 'alert' ? blockIds : blockIds.slice(0, 1))
+    if (slow === 'alert') {
+        const { apiPost } = await import('@/lib/shared/api')
+        await apiPost('/draft/room/rookie-selection', { memberId: 'member', playerId: 'player' })
+        expect(sent.at(-1)!.path).toMatch(/rookie-selection$/)
+        sent.pop()
+    }
+    await act(async () => { reply.resolve(Response.json({ ok: true, tradeBlockItemId: 'listing' })); await queue.replayMutations() })
+    expect(line(true)).toEqual(alertIds)
+    expect(line(false)).toEqual(blockIds)
+    expect(queue.pendingMutations()).toEqual([])
+})
+
 // Model the taps independently of the RPCs. The server recognizes duplicate request IDs, not switch values.
 it.each(Array.from({ length: 18 }, (_, i) => i + 1))('orders generated alert visits and replies (seed %i)', async seed => {
     let state = seed
