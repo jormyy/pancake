@@ -61,6 +61,15 @@ it('loads the second page once for each sort without replacing the scroller', as
     expect(screen.queryByText('fpts-40')).toBeNull()
 })
 
+it('continues past a fully overlapping page without waiting for another scroll', async () => {
+    const list = await mountList()
+    boundary.read.mockResolvedValueOnce(page('fpts', 0))
+    await reachEnd(list)
+    expect(requests()).toEqual([['fpts', 0], ['fpts', 20], ['fpts', 40]])
+    expect(screen.getAllByTestId('player')).toHaveLength(40)
+    expect(screen.getByText('fpts-60')).toBeTruthy()
+})
+
 it('waits for an explicit retry and its successful refresh before paging past the same 20 players', async () => {
     const list = await mountList()
     boundary.read.mockRejectedValueOnce(new Error('page unavailable'))
