@@ -27,6 +27,7 @@ DECLARE
   v_lockable_ids uuid[];
   v_asset record;
   v_status text;
+  v_checked_hold boolean;
   v_reason text;
   v_issues jsonb;
   v_error_code text;
@@ -90,6 +91,7 @@ BEGIN
   LOOP
     v_error_code := NULL;
     v_error_message := NULL;
+    v_checked_hold := false;
     BEGIN
       BEGIN
         IF NOT v_trade.id = ANY(v_lockable_ids) THEN
@@ -98,6 +100,7 @@ BEGIN
         PERFORM public.complete_accepted_trade_atomic(v_trade.id);
         SELECT CASE WHEN jsonb_array_length(trade.legality_issues) > 0 THEN 'deferred' ELSE 'completed' END
           INTO STRICT v_status FROM public.trades AS trade WHERE trade.id = v_trade.id;
+        v_checked_hold := v_status = 'deferred';
       EXCEPTION
         -- A game lock clears on its own. It needs no roster change or alert.
         WHEN SQLSTATE 'PA011' THEN
@@ -118,6 +121,7 @@ BEGIN
           v_error_message := CASE WHEN SQLSTATE IN ('PA004','PA010','PT409') THEN SQLERRM ELSE v_reason END;
           BEGIN
             PERFORM public.hold_trade_for_legality_atomic(v_trade.id, v_reason);
+            v_checked_hold := true;
           EXCEPTION
             WHEN SQLSTATE 'PA000' OR SQLSTATE 'PT000' OR SQLSTATE 'PF000' OR SQLSTATE 'PW000'
               OR raise_exception OR no_data_found OR too_many_rows OR cardinality_violation
@@ -143,6 +147,31 @@ BEGIN
               END IF;
           END;
       END;
+
+      -- Try completion first: an old timer cannot overrule a recovered roster.
+      IF v_status = 'deferred' AND NOT v_checked_hold THEN
+        -- A game lock or an unreadable preview cannot carry an earlier roster hold forward.
+        UPDATE private.trade_settlement_retries AS retry SET roster_held_since = NULL
+          WHERE retry.trade_id = v_trade.id AND retry.roster_held_since IS NOT NULL;
+      ELSIF v_checked_hold AND EXISTS (
+        SELECT FROM private.trade_settlement_retries AS retry WHERE retry.trade_id = v_trade.id
+          AND retry.roster_held_since <= now() - interval '48 hours'
+      ) THEN
+        BEGIN
+          v_reason := 'The roster still did not qualify 48 hours after the trade was put on hold.';
+          PERFORM public.expire_trade_completion_failure_atomic(v_trade.id, v_reason);
+          v_status := 'expired_terminal_failure';
+          v_error_code := 'PT001';
+          v_error_message := v_reason;
+        EXCEPTION
+          -- An invalid activity or notice must not roll back transfers in other leagues.
+          WHEN SQLSTATE 'PA000' OR SQLSTATE 'PT000' OR SQLSTATE 'PF000' OR SQLSTATE 'PW000'
+            OR raise_exception OR no_data_found OR too_many_rows OR cardinality_violation
+            OR data_exception OR integrity_constraint_violation THEN
+            v_error_code := SQLSTATE;
+            v_error_message := 'The trade could not be expired. Review the trade details.';
+        END;
+      END IF;
     EXCEPTION
       -- A lock failure during the hold is just as retryable as one during transfer.
       WHEN serialization_failure OR deadlock_detected OR lock_not_available THEN
