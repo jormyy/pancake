@@ -6,6 +6,7 @@ import { getActiveSeasonId } from '@/lib/shared/season'
 import { isDTD, isIREligible } from '@pancake/core'
 import { apiPost } from '@/lib/shared/api'
 import { rpcError } from '@/lib/shared/errors'
+import { rosterLocation } from '@/lib/roster-capacity'
 import type { RosterSlotType } from '@/types/database'
 
 export { isIREligible, isDTD }
@@ -114,13 +115,32 @@ export async function addFreeAgent(
 }
 
 export async function dropPlayer(rosterPlayerId: string, expectedLeagueSeasonId?: string, rookieDraftId?: string): Promise<void> {
+    return sendDrop({
+        p_roster_player_id: rosterPlayerId,
+        ...(expectedLeagueSeasonId ? { p_expected_league_season_id: expectedLeagueSeasonId } : {}),
+        ...(rookieDraftId ? { p_rookie_draft_id: rookieDraftId } : {}),
+    })
+}
+
+export function dropForResolution(memberId: string, leagueId: string, target: RosterPlayer, activate?: RosterPlayer) {
+    return sendDrop({
+        p_roster_player_id: target.id,
+        p_league_id: leagueId,
+        p_member_id: memberId,
+        p_player_id: target.players.id,
+        p_drop_source: rosterLocation(target),
+        ...(activate ? {
+            p_activate_roster_player_id: activate.id,
+            p_activate_player_id: activate.players.id,
+            p_activate_source: rosterLocation(activate),
+        } : {}),
+    })
+}
+
+function sendDrop<Args extends { p_roster_player_id: string }>(args: Args) {
     return withPwaMutation('dropPlayer', async () => {
         assertMutationOnline()
-        const { error } = await supabase.rpc('drop_player_atomic', {
-            p_roster_player_id: rosterPlayerId,
-            ...(expectedLeagueSeasonId ? { p_expected_league_season_id: expectedLeagueSeasonId } : {}),
-            ...(rookieDraftId ? { p_rookie_draft_id: rookieDraftId } : {}),
-        })
+        const { error } = await supabase.rpc('drop_player_atomic', args)
         if (error) {
             if (error.code === 'P0002') {
                 throw rpcError(error, 'Could not drop player — you may not have permission or they are no longer on your roster.')

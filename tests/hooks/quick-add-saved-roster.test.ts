@@ -40,9 +40,10 @@ const pickup = { id: 'pickup', display_name: 'Pickup' }
 const claim = vi.fn()
 let server: RosterPlayer[]
 let writes: string[]
+let dropRequest: unknown
 let rosterReads: number
-let rosterReadFails: boolean
-let holdRosterRead: Promise<void> | undefined
+let rosterReadFails: boolean | 'afterWrite'
+let holdRosterRead: { afterWrite: boolean; pending: Promise<void> } | undefined
 let writeReply: 'ok' | 'lost' | 'refused'
 let releaseVersion: () => void
 let versionReply: Promise<void>
@@ -66,9 +67,13 @@ function write(name: string, apply: () => void) {
 async function network(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const { pathname } = new URL(input instanceof Request ? input.url : String(input))
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
-    if (pathname.endsWith('/rpc/drop_player_atomic')) {
-        const id = body.p_roster_player_id
-        return write(`drop ${id}`, () => { server = server.filter(row => row.id !== id) })
+    if (pathname.endsWith('/rpc/drop_player_atomic') || pathname.endsWith('/rpc/activate_roster_player_with_overflow_atomic')) {
+        dropRequest = body
+        const id = body.p_roster_player_id ?? body.p_free_roster_player_id
+        return write(`drop ${id}`, () => {
+            server = server.filter(row => row.id !== id).map(row =>
+                row.id === body.p_activate_roster_player_id ? { ...row, is_on_ir: false } : row)
+        })
     }
     if (pathname.endsWith('/league/roster/ir')) {
         return write(`ir ${body.rosterPlayerId}`, () => { server = server.map(row => row.id === body.rosterPlayerId ? { ...row, is_on_ir: body.isOnIR } : row) })
@@ -80,9 +85,10 @@ async function network(input: RequestInfo | URL, init?: RequestInit): Promise<Re
     }
     if (pathname.endsWith('/league_seasons')) return json({ id: 'season' })
     if (pathname.endsWith('/roster_players')) {
+        if (String(input).includes('locked_until_slate_end')) return json([{ locked_until_slate_end: false }])
         rosterReads += 1
-        await holdRosterRead
-        return rosterReadFails ? json({ message: 'Roster unavailable' }, 400) : json(server.map(row => ({ ...row, member_id: 'member' })))
+        if (holdRosterRead && (!holdRosterRead.afterWrite || writes.length)) await holdRosterRead.pending
+        return rosterReadFails && (rosterReadFails === true || writes.length) ? json({ message: 'Roster unavailable' }, 400) : json(server.map(row => ({ ...row, member_id: 'member' })))
     }
     return json([])
 }
@@ -121,6 +127,7 @@ beforeEach(() => {
     clearSessionCaches(true)
     claim.mockReset()
     writes = []
+    dropRequest = undefined
     rosterReads = 0
     rosterReadFails = false
     holdRosterRead = undefined
@@ -134,6 +141,50 @@ afterEach(async () => {
     vi.unstubAllGlobals()
 })
 
+async function chooseActivation() {
+    await mount(member('A'), member('B'), { ...member('R'), is_on_ir: true })
+    await act(async () => { await quickAdd.handleClaim(pickup) })
+    await tap('Activate Player R')
+}
+
+it.each(['trim', 'activation'])('keeps B when another device already made room before the %s drop', async kind => {
+    if (kind === 'trim') await open(member('A'), member('B'), member('C'))
+    else await chooseActivation()
+    server = server.filter(row => row.id !== 'row-A')
+    await drop('B')
+    if (kind === 'trim') await vi.waitFor(() => expect(claim).toHaveBeenCalledExactlyOnceWith(pickup))
+    else {
+        await vi.waitFor(() => expect(offered('Drop Player B')).toBe(0))
+        expect(offered('Activate Player R')).toBe(1)
+    }
+    expect(writes).toEqual([])
+    expect(server.map(row => row.id)).toContain('row-B')
+})
+
+it('keeps all players when the roster cannot be checked before a drop', async () => {
+    await open(member('A'), member('B'), member('C'))
+    rosterReadFails = true
+    await drop('B')
+    await vi.waitFor(() => expect(text()).toContain('Your latest roster did not load.'))
+    expect(writes).toEqual([])
+    expect(offered('Drop Player B')).toBe(0)
+    expect(claim).not.toHaveBeenCalled()
+})
+
+it('recovers a necessary drop and activation after losing the reply', async () => {
+    await chooseActivation()
+    writeReply = 'lost'
+    await drop('B')
+    await vi.waitFor(() => expect(claim).toHaveBeenCalledExactlyOnceWith(pickup))
+    expect(server.map(row => [row.id, row.is_on_ir])).toEqual([['row-A', false], ['row-R', false]])
+    expect(writes).toEqual(['drop row-B'])
+    expect(dropRequest).toEqual({
+        p_member_id: 'member', p_league_id: 'league',
+        p_roster_player_id: 'row-B', p_player_id: 'player-B', p_drop_source: 'active',
+        p_activate_roster_player_id: 'row-R', p_activate_player_id: 'player-R', p_activate_source: 'ir',
+    })
+})
+
 it.each(['after', 'before'] as const)('opens the claim after one drop when the version check answers %s the roster read', async order => {
     await open(member('A'), member('B'), member('C'))
     if (order === 'before') releaseVersion()
@@ -142,6 +193,10 @@ it.each(['after', 'before'] as const)('opens the claim after one drop when the v
     expect(text()).not.toContain('over the limit.')
     expect(writes).toEqual(['drop row-A'])
     expect(server).toHaveLength(2)
+    expect(dropRequest).toEqual({
+        p_member_id: 'member', p_league_id: 'league',
+        p_roster_player_id: 'row-A', p_player_id: 'player-A', p_drop_source: 'active',
+    })
 })
 
 it('opens the claim after one move to IR without asking for a drop', async () => {
@@ -175,7 +230,7 @@ it('still asks for each drop the server needs', async () => {
 
 it('offers no other drop when the roster cannot be read again, then claims from the next attempt', async () => {
     await open(member('A'), member('B'), member('C'))
-    rosterReadFails = true
+    rosterReadFails = 'afterWrite'
     await drop('A')
     await vi.waitFor(() => expect(text()).toContain('Your latest roster did not load.'))
     expect(offered('Drop Player B')).toBe(0)
@@ -211,18 +266,25 @@ it('keeps the choices and says why when the server refuses a drop', async () => 
     expect(server).toHaveLength(3)
 })
 
-it.each([['team', { memberId: 'other' }], ['league', { leagueId: 'other' }]] as const)('does not continue for a different %s chosen while the roster is read again', async (_kind, owner) => {
+it.each([
+    ['account', null, false],
+    ['team', { memberId: 'other' }, false],
+    ['league', { leagueId: 'other' }, false],
+    ['team', { memberId: 'other' }, true],
+    ['league', { leagueId: 'other' }, true],
+] as const)('stops when the %s changes during the roster read (%j, after write: %s)', async (_kind, owner, afterWrite) => {
     await open(member('A'), member('B'), member('C'))
     let release!: () => void
-    holdRosterRead = new Promise(resolve => { release = resolve })
+    holdRosterRead = { afterWrite, pending: new Promise(resolve => { release = resolve }) }
     const before = rosterReads
-    await drop('A')
-    await vi.waitFor(() => expect(rosterReads).toBeGreaterThan(before))
-    await act(async () => { screen.rerender(app(owner)) })
-    await act(async () => { release(); await holdRosterRead; await new Promise(resolve => setTimeout(resolve, 0)) })
+    let pending!: Promise<void>
+    await act(async () => { pending = quickAdd.handleResolutionDrop(server[0]) })
+    await vi.waitFor(() => expect(rosterReads).toBeGreaterThanOrEqual(before + (afterWrite ? 2 : 1)))
+    await act(async () => { if (owner) screen.rerender(app(owner)); else setSessionOwner('other') })
+    await act(async () => { release(); await pending })
     expect(claim).not.toHaveBeenCalled()
-    expect(offered('Drop Player B')).toBe(0)
-    expect(writes).toEqual(['drop row-A'])
+    if (owner) expect(offered('Drop Player B')).toBe(0)
+    expect(writes).toEqual(afterWrite ? ['drop row-A'] : [])
 })
 
 it('changes nothing when the drop is cancelled', async () => {

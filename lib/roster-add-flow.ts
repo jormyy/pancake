@@ -5,7 +5,7 @@ import { sessionOwner } from '@/lib/session-cache-registry'
 import { currentSeasonYear } from '@/lib/shared/season'
 import { assertReadActive } from '@/lib/shared/read-admission'
 import { getRosterProblems, type RosterProblem } from '@/lib/roster-problems'
-import { activateRosterPlayerWithOverflow, addFreeAgent, getRoster, toggleIR, toggleTaxi, getTaxiExitPlayerIds, type PlayerRosterStatus, type RosterOccupancy, type RosterPlayer } from '@/lib/roster'
+import { activateRosterPlayerWithOverflow, addFreeAgent, dropForResolution, getRoster, toggleIR, toggleTaxi, getTaxiExitPlayerIds, type PlayerRosterStatus, type RosterOccupancy, type RosterPlayer } from '@/lib/roster'
 import { getRosterStatusChangeLockMessage } from '@/lib/roster-locks'
 import { RULE_CODES, errorCode } from '@/lib/shared/errors'
 import { rosterLocation } from '@/lib/roster-capacity'
@@ -122,12 +122,15 @@ async function resolveIRMove({ memberId, leagueId, rosterSize = 20, stillValid }
     }
 }
 
-export function resolveRosterAddIRConflict({ activatePlayer, dropPlayer, ...context }: IRResolutionContext & {
+export function resolveRosterAddIRConflict({ activatePlayer, dropPlayer, requireOverflow, ...context }: IRResolutionContext & {
     activatePlayer: RosterPlayer
     dropPlayer?: RosterPlayer
+    requireOverflow?: boolean
 }): Promise<IRResolution> {
     return resolveIRMove(context, [activatePlayer], async () => {
-        if (dropPlayer) {
+        if (dropPlayer && requireOverflow) {
+            await dropForResolution(context.memberId, context.leagueId, dropPlayer, activatePlayer)
+        } else if (dropPlayer) {
             await activateRosterPlayerWithOverflow(activatePlayer.id, rosterLocation(activatePlayer) === 'taxi' ? 'taxi' : 'ir', dropPlayer.id, 'drop')
         } else if (rosterLocation(activatePlayer) === 'taxi') {
             await toggleTaxi(activatePlayer.id, false)

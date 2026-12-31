@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { PlayerRow } from '@/lib/players'
 import {
     toggleIR,
-    dropPlayer,
+    dropForResolution,
     RosterPlayer,
 } from '@/lib/roster'
 import { addFreeAgentOrRequestDrop, loadRosterAddGate, resolveRosterAddIRConflict, swapHealthyIrWithInjured, type IRResolution } from '@/lib/roster-add-flow'
@@ -14,7 +14,8 @@ import { showAlert, showSuccess } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
 import type { MemberTransactionState } from '@/lib/league'
 import { getRosterProblems } from '@/lib/roster-problems'
-import { partitionRoster, sameRosterLimits, staleRosterLimitsNotice, type RosterLimits } from '@/lib/roster-capacity'
+import { readDropRoster, dropStillApplies } from '@/lib/roster-drop'
+import { partitionRoster, rosterLocation, sameRosterLimits, staleRosterLimitsNotice, type RosterLimits } from '@/lib/roster-capacity'
 
 type QuickAddPlayer = Pick<PlayerRow, 'id' | 'display_name'> & { injury_status?: string | null; years_exp?: number | null; career_regular_season_games?: number | null }
 
@@ -69,6 +70,8 @@ export function useQuickAdd({
     const taxiExits = useRef(new Set<string>())
     const [dropping, setDropping] = useState<string | null>(null)
     const [irModal, setIrModal] = useState<IRModalState>(null)
+    const displayedResolution = useRef(irModal)
+    displayedResolution.current = irModal
     const ownerIdentity = memberId && leagueId ? `${memberId}:${leagueId}` : null
     const renderedOwnerRef = useRef(ownerIdentity)
     const activeOwnerRef = useRef(ownerIdentity)
@@ -206,8 +209,18 @@ export function useQuickAdd({
     }, [irModal, beginAdd, explainBlock, onClaimInstead, rosterSize])
 
     const recheckScope = useScope(memberId, leagueId)
+    const resolutionTicket = useCallback(() => {
+        const generation = generationRef.current
+        return recheckScope.ticket(() => isCurrent(generation, ownerIdentity) && displayedResolution.current === irModal)
+    }, [recheckScope, isCurrent, ownerIdentity, irModal])
     // An attempted change can outdate the listed roster even when it reports a failure, because its reply may be lost.
     // The dialog's choices include irreversible drops, so they come from the server's roster or the dialog closes.
+    const closeUnreadableRoster = useCallback((failure?: unknown) => {
+        setIrModal(null)
+        onChanged()
+        showAlert('Check your roster', failure === undefined
+            ? 'Your latest roster did not load. Check it before you make another change.' : getErrorMessage(failure))
+    }, [onChanged])
     const recheckResolution = useCallback(async (size: number, failure?: unknown) => {
         if (!memberId || !leagueId) return
         const ticket = recheckScope.latest()
@@ -215,18 +228,13 @@ export function useQuickAdd({
         try {
             gate = await loadRosterAddGate(memberId, leagueId, undefined, size, false, true)
         } catch {
-            ticket.commit(() => {
-                setIrModal(null)
-                onChanged()
-                showAlert('Check your roster', failure === undefined
-                    ? 'Your latest roster did not load. Check it before you make another change.' : getErrorMessage(failure))
-            })
+            ticket.commit(() => closeUnreadableRoster(failure))
             return
         }
         if (!ticket.live()) return
         if (failure !== undefined && getRosterProblems(gate.roster, size).length > 0) showAlert('Error', getErrorMessage(failure))
         await continueAfterIRResolution(leagueId, gate.roster, gate.ineligible)
-    }, [memberId, leagueId, recheckScope, onChanged, continueAfterIRResolution])
+    }, [memberId, leagueId, recheckScope, closeUnreadableRoster, continueAfterIRResolution])
 
     const handleAdd = useCallback(async (player: QuickAddPlayer) => {
         if (!memberId || !leagueId || activeOwnerRef.current !== ownerIdentity) return
@@ -309,14 +317,13 @@ export function useQuickAdd({
         if (!memberId || !leagueId) return
         const expected = irModal ? irModal.limits : knownLimits
         if (!limitsStillHold(expected) || !expected) { setIrModal(null); return }
-        const generation = generationRef.current
-        const identity = ownerIdentity
+        const ticket = resolutionTicket()
         try {
             const result = await resolve({
                 memberId, leagueId, rosterSize: expected.rosterSize,
-                stillValid: () => isCurrent(generation, identity) && limitsStillHold(expected),
+                stillValid: () => ticket.live() && limitsStillHold(expected),
             })
-            if (!isCurrent(generation, identity)) return
+            if (!ticket.live()) return
             if (result.status === 'stale') { setIrModal(null); return }
             if (result.status === 'locked') {
                 showAlert('Roster locked', result.message)
@@ -324,14 +331,12 @@ export function useQuickAdd({
                 await continueAfterIRResolution(leagueId, result.roster, result.remaining)
             }
         } catch (error) {
-            if (isCurrent(generation, identity)) await recheckResolution(expected.rosterSize, error)
+            if (ticket.live()) await recheckResolution(expected.rosterSize, error)
         }
-    }, [memberId, leagueId, ownerIdentity, continueAfterIRResolution, recheckResolution, isCurrent, irModal, knownLimits, limitsStillHold])
+    }, [memberId, leagueId, continueAfterIRResolution, recheckResolution, resolutionTicket, irModal, knownLimits, limitsStillHold])
 
     const handleIRActivate = useCallback((activatePlayer: RosterPlayer) =>
         runIRResolution(context => resolveRosterAddIRConflict({ ...context, activatePlayer })), [runIRResolution])
-    const handleDropAndIRActivate = useCallback((dropPlayer: RosterPlayer, activatePlayer: RosterPlayer) =>
-        runIRResolution(context => resolveRosterAddIRConflict({ ...context, activatePlayer, dropPlayer })), [runIRResolution])
     const handleSwapWithInjured = useCallback((healthyIrPlayer: RosterPlayer, injuredPlayer: RosterPlayer) =>
         runIRResolution(context => swapHealthyIrWithInjured({ ...context, healthyIrPlayer, injuredPlayer })), [runIRResolution])
 
@@ -347,20 +352,46 @@ export function useQuickAdd({
         }
     }, [dropPickerPlayer, leagueId, ownsState, explainBlock, checkIR, addFreeAgent])
 
-    const handleResolutionChange = useCallback(async (player: RosterPlayer, moveToIR: boolean) => {
-        if (!memberId || !leagueId || pendingDropAndAdd.current) return
-        if (moveToIR && !limitsStillHold(knownLimits)) return
-        const generation = generationRef.current
-        const identity = ownerIdentity
+    const handleResolutionChange = useCallback(async (player: RosterPlayer, action: 'moveToIR' | 'trim' | { activate: RosterPlayer }) => {
+        if (!memberId || !leagueId || !irModal || !ownsState || pendingDropAndAdd.current) return
+        if (action === 'moveToIR' && !limitsStillHold(knownLimits)) return
+        const ticket = resolutionTicket()
+        if (!ticket.live()) return
         const token = Symbol('resolution-change')
         pendingDropAndAdd.current = token
         let failure: unknown
         try {
+            if (action !== 'moveToIR') {
+                const needsSize = action !== 'trim' || rosterLocation(player) === 'active'
+                if (needsSize && !limitsStillHold(irModal.limits)) { setIrModal(null); return }
+                let rows: RosterPlayer[]
+                try {
+                    rows = await readDropRoster(memberId, leagueId, irModal.roster)
+                } catch {
+                    ticket.commit(() => closeUnreadableRoster())
+                    return
+                }
+                if (!ticket.live()) return
+                if (needsSize && !limitsStillHold(irModal.limits)) { setIrModal(null); return }
+                const size = knownLimits?.rosterSize ?? null
+                if (!dropStillApplies(rows, size, player, action)) {
+                    if (!limitsStillHold(knownLimits)) { setIrModal(null); return }
+                    const remaining = getRosterProblems(rows, size).flatMap(problem => problem.player ? [problem.player] : [])
+                    await continueAfterIRResolution(leagueId, rows, remaining)
+                    return
+                }
+                if (action !== 'trim') {
+                    await runIRResolution(context => resolveRosterAddIRConflict({
+                        ...context, activatePlayer: action.activate, dropPlayer: player, requireOverflow: true,
+                    }))
+                    return
+                }
+            }
             try {
-                if (moveToIR) await toggleIR(player.id, true)
-                else await dropPlayer(player.id)
+                if (action === 'moveToIR') await toggleIR(player.id, true)
+                else await dropForResolution(memberId, leagueId, player)
             } catch (error) { failure = error }
-            if (!isCurrent(generation, identity)) return
+            if (!ticket.live()) return
             const current = limitsRef.current
             if (!current || !sameRosterLimits(knownLimits, current)) {
                 setIrModal(null)
@@ -373,7 +404,8 @@ export function useQuickAdd({
         } finally {
             if (pendingDropAndAdd.current === token) pendingDropAndAdd.current = null
         }
-    }, [memberId, leagueId, ownerIdentity, isCurrent, knownLimits, limitsStillHold, onChanged, recheckResolution])
+    }, [memberId, leagueId, irModal, ownsState, knownLimits, limitsStillHold, onChanged,
+        resolutionTicket, recheckResolution, closeUnreadableRoster, continueAfterIRResolution, runIRResolution])
 
     return useMemo(() => ({
         adding: ownsState ? adding : null,
@@ -386,8 +418,8 @@ export function useQuickAdd({
         canAddActive: ownsState && rosterSize != null && partitionRoster(placementRoster).active.length < rosterSize,
         handleAddToTaxi: () => handlePlacement(true),
         handleAddActive: () => handlePlacement(false),
-        handleResolutionDrop: (player: RosterPlayer) => handleResolutionChange(player, false),
-        handleResolutionMoveToIR: (player: RosterPlayer) => handleResolutionChange(player, true),
+        handleResolutionDrop: (player: RosterPlayer) => handleResolutionChange(player, 'trim'),
+        handleResolutionMoveToIR: (player: RosterPlayer) => handleResolutionChange(player, 'moveToIR'),
         handleAdd,
         handleClaim,
         handleDropAndAdd,
@@ -397,10 +429,10 @@ export function useQuickAdd({
         handleMoveToIRAndAdd,
         irMoveCandidates: ownsState && openIR ? partitionRoster(myRoster).active.filter(player => isIREligible(player.players.injury_status)) : [],
         handleIRActivate,
-        handleDropAndIRActivate,
+        handleDropAndIRActivate: (drop: RosterPlayer, activate: RosterPlayer) => handleResolutionChange(drop, { activate }),
         handleSwapWithInjured,
     }), [
         ownsState, openIR, taxiAvailable, placementRoster, rosterSize, taxiSlots, irSlots, allowIR, handlePlacement, handleResolutionChange, adding, dropPickerPlayer, myRoster, dropping, irModal, addBlockedReason,
-        handleAdd, handleClaim, handleDropAndAdd, handleMoveToIRAndAdd, handleIRActivate, handleDropAndIRActivate, handleSwapWithInjured,
+        handleAdd, handleClaim, handleDropAndAdd, handleMoveToIRAndAdd, handleIRActivate, handleSwapWithInjured,
     ])
 }

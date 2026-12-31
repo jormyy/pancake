@@ -8,7 +8,8 @@ import { rosterPlayer } from '../helpers/fixtures'
 
 const mocks = vi.hoisted(() => ({
     toggleIR: vi.fn(),
-    dropPlayer: vi.fn(),
+    dropForResolution: vi.fn(),
+    getRoster: vi.fn(),
     dropAndAdd: vi.fn(),
     loadGate: vi.fn(),
     addOrRequestDrop: vi.fn(),
@@ -19,7 +20,7 @@ const mocks = vi.hoisted(() => ({
     claim: vi.fn(),
 }))
 
-vi.mock('@/lib/roster', () => ({ toggleIR: mocks.toggleIR, dropPlayer: mocks.dropPlayer, dropAndAddFreeAgent: mocks.dropAndAdd }))
+vi.mock('@/lib/roster', () => ({ toggleIR: mocks.toggleIR, dropForResolution: mocks.dropForResolution, getRoster: mocks.getRoster, dropAndAddFreeAgent: mocks.dropAndAdd }))
 vi.mock('@/lib/roster-add-flow', () => ({
     loadRosterAddGate: mocks.loadGate,
     addFreeAgentOrRequestDrop: mocks.addOrRequestDrop,
@@ -154,9 +155,11 @@ it('does not hand off a drop-and-add when limits disappear while the roster read
     expect(mocks.claim).not.toHaveBeenCalled()
 })
 
-function openResolution() {
+function openResolution(limits = LIMITS, active: ReturnType<typeof rosterPlayer>[] = []) {
     const injured = rosterPlayer({ id: 'injured', is_on_ir: true })
-    latest.setIrModal({ ineligible: [injured], roster: [injured], pendingPlayer: incoming, action: 'add', limits: LIMITS })
+    const roster = [injured, ...active]
+    mocks.getRoster.mockResolvedValue(roster)
+    latest.setIrModal({ ineligible: [injured], roster, pendingPlayer: incoming, action: 'add', limits })
     return injured
 }
 
@@ -166,12 +169,12 @@ it('drops exactly once from an open resolution modal after limits disappear, the
     await act(async () => { injured = openResolution() })
     await act(async () => renderer!.rerender(React.createElement(Probe, { limits: null })))
     const drop = deferred<void>()
-    mocks.dropPlayer.mockReturnValueOnce(drop.promise)
+    mocks.dropForResolution.mockReturnValueOnce(drop.promise)
     let first!: Promise<void>
     await act(async () => { first = latest.handleResolutionDrop(injured); void latest.handleResolutionDrop(injured) })
     await act(async () => { drop.resolve(); await first })
 
-    expect(mocks.dropPlayer).toHaveBeenCalledExactlyOnceWith('injured')
+    expect(mocks.dropForResolution).toHaveBeenCalledExactlyOnceWith('member', 'league', injured)
     expect(mocks.loadGate).not.toHaveBeenCalled()
     expect(mocks.addOrRequestDrop).not.toHaveBeenCalled()
     expect(latest.irModal).toBeNull()
@@ -184,13 +187,13 @@ it('stops the pickup when limits change while a resolution drop is pending', asy
     let injured!: ReturnType<typeof rosterPlayer>
     await act(async () => { injured = openResolution() })
     const drop = deferred<void>()
-    mocks.dropPlayer.mockReturnValueOnce(drop.promise)
+    mocks.dropForResolution.mockReturnValueOnce(drop.promise)
     let pending!: Promise<void>
     await act(async () => { pending = latest.handleResolutionDrop(injured) })
     await act(async () => renderer!.rerender(React.createElement(Probe, { limits: { ...LIMITS, rosterSize: 21 } })))
     await act(async () => { drop.resolve(); await pending })
 
-    expect(mocks.dropPlayer).toHaveBeenCalledOnce()
+    expect(mocks.dropForResolution).toHaveBeenCalledOnce()
     expect(mocks.loadGate).not.toHaveBeenCalled()
     expect(mocks.addOrRequestDrop).not.toHaveBeenCalled()
     expect(mocks.alert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
@@ -202,7 +205,7 @@ it('drops and continues the pickup from an open resolution modal when limits are
     await act(async () => { injured = openResolution() })
     await act(async () => latest.handleResolutionDrop(injured))
 
-    expect(mocks.dropPlayer).toHaveBeenCalledExactlyOnceWith('injured')
+    expect(mocks.dropForResolution).toHaveBeenCalledExactlyOnceWith('member', 'league', injured)
     expect(mocks.loadGate).toHaveBeenCalledOnce()
     expect(mocks.addOrRequestDrop).toHaveBeenCalledOnce()
 })
@@ -262,19 +265,30 @@ it.each([
     ['drop-and-activate', 'league', { memberId: 'synthetic-team-c', leagueId: 'synthetic-league-2' }],
     ['swap', 'team', { memberId: 'synthetic-team-b', leagueId: 'league' }],
 ] as const)('synthetic roster: the %s guard turns stale after the manager selects another %s', async (action, _kind, team) => {
-    await mount(LIMITS)
+    const limits = { ...LIMITS, rosterSize: 1 }
+    const drop = rosterPlayer({ id: 'drop', players: { ...rosterPlayer().players, id: 'player-to-drop' } })
+    await mount(limits)
     let injured!: ReturnType<typeof rosterPlayer>
-    await act(async () => { injured = openResolution() })
+    await act(async () => { injured = openResolution(limits, [drop]) })
     let stillValid: (() => boolean) | undefined
-    const capture = async (args: { stillValid?: () => boolean }) => { stillValid = args.stillValid; return { status: 'stale' } }
+    const lock = deferred<void>()
+    const capture = async (args: { stillValid?: () => boolean }) => {
+        stillValid = args.stillValid
+        await lock.promise
+        return { status: 'stale' }
+    }
     mocks.resolveIR.mockImplementation(capture)
     mocks.swap.mockImplementation(capture)
-    if (action === 'activate') await act(async () => latest.handleIRActivate(injured))
-    else if (action === 'drop-and-activate') await act(async () => latest.handleDropAndIRActivate(rosterPlayer({ id: 'drop' }), injured))
-    else await act(async () => latest.handleSwapWithInjured(rosterPlayer({ id: 'ir', is_on_ir: true }), injured))
+    let pending!: Promise<void>
+    await act(async () => {
+        if (action === 'activate') pending = latest.handleIRActivate(injured)
+        else if (action === 'drop-and-activate') pending = latest.handleDropAndIRActivate(drop, injured)
+        else pending = latest.handleSwapWithInjured(rosterPlayer({ id: 'ir', is_on_ir: true }), injured)
+    })
     expect(stillValid?.()).toBe(true)
-    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: { ...LIMITS }, ...team })))
+    await act(async () => renderer!.rerender(React.createElement(Probe, { limits, ...team })))
     mocks.alert.mockClear()
     expect(stillValid?.()).toBe(false)
+    await act(async () => { lock.resolve(); await pending })
     expect(mocks.alert).not.toHaveBeenCalled()
 })
