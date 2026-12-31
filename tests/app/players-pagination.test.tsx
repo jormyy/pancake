@@ -73,3 +73,11 @@ it('waits for an explicit retry and its successful refresh before paging past th
     expect(screen.getByText('fpts-40')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Refresh player data' })).toBeNull()
 })
+
+it('reserves the Saved count slot even before the first bookmark', async () => {
+    await mountList()
+    const tab = screen.getByRole('tab', { name: 'Show saved players' })
+    expect(tab.childElementCount).toBe(2)
+    expect(tab.textContent).toBe('Saved')
+    expect(tab.lastElementChild?.getAttribute('style')).toContain('opacity: 0')
+})

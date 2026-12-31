@@ -11,7 +11,7 @@ import { screenScope } from '@/lib/cache/screen-scope'
 import { playerSupportData, type PlayersView } from '@/lib/cache/view-types'
 import { applyVisiblePlayerTotals, type PlayerRow, type VisiblePlayerTotals } from '@/lib/players'
 import type { OwnedEntry } from '@/lib/roster'
-import type { WeekDay } from '@/lib/lineup'
+import { previewPlayers, type SearchView } from '@/lib/player-search-preview'
 import { useLeagueDay } from '@/hooks/use-league-day'
 import { currentSeasonYear } from '@/lib/shared/season'
 import { activePlayerFilterCount, type PlayerAvailabilityFilter, type PlayerPlayingFilter, type PlayerSearchHealthFilter } from '@/lib/player-search-state'
@@ -49,16 +49,37 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
     const [seasonYear, setSeasonYear] = useRememberedState<number | null>(memoryKey, 'seasonYear', null)
     const trimmedQuery = query.trim()
     const debouncedQuery = useDebouncedValue(trimmedQuery, 250)
-    const localQuery = trimmedQuery.length > 0 && trimmedQuery !== debouncedQuery ? trimmedQuery.toLowerCase() : null
+    const typing = trimmedQuery !== debouncedQuery
     const listRef = useRef<VirtualListRef>(null)
     const includePlayerIds = options.includePlayerIds
     const hasEmptyInclude = includePlayerIds !== undefined && includePlayerIds.length === 0
     const scope = options.ownerId && leagueId && currentMemberId && !hasEmptyInclude ? screenScope('players', leagueId, currentMemberId, { query: debouncedQuery, position, teams: selectedTeams, playing: playingFilter, availability: availabilityFilter, ...(includePlayerIds ? { includePlayerIds } : {}), rookiesOnly, health, ...order, ...(statsDays === null ? (seasonYear === null ? {} : { seasonYear }) : { statsDays, statsDate }), limit: 20 }, options.ownerId) : null
     const enabled = options.enabled !== false && options.focused !== false && panelActive
-    const view = useScreenView<PlayersView & { weekDays: WeekDay[] }>(scope, enabled)
+    const view = useScreenView<SearchView>(scope, enabled)
     const refreshView = view.refresh
     const key = scope ? screenCacheKey(scope) : null
     const generation = sessionGeneration()
+    const owner = JSON.stringify([generation, options.ownerId, currentMemberId, leagueId, scope?.params?.date, statsDate, includePlayerIds !== undefined])
+    const period = JSON.stringify([seasonYear, statsDays])
+    const last = useRef<{ owner: string; key: string; period: string; view: SearchView; rows: PlayerRow[]; window: boolean } | null>(null)
+    const prior = scope && last.current?.owner === owner ? last.current : null
+    const previous = prior?.view
+    const unknownDraftAge = draftAgeBefore !== null && previous?.players.some(row => !row.draft_age)
+    const unknownGames = playingFilter !== 'all' && !previous?.weekDays?.some(day => day.date === previous.context.today)
+    const projected = useMemo(() => {
+        if (!previous) return
+        if (!typing && prior?.key === key) return previous.players
+        return previewPlayers(previous, {
+            query: trimmedQuery, position, teams: selectedTeams, playing: unknownGames ? 'all' : playingFilter, availability: availabilityFilter,
+            includePlayerIds, rookiesOnly, health, draftAgeBefore: unknownDraftAge ? null : draftAgeBefore,
+        })
+    }, [previous, typing, prior?.key, key, trimmedQuery, position, selectedTeams, playingFilter, availabilityFilter, includePlayerIds, rookiesOnly, health, draftAgeBefore, unknownGames, unknownDraftAge])
+    // A matching first page isn't a replacement for a visible, longer window. Read the new tail
+    // under its own key before switching over; never seed that cache with projected rows.
+    const extending = Boolean(!typing && projected && view.data?.hasMore && playerPageOffset(view.data) < projected.length
+        && view.data.players.every((row, index) => projected[index]?.id === row.id))
+    const preview = Boolean(prior && (typing || !view.data || extending))
+    const display = preview ? previous : view.data
     const latestKey = useRef(key)
     latestKey.current = key
     const [loadingMore, setLoadingMore] = useState(false)
@@ -66,11 +87,13 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
     const sequence = useRef(0)
     const pending = useRef(false)
     // A cached page can reach the end in the child's first passive effect, before a parent effect would clear the old request.
-    useLayoutEffect(() => { sequence.current += 1; pending.current = false; setLoadingMore(false); setPageError(null) }, [key, generation])
+    useLayoutEffect(() => { sequence.current += 1; pending.current = false; setLoadingMore(false); setPageError(null) }, [key, generation, typing])
     const retry = useCallback(() => { setPageError(null); void refreshView(true) }, [refreshView])
     const refreshIfChanged = useCallback(() => { void refreshView() }, [refreshView])
+    const error = view.error ?? pageError
+    const canPage = enabled && !typing && !view.offline && !view.refreshing && !error && view.data?.hasMore
     const loadMore = useCallback(async () => {
-        if (!scope || !enabled || pending.current) return
+        if (!scope || !canPage || pending.current || latestKey.current !== key || sessionGeneration() !== generation) return
         const previous = cachedScreenView<PlayerPages>(scope)?.value
         if (!previous?.hasMore) return
         const offset = playerPageOffset(previous)
@@ -79,39 +102,53 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
         setLoadingMore(true)
         try {
             const nextScope = { ...scope, params: { ...scope.params, offset } }
-            const next = await readScreenView<PlayersView>(nextScope)
+            const next = await readScreenView<PlayersView>(nextScope, { force: true })
             if (sequence.current !== request || latestKey.current !== key || sessionGeneration() !== generation) return
             const current = cachedScreenView<PlayerPages>(scope)
-            if (!current) return
-            if (playerPageOffset(current.value) <= offset) {
+            if (!current) throw new Error('Player results changed. Please refresh.')
+            if (current.value.hasMore && playerPageOffset(current.value) === offset
+                && current.value.players.every((player, i) => player.id === previous.players[i]?.id)) {
                 saveScreenView(scope, mergePlayerPage(current.value, next, offset), cachedScreenView(nextScope)?.version ?? current.version)
             }
             setPageError(null)
         } catch (cause) { if (sequence.current === request) setPageError(cause instanceof Error ? cause : new Error(String(cause))) }
         finally { if (sequence.current === request) { pending.current = false; setLoadingMore(false) } }
-    }, [scope, enabled, key, generation])
+    }, [scope, canPage, key, generation])
+    useEffect(() => {
+        if (extending && canPage && !loadingMore) void loadMore()
+    }, [extending, canPage, loadingMore, loadMore])
     const scoring = useMemo(() => playerScoringSettings(options.scoringSettings), [options.scoringSettings])
-    const totals = useMemo(() => new Map((view.data?.visibleTotals ?? []).map(row => [row.player_id, row])), [view.data])
+    const totals = useMemo(() => new Map((display?.visibleTotals ?? []).map(row => [row.player_id, row])), [display])
+    const previousOnly = preview && (prior?.period !== period || unknownDraftAge || unknownGames)
+    const rows = preview ? projected : display?.players
     const players = useMemo(() => {
-        const rows = localQuery === null ? (view.data?.players ?? []) : (view.data?.players ?? []).filter(player => {
-            const haystack = `${player.display_name} ${player.nba_team ?? ''} ${player.position ?? ''}`.toLowerCase()
-            return localQuery.split(/\s+/).every(token => haystack.includes(token)) || haystack.includes(localQuery)
-        })
+        if (!rows || previousOnly) return []
         const sorted = draftAgeBefore == null && sortMode === 'dynasty' ? [...rows].sort(compareDynastyPlayers) : rows
         return sorted.map(player => {
             const row = totals.get(player.id)
             return row && statsDays === null ? applyVisiblePlayerTotals(player, row, scoring) : player
         })
-    }, [view.data?.players, totals, scoring, sortMode, draftAgeBefore, statsDays, localQuery])
-    const support = useMemo(() => view.data ? playerSupportData(view.data) : null, [view.data])
+    }, [rows, previousOnly, totals, scoring, sortMode, draftAgeBefore, statsDays])
+    const previousRows = useMemo(() => {
+        if (!previousOnly || !prior || !rows) return
+        const visible = new Set(rows.map(row => row.id))
+        return prior.rows.filter(row => visible.has(row.id))
+    }, [previousOnly, prior, rows])
+    useLayoutEffect(() => {
+        if (!key || last.current?.owner !== owner) last.current = null
+        if (!preview && !typing && key && view.data) {
+            last.current = { owner, key, period, view: view.data, rows: players, window: statsDays !== null }
+        }
+    }, [key, owner, period, preview, typing, view.data, players, statsDays])
+    const support = useMemo(() => display ? playerSupportData(display) : null, [display])
     const totalsSnapshot = useMemo<PlayerTotalsSnapshot>(() => ({ key: JSON.stringify([JSON.stringify([options.ownerId, currentMemberId, leagueId]), leagueId, players[0]?.stats_season_year ?? seasonYear ?? currentSeasonYear()]), rows: new Map(players.map(player => [player.id, { row: totals.get(player.id) ?? null, readAt: Date.now() }])) }), [players, totals, options.ownerId, currentMemberId, leagueId, seasonYear])
     const activeFilterCount = useMemo(() => activePlayerFilterCount({ query, position, selectedTeams, playingFilter, availabilityFilter, defaultAvailability, rookiesOnly, draftAgeBefore, health, sortMode, seasonYear, statsDays }), [query, position, selectedTeams, playingFilter, availabilityFilter, defaultAvailability, rookiesOnly, draftAgeBefore, health, sortMode, seasonYear, statsDays])
     const clearAllFilters = useCallback(() => { setQuery(''); setPosition('ALL'); setSelectedTeams([]); setPlayingFilter('all'); setAvailabilityFilter(defaultAvailability); setRookiesOnly(false); setDraftAgeBefore(null); setHealth('all'); setSortMode('fpts'); setSortDir('desc'); setSeasonYear(null); setStatsDays(null) }, [defaultAvailability, setAvailabilityFilter, setDraftAgeBefore, setHealth, setPlayingFilter, setPosition, setQuery, setRookiesOnly, setSeasonYear, setSelectedTeams, setStatsDays])
-    const error = view.error ?? pageError
-    const nextPageKey = enabled && key && view.data?.hasMore && !view.offline && !view.refreshing && !error && trimmedQuery === debouncedQuery
+    const isSnapshot = preview || !enabled || typing || view.offline || !view.loaded || view.refreshing || Boolean(error)
+    const nextPageKey = !isSnapshot && canPage && key && view.data
         ? `${generation}:${key}:${playerPageOffset(view.data)}`
         : null
-    return { search: { query, setQuery }, position: { value: position, setValue: setPosition }, teamPicker: { selectedTeams, setSelectedTeams }, availability: { weekDays: view.data?.weekDays ?? [] }, playing: { value: playingFilter, setValue: setPlayingFilter }, sort: { mode: sortMode, setMode: setSortMode, dir: sortDir, setDir: setSortDir }, health: { value: health, setValue: setHealth }, availabilityFilter: { value: availabilityFilter, setValue: setAvailabilityFilter }, draftAgeAvailable: view.data?.supportsDraftAge === true || draftAgeBefore != null, toggles: { rookiesOnly, setRookiesOnly, draftAgeBefore, setDraftAgeBefore }, season: { value: seasonYear, setValue: setSeasonYear }, statsWindow: { days: statsDays, setDays: setStatsDays, range: view.data?.statsWindow }, results: { players, totalsSnapshot, loading: view.loading, refreshing: view.refreshing, loadingMore, error, listRef, nextPageKey, loadMore, retry, refreshIfChanged, isSnapshot: view.offline || !view.loaded || Boolean(error) || query.trim() !== debouncedQuery }, activeFilterCount, clearAllFilters, support, refresh: refreshView }
+    return { search: { query, setQuery }, position: { value: position, setValue: setPosition }, teamPicker: { selectedTeams, setSelectedTeams }, availability: { weekDays: display?.weekDays ?? [] }, playing: { value: playingFilter, setValue: setPlayingFilter }, sort: { mode: sortMode, setMode: setSortMode, dir: sortDir, setDir: setSortDir }, health: { value: health, setValue: setHealth }, availabilityFilter: { value: availabilityFilter, setValue: setAvailabilityFilter }, draftAgeAvailable: display?.supportsDraftAge === true || draftAgeBefore != null, toggles: { rookiesOnly, setRookiesOnly, draftAgeBefore, setDraftAgeBefore }, season: { value: seasonYear, setValue: setSeasonYear }, statsWindow: { days: statsDays, setDays: setStatsDays, range: view.data?.statsWindow }, results: { players, totalsSnapshot, loading: view.loading, refreshing: view.refreshing, loadingMore: loadingMore && !extending, error, listRef, nextPageKey, loadMore, retry, refreshIfChanged, isSnapshot, preview, previousRows, previousWindow: prior?.window }, activeFilterCount, clearAllFilters, support, refresh: refreshView }
 }
 
 export function useVisiblePlayerRows(players: PlayerRow[], _leagueId: string | null, _seasonYear: number | null, _scoringSettings: unknown, _options: { enabled: boolean; ownerKey: string; initialTotals?: PlayerTotalsSnapshot | null }) {

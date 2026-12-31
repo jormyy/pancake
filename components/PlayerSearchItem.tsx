@@ -28,6 +28,8 @@ function PlayerSearchItemImpl({
     claimPending = false,
     isAdding,
     addDisabled = false,
+    preview = false,
+    checking = false,
     showStats = false,
     statMode = 'season',
     animate = true,
@@ -47,6 +49,8 @@ function PlayerSearchItemImpl({
     claimPending?: boolean
     isAdding: boolean
     addDisabled?: boolean
+    preview?: boolean
+    checking?: boolean
     showStats?: boolean
     statMode?: 'season' | 'projection' | 'window'
     animate?: boolean
@@ -105,6 +109,7 @@ function PlayerSearchItemImpl({
             <button
                 type="button"
                 className={cx(styles.playerCard, !showStats && styles.playerCardNarrow, denseProjectionRow && styles.playerCardDense)}
+                disabled={preview}
                 onClick={() => onClick(item)}
                 onTouchStart={onPrepare ? () => onPrepare(item) : undefined}
                 aria-label={`Open ${item.display_name}`}
@@ -120,6 +125,7 @@ function PlayerSearchItemImpl({
                         className={styles.actionTarget}
                         onClick={() => onToggleSave(item)}
                         disabled={saveDisabled}
+                        disabledOpacity={checking ? 1 : undefined}
                         aria-label={saved ? `Remove ${item.display_name} from saved list` : `Save ${item.display_name} to saved list`}
                         aria-selected={saved} aria-disabled={saveDisabled}
                     >
@@ -139,6 +145,7 @@ function PlayerSearchItemImpl({
                         className={styles.actionTarget}
                         onClick={() => onAdd(item)}
                         disabled={isAdding || addDisabled}
+                        disabledOpacity={checking ? 1 : undefined}
                         aria-label={`${claimPending ? 'View claim for' : 'Claim'} ${item.display_name}`}
                         {...blockedActionProps(blockedReason, isAdding || addDisabled)}
                     >

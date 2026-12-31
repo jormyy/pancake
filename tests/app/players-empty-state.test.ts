@@ -114,3 +114,12 @@ it('shows one plain status line with saved rows during background refresh', asyn
     const labels = textHosts(screen!.baseElement).map(node => String(node.textContent))
     expect(labels).toContain('20 players · 0/7 adds · $100 FAAB')
 })
+
+it('keeps a period preview separate from matches and disables every action on its rows', async () => {
+    state.search = { ...state.search, previousRows: [{ id: 'known', display_name: 'Known' }], isSnapshot: true, preview: true }
+    await render()
+    const rows = findAllMocks(screen!.baseElement, 'PlayerSearchItem')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].props).toMatchObject({ addDisabled: true, saveDisabled: true, preview: true })
+    expect(findAllByText(screen!.baseElement, 'Previous results')).toHaveLength(1)
+})

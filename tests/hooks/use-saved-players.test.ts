@@ -4,7 +4,7 @@ import { act, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSavedPlayers, type SavedPlayersState } from '@/hooks/use-saved-players'
-import { writeSavedPlayersCache } from '@/lib/saved-players'
+import { readSavedPlayersCache, writeSavedPlayersCache } from '@/lib/saved-players'
 
 vi.mock('@/lib/supabase', () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }))
 const api = vi.hoisted(() => ({
@@ -122,4 +122,100 @@ describe('useSavedPlayers', () => {
         })
         expect(latest.savedIdList).toEqual(['p-2'])
     })
+})
+
+const scope = { accountId: 'user', leagueId: 'league', memberId: 'member' }
+const cached = () => readSavedPlayersCache(scope.accountId, scope.leagueId, scope.memberId)
+const mount = async () => {
+    await act(async () => { renderer = renderDetached(React.createElement(Harness, scope)) })
+}
+
+it('keeps a cold save that overtakes the list read without hiding stored players', async () => {
+    const read = Promise.withResolvers<string[]>()
+    api.fetchSavedPlayerIds.mockReturnValueOnce(read.promise)
+    await mount()
+    await act(async () => { await latest.toggleSave('new') })
+    expect(api.setPlayerSaved).toHaveBeenCalledExactlyOnceWith('league', 'new', true)
+    await act(async () => read.resolve(['a', 'b']))
+    expect(latest.loading).toBe(false)
+    expect(cached()).toEqual(['a', 'b', 'new'])
+    expect(latest.savedIdList).toEqual(cached())
+})
+
+it.each(['read first', 'write first'])('reconciles independent pending writes with a refresh, %s', async order => {
+    api.fetchSavedPlayerIds.mockResolvedValueOnce(['a', 'b', 'c'])
+    await mount()
+    const read = Promise.withResolvers<string[]>()
+    const save = Promise.withResolvers<boolean>()
+    const remove = Promise.withResolvers<boolean>()
+    api.fetchSavedPlayerIds.mockReturnValueOnce(read.promise)
+    api.setPlayerSaved.mockReturnValueOnce(remove.promise).mockReturnValueOnce(save.promise)
+    await act(async () => {
+        void latest.toggleSave('b')
+        void latest.toggleSave('b')
+        void latest.toggleSave('d')
+        void latest.refresh()
+    })
+    expect(api.setPlayerSaved).toHaveBeenCalledTimes(2)
+    expect(latest.savedIdList).toEqual(['a', 'c', 'd'])
+    expect(cached()).toEqual(['a', 'b', 'c'])
+    if (order === 'write first') await act(async () => save.resolve(true))
+    await act(async () => read.resolve(['a', 'b', 'c', 'e']))
+    expect(latest.savedIdList).toEqual(['a', 'c', 'd', 'e'])
+    if (order === 'read first') await act(async () => save.resolve(true))
+    await act(async () => remove.reject(new Error('Remove failed')))
+    expect(latest.error).toBe('Remove failed')
+    expect(latest.pendingIds.size).toBe(0)
+    expect(latest.savedIdList).toEqual(['a', 'b', 'c', 'd', 'e'])
+    expect(cached()).toEqual(latest.savedIdList)
+    await act(async () => { await latest.toggleSave('b') })
+    expect(latest.error).toBeNull()
+    expect(latest.savedIdList).toEqual(['a', 'c', 'd', 'e'])
+})
+
+it('carries a pending profile bookmark through Back, including rollback on the new screen', async () => {
+    api.fetchSavedPlayerIds.mockResolvedValue(['a'])
+    await mount()
+    const write = Promise.withResolvers<boolean>()
+    api.setPlayerSaved.mockReturnValueOnce(write.promise)
+    await act(async () => { void latest.toggleSave('a') })
+    await act(async () => renderer?.unmount())
+    await mount()
+    expect(latest.pendingIds.has('a')).toBe(true)
+    expect(latest.savedIdList).toEqual([])
+    await act(async () => write.reject(new Error('Not saved')))
+    expect(latest.error).toBe('Not saved')
+    expect(latest.savedIdList).toEqual(['a'])
+    expect(cached()).toEqual(['a'])
+})
+
+it('rejects disabled writes and never paints old membership or pending IDs in a new scope', async () => {
+    api.fetchSavedPlayerIds.mockResolvedValue(['private'])
+    const frames: SavedPlayersState[] = []
+    function Observe(props: Parameters<typeof useSavedPlayers>[0]) {
+        latest = useSavedPlayers(props)
+        frames.push(latest)
+        return null
+    }
+    await act(async () => { renderer = renderDetached(React.createElement(Observe, scope)) })
+    const old = Promise.withResolvers<boolean>()
+    api.setPlayerSaved.mockReturnValueOnce(old.promise)
+    await act(async () => { void latest.toggleSave('another') })
+    frames.length = 0
+    await act(async () => renderer!.rerender(React.createElement(Observe, { ...scope, accountId: 'next', enabled: false })))
+    await act(async () => { await latest.toggleSave('forbidden'); old.resolve(true) })
+    expect(frames.every(frame => !frame.savedIds.size && !frame.pendingIds.size)).toBe(true)
+    expect(api.setPlayerSaved).toHaveBeenCalledTimes(1)
+})
+
+it('never removes a cached bookmark without confirming it, including a superseded read', async () => {
+    writeSavedPlayersCache('user', 'league', 'member', ['old'])
+    const old = Promise.withResolvers<string[]>()
+    api.fetchSavedPlayerIds.mockReturnValueOnce(old.promise).mockResolvedValueOnce(['newer'])
+    await mount()
+    await act(async () => { await latest.toggleSave('old') })
+    expect(api.setPlayerSaved).not.toHaveBeenCalled()
+    await act(async () => { await latest.refresh(); old.resolve(['old']) })
+    expect(latest.savedIdList).toEqual(['newer'])
+    expect(latest.loading).toBe(false)
 })

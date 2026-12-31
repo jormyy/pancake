@@ -92,6 +92,7 @@ type Props = {
     saved?: boolean
     saveDisabled?: boolean
     saveError?: string | null
+    onRetrySaved?: () => void
     onToggleSave?: () => void
     compact?: boolean
     padX?: number
@@ -172,7 +173,7 @@ export function playerAvailability(rosterStatus: Props['rosterStatus'], ownTeamN
 
 export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, action, backControl,
     leagueActive, actionsReady = true, dropDisabled = false, onDrop, saved = false, saveDisabled = false,
-    saveError = null, onToggleSave, compact = false,
+    saveError = null, onRetrySaved, onToggleSave, compact = false,
     padX = spacing.none, detail }: Props) {
     const headshotSize = compact ? controlSize.avatar.md : controlSize.avatar.lg
     const eligiblePositions = getEligiblePositions(player)
@@ -230,7 +231,12 @@ export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, ac
                     </div>
                 ) : null}
             </div>
-            {onToggleSave && saveError ? <span role="alert" className={styles.saveError}>{saveError}</span> : null}
+            {onToggleSave && saveError ? (
+                <div role="alert" className={styles.saveError}>
+                    {saveError}
+                    {onRetrySaved ? <Button size="sm" variant="secondary" title="Retry saved players" onClick={onRetrySaved} /> : null}
+                </div>
+            ) : null}
             {detail}
         </div>
     )

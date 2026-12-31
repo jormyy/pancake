@@ -106,3 +106,25 @@ it('keeps the player unsaved and shows the error when saving fails', async () =>
     expect((save as HTMLButtonElement).disabled).toBe(false)
     expect(screen!.baseElement.querySelector('[role="alert"]')!.textContent).toBe('Network failed')
 })
+
+it('waits for a verified bookmark and offers a retry after a cold membership error', async () => {
+    const read = Promise.withResolvers<string[]>()
+    savedApi.fetchSavedPlayerIds.mockReturnValueOnce(read.promise).mockResolvedValueOnce(['player'])
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    const save = findByLabel(screen!.baseElement, 'Save Player A to saved list') as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    await act(async () => read.reject(new Error('Membership unavailable')))
+    expect(save.disabled).toBe(true)
+    await act(async () => { await press(findByLabel(screen!.baseElement, 'Retry saved players')) })
+    expect(findByLabel(screen!.baseElement, 'Remove Player A from saved list')).toBe(save)
+    expect(save.disabled).toBe(false)
+    expect(savedApi.setPlayerSaved).not.toHaveBeenCalled()
+})
+
+it('never enables bookmarking a player from an unverified profile placeholder', async () => {
+    state.data = { ...state.data, loading: true, player: null }
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    const save = screen!.baseElement.querySelector<HTMLButtonElement>('[aria-label$="to saved list"]')
+    expect(save?.disabled).toBe(true)
+    expect(savedApi.setPlayerSaved).not.toHaveBeenCalled()
+})

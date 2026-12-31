@@ -12,7 +12,7 @@ const scoringSettings = { points: 1 }
 export function searchHarness() {
     let latest!: ReturnType<typeof usePlayerSearch>, screen: RenderResult | undefined
     const frames: ReturnType<typeof usePlayerSearch>[] = []
-    const Probe = ({ owner = 'account', member = 'member', enabled = true }: { owner?: string; member?: string; enabled?: boolean }) => { latest = usePlayerSearch('league', new Map(), new Set(), member, { ownerId: owner, enabled, scoringSettings }); frames.push(latest); return null }
+    const Probe = ({ owner = 'account', member = 'member', enabled = true, includePlayerIds }: { owner?: string; member?: string; enabled?: boolean; includePlayerIds?: string[] }) => { latest = usePlayerSearch('league', new Map(), new Set(), member, { ownerId: owner, enabled, includePlayerIds, scoringSettings }); frames.push(latest); return null }
     const render = async (props = {}) => { await act(async () => { if (screen) screen.rerender(React.createElement(Probe, props)); else screen = mount(React.createElement(Probe, props)) }); await act(async () => { await new Promise<void>(resolve => setImmediate(resolve)) }); await settleBackground() }
     const unmount = async () => { await act(async () => screen?.unmount()); screen = undefined }
     afterEach(async () => { await unmount(); frames.length = 0 })

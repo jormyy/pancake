@@ -360,7 +360,8 @@ export default function PlayerDetailScreen() {
                     actionsReady={actionsReady}
                     dropDisabled={dropping}
                     saved={savedPlayers.savedIds.has(id)}
-                    saveDisabled={savedPlayers.pendingIds.has(id) || !online}
+                    saveDisabled={!membershipValidated || loadedPlayer?.id !== id || !!playerError || !savedPlayers.verified || savedPlayers.pendingIds.has(id) || !online}
+                    onRetrySaved={membershipValidated && online && !savedPlayers.verified && !savedPlayers.loading ? savedPlayers.refresh : undefined}
                     saveError={savedPlayers.error}
                     onToggleSave={leagueId && current?.id ? toggleSavePlayer : undefined}
                     backControl={<BackButton onClick={goBack} />}

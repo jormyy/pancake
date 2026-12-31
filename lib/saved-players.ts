@@ -1,3 +1,4 @@
+import { onSessionCachesCleared } from '@/lib/session-cache-registry'
 import { supabase } from '@/lib/supabase'
 
 const STORAGE_PREFIX = 'pancake-saved-players-v1:'
@@ -11,6 +12,19 @@ function storageForSavedPlayers(): Storage | null {
         return null
     }
 }
+
+onSessionCachesCleared(() => {
+    memoryCache.clear()
+    const storage = storageForSavedPlayers()
+    if (!storage) return
+    try {
+        for (let i = storage.length - 1; i >= 0; --i) {
+            const key = storage.key(i)
+            if (key?.startsWith(STORAGE_PREFIX)) storage.removeItem(key)
+        }
+    } catch {
+    }
+})
 
 function cacheKey(accountId: string, leagueId: string, memberId: string): string {
     return `${STORAGE_PREFIX}${accountId}:${leagueId}:${memberId}`

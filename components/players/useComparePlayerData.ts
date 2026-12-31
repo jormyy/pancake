@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { loadComparePlayer, type ComparePlayerData } from '@/lib/player-compare'
-import { useScope } from '@/hooks/use-scope'
+import { sessionGeneration } from '@/lib/session-cache-registry'
+import { useScope, type Scope } from '@/hooks/use-scope'
 
 type ComparePlayerState = {
     data: ComparePlayerData | null
@@ -15,34 +16,24 @@ export function useComparePlayerData(
     enabled: boolean,
 ): ComparePlayerState {
     const [attempt, setAttempt] = useState(0)
-    const [state, setState] = useState<{ data: ComparePlayerData | null; loading: boolean; error: Error | null }>({
-        data: null,
-        loading: false,
-        error: null,
-    })
-    const scope = useScope(playerId, leagueId, enabled, attempt)
-
+    const scope = useScope(playerId, leagueId, enabled, attempt, sessionGeneration())
+    const [result, setResult] = useState<{ scope: Scope; data: ComparePlayerData | null; error: Error | null }>()
     useEffect(() => {
-        if (!playerId || !leagueId || !enabled) {
-            setState({ data: null, loading: false, error: null })
-            return
-        }
+        if (!playerId || !leagueId || !enabled) return
         const ticket = scope.latest()
-        setState({ data: null, loading: true, error: null })
         loadComparePlayer(leagueId, playerId)
-            .then((data) => {
-                ticket.commit(() => setState({ data, loading: false, error: null }))
-            })
-            .catch((error: unknown) => {
-                ticket.commit(() => {
-                    setState({
-                        data: null,
-                        loading: false,
-                        error: error instanceof Error ? error : new Error(String(error)),
-                    })
-                })
+            .then(data => ticket.commit(() => setResult({ scope, data, error: null })))
+            .catch((cause: unknown) => {
+                const error = cause instanceof Error ? cause : new Error(String(cause))
+                ticket.commit(() => setResult({ scope, data: null, error }))
             })
     }, [playerId, leagueId, enabled, scope])
 
-    return { ...state, retry: () => setAttempt((value) => value + 1) }
+    const current = result?.scope === scope ? result : null
+    return {
+        data: current?.data ?? null,
+        error: current?.error ?? null,
+        loading: Boolean(playerId && leagueId && enabled && !current),
+        retry: () => setAttempt(value => value + 1),
+    }
 }

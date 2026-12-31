@@ -336,14 +336,21 @@ function currentSnapshot(player: PlayerRow | null): CompareCurrent | null {
 }
 
 export function PlayerCompareSection() {
-    const params = useLocalSearchParams<{
+    const route = useLocalSearchParams<{
+        section?: string
         a?: string
         b?: string
         p?: string
         pa?: string
         pb?: string
     }>()
-    const { push, setParams } = useRouter()
+    const { push, setParams: updateRoute } = useRouter()
+    // A plain tab return omits the previous search string. Explicit comparison links replace it in full.
+    const lastLink = useRef(route)
+    const linked = route.section === 'compare' || route.a !== undefined || route.b !== undefined
+    useLayoutEffect(() => { if (linked) lastLink.current = route }, [linked, route])
+    const params = linked ? route : lastLink.current
+    const setParams = (next: typeof route) => updateRoute(linked ? next : { ...params, ...next })
     const focused = useIsFocused()
     const { padX } = usePageMetrics()
     const compact = useWindowDimensions().width < breakpoints.phone
@@ -357,10 +364,13 @@ export function PlayerCompareSection() {
         () => [aId, bId].filter((id): id is string => Boolean(id)),
         [aId, bId],
     )
-    const [picking, setPicking] = useState<SlotKey | null>(() => (!aId ? 'a' : !bId ? 'b' : null))
-    useEffect(() => {
-        if (aId && bId) setPicking(null)
-    }, [aId, bId])
+    const emptySlot = !aId ? 'a' : !bId ? 'b' : null
+    const [picking, setPicking] = useState<SlotKey | null>(emptySlot)
+    const [selection, setSelection] = useState({ aId, bId })
+    if (selection.aId !== aId || selection.bId !== bId) {
+        setSelection({ aId, bId })
+        setPicking(emptySlot)
+    }
     const pickerInput = useRef<HTMLInputElement>(null)
     const canSearch =
         membershipValidated && Boolean(user) && Boolean(current?.id) && Boolean(leagueId)
@@ -404,16 +414,15 @@ export function PlayerCompareSection() {
         () => picker.results.players.filter((player) => player.id !== otherId),
         [picker.results.players, otherId],
     )
+    const pickerBusy = picker.results.isSnapshot || picker.results.loading || picker.results.refreshing
+    const pickerDisabled = !canSearch || !online || pickerBusy || Boolean(picker.results.error)
     const scrollerRef = useRef<HTMLDivElement>(null)
     const pickerListRef = useRef<HTMLDivElement>(null)
     const loadMorePickerRef = useRef<() => void>(() => {})
     const loadMorePicker = () => {
         if (
             !picking ||
-            !online ||
-            picker.results.error ||
-            picker.results.isSnapshot ||
-            picker.results.loading ||
+            pickerDisabled ||
             picker.results.loadingMore
         )
             return
@@ -435,7 +444,7 @@ export function PlayerCompareSection() {
         if (pickerListRef.current) observer.observe(pickerListRef.current)
         return () => observer.disconnect()
     }, [picking, checkPicker])
-    useLayoutEffect(checkPicker, [checkPicker, picker.results.players.length, picker.results.loading, picker.results.loadingMore])
+    useLayoutEffect(checkPicker, [checkPicker, picker.results.players.length, pickerDisabled, picker.results.loadingMore])
 
     const sharedPeriod = useMemo<ComparePeriod>(
         () => decodePeriod(paramId(params.p)) ?? { kind: 'current' },
@@ -679,10 +688,35 @@ export function PlayerCompareSection() {
                                 ref={pickerListRef}
                                 data-testid="compare-picker-list"
                                 className={styles.pickerList}
+                                aria-busy={online && pickerBusy && !picker.results.error}
                             >
-                                {picker.results.error ? (
+                                {pickerRows.map((player) => (
+                                    <button
+                                        type="button"
+                                        key={player.id}
+                                        className={styles.resultRow}
+                                        disabled={pickerDisabled}
+                                        onClick={() => choosePlayer(picking, player)}
+                                        aria-label={`Compare ${player.display_name}`}
+                                    >
+                                        <PlayerAvatar
+                                            name={player.display_name}
+                                            nbaId={player.nba_id}
+                                            size={controlSize.avatar.sm}
+                                        />
+                                        <div className={styles.resultCopy}>
+                                            <span className={styles.resultName}>
+                                                {player.display_name}
+                                            </span>
+                                            <span className={styles.resultMeta}>
+                                                {`${playerLine(player)} · ${formatStat(player.avg_fantasy_points)} FP`}
+                                            </span>
+                                        </div>
+                                    </button>
+                                ))}
+                                {picker.results.error && online ? (
                                     <EmptyState
-                                        message="Players could not load."
+                                        message={pickerRows.length ? "Players could not refresh." : "Players could not load."}
                                         description={picker.results.error.message}
                                         actionLabel="Retry"
                                         onAction={() => {
@@ -692,39 +726,13 @@ export function PlayerCompareSection() {
                                     />
                                 ) : !online ? (
                                     <EmptyState
-                                        message="Offline. No player results."
+                                        message={pickerRows.length ? "Offline. Saved results may be out of date." : "Offline. No player results."}
                                         description="Reconnect to search players."
                                         fullScreen={false}
                                     />
-                                ) : picker.results.isSnapshot || picker.results.loading ? (
-                                    <EmptyState message="Loading players…" fullScreen={false} />
                                 ) : pickerRows.length === 0 ? (
-                                    <EmptyState message="No players found." fullScreen={false} />
-                                ) : (
-                                    pickerRows.map((player) => (
-                                        <button
-                                            type="button"
-                                            key={player.id}
-                                            className={styles.resultRow}
-                                            onClick={() => choosePlayer(picking, player)}
-                                            aria-label={`Compare ${player.display_name}`}
-                                        >
-                                            <PlayerAvatar
-                                                name={player.display_name}
-                                                nbaId={player.nba_id}
-                                                size={controlSize.avatar.sm}
-                                            />
-                                            <div className={styles.resultCopy}>
-                                                <span className={styles.resultName}>
-                                                    {player.display_name}
-                                                </span>
-                                                <span className={styles.resultMeta}>
-                                                    {`${playerLine(player)} · ${formatStat(player.avg_fantasy_points)} FP`}
-                                                </span>
-                                            </div>
-                                        </button>
-                                    ))
-                                )}
+                                    <EmptyState message={pickerBusy ? 'Loading players…' : 'No players found.'} fullScreen={false} />
+                                ) : null}
                                 {picker.results.loadingMore ? (
                                     <span
                                         className={styles.pickerLoadingText}

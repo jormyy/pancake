@@ -1,3 +1,4 @@
+import { clearSessionCaches } from '@/lib/session-cache-registry'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/supabase', () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }))
@@ -91,4 +92,17 @@ describe('saved-players', () => {
             p_enabled: false,
         })
     })
+})
+
+it('drops the membership snapshot in both storage and memory when a session ends', () => {
+    const store = installLocalStorage()
+    try {
+        writeSavedPlayersCache('old', 'league', 'member', ['a'])
+        expect(store.size).toBe(1)
+        clearSessionCaches()
+        expect(store.size).toBe(0)
+        expect(readSavedPlayersCache('old', 'league', 'member')).toEqual([])
+    } finally {
+        vi.unstubAllGlobals()
+    }
 })

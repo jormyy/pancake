@@ -11,7 +11,7 @@ let handlers: ReturnType<typeof useScrollRestoration>
 let screen: RenderResult | undefined
 function List({ scope, flash = false }: { scope: string; flash?: boolean }) {
     const ref = useRef(flash ? { scrollToOffset: state.scrollToOffset } : { scrollTo: state.scrollTo })
-    handlers = useScrollRestoration(scope, ref)
+    handlers = useScrollRestoration(scope, ref, scope === 'search')
     return null
 }
 const scroll = (offset: number) => handlers.onScroll({ offset })
@@ -79,4 +79,27 @@ it('isolates dates, filters, teams and signed-in accounts', async () => {
     layout()
     handlers.onContentResize(1000)
     expect(state.scrollTo).not.toHaveBeenCalled()
+})
+
+it('restores the closest reachable player offset until layout catches up or the user scrolls away', async () => {
+    await render('search', true)
+    scroll(1200)
+    await act(async () => screen?.unmount())
+    screen = undefined
+    await render('search', true)
+    layout()
+    handlers.onContentResize(1450)
+    expect(state.scrollToOffset).toHaveBeenLastCalledWith({ offset: 1050, animated: false })
+    scroll(1050)
+    handlers.onContentResize(1650)
+    expect(state.scrollToOffset).toHaveBeenLastCalledWith({ offset: 1200, animated: false })
+    await act(async () => screen?.unmount())
+    screen = undefined
+    await render('search', true)
+    layout()
+    handlers.onContentResize(1500)
+    scroll(1100)
+    scroll(750)
+    handlers.onContentResize(1700)
+    expect(state.scrollToOffset).toHaveBeenLastCalledWith({ offset: 1100, animated: false })
 })

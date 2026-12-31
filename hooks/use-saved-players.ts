@@ -1,129 +1,157 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { useScope } from '@/hooks/use-scope'
 import { fetchSavedPlayerIds, normalizeSavedPlayerIds, readSavedPlayersCache, setPlayerSaved, writeSavedPlayersCache } from '@/lib/saved-players'
+import { onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
 
-export type SavedPlayersState = {
+type Membership = {
     savedIds: Set<string>
     savedIdList: string[]
     loading: boolean
+    verified: boolean
     error: string | null
     pendingIds: Set<string>
+}
+
+export type SavedPlayersState = Membership & {
     toggleSave: (playerId: string) => Promise<void>
     refresh: () => Promise<void>
 }
 
-export function useSavedPlayers({
-    accountId,
-    leagueId,
-    memberId,
-    enabled = true,
-    online = true,
-}: {
+type Options = {
     accountId?: string | null
     leagueId?: string | null
     memberId?: string | null
     enabled?: boolean
     online?: boolean
-}): SavedPlayersState {
-    const scope = useScope(accountId, leagueId, memberId)
-    const [savedIdList, setSavedIdList] = useState<string[]>(() => readSavedPlayersCache(accountId, leagueId, memberId))
-    const [loading, setLoading] = useState(false)
-    const [error, setError] = useState<string | null>(null)
-    const [pendingIds, setPendingIds] = useState<Set<string>>(() => new Set())
-    const savedRef = useRef<Set<string>>(new Set(savedIdList))
-    const pendingRef = useRef<Set<string>>(new Set())
+}
 
-    useEffect(() => {
-        const cached = readSavedPlayersCache(accountId, leagueId, memberId)
-        savedRef.current = new Set(cached)
-        pendingRef.current = new Set()
-        setSavedIdList(cached)
-        setPendingIds(new Set())
-        setError(null)
-    }, [accountId, leagueId, memberId])
+function apply(ids: Set<string>, id: string, saved: boolean) {
+    if (saved) ids.add(id)
+    else ids.delete(id)
+}
 
+// A profile and the list it returns to can mount on opposite sides of the same write.
+// Persist only confirmed membership; the shared overlay survives that handoff, not sign-out.
+const memberships = new Map<string, ReturnType<typeof createMembership>>()
+onSessionCachesCleared(() => memberships.clear())
+
+function createMembership(key: string, generation: number, accountId: string, leagueId: string, memberId: string) {
+    let confirmed = new Set(readSavedPlayersCache(accountId, leagueId, memberId))
+    const pending = new Map<string, boolean>()
+    const listeners = new Set<() => void>()
+    let verified = false
+    let readError: string | null = null
+    let writeError: string | null = null
+    let duringRead: Map<string, boolean> | null = null
+    const snapshot = (): Membership => {
+        const savedIds = new Set(confirmed)
+        for (const [id, value] of pending) apply(savedIds, id, value)
+        return {
+            savedIds, savedIdList: normalizeSavedPlayerIds(savedIds), pendingIds: new Set(pending.keys()),
+            loading: duringRead !== null, verified, error: writeError ?? readError,
+        }
+    }
+    let current = snapshot()
+    const publish = () => {
+        current = snapshot()
+        for (const notify of listeners) notify()
+    }
+    const live = (): boolean => generation === sessionGeneration() && memberships.get(key) === store
+    const release = () => {
+        if (!listeners.size && !pending.size && live()) memberships.delete(key)
+    }
+    const store = {
+        getSnapshot: () => current,
+        subscribe(notify: () => void) {
+            listeners.add(notify)
+            return () => { listeners.delete(notify); release() }
+        },
+        async refresh() {
+            if (!live()) return
+            const changes = new Map<string, boolean>()
+            duringRead = changes
+            publish()
+            try {
+                const ids = await fetchSavedPlayerIds(leagueId, memberId)
+                if (!live() || changes !== duringRead) return
+                confirmed = new Set(ids)
+                // A read can have started before a successful write, even if it finishes last.
+                for (const [id, value] of changes) apply(confirmed, id, value)
+                writeSavedPlayersCache(accountId, leagueId, memberId, confirmed)
+                readError = null
+                verified = true
+            } catch (cause) {
+                if (!live() || changes !== duringRead) return
+                readError = cause instanceof Error ? cause.message : 'Could not load saved players.'
+                verified = false
+            } finally {
+                if (live() && changes === duringRead) {
+                    duringRead = null
+                    publish()
+                }
+            }
+        },
+        async toggle(playerId: string, online: boolean) {
+            if (!live() || pending.has(playerId)) return
+            if (!online) {
+                writeError = 'Reconnect to update saved players.'
+                publish()
+                return
+            }
+            const saved = !confirmed.has(playerId)
+            // Save is an explicit, idempotent set on a verified player. Never infer a removal from a cold cache.
+            if (!verified && (!saved || !duringRead || readError)) return
+            pending.set(playerId, saved)
+            writeError = null
+            publish()
+            try {
+                const result = await setPlayerSaved(leagueId, playerId, saved)
+                if (!live()) return
+                if (result !== saved) throw new Error('Could not update saved player.')
+                apply(confirmed, playerId, saved)
+                duringRead?.set(playerId, saved)
+                if (verified) writeSavedPlayersCache(accountId, leagueId, memberId, confirmed)
+            } catch (cause) {
+                if (live()) writeError = cause instanceof Error ? cause.message : 'Could not update saved player.'
+            } finally {
+                pending.delete(playerId)
+                if (live()) publish()
+                release()
+            }
+        },
+    }
+    return store
+}
+
+const empty: Membership = { savedIds: new Set(), savedIdList: [], loading: false, verified: false, error: null, pendingIds: new Set() }
+
+export function useSavedPlayers({ accountId, leagueId, memberId, enabled = true, online = true }: Options): SavedPlayersState {
+    const generation = sessionGeneration()
+    const scope = useScope(generation, accountId, leagueId, memberId, enabled, online)
+    const resource = useMemo(() => {
+        const key = JSON.stringify([generation, accountId, leagueId, memberId])
+        const get = () => {
+            if (!accountId || !leagueId || !memberId || generation !== sessionGeneration()) return
+            let state = memberships.get(key)
+            if (!state) {
+                state = createMembership(key, generation, accountId, leagueId, memberId)
+                memberships.set(key, state)
+            }
+            return state
+        }
+        return {
+            get,
+            subscribe: (notify: () => void) => get()?.subscribe(notify) ?? (() => {}),
+            snapshot: () => get()?.getSnapshot() ?? empty,
+        }
+    }, [accountId, leagueId, memberId, generation])
+    const state = useSyncExternalStore(resource.subscribe, resource.snapshot, resource.snapshot)
     const refresh = useCallback(async () => {
-        if (!accountId || !leagueId || !memberId || !enabled) return
-        if (!online) return
-        const ticket = scope.latest()
-        setLoading(true)
-        try {
-            const ids = await fetchSavedPlayerIds(leagueId, memberId)
-            ticket.commit(() => {
-                savedRef.current = new Set(ids)
-                setSavedIdList(ids)
-                setError(null)
-                writeSavedPlayersCache(accountId, leagueId, memberId, ids)
-            })
-        } catch (cause) {
-            ticket.commit(() => {
-                setError(cause instanceof Error ? cause.message : 'Could not load saved players.')
-            })
-        } finally {
-            ticket.commit(() => {
-                setLoading(false)
-            })
-        }
-    }, [accountId, leagueId, memberId, enabled, online, scope])
-
-    useEffect(() => {
-        if (!enabled || !online || !accountId || !leagueId || !memberId) return
-        void refresh()
-    }, [enabled, online, accountId, leagueId, memberId, refresh])
-
+        if (enabled && online && scope.ticket().live()) await resource.get()?.refresh()
+    }, [enabled, online, scope, resource])
+    useEffect(() => { void refresh() }, [refresh])
     const toggleSave = useCallback(async (playerId: string) => {
-        if (!accountId || !leagueId || !memberId) return
-        if (pendingRef.current.has(playerId)) return
-        if (!online) {
-            setError('Reconnect to update saved players.')
-            return
-        }
-        scope.supersede()
-        const ticket = scope.ticket()
-        const currentlySaved = savedRef.current.has(playerId)
-        const nextSaved = !currentlySaved
-        const nextSet = new Set(savedRef.current)
-        if (nextSaved) nextSet.add(playerId)
-        else nextSet.delete(playerId)
-        const nextList = normalizeSavedPlayerIds(nextSet)
-
-        savedRef.current = new Set(nextList)
-        pendingRef.current.add(playerId)
-        setSavedIdList(nextList)
-        setPendingIds(new Set(pendingRef.current))
-        setError(null)
-        writeSavedPlayersCache(accountId, leagueId, memberId, nextList)
-
-        try {
-            await setPlayerSaved(leagueId, playerId, nextSaved)
-        } catch (cause) {
-            ticket.commit(() => {
-                const reverted = new Set(savedRef.current)
-                if (currentlySaved) reverted.add(playerId)
-                else reverted.delete(playerId)
-                const revertedList = normalizeSavedPlayerIds(reverted)
-                savedRef.current = new Set(revertedList)
-                setSavedIdList(revertedList)
-                writeSavedPlayersCache(accountId, leagueId, memberId, revertedList)
-                setError(cause instanceof Error ? cause.message : 'Could not update saved player.')
-            })
-        } finally {
-            ticket.commit(() => {
-                pendingRef.current.delete(playerId)
-                setPendingIds(new Set(pendingRef.current))
-            })
-        }
-    }, [accountId, leagueId, memberId, online, scope])
-
-    const savedIds = useMemo(() => new Set(savedIdList), [savedIdList])
-
-    return useMemo(() => ({
-        savedIds,
-        savedIdList,
-        loading,
-        error,
-        pendingIds,
-        toggleSave,
-        refresh,
-    }), [savedIds, savedIdList, loading, error, pendingIds, toggleSave, refresh])
+        if (enabled && scope.ticket().live()) await resource.get()?.toggle(playerId, online)
+    }, [enabled, online, resource, scope])
+    return { ...state, toggleSave, refresh }
 }
