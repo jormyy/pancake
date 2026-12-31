@@ -74,8 +74,6 @@
     line-height: var(--pancake-type-small-line);
     font-variant-numeric: tabular-nums;
     color: var(--pancake-text-secondary);
-    width: var(--pancake-table-stat-col-width);
-    flex-shrink: 0;
     text-align: right;
 }
 

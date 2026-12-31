@@ -83,15 +83,16 @@ const TABLE_COLUMNS = {
     '--roster-table-player-min-width': `${TABLE_PLAYER_MIN_W}px`,
     '--roster-table-actions-width': `${TABLE_ACTIONS_W}px`,
 } as CSSProperties
-/** StatCell's inline style keeps the table cell's type over its highlight. */
 const TABLE_HEADER = { paddingInline: spacing.lg }
+// The picks rail can leave less than TABLE_MIN_WIDTH. Only the stat columns share the shortfall, equally in headers and rows.
+const TABLE_STAT_COLUMN = { width: table.statColWidth, flexShrink: 1 }
+/** StatCell's inline style keeps the table cell's type over its highlight. */
 const TABLE_STAT = {
+    ...TABLE_STAT_COLUMN,
     fontSize: textStyles.tableCell.fontSize,
     lineHeight: `${textStyles.tableCell.lineHeight}px`,
     fontVariant: 'tabular-nums',
     color: textStyles.tableCell.color,
-    width: table.statColWidth,
-    flexShrink: 0,
     textAlign: 'right',
 } as const
 
@@ -109,7 +110,7 @@ function RosterTableHeader() {
             <span className={styles.headerSlot}>Slot</span>
             <span className={styles.headerPlayer}>Player</span>
             {TABLE_STATS.map((label) => (
-                <span key={label} className={styles.headerStat}>{label}</span>
+                <span key={label} className={styles.headerStat} style={TABLE_STAT_COLUMN}>{label}</span>
             ))}
             <div className={styles.rosterTableActions} />
         </ListHeader>
