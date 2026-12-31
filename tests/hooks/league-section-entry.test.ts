@@ -51,7 +51,7 @@ it('opens Playoffs inside League without pushing a modal', async () => {
 
 // A kept League tab resumes the visit; an explicit section on return still takes priority.
 it('returns from Roster to the same Schedule panel unless a link names a different section', () => {
-    const panel = (mode: 'visible' | 'hidden') => React.createElement(React.Activity, { mode }, React.createElement(Controller))
+    const panel = (mode: 'visible' | 'hidden') => React.createElement(React.Activity, { mode, children: React.createElement(Controller) })
     boundary.params = { tab: 'schedule' }
     screen = render(panel('visible'))
     screen.rerender(panel('hidden'))
