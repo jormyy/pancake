@@ -97,7 +97,18 @@ export default function HomeScreen() {
         + typeScale.micro.lineHeight + typeScale.small.lineHeight + 2 * (controlSize.minTouch + typeScale.score.lineHeight + spacing.lg)
         + componentTokens.sectionBand.minHeight + (myLineup?.starters.length ?? 0) * (rowHeight + (narrow || dense ? 0 : 2 * paddingVertical))
 
-    const [detailsRow, setDetailsRow] = useState<DetailsRow | null>(null)
+    // The same players can trade slots without changing the set used by the live game cache.
+    const detailsOwner = useMemo(() => {
+        const slots = [myLineup, oppLineup].map(lineup => lineup && [
+            lineup.starters.map(slot => [slot.slotType, slot.player?.playerId]),
+            lineup.bench.map(player => player.playerId),
+            lineup.ir.map(player => player.playerId),
+            lineup.taxi.map(player => player.playerId),
+        ])
+        return JSON.stringify([gameScope, selectedDate, slots])
+    }, [gameScope, selectedDate, myLineup, oppLineup])
+    const [detailsRow, setDetailsRow] = useState<(DetailsRow & { owner: string }) | null>(null)
+    if (detailsRow && detailsRow.owner !== detailsOwner) setDetailsRow(null)
     const [previewPlayer, setPreviewPlayer] = useState<LineupPlayer | null>(null)
     const openMatchup = (id: string | null) => {
         if (id && id !== matchup?.id) router.push({ pathname: '/(modals)/matchup', params: { matchupId: id, date: selectedDate } })
@@ -136,7 +147,7 @@ export default function HomeScreen() {
                             liveStats={liveStats} liveTeams={liveTeams} onCourt={liveSnapshot.onCourt}
                             scoringSettings={scoringSettings} teamMatchups={teamMatchups} timezone={timezone}
                             statColumns={showStatColumns ? statColumns : null}
-                            onOpenDetails={setDetailsRow} onOpenPlayer={setPreviewPlayer}
+                            onOpenDetails={row => setDetailsRow({ ...row, owner: detailsOwner })} onOpenPlayer={setPreviewPlayer}
                             capacity={{ bench: myLineup.benchSlots ?? 0, ir: limits?.irSlots ?? 0, taxi: limits?.taxiSlots ?? 0 }}
                             compact={narrow} dense={dense}
                         />}
