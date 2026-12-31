@@ -99,6 +99,8 @@ export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterS
             {reserved && rosterSize != null ? <Button title="Activate" size="sm" onClick={() => activate(player)} disabled={loadingId !== null} aria-label={`Activate ${player.players.display_name}`} /> : null}
             {reserved && rosterLocation(player) === 'ir' && !isIREligible(player.players.injury_status) && canSwapWithInjured ? injuredCandidates.map(injured => <Button key={injured.id}
                 title={`Swap with ${injured.players.display_name}`} size="sm" variant="outline"
+                style={{ maxWidth: '100%', paddingBlock: spacing.xs }}
+                labelStyle={{ whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: 'center' }}
                 onClick={() => run(player, () => onSwapWithInjured!(player, injured))} disabled={loadingId !== null}
                 loading={loadingId === player.id}
                 aria-label={`Swap ${player.players.display_name} with ${injured.players.display_name}`} />) : null}

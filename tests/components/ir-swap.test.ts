@@ -36,9 +36,31 @@ it('offers a swap with an injured active player when the bench is full', async (
     expect(swap).toHaveBeenCalledExactlyOnceWith(healthyIr, injured)
 })
 
-it('keeps the existing Drop option beside the swap', async () => {
-    await act(async () => { screen = render(React.createElement(IRResolutionModal, props())) })
-    expect([...screen.baseElement.querySelectorAll<HTMLElement>('[aria-label="Drop Healthy Vet"]')].length).toBeGreaterThan(0)
+it('keeps long swap choices within the action column and separate from the player and Drop', async () => {
+    const partner = rosterPlayer({
+        id: 'other',
+        players: { ...injured.players, id: 'other', display_name: 'Maximilian Sample-Rivers' },
+    })
+    const options = props({ activeRoster: [injured, partner], rosterSize: 2 })
+    await act(async () => {
+        screen = render(React.createElement(IRResolutionModal, options))
+    })
+
+    expect(screen.getByRole('button', { name: 'Drop Healthy Vet' })).toBeTruthy()
+    fireEvent.click(screen.getByTestId('player-name-line'))
+    expect(options.onSwapWithInjured).not.toHaveBeenCalled()
+    for (const candidate of [injured, partner]) {
+        const name = candidate.players.display_name
+        const button = screen.getByRole('button', { name: `Swap Healthy Vet with ${name}` })
+        const label = screen.getByText(`Swap with ${name}`)
+        expect(getComputedStyle(button).maxWidth).toBe('100%')
+        expect(getComputedStyle(label).whiteSpace).toBe('normal')
+        expect(getComputedStyle(label).overflowWrap).toBe('anywhere')
+        await act(async () => fireEvent.click(label))
+        expect(options.onSwapWithInjured).toHaveBeenLastCalledWith(healthyIr, candidate)
+    }
+    expect(options.onSwapWithInjured).toHaveBeenCalledTimes(2)
+    expect(options.onDrop).not.toHaveBeenCalled()
 })
 
 it('hides the swap when the active roster has room', async () => {
