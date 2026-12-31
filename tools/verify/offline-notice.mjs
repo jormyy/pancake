@@ -78,6 +78,42 @@ export async function checkShortRoom(page) {
   }
 }
 
+// No drop choice may show, or take a tap, in the gap between the pinned actions and the end of the sheet.
+async function checkPinnedActions(page, action) {
+  const size = page.viewportSize()
+  try {
+    // Short enough that even a small roster scrolls beneath the actions.
+    await page.setViewportSize({ width: size.width, height: 480 })
+    const { beneath, reachable } = await action.evaluate(node => {
+      let sheet = node.parentElement
+      while (getComputedStyle(sheet).overflowY !== 'auto') sheet = sheet.parentElement
+      const choices = [...sheet.querySelectorAll('[role="checkbox"]')]
+      const beneath = new Set()
+      const reachable = new Set()
+      const start = sheet.scrollTop
+      for (let top = 0; top <= sheet.scrollHeight - sheet.clientHeight; top += 8) {
+        sheet.scrollTop = top
+        const { x, width, bottom } = node.getBoundingClientRect()
+        const end = sheet.getBoundingClientRect().bottom
+        for (const choice of choices) {
+          const box = choice.getBoundingClientRect()
+          if (box.top < end && box.bottom > bottom) beneath.add(choice.ariaLabel)
+        }
+        for (let y = Math.ceil(bottom); y < end; y++) {
+          const choice = document.elementFromPoint(x + width / 2, y)?.closest('[role="checkbox"]')
+          if (choice) reachable.add(choice.ariaLabel)
+        }
+      }
+      sheet.scrollTop = start
+      return { beneath: [...beneath], reachable: [...reachable] }
+    })
+    assert.ok(beneath.length, 'No choice scrolled beneath the actions')
+    assert.deepEqual(reachable, [], 'The list shows under the pinned actions')
+  } finally {
+    await page.setViewportSize(size)
+  }
+}
+
 // The first pick remains selected, but cannot be submitted until its turn has been checked again.
 export async function checkPickConfirmation(page, player) {
   const sheet = page.getByRole('dialog', { name: `Draft ${player}` })
@@ -101,4 +137,5 @@ export async function checkPickConfirmation(page, player) {
   }
   await confirm.and(page.locator(':enabled')).waitFor()
   assert.deepEqual(await controls(), before, 'Rechecking the pick displaced its actions')
+  await checkPinnedActions(page, cancel)
 }

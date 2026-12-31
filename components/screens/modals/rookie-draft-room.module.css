@@ -226,6 +226,8 @@
 .pickStatus, .sheetActions { position: sticky; z-index: 1; background-color: var(--pancake-bg-card); }
 .pickStatus { top: 0; }
 .sheetActions { bottom: var(--pancake-space-md); }
+/* Covers the list in the gap below the actions, and takes its taps, so no hidden choice can be toggled there. */
+.sheetActions::after { content: ''; position: absolute; top: 100%; left: 0; right: 0; height: var(--pancake-space-md); background-color: inherit; }
 
 .outcome {
     composes: view from '../../ui/base.module.css';

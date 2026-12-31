@@ -44,11 +44,9 @@
     color: var(--pancake-text-secondary);
 }
 
-.roundCompact:has([data-asset-lock]) { gap: var(--pancake-space-xxs); }
-.pickLabel:has(> [data-asset-lock]) .round {
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
+/* The lock takes only its icon's room, so one arriving never moves the rows below. Its full touch target lies over text that does nothing when tapped. */
+.pickLabel > [data-asset-lock] { margin: calc((var(--pancake-badge-inline-min-height) - var(--pancake-touch)) / 2) calc((var(--pancake-icon-sm) - var(--pancake-touch)) / 2); }
+.row:has([data-asset-lock]), .pickLabel:has(> [data-asset-lock]) { z-index: 1; }
 
 .fromWrap { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; margin-left: var(--pancake-space-lg); flex-direction: row; align-items: center; gap: var(--pancake-space-sm); }
 
