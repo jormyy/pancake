@@ -3,6 +3,9 @@ import React from 'react'
 import { act, render, renderHook, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDynastyRankings } from '@/hooks/use-dynasty-rankings'
+import { valueDynastyRankingAsset } from '@/lib/dynasty-ranking-values'
+
+vi.mock('@/lib/dynasty-ranking-values', { spy: true })
 
 const mocks = vi.hoisted(() => ({
     getCurrentSeason: vi.fn(),
@@ -81,7 +84,7 @@ describe('dynasty rankings identity', () => {
         expect([initial, first, second]).toEqual([['five-year', ''], ['three-year', 'Alpha'], ['rookies-picks', 'Beta']])
     })
 
-    it('keeps fallback ranks for a lone pick and a lone unranked rookie after search', async () => {
+    it('filters picks and rookies without revaluing the pool or changing fallback ranks', async () => {
         mocks.getCurrentSeason.mockResolvedValue({ seasonYear: 2027 })
         mocks.getDynastyDecisionInputs.mockResolvedValue([
             decisionRow('published', { rookie_rank: 1 }), decisionRow('rookie', { years_exp: 0 }),
@@ -92,12 +95,15 @@ describe('dynasty rankings identity', () => {
         await act(async () => result.current.setView('rookies-picks'))
         const full = result.current.players
         expect(full).toHaveLength(14)
+        expect(valueDynastyRankingAsset).toHaveBeenCalled()
+        vi.mocked(valueDynastyRankingAsset).mockClear()
         for (const name of ['2029 Round 4', 'Player rookie']) {
             const index = full.findIndex(row => row.displayName === name)
             expect(index).toBeGreaterThan(0)
             act(() => result.current.setQuery(name))
             expect.soft(result.current.players.map(row => row.dynastyRank)).toEqual([index + 1])
         }
+        expect(valueDynastyRankingAsset).not.toHaveBeenCalled()
         unmount()
     })
 
