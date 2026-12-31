@@ -113,6 +113,27 @@ describe('profile view ownership and readiness', () => {
         expect(latest.profile?.id).toBe('a')
         expect(latest.preferences).toEqual(preferences)
     })
+    it('keeps All trades visibly off when a pre-save profile arrives after confirmation', async () => {
+        // A correct save is not enough: an older profile used to switch the control back on until the next read.
+        vi.stubGlobal('requestAnimationFrame', undefined)
+        const stale = { profile: profile('a'), preferences: DEFAULT_NOTIFICATION_PREFERENCES }
+        const read = Promise.withResolvers<typeof stale>()
+        saveScreenView({ accountId: 'a', screen: 'profile' }, stale, '0')
+        state.read.mockReturnValueOnce(read.promise)
+        state.rpc.mockReset().mockResolvedValue({ error: null })
+        await act(async () => { renderer = renderDetached(React.createElement(NotificationSettingsScreen)) })
+        const trades = () => renderer!.getByLabelText('All trades notifications')
+        expect(state.read).toHaveBeenCalledOnce()
+        expect(trades().getAttribute('aria-checked')).toBe('true')
+        await act(async () => { fireEvent.click(trades()) })
+        expect(state.rpc).toHaveBeenCalledExactlyOnceWith('save_client_settings_atomic', expect.objectContaining({
+            p_settings: expect.objectContaining({ categories: { trade: false } }),
+        }))
+        expect(trades().getAttribute('aria-checked')).toBe('false')
+        await act(async () => { read.resolve(stale) })
+        expect(trades().getAttribute('aria-checked')).toBe('false')
+        expect(renderer!.getByLabelText('Trades: New offer')).toHaveProperty('disabled', true)
+    })
     it('renders saved profile and preferences before the fresh view completes', async () => {
         saveScreenView({ accountId: 'a', screen: 'profile' }, payload('a'), '0')
         state.read.mockReturnValue(new Promise(() => {}))
