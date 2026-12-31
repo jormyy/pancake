@@ -450,12 +450,14 @@ function TradesScreen() {
     const edited = openTrade?.status === 'edited' && openTrade.replacedByTradeId
     if (tradeContext && detailActions && !ownedAnalyzerTrade) return <Page title="Trade details">
         <PageHeader title={tradeCardModel(tradeContext).opponentName} showTitle onBack={closeTrade} backLabel="Back to trades" />
-        <BeforeTradePlayer.Provider value={() => remember({ page: offersVisit.page })}>
+        <BeforeTradePlayer.Provider value={sheet => remember({ acceptance: sheet?.acceptance, page: offersVisit.page })}>
+        <ReturningAcceptance.Provider value={view?.acceptance}>
         <ScrollView ref={restore} onScroll={track} contentContainerStyle={TRADE_DETAILS}>
             <TradeDetailsPanel key={`${myMemberId}:${tradeContext.trade.id}`} context={tradeContext} onConfirmed={tab === 'offers' ? confirmed : refreshHistoryFeed} actions={detailActions} analysisDisabled={tradeActions.busyTradeId !== null} showHeader={false}
                 onReopen={edited ? () => reopen(edited) : undefined}
                 onAnalyze={() => { if (!fromList) setOpenTradeId(null); openAnalyzer(tradeContext.trade) }} />
         </ScrollView>
+        </ReturningAcceptance.Provider>
         </BeforeTradePlayer.Provider>
         {resourceStatus}
         {rosterLegality.modalProps.visible ? <IRResolutionModal {...rosterLegality.modalProps} /> : null}
