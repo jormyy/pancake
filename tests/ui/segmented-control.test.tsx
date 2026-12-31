@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import React from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
-import { spacing } from '@/constants/tokens'
+import { spacing, webMasks } from '@/constants/tokens'
 
 vi.mock('@/components/ui/Badge', () => ({
     Badge: ({ label, size, style }: { label?: number; size: string; style: unknown }) => React.createElement('i', {
@@ -57,6 +57,7 @@ it('positions a deep-linked section before paint without waiting for layout even
     render(<SegmentedControl value="settings" scrollable onChange={vi.fn()}
         options={[{ value: 'standings', label: 'Standings' }, { value: 'settings', label: 'Settings' }]} />)
     expect(track.scrollLeft).toBe(700 - 402 + spacing.xl)
+    expect(screen.getByRole('tablist').style.maskImage).toBe(webMasks.fadeBoth)
 })
 
 it('positions a hidden track when it becomes visible and leaves user scrolling intact', () => {
@@ -73,19 +74,19 @@ it('positions a hidden track when it becomes visible and leaves user scrolling i
     expect(disconnect).toHaveBeenCalled()
 })
 
-it('fades the edges that hide segments', () => {
+it('fades the hidden edge on a Saved return before the first scroll or resize', () => {
     const track = prepareTrack()
-    render(<SegmentedControl value="standings" scrollable onChange={vi.fn()} options={[{ value: 'standings', label: 'Standings' }]} />)
+    render(<SegmentedControl value="saved" scrollable onChange={vi.fn()} options={[
+        { value: 'players', label: 'Players' }, { value: 'saved', label: 'Saved' }, { value: 'rankings', label: 'Rankings' },
+    ]} />)
     const tablist = screen.getByRole('tablist')
-    track.scrollLeft = 0
-    fireEvent.scroll(tablist)
-    expect(tablist.style.maskImage).toContain('calc(100% - 40px), transparent')
+    expect(tablist.style.maskImage).toBe(webMasks.fadeRight)
     track.scrollLeft = 398
     fireEvent.scroll(tablist)
-    expect(tablist.style.maskImage).toBe('linear-gradient(to right, transparent, black 40px)')
+    expect(tablist.style.maskImage).toBe(webMasks.fadeLeft)
     track.scrollLeft = 200
     fireEvent.scroll(tablist)
-    expect(tablist.style.maskImage).toContain('transparent, black 40px, black calc')
+    expect(tablist.style.maskImage).toBe(webMasks.fadeBoth)
 })
 
 it.each([0, undefined])('shows a known zero count and hides an unknown count: %s', badge => {
