@@ -286,6 +286,8 @@ export async function getPlayerTransactionHistory(
         .eq('player_id', playerId)
         .eq('league_id', leagueId)
         .order('occurred_at', { ascending: false })
+        // view_player breaks ties this way for the first page. Any other order repeats one row and skips another.
+        .order('id', { ascending: false })
         .range(offset, offset + limit - 1)
 
     if (error) throw error

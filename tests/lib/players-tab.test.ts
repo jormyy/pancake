@@ -8,17 +8,25 @@ import { playerAverageLabel } from '@/lib/player-search-state'
 import { getPlayerTransactionHistory, searchPlayers } from '@/lib/players'
 
 describe('getPlayerTransactionHistory', () => {
-    const mockRow = (id: string) => ({
+    const mockRow = (id: string, occurred_at = '2025-01-01T00:00:00Z') => ({
         id,
         transaction_type: 'add',
-        occurred_at: '2025-01-01T00:00:00Z',
+        occurred_at,
         league_members: { team_name: 'Team A' },
     })
 
     function setupMock(rows: ReturnType<typeof mockRow>[]) {
-        const rangeStub = vi.fn().mockResolvedValue({ data: rows, error: null })
-        const orderStub = vi.fn().mockReturnValue({ range: rangeStub })
-        const eqLeagueStub = vi.fn().mockReturnValue({ order: orderStub })
+        // Like Postgres, rows that tie on every requested column keep whatever order they were stored in.
+        const sorted: ('occurred_at' | 'id')[] = []
+        const rangeStub = vi.fn(async (from: number, to: number) => ({
+            data: [...rows].sort((a, b) => {
+                const column = sorted.find(name => a[name] !== b[name])
+                return column ? (a[column] < b[column] ? 1 : -1) : 0
+            }).slice(from, to + 1),
+            error: null,
+        }))
+        const query = { range: rangeStub, order: (column: 'occurred_at' | 'id') => { sorted.push(column); return query } }
+        const eqLeagueStub = vi.fn().mockReturnValue(query)
         const eqPlayerStub = vi.fn().mockReturnValue({ eq: eqLeagueStub })
         const selectStub = vi.fn().mockReturnValue({ eq: eqPlayerStub })
         ;(supabase.from as ReturnType<typeof vi.fn>).mockReturnValue({ select: selectStub })
@@ -30,7 +38,7 @@ describe('getPlayerTransactionHistory', () => {
     })
 
     it('fetches first page with default limit and offset', async () => {
-        const rows = [mockRow('tx1'), mockRow('tx2')]
+        const rows = [mockRow('tx1', '2025-01-02T00:00:00Z'), mockRow('tx2')]
         const { rangeStub } = setupMock(rows)
 
         const result = await getPlayerTransactionHistory('player-1', 'league-1')
@@ -40,14 +48,15 @@ describe('getPlayerTransactionHistory', () => {
         expect(result[0].id).toBe('tx1')
     })
 
-    it('fetches second page with correct offset', async () => {
-        const rows = [mockRow('tx21')]
-        const { rangeStub } = setupMock(rows)
+    // A claim awarded straight to IR writes two rows at one instant. Load more repeated the second and lost the first.
+    it('continues the second page after the last row of the first when two moves share a time', async () => {
+        const later = Array.from({ length: 19 }, (_, index) => mockRow(`later-${index}`, `2025-01-02T00:00:${String(index).padStart(2, '0')}Z`))
+        const { rangeStub } = setupMock([...later, mockRow('1-claimed'), mockRow('2-placed-on-ir')])
 
         const result = await getPlayerTransactionHistory('player-1', 'league-1', 20, 20)
 
         expect(rangeStub).toHaveBeenCalledWith(20, 39)
-        expect(result[0].id).toBe('tx21')
+        expect(result.map(row => row.id)).toEqual(['1-claimed'])
     })
 
     it('respects custom limit', async () => {
