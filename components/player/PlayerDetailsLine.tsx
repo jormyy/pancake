@@ -12,7 +12,7 @@ export const PlayerDetailsLine = memo(function PlayerDetailsLine({ team, positio
     if (jersey) details = details ? `${details} · #${jersey}` : `#${jersey}`
     if (age) details = details ? `${details} · Age: ${age}` : `Age: ${age}`
     return <>
-        {team ? <TeamLogo key={team} team={team} size={componentTokens.playerRow.metadata.lineHeight} fallback={false} /> : null}
+        {team ? <TeamLogo key={team} team={team} size={componentTokens.playerRow.metadata.lineHeight} fallback="space" /> : null}
         {details ? <span className={styles.details}>{details}</span> : null}
     </>
 })
