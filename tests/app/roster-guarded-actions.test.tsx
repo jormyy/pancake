@@ -7,6 +7,7 @@ import { rosterPlayer } from '@/tests/helpers/fixtures'
 import type { RosterPlayer } from '@/lib/roster'
 import LineupScreen from '@/components/screens/modals/lineup'
 import type { LineupPlayer } from '@/lib/lineup'
+import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
 
 const fixture = vi.hoisted(() => ({
     width: 390,
@@ -349,5 +350,74 @@ it.each(['Chosen', 'Reserve'])(
         })
         expect(actions.overflow).not.toHaveBeenCalled()
         expect(actions.alert).toHaveBeenCalledOnce()
+    },
+)
+
+const claim = vi.hoisted(() => ({ check: vi.fn(), undo: vi.fn() }))
+vi.mock('@/lib/waivers', async (original) => ({
+    ...(await original<typeof import('@/lib/waivers')>()),
+    checkRosterHold: claim.check,
+}))
+vi.mock('@/lib/trades', () => ({ undoTradeAcceptance: claim.undo }))
+
+it.each(['succeeds', 'fails'])(
+    'rechecks the latest drop when Undo %s after a claim edit',
+    async (outcome) => {
+        fixture.requested = 'target'
+        fixture.read.mockResolvedValue({
+            context: { seasonId: 'season' },
+            player: row('target').players,
+            roster: [row('Chosen')],
+            members: [{ id: 'member', user_id: 'user' }],
+            claims: [],
+            priority: 1,
+            transactionState: null,
+            clearsAt: null,
+            taxiExitIds: [],
+        })
+        const conflict = {
+            tradeId: 'trade',
+            version: 1,
+            partnerTeamNames: ['Blue'],
+            canWithdraw: true,
+            message: 'Blue needs the spot',
+        }
+        const other = {
+            ...conflict,
+            tradeId: 'other',
+            partnerTeamNames: ['Gold'],
+            message: 'Gold needs the spot',
+        }
+        claim.check.mockImplementation(async (_member, options) =>
+            options.dropPlayerIds.length ? [] : [conflict, other],
+        )
+        const undo = Promise.withResolvers<void>()
+        claim.undo.mockReturnValueOnce(undo.promise)
+        await act(async () => {
+            render(<ClaimPlayerScreen />)
+        })
+        const submit = () => screen.getByLabelText('Submit waiver claim').hasAttribute('disabled')
+        expect(submit()).toBe(true)
+        await click('Undo acceptance of the trade with Blue')
+        let pending!: Promise<void>
+        await act(async () => {
+            pending = confirm()
+        })
+        await vi.dynamicImportSettled()
+        expect(claim.undo).toHaveBeenCalledOnce()
+        await click('Select Chosen to drop')
+        expect(submit()).toBe(false)
+        claim.check.mockClear()
+        await act(async () => {
+            if (outcome === 'succeeds') undo.resolve()
+            else undo.reject(new Error('Undo failed'))
+            await pending
+        })
+        expect(claim.check).toHaveBeenCalledExactlyOnceWith(
+            'member',
+            expect.objectContaining({ dropPlayerIds: ['Chosen'] }),
+        )
+        expect(screen.queryByText(other.message)).toBeNull()
+        expect(submit()).toBe(false)
     },
 )

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useScope } from '@/hooks/use-scope'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { checkRosterHold, rosterHoldPartnerLabel, type RosterHoldConflict } from '@/lib/waivers'
@@ -53,6 +53,8 @@ export function useRosterHoldCheck({
         }
     }, [addPlayerId, dropKey, enabled, memberId, scope, toIr, toTaxi])
 
+    const latestCheck = useRef(run)
+    latestCheck.current = run
     useEffect(() => { void run() }, [run])
     useEffect(() => {
         if (!undoNotice) return
@@ -74,15 +76,14 @@ export function useRosterHoldCheck({
                     setConflicts((current) => current.filter((row) => row.tradeId !== conflict.tradeId))
                     setUndoNotice(`Acceptance undone. Your trade${withLabel} stays open.`)
                 })
-                await run()
             } catch (error) {
                 if (ticket.live()) showAlert('Error', getErrorMessage(error))
-                await run()
             } finally {
+                if (ticket.live()) await latestCheck.current()
                 ticket.commit(() => setUndoingTradeId(null))
             }
         }, 'Undo acceptance')
-    }, [memberId, run, scope])
+    }, [memberId, scope])
 
     return { conflicts, checking, recheck: run, undoAcceptance, undoingTradeId, undoNotice }
 }
