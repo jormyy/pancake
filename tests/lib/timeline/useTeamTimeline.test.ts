@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, render, renderHook, waitFor, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import TimelineScreen from '@/components/timeline/TimelineScreen'
 import { useTeamTimeline } from '@/lib/timeline/useTeamTimeline'
 import type { TimelineEvent, TimelinePage } from '@/lib/timeline'
 
 const mocks = vi.hoisted(() => ({ read: vi.fn(), generation: 0 }))
-vi.mock('@/lib/timeline', () => ({ getTeamTimeline: mocks.read }))
+vi.mock('@/lib/supabase', () => ({ supabase: {} }))
+vi.mock('@/lib/timeline', async original => ({ ...await original<typeof import('@/lib/timeline')>(), getTeamTimeline: mocks.read }))
 vi.mock('@/lib/navigation', () => ({ useLocalSearchParams: () => ({}) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
     current: { id: 'a' }, currentLeague: { id: 'league' }, membershipValidated: true, online: navigator.onLine,
@@ -149,4 +150,50 @@ describe('team timeline requests', () => {
         expect(mocks.read).toHaveBeenCalledTimes(1)
         await act(async () => { renderer.unmount() })
     })
+})
+
+// Connectivity can suspend a timeline read, but an access change must still retire every private row.
+it('keeps authorized rows offline and blocks paging until reconnect validates the first page', async () => {
+    const next = deferred()
+    mocks.read.mockResolvedValueOnce(page(['today'], true)).mockRejectedValueOnce(new Error('Could not verify access')).mockReturnValueOnce(next.promise).mockResolvedValueOnce(page(['earlier']))
+    vi.stubGlobal('navigator', { onLine: true })
+    const view = render(React.createElement(TimelineScreen))
+    const row = await view.findByText('Waiver claim failed')
+    const link = view.getByRole('button', { name: 'Load older activity' }) as HTMLButtonElement
+    vi.stubGlobal('navigator', { onLine: false })
+    await act(async () => { window.dispatchEvent(new Event('offline')) })
+    expect(row.isConnected).toBe(true)
+    expect(link.disabled).toBe(true)
+    expect(view.baseElement.textContent).toMatch(/offline/i)
+    expect(mocks.read).toHaveBeenCalledOnce()
+    vi.stubGlobal('navigator', { onLine: true })
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    expect(link.disabled).toBe(true)
+    expect(row.isConnected).toBe(true)
+    expect(mocks.read).toHaveBeenLastCalledWith('league', 'a')
+    await act(async () => view.getByRole('button', { name: 'Try again' }).click())
+    expect(link.disabled).toBe(true)
+    await act(async () => next.resolve(page(['today'], true)))
+    expect(link.disabled).toBe(false)
+    await act(async () => link.click())
+    expect(view.getAllByText('Waiver claim failed')).toHaveLength(2)
+    expect(row.isConnected).toBe(true)
+    view.unmount()
+})
+
+it.each(['membership', 'sign-out', 'account', 'league'])('clears the offline timeline immediately on %s change', async cause => {
+    mocks.read.mockResolvedValueOnce(page(['today'], true)).mockResolvedValue(page(['should-not-load']))
+    const view = renderHook(({ enabled, online, leagueId, memberId }) => useTeamTimeline({ enabled, online, leagueId, memberId }), {
+        initialProps: { leagueId: 'league', memberId: 'a' as string | null, enabled: true, online: true },
+    })
+    await waitFor(() => expect(view.result.current.events).toHaveLength(1))
+    const offline = { leagueId: 'league', memberId: 'a', enabled: true, online: false }
+    view.rerender(offline)
+    await act(async () => { await view.result.current.loadMore(); await view.result.current.refresh() })
+    expect(view.result.current.events).toHaveLength(1)
+    if (cause === 'account') mocks.generation++
+    view.rerender({ ...offline, enabled: cause !== 'membership', memberId: cause === 'sign-out' ? null : 'a', leagueId: cause === 'league' ? 'other' : 'league' })
+    expect(view.result.current.events).toEqual([])
+    expect(mocks.read).toHaveBeenCalledOnce()
+    view.unmount()
 })

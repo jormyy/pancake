@@ -10,7 +10,7 @@ export default function TimelineScreen() {
     const activity = useBrowserReadActivity()
     const selectedFilter: TimelineFilter = filter === 'claims' || filter === 'trades' || filter === 'lineups' || filter === 'scores' ? filter : 'all'
     return <TeamTimelineScreen timezone={currentLeague?.timezone} leagueId={currentLeague?.id ?? null} memberId={memberId ?? current?.id ?? null}
-        entityId={entityId} filter={selectedFilter} showTitle={false} online={online}
+        entityId={entityId} filter={selectedFilter} showTitle={false} online={online && activity.active}
         teamName={!memberId || memberId === current?.id ? current?.team_name ?? undefined : undefined}
-        enabled={membershipValidated && !membershipError && activity.active} />
+        enabled={membershipValidated && !membershipError && Boolean(current)} />
 }

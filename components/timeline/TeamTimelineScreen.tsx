@@ -27,7 +27,7 @@ export function TeamTimelineScreen({ leagueId, memberId, teamName, entityId, fil
     showTitle?: boolean
     timezone?: string
 }) {
-    const timeline = useTeamTimeline({ leagueId, memberId, enabled: enabled && online })
+    const timeline = useTeamTimeline({ leagueId, memberId, enabled, online })
     const [filter, setFilter] = useState(initialFilter)
     const [focusedEntity, setFocusedEntity] = useState(entityId)
     const [now, setNow] = useState(Date.now)
@@ -62,16 +62,16 @@ export function TeamTimelineScreen({ leagueId, memberId, teamName, entityId, fil
         <ScrollArea contentClassName={styles.content}>
             <div className={styles.intro}>
                 {showTitle ? <span role="heading" aria-level={1} className={styles.title}>Timeline</span> : null}
-                <span className={styles.body}>{teamName ? `${teamName} activity` : 'Your team activity'}</span>
+                <span className={styles.body} role="status">{!online && hasEvents ? 'Offline. Showing saved activity.' : teamName ? `${teamName} activity` : 'Your team activity'}</span>
             </div>
             <SegmentedControl options={filters} value={filter} onChange={setFilter} aria-label="Timeline filter" scrollable />
             {focusedEntity ? <Button variant="ghost" size="sm" title="Show all team activity" style={{ alignSelf: 'flex-start' }} onClick={() => setFocusedEntity(undefined)} /> : null}
-            {timeline.error ? <div role="alert" className={styles.error}>
+            {online && timeline.error ? <div role="alert" className={styles.error}>
                 <span className={styles.errorText}>{timeline.error}</span>
                 <Button variant="outline" size="sm" title="Try again" style={{ alignSelf: 'flex-start' }} onClick={() => { void timeline.retry() }} />
             </div> : null}
             {timeline.loading && !timeline.events.length ? <Spinner aria-label="Loading timeline" color={colors.primary} /> : null}
-            {timeline.unavailable ? <span role="status" className={styles.body}>
+            {timeline.unavailable ? hasEvents ? null : <span role="status" className={styles.body}>
                 {online ? 'Timeline unavailable.' : "You're offline. Reconnect to load the timeline."}
             </span> : !timeline.loading && !timeline.error && !events.length ? <span className={styles.body}>
                 {timeline.hasMore ? 'No matching activity on this page. Load older activity to continue.' : 'No activity here yet. Team results appear here when they happen.'}
@@ -87,7 +87,7 @@ export function TeamTimelineScreen({ leagueId, memberId, teamName, entityId, fil
                 </div>
                 })}
             </div>
-            {timeline.hasMore ? <Button variant="outline" size="sm" style={{ alignSelf: 'flex-start' }} disabled={timeline.loadingMore || timeline.loading}
+            {timeline.hasMore ? <Button variant="outline" size="sm" style={{ alignSelf: 'flex-start' }} disabled={timeline.loadingMore || !timeline.canPage}
                 title={timeline.loadingMore ? 'Loading older activity…' : 'Load older activity'} onClick={() => { void timeline.loadMore() }} /> : null}
         </ScrollArea>
     </ScreenFrame>

@@ -16,15 +16,16 @@ const emptyState = (key: string | null): TimelineState => ({
     key, events: [], cursor: null, hasMore: false, loading: key !== null, loadingMore: false, error: null, errorSource: null,
 })
 
-export function useTeamTimeline({ leagueId, memberId, enabled = true }: {
+export function useTeamTimeline({ leagueId, memberId, enabled = true, online = true }: {
     leagueId: string | null
     memberId: string | null
     enabled?: boolean
+    online?: boolean
 }) {
     const generation = sessionGeneration()
     const key = enabled && leagueId && memberId ? JSON.stringify([generation, leagueId, memberId]) : null
     const activeKey = useRef(key)
-    activeKey.current = key
+    activeKey.current = online ? key : null
     const sequence = useRef(0)
     const pendingPage = useRef<symbol | null>(null)
     const [state, setState] = useState<TimelineState>(() => emptyState(key))
@@ -33,12 +34,9 @@ export function useTeamTimeline({ leagueId, memberId, enabled = true }: {
     stateRef.current = current
 
     const refresh = useCallback(async () => {
+        if (!key || !leagueId || !memberId || !online || activeKey.current !== key || sessionGeneration() !== generation) return
         const request = ++sequence.current
         pendingPage.current = null
-        if (!key || !leagueId || !memberId) {
-            setState(emptyState(key))
-            return
-        }
         setState(previous => ({ ...(previous.key === key ? previous : emptyState(key)), loading: true, loadingMore: false, error: null, errorSource: null }))
         const valid = () => activeKey.current === key && sequence.current === request && sessionGeneration() === generation
         try {
@@ -47,15 +45,19 @@ export function useTeamTimeline({ leagueId, memberId, enabled = true }: {
         } catch (cause) {
             if (valid()) setState(previous => ({ ...previous, loading: false, error: message(cause), errorSource: 'refresh' }))
         }
-    }, [generation, key, leagueId, memberId])
+    }, [generation, key, leagueId, memberId, online])
 
     useEffect(() => {
-        void refresh()
+        // The first request after reconnect rechecks access. A previously saved cursor cannot authorize paging.
+        if (!key || !online) setState(previous => key && previous.key === key
+            ? { ...previous, loading: true, loadingMore: false } : emptyState(key))
+        else void refresh()
         return () => { sequence.current += 1; pendingPage.current = null }
-    }, [refresh])
+    }, [key, online, refresh])
 
     const loadMore = useCallback(async () => {
         const pageState = stateRef.current
+        if (!online || activeKey.current !== key || sessionGeneration() !== generation || pageState.errorSource === 'refresh') return
         if (!key || !leagueId || !memberId || pageState.loading || !pageState.hasMore || !pageState.cursor || pendingPage.current) return
         const request = sequence.current
         const token = Symbol()
@@ -74,9 +76,10 @@ export function useTeamTimeline({ leagueId, memberId, enabled = true }: {
         } finally {
             if (pendingPage.current === token) pendingPage.current = null
         }
-    }, [generation, key, leagueId, memberId])
+    }, [generation, key, leagueId, memberId, online])
 
-    return { events: current.events, unavailable: key === null, loading: current.loading, loadingMore: current.loadingMore,
+    return { events: current.events, unavailable: key === null || !online, loading: online && current.loading, loadingMore: online && current.loadingMore,
+        canPage: online && !current.loading && current.errorSource !== 'refresh',
         hasMore: current.hasMore, error: current.error, refresh, loadMore, retry: current.errorSource === 'page' ? loadMore : refresh }
 }
 
