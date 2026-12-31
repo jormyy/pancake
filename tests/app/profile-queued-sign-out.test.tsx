@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ProfileScreen from '@/components/screens/tabs/profile'
 import { FeedbackProvider } from '@/components/ui/feedback'
-import { configureMutationReplay, pendingMutations, replayMutations } from '@/lib/cache/mutation-queue'
+import { configureMutationReplay, pendingMutations, replayMutations, type QueuedMutation } from '@/lib/cache/mutation-queue'
 import type { Confirmed } from '@/lib/confirmed-action'
 import { clearPersistentCaches } from '@/lib/persistent-cache'
 import { sessionOwner, setSessionOwner } from '@/lib/session-cache-registry'
@@ -22,7 +22,7 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'manager' } }
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: null, currentLeague: null }) }))
 vi.mock('@/hooks/use-profile-resource', () => ({ useProfileResource: () => ({ profileLoaded: true }) }))
 
-const send = vi.fn(async () => ({}))
+const sent: QueuedMutation[] = []
 const warning = 'Signing out will discard your unsent actions.'
 const ordinary = 'Are you sure you want to sign out?'
 
@@ -31,14 +31,19 @@ beforeEach(() => {
         request: (_name: string, _options: LockOptions, grant: (lock: object) => Promise<unknown>) => grant({}),
     } })
     setSessionOwner('manager')
-    configureMutationReplay(send)
+    // A replay interrupted before dispatch is not a sent cancellation.
+    configureMutationReplay(async (job, beforeDispatch) => {
+        beforeDispatch()
+        sent.push(job)
+        return {}
+    })
 })
 
 afterEach(() => {
     cleanup()
     clearPersistentCaches()
     setSessionOwner(null)
-    send.mockClear()
+    sent.length = 0
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
 })
@@ -67,11 +72,11 @@ it('warns before discarding an offline waiver cancellation and replays it once a
     await decide(warning, 'Cancel')
     expect(sessionOwner()).toBe('manager')
     expect(pendingMutations()).toEqual([job])
-    expect(send).not.toHaveBeenCalled()
+    expect(sent).toEqual([])
 
     vi.stubGlobal('navigator', { onLine: true })
     await replayMutations()
-    expect(send).toHaveBeenCalledExactlyOnceWith(job)
+    expect(sent).toEqual([job])
     expect(await result).toBeUndefined()
     expect(pendingMutations()).toEqual([])
     await decide(ordinary, 'Cancel')
@@ -88,7 +93,7 @@ it('clears the cancellation only after confirming the warning, even on return to
     vi.stubGlobal('navigator', { onLine: true })
     await replayMutations()
     expect(pendingMutations()).toEqual([])
-    expect(send).not.toHaveBeenCalled()
+    expect(sent).toEqual([])
 })
 
 it('keeps the ordinary decision when only another account has unsent work', async () => {
