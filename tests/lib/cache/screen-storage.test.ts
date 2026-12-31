@@ -135,3 +135,13 @@ it('counts saved and memory-only days together when storage fills between visits
     expect(cache.cachedScreenView(day(0))).toBeUndefined()
     expect(cache.cachedScreenView(day(48))?.version).toBe('36')
 })
+
+it('reads a screen again when an earlier version saved its cut-off reply as an empty view', async () => {
+    const { saveScreenView } = await import('@/lib/cache/screen-cache')
+    saveScreenView(day(0), null, '35')
+    saveScreenView(day(1), { context, selectedDate: day(1).params?.date, games: [] }, '35')
+    vi.resetModules()
+    const { cachedScreenView } = await import('@/lib/cache/screen-cache')
+    expect(cachedScreenView(day(0))).toBeUndefined()
+    expect(cachedScreenView(day(1))).toBeDefined()
+})

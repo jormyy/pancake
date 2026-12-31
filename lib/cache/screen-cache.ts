@@ -108,7 +108,11 @@ async function readView<T>(scope: ScreenScope, params: Record<string, unknown>, 
         })
         observeServerDate(response.headers.get('date'), sentAt, Date.now())
         let body: unknown = null
-        try { body = await response.json() } catch {}
+        try { body = await response.json() } catch {
+            // A connection lost partway through still has status 200. Saved as a view, that empty reply
+            // would leave the screen blank, without Retry, until the league next changed.
+            if (response.ok) throw new Error('Could not load this screen.')
+        }
         if (!response.ok) {
             const failure = body as { message?: unknown; error?: unknown } | null
             const message = typeof failure?.message === 'string' && failure.message ? failure.message
@@ -255,7 +259,9 @@ function restoreSingleKey(local: Storage, key: string): void {
         const raw = local.getItem(key)
         if (!raw) return
         const entry = JSON.parse(raw) as ScreenEnvelope<unknown>
-        if (!entry.scope?.accountId || !/^\d+$/.test(entry.version) || !Number.isFinite(entry.savedAt)) { local.removeItem(key); return }
+        if (!entry.scope?.accountId || !/^\d+$/.test(entry.version) || !Number.isFinite(entry.savedAt)
+            // Earlier versions saved a reply that was cut off as an empty view.
+            || entry.value == null) { local.removeItem(key); return }
         const lookup = screenCacheKey(entry.lookupScope ? { ...entry.scope, seasonId: entry.lookupScope.seasonId } : entry.scope)
         const legacy = entry.schema === 1 && (key === screenCacheKey(entry.scope)
             || entry.scope.screen === 'home' && key === rawScopeKey(entry.scope, false))

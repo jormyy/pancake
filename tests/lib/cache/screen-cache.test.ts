@@ -672,6 +672,22 @@ describe('direct PostgREST views', () => {
         expect(viewCall().url).toBe('http://127.0.0.1:54321/rest/v1/rpc/view_trade_analysis')
     })
 
+    // A lost connection cut a background read short; its empty view then opened blank, also after a reload.
+    it('keeps the saved screen when a reply is cut off, and reads again instead of opening it empty', async () => {
+        const cutOff = () => new Response(new ReadableStream({
+            start(body) { body.enqueue(new TextEncoder().encode('{"rows":["fre')); body.error(new TypeError('network error')) },
+        }))
+        mocks.fetch.mockImplementationOnce(async () => cutOff())
+        await expect(readScreenView(scope)).rejects.toThrow('Could not load this screen.')
+        expect(cachedScreenView(scope)).toBeUndefined()
+        saveScreenView(scope, { rows: ['saved'] }, '1'); invalidateScreenViews('league')
+        mocks.fetch.mockImplementationOnce(async () => cutOff())
+        await expect(readScreenView(scope)).rejects.toThrow('Could not load this screen.')
+        expect(cachedScreenView(scope)).toMatchObject({ value: { rows: ['saved'] }, dirty: true })
+        mocks.fetch.mockResolvedValue(Response.json({ rows: ['fresh'] }))
+        expect(await readScreenView(scope)).toEqual({ rows: ['fresh'] })
+    })
+
     it('surfaces the PostgREST error message', async () => {
         mocks.fetch.mockResolvedValue(new Response(JSON.stringify({ code: '42501', message: 'This screen is not available.' }), { status: 403 }))
         await expect(readScreenView(scope, { checkVersion: false })).rejects.toThrow('This screen is not available.')
