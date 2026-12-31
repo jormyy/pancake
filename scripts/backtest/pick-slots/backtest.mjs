@@ -11,7 +11,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const { lastTaxiYear, projectPickSlots } = createRequire(import.meta.url)('@pancake/core')
+const { lastTaxiYear, LINEUP_SLOT_ALLOWED_POSITIONS, projectPickSlots } = createRequire(import.meta.url)('@pancake/core')
 
 // One team per slot, on 100 held-out leagues (the even ones of 1 to 200). Each limit is this replay's exact result
 // for the engine when the limits were set: the first-round picks it projected, how many landed within one slot of
@@ -38,7 +38,6 @@ const CHECKPOINTS = [0, 4, 8, 12]
 const TEAMS = 10, WEEKS = 16, ROUNDS = 3, ACTIVE = 20, TAXI = 3, TAXI_SEASONS = 2, TAXI_GAMES = 65, STARTUP_ROUNDS = 23
 const FIRST_SEASON = 2022, LAST_SEASON = 2026
 export const SLOTS = ['PG', 'SG', 'SF', 'PF', 'C', 'G', 'F', 'UTIL', 'UTIL', 'UTIL']
-const ELIGIBLE = { PG: ['PG', 'G'], SG: ['SG', 'G'], SF: ['SF', 'F'], PF: ['PF', 'F'], C: ['C', 'F'], G: ['PG', 'SG', 'G'], F: ['SF', 'PF', 'F'] }
 export const SCORING = { pts: 1, reb: 1, ast: 2, stl: 4, blk: 4, to: -2, tpm: 1, fgm: 2, fga: -1, ftm: 1, fta: -1 }
 
 const addDays = (date, days) => new Date(Date.parse(date) + days * 86400e3).toISOString().slice(0, 10)
@@ -255,10 +254,8 @@ export function runLeague(world, league, observe, audit = {}) {
                     for (const id of ranked) {
                         const line = year.players.get(id)?.byDay.get(date)
                         if (!line || !line.played) continue
-                        const eligible = ELIGIBLE[line.position] ?? []
-                        let slot = open.findIndex(name => eligible[0] === name)
-                        if (slot < 0) slot = open.findIndex(name => eligible.includes(name))
-                        if (slot < 0) slot = open.indexOf('UTIL')
+                        // SLOTS orders specific slots first so a point guard leaves G and UTIL open when PG is free.
+                        const slot = open.findIndex(name => LINEUP_SLOT_ALLOWED_POSITIONS[name].includes(line.position))
                         if (slot < 0) continue
                         open.splice(slot, 1)
                         total[t] += line.points

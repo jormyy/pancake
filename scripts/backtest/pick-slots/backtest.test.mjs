@@ -7,7 +7,8 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { gunzipSync } from 'node:zlib'
-import { gameDay, LIMITS, loadWorld, meetsLimit, runLeague } from './backtest.mjs'
+import { maximumAssignment } from '../../season-sim/position-oracle.mjs'
+import { gameDay, LIMITS, loadWorld, meetsLimit, runLeague, SLOTS } from './backtest.mjs'
 
 // Real box score lines from the last week of 2020-21, the first two weeks of 2021-22 and the first five weeks of
 // 2022-23, as collect.mjs writes them.
@@ -16,10 +17,10 @@ const LEAGUE = 2
 
 // League 2 replayed from these lines through the given season: the snapshot at its given week, who was rostered
 // then and at the previous season's week 12, the snapshot's day, and who debuts on or after it.
-function replay(season, week, box = fixture.box) {
+function replay(season, week, box = fixture.box, athletes = fixture.athletes) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pick-slot-backtest-'))
     try {
-        fs.writeFileSync(path.join(dir, 'athletes.json'), JSON.stringify(fixture.athletes))
+        fs.writeFileSync(path.join(dir, 'athletes.json'), JSON.stringify(athletes))
         for (const year of Object.keys(box)) fs.writeFileSync(path.join(dir, `box_${year}.jsonl`), box[year].map(line => JSON.stringify(line)).join('\n'))
         const world = loadWorld(dir, season)
         const taken = new Map()
@@ -78,6 +79,21 @@ test('a free agent who has not played by the preseason day is not picked up that
     const neverDebut = returning.filter(line => !delayed.debutsLater.has(line.a))
     assert.deepEqual(replay(2023, 0, withSeason(2023, neverDebut)).snapshot, delayed.snapshot)
 })
+
+for (const position of ['G', 'C', 'F', 'PG']) {
+    test(`a ${position}-only league scores at most the legal one-day lineup`, () => {
+        const players = Array.from({ length: 10 * 23 }, (_, i) => ({ a: String(i), t: 'A', p: position, min: 30, pts: 10 }))
+        const box = {
+            2021: players.map(row => ({ ...row, d: '2021-05-10T18:00Z', g: 'prior' })),
+            2022: players.map(row => ({ ...row, d: '2021-10-25T18:00Z', g: 'opening' })),
+        }
+        const { snapshot } = replay(2022, 4, box, {})
+        // Some managers skip a day. With identical active rosters, the best score must fill every legal slot.
+        const roster = players.slice(0, 20).map(row => ({ player_id: row.a, position: row.p, points: row.pts }))
+        const templates = [...new Set(SLOTS)].map(slot_type => ({ slot_type, slot_count: SLOTS.filter(slot => slot === slot_type).length }))
+        assert.equal(Math.max(...snapshot.teams.map(team => team.pointsFor)), maximumAssignment(roster, templates).points)
+    })
+}
 
 test('each accuracy row fails when one more pick lands outside one slot, or the misses add one more slot', () => {
     for (const limit of LIMITS) {
