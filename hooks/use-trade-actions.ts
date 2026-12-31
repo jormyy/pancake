@@ -7,12 +7,22 @@ import { readScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
 import type { TradesView } from '@/lib/cache/view-types'
 import { offerSection } from '@/lib/trade-offers'
+import { tradePickContext, tradePickLabel } from '@/lib/trade-pick-label'
 import type { TradeVetoMode } from '@/types/app'
 import type { LeagueMemberRole } from '@/types/database'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { isOnline } from '@/lib/lifecycle'
 import { useScope } from '@/hooks/use-scope'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
+
+function vetoTerms(trade: Trade, memberId: string) {
+    const { memberNames } = tradePickContext(trade, memberId)
+    return trade.routedItems.map(item => {
+        const asset = item.kind === 'player' ? item.playerName
+            : item.kind === 'pick' ? tradePickLabel(item, undefined, false) : `$${item.amount} FAAB`
+        return `${memberNames[item.toMemberId] ?? 'Unknown team'} gets ${asset} from ${memberNames[item.fromMemberId] ?? 'Unknown team'}`
+    }).join('\n')
+}
 
 export function useTradeActions({
     memberId,
@@ -150,8 +160,9 @@ export function useTradeActions({
             }), 'Undo acceptance')
     }, [onAcceptanceUndone, onAction, runTerminalAction])
     const vetoScope = useScope(leagueId, memberId, vetoContext, tradeVetoMode, enabled)
-    const veto = useCallback((tradeId: string) => {
-        if (!vetoContext || !enabled || !tradeVetoMode || tradeVetoMode === 'disabled') return
+    // Offers and Details bind the target ID. The shared decision button supplies the terms actually on screen.
+    const veto = useCallback((tradeId: string) => (reviewed: Trade) => {
+        if (reviewed.id !== tradeId || !vetoContext || !enabled || !tradeVetoMode || tradeVetoMode === 'disabled') return
         const { role, accountId } = vetoContext
         const isCommissioner = role !== 'manager'
         if (tradeVetoMode === 'commissioner' && !isCommissioner) return
@@ -173,11 +184,12 @@ export function useTradeActions({
                 await vetoTrade(confirmedId, memberId)
             }, isCommissioner ? 'Could not veto trade.' : 'Could not cast vote.')
         }
+        const terms = vetoTerms(reviewed, memberId)
         if (isCommissioner) {
             const title = role === 'co_commissioner' ? 'co-commissioner' : 'commissioner'
-            confirmTarget('veto', tradeId, 'Veto this trade now?', `Your veto as ${title} ends this trade immediately. It is not a vote and cannot be undone.`, confirm, 'Veto now')
+            confirmTarget('veto', tradeId, 'Veto this trade now?', `Your veto as ${title} ends this trade immediately. It is not a vote and cannot be undone.\n\n${terms}`, confirm, 'Veto now')
         } else {
-            confirmTarget('veto', tradeId, 'Vote to veto this trade?', 'Your vote counts toward the league’s veto threshold. Reaching it ends the trade permanently.', confirm, 'Cast vote')
+            confirmTarget('veto', tradeId, 'Vote to veto this trade?', `Your vote counts toward the league’s veto threshold. Reaching it ends the trade permanently.\n\n${terms}`, confirm, 'Cast vote')
         }
     }, [enabled, leagueId, memberId, runTerminalAction, tradeVetoMode, vetoContext, vetoScope])
 

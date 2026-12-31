@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Trades from '@/components/screens/tabs/trades'
 import { FeedbackProvider } from '@/components/ui/feedback'
+import { storedDraftYear } from '@/lib/picks'
 import { trade } from '@/tests/helpers/fixtures'
 import type { TradeVetoMode } from '@/types/app'
 import type { LeagueMemberRole } from '@/types/database'
@@ -133,6 +134,65 @@ describe.each(['Offers', 'Details'])('%s veto decision', (entry) => {
         if (entry === 'Details') await click(screen.getByRole('button', { name: /show details/i }))
         return tree
     }
+
+    it.each(['manager', 'commissioner'] as const)(
+        'shows every route to an outside %s in the decision itself',
+        async (role) => {
+            const threeTeams = trade({
+                ...accepted,
+                isMultiTeam: true,
+                participants: ['A', 'B', 'C'].map((team, sortOrder) => ({
+                    memberId: `member-${team.toLowerCase()}`,
+                    teamName: `Team ${team}`,
+                    sortOrder,
+                    isInitiator: sortOrder === 0,
+                    acceptedAt: accepted.acceptedAt,
+                })),
+                routedItems: [
+                    { kind: 'faab', amount: 20, fromMemberId: 'member-a', toMemberId: 'member-b' },
+                    { kind: 'faab', amount: 47, fromMemberId: 'member-b', toMemberId: 'member-c' },
+                    { kind: 'faab', amount: 10, fromMemberId: 'member-c', toMemberId: 'member-a' },
+                    {
+                        kind: 'player',
+                        playerId: 'player',
+                        playerName: 'Alex Green',
+                        position: 'PG',
+                        nbaTeam: null,
+                        fromMemberId: 'member-a',
+                        toMemberId: 'member-c',
+                    },
+                    {
+                        kind: 'pick',
+                        pickId: 'pick',
+                        seasonYear: storedDraftYear(2027),
+                        round: 1,
+                        originalTeamName: 'Team B',
+                        fromMemberId: 'member-c',
+                        toMemberId: 'member-b',
+                    },
+                ],
+            })
+            await open({ ...offers(role), trades: [threeTeams] })
+            expect.soft(screen.queryByText('$47 FAAB')).not.toBeNull()
+            expect.soft(action().getAttribute('aria-label')).toMatch(/Team A.*Team B.*Team C/)
+            await click(action())
+            const prompt = dialog().textContent
+            expect.soft(prompt).toContain('Team B gets $20 FAAB from Team A')
+            expect.soft(prompt).toContain('Team C gets $47 FAAB from Team B')
+            expect.soft(prompt).toContain('Team A gets $10 FAAB from Team C')
+            expect.soft(prompt).toContain('Team C gets Alex Green from Team A')
+            expect.soft(prompt).toContain('Team B gets 2027 Round 1 (orig. Team B) from Team C')
+            expect(prompt).toMatch(
+                role === 'manager' ? /vote counts toward/ : /ends this trade immediately/,
+            )
+            expect(data.read).not.toHaveBeenCalled()
+            expect(data.post).not.toHaveBeenCalled()
+            await confirm()
+            expect(data.post).toHaveBeenCalledExactlyOnceWith('/trades/trade-1/veto', {
+                memberId: 'observer',
+            })
+        },
+    )
 
     it.each([
         ['member_vote', 'commissioner'],
