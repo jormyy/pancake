@@ -53,6 +53,7 @@ function emptySlotLabel(slotType: string): string {
     return 'No starter'
 }
 
+// WebKit can redirect a touch on unhandled label padding to a nearby score button.
 function stopSlotLabelTap(event: { stopPropagation: () => void }) {
     event.stopPropagation()
 }
@@ -286,7 +287,7 @@ function PlayerSide({
 
         const sittingOut = !playedToday && injury?.toLowerCase() === 'out'
         const gameJoinerClass = cx(styles.sideMeta, matchup && styles.gameText, playedToday && !compact && styles.detailTextStats, isLive && styles.statLineLive, styles.gameFixed)
-        const badge = <InjuryBadge key="injury" status={injury} />
+        const badge = <InjuryBadge key="injury" status={injury} abbreviated={compact} />
         const name = (
             <span
                 key="name"
@@ -349,7 +350,7 @@ function PlayerSide({
         </PressButton>
     )
     const body = (
-        <PressButton key="body" className={cx(styles.playerBlock, compact && styles.playerBlockCompact, dense && !compact && styles.playerBlockDense)} style={{ alignItems: align }}
+        <PressButton key="body" className={cx(styles.playerBlock, compact && styles.playerBlockCompact, dense && styles.playerBlockDense)} style={{ alignItems: align }}
             onClick={onOpenPlayer} disabled={!player || !onOpenPlayer}
             aria-label={player ? `Open ${player.displayName} player profile` : emptySlotLabel(slotType)}>
             {block}
@@ -397,7 +398,7 @@ function MatchupRowImpl({
     isExtraOppRow = false,
     compact = false,
     compactTextWidth,
-    dense = false,
+    dense: shortViewport = false,
     motionDelay = 0,
     statColumns = null,
     onOpenDetails,
@@ -405,6 +406,7 @@ function MatchupRowImpl({
     projections,
 }: MatchupRowProps) {
     const chipColor = slotColor(slotType)
+    const dense = shortViewport && !compact
 
     const strongSlot = slotType !== 'BE' && slotType !== 'TX'
     const myStats = myPlayer ? liveStats.get(myPlayer.playerId) : undefined
@@ -453,12 +455,13 @@ function MatchupRowImpl({
 
             <div
                 className={cx(styles.slotChipCenter, compact && styles.slotChipCenterCompact)}
-                style={{ backgroundColor: alpha(chipColor, 0.13) }}
+                style={{ backgroundColor: alpha(chipColor, 0.13), color: chipColor }}
+                onClick={stopSlotLabelTap}
                 aria-label={isExtraOppRow ? undefined : myPlayer
                     ? `${slotType} slot, ${myPlayer.displayName}`
                     : `Empty ${slotType} slot ${slotIndex + 1}`}
             >
-                <span className={cx(styles.slotChipText, strongSlot && styles.slotChipTextStrong)} style={{ color: chipColor }} onClick={stopSlotLabelTap}>
+                <span className={cx(styles.slotChipText, strongSlot && styles.slotChipTextStrong)}>
                     {isExtraOppRow ? '—' : slotType}
                 </span>
             </div>

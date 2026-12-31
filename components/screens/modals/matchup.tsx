@@ -19,6 +19,7 @@ import { breakpoints, layout } from '@/constants/tokens'
 import { getGameDisplayState } from '@/lib/home-surface'
 import { lineupStatColumns } from '@/lib/score-breakdown'
 import type { LineupPlayer } from '@/lib/lineup'
+import { matchupPagePadding } from '@/lib/matchup-row-layout'
 import { adjacentMatchupId } from '@/lib/matchup-navigation'
 import { rosterLimits } from '@/lib/roster-capacity'
 import styles from './matchup.module.css'
@@ -33,7 +34,8 @@ export default function OtherMatchupScreen() {
     const router = useRouter()
     const back = useGoBack('/')
     const { width, height } = useWindowDimensions()
-    const { padX, usableWidth } = usePageMetrics()
+    const { padX: pagePadding, usableWidth } = usePageMetrics()
+    const padX = matchupPagePadding(width, pagePadding)
     const narrow = width < breakpoints.phone
     const compact = narrow || height < 840
     const data = useMatchupData(matchupId ? current : null, user, league, membershipValidated, membershipError, refreshMemberships, matchupId, date)
@@ -62,7 +64,7 @@ export default function OtherMatchupScreen() {
                             onNextMatchup={() => openMatchup(adjacentMatchupId(data.leagueMatchups, matchup.id, 1))}>
                             <MatchupForecastSummary {...forecastState} myMemberId={matchup.myMemberId} opponentMemberId={matchup.opponentMemberId} />
                         </ScoreCard>
-                        <DaySelector timezone={league?.timezone} days={weekDays} selectedDate={selectedDate} onSelect={data.setSelectedDate} compact={compact} />
+                        <DaySelector matchup timezone={league?.timezone} days={weekDays} selectedDate={selectedDate} onSelect={data.setSelectedDate} compact={compact} />
                         <LineupForDay key={JSON.stringify([user?.id, league?.id, current?.id, matchup.id])} failed={Boolean(data.error)} gamesReady={gamesReady}>
                             {myLineup && oppLineup ? <MatchupLineupView
                                 hideSlotCounts

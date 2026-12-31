@@ -4,11 +4,11 @@ import { injuryTagKind } from '@/components/InjuryTag'
 
 export { Badge } from '@/components/ui/Badge'
 
-export function InjuryBadge({ status }: { status: string | null | undefined }) {
+export function InjuryBadge({ status, abbreviated = false }: { status: string | null | undefined; abbreviated?: boolean }) {
     if (!status || injuryTagKind(status)) return null
     const value = status.trim().toLowerCase()
     const label = value === 'ir' ? 'IR' : status
     const ariaLabel = label === 'IR' ? 'Injured reserve' : status
-    const colorKey = label
-    return <Badge size="compact" label={label} aria-label={ariaLabel} color={INJURY_COLORS[colorKey] ?? colors.textMuted} variant="solid" />
+    const text = abbreviated && label.length > 2 ? label.charAt(0).toUpperCase() : label
+    return <Badge size="compact" label={text} aria-label={ariaLabel} color={INJURY_COLORS[label] ?? colors.textMuted} variant="solid" />
 }

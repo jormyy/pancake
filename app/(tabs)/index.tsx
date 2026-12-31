@@ -28,6 +28,7 @@ import { useMatchupData } from '@/hooks/use-matchup-data'
 import { getGameDisplayState, readHomeGameDisplay, resolveHomeSurface, saveHomeGameDisplay } from '@/lib/home-surface'
 
 import { useDraftRoomLauncher } from '@/hooks/use-draft-room-launcher'
+import { matchupPagePadding } from '@/lib/matchup-row-layout'
 import { adjacentMatchupId } from '@/lib/matchup-navigation'
 import { rosterLimits } from '@/lib/roster-capacity'
 import styles from './index.module.css'
@@ -40,7 +41,8 @@ export default function HomeScreen() {
     const { user, loading: authLoading } = useAuth()
     const router = useRouter()
     const { width, height } = useWindowDimensions()
-    const { padX, usableWidth } = usePageMetrics()
+    const { padX: pagePadding, usableWidth } = usePageMetrics()
+    const padX = matchupPagePadding(width, pagePadding)
 
     const narrow = width < breakpoints.phone
     const compact = narrow || height < 840
@@ -126,7 +128,7 @@ export default function HomeScreen() {
                         <MatchupForecastSummary {...forecastState} myMemberId={matchup.myMemberId} opponentMemberId={matchup.opponentMemberId} />
                     </ScoreCard>
 
-                    {weekDays.length > 0 && <DaySelector timezone={league?.timezone} days={weekDays} selectedDate={selectedDate} onSelect={setSelectedDate} compact={compact} />}
+                    {weekDays.length > 0 && <DaySelector matchup timezone={league?.timezone} days={weekDays} selectedDate={selectedDate} onSelect={setSelectedDate} compact={compact} />}
                     <LineupForDay key={gameScope} failed={lineupError} gamesReady={gamesReady}>
                         {myLineup && oppLineup && <MatchupLineupView
                             reservesBelowFold={!pageScroll.restoring && weekDays.length > 0 && height <= aboveReserves}

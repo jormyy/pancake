@@ -17,6 +17,7 @@ export function DaySelector({
     selectedDate,
     onSelect,
     compact = false,
+    matchup = false,
     disabled = false,
     timezone,
 }: {
@@ -24,25 +25,28 @@ export function DaySelector({
     selectedDate: string
     onSelect: (date: string) => void
     compact?: boolean
+    matchup?: boolean
     disabled?: boolean
     timezone?: string | null
 }) {
     const today = useLeagueDay(timezone)
     return (
-        <div className={compact ? styles.contentCompact : styles.content}>
+        <div className={cx(compact ? styles.contentCompact : styles.content, matchup && styles.matchup)}>
             {days.map((day) => {
                 const isSelected = day.date === selectedDate
                 const isToday = day.date === today
-                const isPast = day.date < today
-                const isFuture = !isToday && !isPast
+                const selectedCell = isSelected && !matchup
+                const showDot = isToday && (day.hasGames || matchup)
+                const showDash = day.date < today && day.hasGames
+                const reserveSpace = day.date > today || (matchup && !showDot && !showDash)
                 return (
                     <PressButton
                         key={day.date}
                         className={cx(
                             styles.cell,
                             compact && styles.cellCompact,
-                            isSelected && styles.cellSelected,
-                            isToday && !isSelected && styles.cellToday,
+                            selectedCell && styles.cellSelected,
+                            !matchup && isToday && !isSelected && styles.cellToday,
                         )}
                         onClick={() => onSelect(day.date)}
                         disabled={disabled}
@@ -50,19 +54,19 @@ export function DaySelector({
                         aria-selected={isSelected} aria-disabled={disabled}
                         aria-current={isSelected ? 'date' : undefined}
                     >
-                        <span className={cx(styles.label, compact && styles.labelCompact, isSelected && styles.labelSelected, !day.hasGames && styles.labelFaint)}>
+                        <span className={cx(styles.label, compact && styles.labelCompact, selectedCell && styles.labelSelected, !day.hasGames && styles.labelFaint)}>
                             {day.dayLabel}
                         </span>
                         <span className={cx(styles.num, compact && styles.numCompact, isSelected && styles.numSelected, !day.hasGames && styles.numFaint)}>
                             {day.dateNum}
                         </span>
-                        {day.hasGames && isToday && (
-                            <div className={cx(styles.dot, isSelected && styles.dotSelected)} />
+                        {showDot && (
+                            <div className={cx(styles.dot, selectedCell && styles.dotSelected)} />
                         )}
-                        {day.hasGames && isPast && (
-                            <div className={cx(styles.dash, isSelected && styles.dashSelected)} />
+                        {showDash && (
+                            <div className={cx(styles.dash, selectedCell && styles.dashSelected)} />
                         )}
-                        {isFuture && <div className={styles.indicatorSpacer} />}
+                        {reserveSpace && <div className={styles.indicatorSpacer} />}
                     </PressButton>
                 )
             })}

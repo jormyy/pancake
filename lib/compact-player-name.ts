@@ -55,11 +55,14 @@ function cutToWidth(
     }
     const head = chars.slice(0, low).join('').replace(TRAILING_SEPARATORS, '')
     if (head) return `${prefix}${head}${ELLIPSIS}${suffix}`
+    const lead = prefix.trimEnd()
     if (suffix) {
-        const tail = `${prefix.replace(/\s+$/, '')}${ELLIPSIS}${suffix}`
+        const tail = `${lead}${ELLIPSIS}${suffix}`
         if (fits(tail, maxWidthPx, measureWidth)) return tail
+        // Drop the initial's punctuation before losing the number that distinguishes two names.
+        const shortTail = `${lead.replace(/\.$/, '')}${ELLIPSIS}${suffix}`
+        if (fits(shortTail, maxWidthPx, measureWidth)) return shortTail
     }
-    const lead = prefix.replace(/\s+$/, '')
     return lead && fits(lead, maxWidthPx, measureWidth) ? lead : ''
 }
 

@@ -75,3 +75,24 @@
 
 .dashSelected { background-color: var(--pancake-tint-selected-indicator-muted); }
 .indicatorSpacer { composes: view from './ui/base.module.css'; height: var(--pancake-day-selector-dot-size); margin-top: var(--pancake-day-selector-indicator-offset); }
+
+.matchup { flex-wrap: wrap; }
+.matchup .cell { min-width: var(--pancake-touch); padding-block: 0; }
+.matchup .num {
+    display: grid;
+    place-items: center;
+    width: var(--pancake-day-selector-matchup-number-size);
+    height: var(--pancake-day-selector-matchup-number-size);
+    border-radius: 50%;
+}
+
+.matchup .labelFaint,
+.matchup .numFaint { color: var(--pancake-text-muted); font-weight: var(--pancake-weight-medium); }
+.matchup .numSelected { background-color: var(--pancake-primary); color: var(--pancake-text-white); }
+
+/* The dash is two pixels shorter than the dot. Center both within the same indicator band. */
+.matchup .dash { margin-bottom: var(--pancake-day-selector-indicator-offset); background-color: var(--pancake-text-muted); }
+
+@media (max-width: 343px) {
+    .matchup { gap: 0; }
+}
