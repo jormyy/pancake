@@ -142,18 +142,30 @@ export function readStoredSessionTokens(): SessionTokens | null {
     }
 }
 
+/** A client that acts only for the session given to it. The shared one acts for whichever session is saved when it sends. */
+const detachedClient = () => createClient<Database>(resolvedSupabaseUrl, resolvedSupabasePublicKey, {
+    auth: {
+        storageKey: `${supabaseAuthStorageKey}-detached`,
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+    },
+})
+
+export async function updateSessionPassword(tokens: SessionTokens, password: string, assertCurrent: () => void): Promise<void> {
+    const detached = detachedClient()
+    const { error: sessionError } = await detached.auth.setSession({ access_token: tokens.access_token, refresh_token: tokens.refresh_token })
+    if (sessionError) throw sessionError
+    assertCurrent()
+    const { error } = await detached.auth.updateUser({ password })
+    if (error) throw error
+}
+
 export async function revokeDetachedSession(
     tokens: SessionTokens,
     beforeRevoke: (accessToken: string) => Promise<void>,
 ): Promise<boolean> {
-    const detached = createClient<Database>(resolvedSupabaseUrl, resolvedSupabasePublicKey, {
-        auth: {
-            storageKey: `${supabaseAuthStorageKey}-revoke`,
-            persistSession: false,
-            autoRefreshToken: false,
-            detectSessionInUrl: false,
-        },
-    })
+    const detached = detachedClient()
     const { data, error } = await detached.auth.setSession(tokens)
 
     if (error) {

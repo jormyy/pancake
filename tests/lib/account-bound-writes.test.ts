@@ -1,12 +1,16 @@
 // @vitest-environment happy-dom
 // Intent: a save belongs to the account that pressed Save. The SDK reads the signed-in session only after the save starts,
-// so another tab can finish signing in as someone else first. Neither stored profile may then take the wrong name.
+// so another tab can finish signing in as someone else first. Neither stored profile may then take the wrong name, and
+// neither account the wrong password.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { authSession, fixtureProject } from '../helpers/auth-session'
 import type { queueMutation } from '@/lib/cache/mutation-queue'
 
 type Lookup = { run: () => Promise<unknown>; done: (value: Promise<unknown>) => void }
 const stored: Record<string, string> = {}
+const passwords: Record<string, string> = {}
+let renewalFails = false
+let onAccountRead: (() => void) | undefined
 let leagues: string[]
 let sent: Headers[]
 let holding = false
@@ -16,14 +20,20 @@ let auth: typeof import('@/lib/auth')
 let league: typeof import('@/lib/league')
 let queue: { queueMutation: typeof queueMutation; pendingMutations: () => { accountId: string; body: string }[] }
 let setOwner: (owner: string) => void
+let holdReplay: (held: boolean) => void
 
 const signer = (headers: Headers) => JSON.parse(atob(headers.get('Authorization')!.split('.')[1])).sub as string
-const signIn = (user: string) => {
-    localStorage.setItem('sb-auth-fixture-auth-token', JSON.stringify({ ...authSession(user), expires_in: 3600 }))
+const savedKey = 'sb-auth-fixture-auth-token'
+const signIn = (user: string, expiresAt?: number) => {
+    localStorage.setItem(savedKey, JSON.stringify({ ...authSession(user, expiresAt), expires_in: 3600 }))
 }
+const account = (name: string) => ({ id: name, aud: 'authenticated', email: `${name}@example.test` })
 
 beforeEach(async () => {
     Object.assign(stored, { Ava: 'Ava', Ben: 'Ben' })
+    Object.assign(passwords, { Ava: 'maple-old', Ben: 'oak-ben' })
+    renewalFails = false
+    onAccountRead = undefined
     leagues = []
     sent = []
     lookups = []
@@ -40,7 +50,22 @@ beforeEach(async () => {
     // The database functions act for whoever signed the request, as auth.uid() does.
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
         const headers = new Headers(init?.headers)
-        const name = new URL(String(input)).pathname.split('/').at(-1)
+        const url = new URL(String(input))
+        const name = url.pathname.split('/').at(-1)
+        // The sign-in service also acts for whoever signed the request.
+        if (url.pathname === '/auth/v1/user') {
+            if (init?.method === 'PUT') passwords[signer(headers)] = JSON.parse(String(init.body)).password
+            else onAccountRead?.()
+            return Response.json(account(signer(headers)))
+        }
+        if (url.pathname === '/auth/v1/token') {
+            if (renewalFails) throw new TypeError('Failed to fetch')
+            const login = JSON.parse(String(init?.body)) as { email: string; password: string }
+            const user = login.email.split('@')[0]
+            return login.password === passwords[user]
+                ? Response.json({ ...authSession(user), expires_in: 3600, user: account(user) })
+                : Response.json({ error_code: 'invalid_credentials', msg: 'Invalid login credentials' }, { status: 400 })
+        }
         if (name === 'save_profile_names_atomic') {
             sent.push(headers)
             stored[signer(headers)] = JSON.parse(String(init?.body)).p_display_name
@@ -57,7 +82,9 @@ beforeEach(async () => {
     client = (await import('@/lib/supabase')).supabase
     auth = await import('@/lib/auth')
     league = await import('@/lib/league')
-    queue = await import('@/lib/cache/mutation-queue')
+    const mutations = await import('@/lib/cache/mutation-queue')
+    queue = mutations
+    holdReplay = mutations.holdMutationReplay
     setOwner = (await import('@/lib/session-cache-registry')).setSessionOwner
     setOwner('Ava')
     // Only the save under test may be waiting for the session.
@@ -65,6 +92,7 @@ beforeEach(async () => {
     await client.auth.getSession()
 })
 afterEach(() => {
+    vi.useRealTimers()
     localStorage.clear()
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
@@ -95,7 +123,7 @@ it.each(['before', 'after'])('refuses a held name save when Ben signs in, %s thi
     const release = await heldSave(() => auth.saveProfileNames('Ava', 'Ava Maple'))
     signIn('Ben')
     if (heard === 'after') setOwner('Ben')
-    expect(await release()).toContain('Your account changed. Please retry.')
+    expect(await release()).toBe('Your account changed. Please retry.')
     expect(stored).toEqual({ Ava: 'Ava', Ben: 'Ben' })
     expect(sent).toEqual([])
 })
@@ -108,7 +136,7 @@ it('never files a name under Ben when he signs in between the session read and t
         // Ben's own unsent action makes a later save wait in his queue.
         void queue.queueMutation({ accountId: 'Ben', leagueId: null, rowIds: [], path: '/ben', body: '{}' }).catch(() => {})
     })
-    expect(await outcome).toContain('Your account changed. Please retry.')
+    expect(await outcome).toBe('Your account changed. Please retry.')
     expect(queue.pendingMutations().map(job => job.body)).toEqual(['{}'])
     expect(stored).toEqual({ Ava: 'Ava', Ben: 'Ben' })
 })
@@ -125,6 +153,51 @@ it('refuses to start a save for an account that has already left', async () => {
 it('does not create Ava’s league for Ben', async () => {
     const release = await heldSave(() => league.createLeague('Ava', 'Maple', 'Comets'))
     signIn('Ben')
-    expect(await release()).toContain('Your account changed. Please retry.')
+    expect(await release()).toBe('Your account changed. Please retry.')
     expect(leagues).toEqual([])
+})
+
+const changePassword = () => auth.changePassword('maple-old', 'maple-new').then(() => 'changed', (error: Error) => error.message)
+
+it('changes the password of the account that asked and keeps it signed in', async () => {
+    expect(await changePassword()).toBe('changed')
+    expect(passwords).toEqual({ Ava: 'maple-new', Ben: 'oak-ben' })
+    expect(JSON.parse(localStorage.getItem(savedKey)!).user.id).toBe('Ava')
+})
+
+it.each(['before the old password is checked', 'once the old password is checked', 'just before the new password is sent'])(
+    'changes neither password when Ben signs in %s', async moment => {
+        let reads = 0
+        onAccountRead = () => {
+            reads += 1
+            if (moment === (reads === 1 ? 'before the old password is checked' : 'just before the new password is sent')) signIn('Ben')
+        }
+        client.auth.onAuthStateChange(event => {
+            if (event === 'SIGNED_IN' && moment === 'once the old password is checked') signIn('Ben')
+        })
+        expect(await changePassword()).toBe('Your account changed. Please retry.')
+        expect(passwords).toEqual({ Ava: 'maple-old', Ben: 'oak-ben' })
+        expect(JSON.parse(localStorage.getItem(savedKey)!).user.id).toBe('Ben')
+    },
+)
+
+it('keeps a save made while an expired sign-in cannot renew, then sends it once it can', async () => {
+    vi.useFakeTimers()
+    signIn('Ava', Math.floor(Date.now() / 1000) - 5)
+    renewalFails = true
+    holdReplay(true)
+    let outcome = 'waiting'
+    const save = auth.saveProfileNames('Ava', 'Ava Maple').then(() => { outcome = 'saved' }, (error: Error) => { outcome = error.message })
+    // The SDK retries a failed renewal for up to 30 seconds before it sends the save unsigned.
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(outcome).toBe('waiting')
+    expect(queue.pendingMutations()).toHaveLength(1)
+    expect(sent).toEqual([])
+
+    signIn('Ava')
+    holdReplay(false)
+    await vi.advanceTimersByTimeAsync(1_000)
+    await save
+    expect(outcome).toBe('saved')
+    expect(stored).toEqual({ Ava: 'Ava Maple', Ben: 'Ben' })
 })

@@ -3,7 +3,8 @@ import { assertAccount } from '@/lib/session-fetch'
 import { updateTeamName } from '@/lib/league'
 import { assertMutationOnline, withPwaMutation } from '@/lib/shared/pwa-mutation'
 import {
-    supabase, captureLocalAuthSession, localAuthSessionMatches, invalidateLocalAuthSession, readStoredSessionTokens, revokeDetachedSession,
+    supabase, captureLocalAuthSession, localAuthSessionMatches, invalidateLocalAuthSession, readStoredAuthState, readStoredSessionTokens,
+    revokeDetachedSession, updateSessionPassword,
 } from '@/lib/supabase'
 import type { Profile } from '@/types/database'
 import { completeWebPushLogin, detachWebPushFromAccount, prepareWebPushLogin } from '@/lib/web-push'
@@ -100,15 +101,25 @@ export async function signOut({ discardConfirmed = false }: { discardConfirmed?:
 
 export async function changePassword(currentPassword: string, newPassword: string) {
     return withPwaMutation('changePassword', async () => {
+        const account = sessionOwner()
+        // Another tab can sign in as someone else before any of these requests, and the shared client would then act for them.
+        const assertCurrent = () => {
+            const { session, refreshIdentity } = readStoredAuthState()
+            if (!account || sessionOwner() !== account || (session?.user.id ?? refreshIdentity?.userId) !== account) {
+                throw new Error('Your account changed. Please retry.')
+            }
+        }
         const { data: userData, error: userErr } = await supabase.auth.getUser()
         const email = userData.user?.email
         if (userErr || !email) throw new Error('You must be signed in to change your password.')
+        if (userData.user.id !== account) throw new Error('Your account changed. Please retry.')
+        assertCurrent()
 
-        const { error: reauthError } = await supabase.auth.signInWithPassword({ email, password: currentPassword })
+        const { data: login, error: reauthError } = await supabase.auth.signInWithPassword({ email, password: currentPassword })
+        assertCurrent()
         if (reauthError) throw new Error('Your current password is incorrect.')
 
-        const { error } = await supabase.auth.updateUser({ password: newPassword })
-        if (error) throw error
+        await updateSessionPassword(login.session, newPassword, assertCurrent)
     })
 }
 
