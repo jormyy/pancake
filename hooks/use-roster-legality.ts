@@ -82,8 +82,10 @@ export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, 
         const size = limits?.rosterSize ?? null
         const publish = (roster: RosterPlayer[], failure?: unknown) => {
             const problems = getRosterProblems(roster, size)
-            setSnapshot(problems.length ? { owner: requestOwner, roster, limits } : null)
-            if (problems.length && failure !== undefined) showAlert('Error', getErrorMessage(failure))
+            const rejected = failure !== undefined && (!drop || dropStillApplies(roster, size, drop.target, drop.reason))
+            const message = rejected ? snapshot?.message : undefined
+            setSnapshot(problems.length ? { owner: requestOwner, roster, limits, message } : null)
+            if (problems.length && rejected) showAlert('Error', getErrorMessage(failure))
         }
         let refresh = true
         try {

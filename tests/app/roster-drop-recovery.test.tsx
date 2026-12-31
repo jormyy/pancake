@@ -333,3 +333,21 @@ it('holds the Trades decision through the final check and abandons it when the r
     expect(isPwaUpdateHeld()).toBe(false)
     expect(screen.queryByLabelText('Drop Alex')).toBeNull()
 })
+
+it('keeps Refresh roster on Trades with only verified choices after a rejected drop', async () => {
+    await open('trades')
+    await click('Drop Jordan')
+    source.drop.mockImplementationOnce(async () => {
+        stored = [jordan, sam]
+        throw new Error('Not saved')
+    })
+    await click('Drop')
+    expect(writes).toEqual([])
+    expect(screen.queryByLabelText('Drop Alex')).toBeNull()
+    expect(screen.getByLabelText('Drop Sam')).toBeTruthy()
+    stored = [sam]
+    await act(async () => {
+        fireEvent.click(screen.getByText('Refresh roster'))
+    })
+    expect(screen.queryByText('Resolve roster')).toBeNull()
+})
