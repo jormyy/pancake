@@ -6,6 +6,7 @@ import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { TradePickLabel } from '@/components/trades/TradePickLabel'
 import { orderTradeAssets } from '@/lib/trade-assets'
 import { TabEntryContext } from '@/contexts/kept-tab'
+import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { BeforeTradePlayer, useTradePlayerReturn } from '@/hooks/use-trade-player-return'
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh'
 import { useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
@@ -103,7 +104,8 @@ export function ActivityFeed({
 }) {
     const statusScroll = useScreenStatusScroll()
     const entry = useContext(TabEntryContext)
-    const { remember, track, restoreList, extraSpace } = useTradePlayerReturn(JSON.stringify(['league-activity', myMemberId, entry]))
+    const listKey = JSON.stringify(['league-activity', sessionGeneration(), sessionOwner(), myMemberId])
+    const { remember, track, restoreList, extraSpace } = useTradePlayerReturn(JSON.stringify([listKey, entry]), listKey)
     const pullRefresh = usePullToRefresh<ScrollMetrics>(onRefresh, Boolean(refreshing), event => {
         statusScroll.onScroll(event)
         track(event, statusScroll.paddingBottom)

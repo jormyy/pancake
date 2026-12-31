@@ -90,7 +90,8 @@ function TradesScreen() {
     const { visit, filters, change, open, fromList, revalue } = useTradeHistoryVisit(tab === 'history', user?.id, leagueId, myMemberId)
     const openTradeId = Array.isArray(params.tradeId) ? params.tradeId[0] : params.tradeId
     const entry = useContext(TabEntryContext)
-    const { view, remember, track, restore, restoreList, extraSpace } = useTradePlayerReturn(JSON.stringify([user?.id, leagueId, myMemberId, entry, tab, openTradeId]))
+    const listKey = JSON.stringify([user?.id, leagueId, myMemberId, tab, openTradeId])
+    const { view, remember, track, restore, restoreList, extraSpace } = useTradePlayerReturn(JSON.stringify([listKey, entry]), listKey)
     const offersVisit = useMemo(() => ({ page: view?.page }), [view])
     const setOpenTradeId = useCallback((tradeId: string | null) => setParams({ tradeId: tradeId ?? undefined }), [setParams])
     const closeTrade = useCallback(() => fromList ? back() : setOpenTradeId(null), [back, fromList, setOpenTradeId])
