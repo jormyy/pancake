@@ -1,3 +1,4 @@
+import type { Confirmed } from '@/lib/confirmed-action'
 import sheetList from '@/components/ui/sheetList.module.css'
 import styles from '@/components/rosterSheets.module.css'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
@@ -26,9 +27,9 @@ type Props = {
     serverMessage?: string | null
     onRefresh?: () => void
     onActivate: (player: RosterPlayer) => Promise<void>
-    onDropAndActivate: (dropPlayer: RosterPlayer, activatePlayer: RosterPlayer) => Promise<void>
+    onDropAndActivate: (dropPlayer: Confirmed<'drop', RosterPlayer>, activatePlayer: RosterPlayer) => Promise<void>
     onSwapWithInjured?: (healthyIrPlayer: RosterPlayer, injuredPlayer: RosterPlayer) => Promise<void>
-    onDrop?: (player: RosterPlayer) => Promise<void>
+    onDrop?: (player: Confirmed<'drop', RosterPlayer>) => Promise<void>
     onMoveToIR?: (player: RosterPlayer) => Promise<void>
     onCancel: () => void
 }
@@ -85,13 +86,13 @@ export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterS
         const activateName = activatingPlayer?.players.display_name
         const taxi = activatingPlayer && rosterLocation(activatingPlayer) === 'taxi'
             ? ` ${activateName} cannot return to your taxi squad.` : ''
-        void confirmDrop({
+        void confirmDrop(player, {
             title: `Drop ${player.players.display_name}${activateName ? ` to activate ${activateName}` : ''}?`,
             message: `The dropped player goes on waivers, where another team can claim them. You can’t undo the drop.${taxi}`,
             confirmText: 'Drop',
-        }, () => {
-            if (activatingPlayer) void run(player, () => onDropAndActivate(player, activatingPlayer))
-            else if (onDrop) void run(player, () => onDrop(player))
+        }, confirmed => {
+            if (activatingPlayer) void run(confirmed, () => onDropAndActivate(confirmed, activatingPlayer))
+            else if (onDrop) void run(confirmed, () => onDrop(confirmed))
         })
     }
     function fixes(player: RosterPlayer, reserved: boolean) {

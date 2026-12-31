@@ -1,3 +1,4 @@
+import type { Confirmed } from '@/lib/confirmed-action'
 import { supabase } from '@/lib/supabase'
 import { apiPost as sharedApiPost } from '@/lib/shared/api'
 import { subscribeToTableChanges, unsubscribeFromTableChanges, type TableChangeHandle, type RealtimeSubscriptionStatus } from '@/lib/realtime'
@@ -390,11 +391,11 @@ export async function startDraft(
     }
 }
 
-export async function stopDraft(draftId: string): Promise<void> {
+export async function stopDraft(draftId: Confirmed<'stop'>): Promise<void> {
     await sharedApiPost(`/draft/${draftId}/stop`, {})
 }
 
-export async function resetDraft(draftId: string): Promise<void> {
+export async function resetDraft(draftId: Confirmed<'reset'>): Promise<void> {
     await sharedApiPost(`/draft/${draftId}/reset`, {})
 }
 

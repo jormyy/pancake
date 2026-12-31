@@ -1,3 +1,4 @@
+import type { Confirmed } from '@/lib/confirmed-action'
 import { draftYearForSeason, lastFutureDraftYear, leagueSeasonYear, storedDraftYear, type DraftYear } from '@/lib/picks'
 import { getTradePlayerValues } from '@/lib/trade-player-values'
 import { readAssetLocks, type AssetLock } from '@/lib/locked-assets'
@@ -500,11 +501,11 @@ export async function acceptTrade(
     await apiPost(`/trades/${tradeId}/accept`, { memberId, ...(rosterPlan ? { rosterPlan } : {}) })
 }
 
-export async function rejectTrade(tradeId: string, memberId: string): Promise<void> {
+export async function rejectTrade(tradeId: Confirmed<'reject'>, memberId: string): Promise<void> {
     await apiPost(`/trades/${tradeId}/reject`, { memberId })
 }
 
-export async function withdrawTrade(tradeId: string, memberId: string): Promise<void> {
+export async function withdrawTrade(tradeId: Confirmed<'withdraw'>, memberId: string): Promise<void> {
     await apiPost(`/trades/${tradeId}/withdraw`, { memberId })
 }
 
@@ -512,7 +513,7 @@ export async function undoTradeAcceptance(tradeId: string, memberId: string, ver
     await apiPost(`/trades/${tradeId}/retract-acceptance`, { memberId, version })
 }
 
-export async function vetoTrade(tradeId: string, memberId: string): Promise<void> {
+export async function vetoTrade(tradeId: Confirmed<'veto'>, memberId: string): Promise<void> {
     await apiPost(`/trades/${tradeId}/veto`, { memberId })
 }
 

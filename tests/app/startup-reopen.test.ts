@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { Confirmed } from '@/lib/confirmed-action'
 import '../setup-expo'
 import React from 'react'
 import { act, type RenderResult } from '@testing-library/react'
@@ -405,7 +406,7 @@ describe('installed PWA restoration', () => {
             return Response.json({ ok: true, version: '1', changes: [] })
         })
         await mount()
-        const cancel = (id: string) => cancelWaiverClaim(id, selected.id, selected.leagues.id).catch(error => error.message)
+        const cancel = (id: string) => cancelWaiverClaim(id as Confirmed<'cancel'>, selected.id, selected.leagues.id).catch(error => error.message)
         await act(async () => { void cancel('discarded') })
         const discarded = pendingMutations()[0]
         await act(async () => { discardMutation(discarded.id); void cancel('future') })

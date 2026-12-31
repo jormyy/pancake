@@ -1,3 +1,4 @@
+import type { Confirmed } from '@/lib/confirmed-action'
 import { formatLeagueTime, resolveLeagueTimezone, startOfLeagueDayUTC, todayLeague } from '@/lib/timezone'
 import { assertMutationOnline } from '@/lib/shared/pwa-mutation'
 import { apiPost, apiReadPost } from '@/lib/shared/api'
@@ -92,7 +93,7 @@ export async function submitWaiverClaim(
     if (generation === sessionGeneration()) notifyMemberClaimsChanged(memberId)
 }
 
-export async function cancelWaiverClaim(claimId: string, memberId: string, leagueId: string): Promise<void> {
+export async function cancelWaiverClaim(claimId: Confirmed<'cancel'>, memberId: string, leagueId: string): Promise<void> {
     const generation = sessionGeneration()
     await apiPost(`/waivers/claims/${claimId}/cancel`, { memberId }, { queueLeagueId: leagueId })
     if (generation === sessionGeneration()) notifyMemberClaimsChanged(memberId)

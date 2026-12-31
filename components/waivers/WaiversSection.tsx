@@ -95,17 +95,17 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
     const cancel = (claim: WaiverClaim) => {
         if (!active || !memberId || !leagueId || busy.current || claim.status !== 'pending') return
         const offline = online ? '' : 'We’ll send this when you reconnect. You can’t undo it. '
-        void confirmCancellation({
+        void confirmCancellation(claim.id, {
             title: `Cancel claim for ${claim.playerName}?`,
             message: `${offline}This claim loses its place. A new claim goes last and could miss the cutoff, letting another team get the player.`,
             cancelText: 'Keep claim',
             confirmText: 'Cancel claim',
-        }, () => {
+        }, confirmedId => {
             if (scheduledClaimRunAt(claim.processDate, timezone).getTime() <= Date.now()) {
                 showAlert('Claim not cancelled', 'The cutoff has passed.')
                 return
             }
-            void mutate(claim.id, () => cancelWaiverClaim(claim.id, memberId, leagueId))
+            void mutate(confirmedId, () => cancelWaiverClaim(confirmedId, memberId, leagueId))
         })
     }
     const renderClaim = (claim: WaiverClaim) => <div key={claim.id} className={styles.claim}

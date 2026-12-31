@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { pauseDraft, resetDraft, resumeDraft, stopDraft } from '@/lib/draft'
-import { confirmAction, showAlert } from '@/lib/alert'
+import { showAlert } from '@/lib/alert'
+import { confirmTarget } from '@/lib/confirmed-action'
 import { getErrorMessage } from '@/lib/shared/errors'
 
 type DraftAdminConfirmCopy = {
@@ -48,10 +49,10 @@ export function useDraftAdminControls({
     const ownsDraft = (capturedDraftId: string, generation: number) =>
         isCurrentVisit() && activeDraftIdRef.current === capturedDraftId && generationRef.current === generation
 
-    async function runAction(
-        capturedDraftId: string,
+    async function runAction<Id extends string>(
+        capturedDraftId: Id,
         generation: number,
-        mutate: (id: string) => Promise<unknown>,
+        mutate: (id: Id) => Promise<unknown>,
         failureTitle: string,
         after: () => void | Promise<void>,
     ) {
@@ -71,18 +72,16 @@ export function useDraftAdminControls({
 
     function handleStopDraft() {
         if (!canAct() || !draftId || pendingDraftsRef.current.has(draftId)) return
-        const capturedDraftId = draftId
         const generation = generationRef.current
-        confirmAction('Stop draft?', confirmCopy.stop, () => {
+        confirmTarget('stop', draftId, 'Stop draft?', confirmCopy.stop, capturedDraftId => {
             void runAction(capturedDraftId, generation, stopDraft, 'Could not stop draft', onStopped)
         }, 'Stop Draft')
     }
 
     function handleResetDraft() {
         if (!canAct() || !draftId || pendingDraftsRef.current.has(draftId)) return
-        const capturedDraftId = draftId
         const generation = generationRef.current
-        confirmAction('Reset draft?', confirmCopy.reset, () => {
+        confirmTarget('reset', draftId, 'Reset draft?', confirmCopy.reset, capturedDraftId => {
             void runAction(capturedDraftId, generation, resetDraft, 'Could not reset draft', async () => {
                 await refresh()
                 if (ownsDraft(capturedDraftId, generation)) onReset?.()

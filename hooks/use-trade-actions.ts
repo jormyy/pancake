@@ -2,6 +2,7 @@ import { tradeAcceptanceSummary } from '@/components/trades/acceptance-summary'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { acceptTrade, getTradeRosterPreview, undoTradeAcceptance, setTradeRosterPlan, setTradeTaxiDestinations, rejectTrade, vetoTrade, withdrawTrade, type Trade, type TradeRosterPlan } from '@/lib/trades'
 import { confirmAction, showAlert } from '@/lib/alert'
+import { confirmTarget, type Confirmed } from '@/lib/confirmed-action'
 import { readScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
 import type { TradesView } from '@/lib/cache/view-types'
@@ -50,9 +51,9 @@ export function useTradeActions({
         return () => { mutationInFlight.current = false }
     }, [leagueId, memberId])
 
-    const runTerminalAction = useCallback(async (
-        tradeId: string,
-        operation: (tradeId: string, memberId: string) => Promise<void | false>,
+    const runTerminalAction = useCallback(async <Id extends string>(
+        tradeId: Id,
+        operation: (tradeId: Id, memberId: string) => Promise<void | false>,
         fallbackMessage: string,
         options: { onComplete?: () => void | Promise<unknown>; onError?: (error: unknown) => Promise<boolean> } = {},
     ) => {
@@ -127,12 +128,12 @@ export function useTradeActions({
     }, [onRosterPlanSaved, runTerminalAction])
 
     const reject = useCallback((tradeId: string) => {
-        confirmAction('Reject Trade', 'Are you sure you want to reject this trade?',
-            () => runTerminalAction(tradeId, rejectTrade, 'Could not reject trade.'), 'Reject')
+        confirmTarget('reject', tradeId, 'Reject Trade', 'Are you sure you want to reject this trade?',
+            confirmedId => runTerminalAction(confirmedId, rejectTrade, 'Could not reject trade.'), 'Reject')
     }, [runTerminalAction])
     const withdraw = useCallback((tradeId: string) => {
-        confirmAction('Withdraw Trade', 'Are you sure you want to withdraw this offer?',
-            () => runTerminalAction(tradeId, withdrawTrade, 'Could not withdraw trade.'), 'Withdraw')
+        confirmTarget('withdraw', tradeId, 'Withdraw Trade', 'Are you sure you want to withdraw this offer?',
+            confirmedId => runTerminalAction(confirmedId, withdrawTrade, 'Could not withdraw trade.'), 'Withdraw')
     }, [runTerminalAction])
     const undoAcceptance = useCallback((trade: Trade) => {
         confirmAction('Undo acceptance', 'Undo your acceptance of this trade? The offer stays open, other teams keep their answers, and you can accept again.',
@@ -155,9 +156,9 @@ export function useTradeActions({
         const isCommissioner = role !== 'manager'
         if (tradeVetoMode === 'commissioner' && !isCommissioner) return
         const ticket = vetoScope.latest()
-        const confirm = () => {
+        const confirm = (confirmedId: Confirmed<'veto'>) => {
             if (!ticket.live()) return
-            return runTerminalAction(tradeId, async () => {
+            return runTerminalAction(confirmedId, async () => {
                 // A promotion can turn the same POST into a final veto without the open screen hearing about it.
                 const { context, trades } = await readScreenView<TradesView>(screenScope('trades', leagueId, memberId,
                     { tab: 'offers', offerDecisions: true, offerId: tradeId, limit: 1 }, accountId), { force: true })
@@ -169,14 +170,14 @@ export function useTradeActions({
                     showAlert('Trade decision changed', 'Nothing was sent. Review the latest offer and your role.')
                     return
                 }
-                await vetoTrade(tradeId, memberId)
+                await vetoTrade(confirmedId, memberId)
             }, isCommissioner ? 'Could not veto trade.' : 'Could not cast vote.')
         }
         if (isCommissioner) {
             const title = role === 'co_commissioner' ? 'co-commissioner' : 'commissioner'
-            confirmAction('Veto this trade now?', `Your veto as ${title} ends this trade immediately. It is not a vote and cannot be undone.`, confirm, 'Veto now')
+            confirmTarget('veto', tradeId, 'Veto this trade now?', `Your veto as ${title} ends this trade immediately. It is not a vote and cannot be undone.`, confirm, 'Veto now')
         } else {
-            confirmAction('Vote to veto this trade?', 'Your vote counts toward the league’s veto threshold. Reaching it ends the trade permanently.', confirm, 'Cast vote')
+            confirmTarget('veto', tradeId, 'Vote to veto this trade?', 'Your vote counts toward the league’s veto threshold. Reaching it ends the trade permanently.', confirm, 'Cast vote')
         }
     }, [enabled, leagueId, memberId, runTerminalAction, tradeVetoMode, vetoContext, vetoScope])
 

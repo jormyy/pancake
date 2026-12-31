@@ -1,3 +1,4 @@
+import type { Confirmed } from '@/lib/confirmed-action'
 import { enumerableStorage } from '../../helpers/enumerable-storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -228,7 +229,7 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
             if (failing && path.endsWith('/cancel')) return Response.json({ error: 'Unavailable' }, { status: 503 })
             return Response.json({ ok: true, claimOrder: 2 })
         })
-        const cancellation = cancelWaiverClaim('claim', 'member-A', 'A')
+        const cancellation = cancelWaiverClaim('claim' as Confirmed<'cancel'>, 'member-A', 'A')
         const rejection = expect(cancellation).rejects.toMatchObject({ status: 503 })
         const originalId = queue.pendingMutations()[0].id
         online = true
@@ -251,7 +252,6 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         await queue.replayMutations()
         await edit
         await expect(reorder).resolves.toBe(2)
-        console.log(JSON.stringify({ originalId, calls }))
         expect(calls.map(call => call.path)).toEqual([
             '/waivers/claims/claim/cancel', '/waivers/claims/claim/cancel', '/draft/draft-B/bid',
             '/waivers/claims/claim/cancel', '/waivers/claims/other/edit', '/waivers/claims/other/reorder',
@@ -359,9 +359,12 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
     })
 
     const draftCommands = [
-        { action: 'reset', command: 'resetDraft', draftId: 'auction' },
-        { action: 'stop', command: 'stopDraft', draftId: 'rookie' },
+        { action: 'reset', draftId: 'auction' as Confirmed<'reset'> },
+        { action: 'stop', draftId: 'rookie' as Confirmed<'stop'> },
     ] as const
+
+    const runConfirmed = (draft: typeof import('@/lib/draft'), row: typeof draftCommands[number]) =>
+        row.action === 'reset' ? draft.resetDraft(row.draftId) : draft.stopDraft(row.draftId)
 
     it.each(draftCommands)('does not queue $action behind a failed mock join', async (row) => {
         const { setSessionOwner } = await import('@/lib/session-cache-registry')
@@ -384,7 +387,7 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         expect(join.status).toBe('failed')
         expect(join.permanent).toBeFalsy()
 
-        const attempt = draft[row.command](row.draftId)
+        const attempt = runConfirmed(draft, row)
         expect(queue.pendingMutations()).toEqual([join])
         await expect(attempt).rejects.toThrow(/pending action/i)
         queue.discardMutation(join.id)
@@ -398,7 +401,7 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         setSessionOwner('user-1')
         const queue = await import('@/lib/cache/mutation-queue')
         const draft = await import('@/lib/draft')
-        const run = () => draft[row.command](row.draftId)
+        const run = () => runConfirmed(draft, row)
         const send = vi
             .fn<typeof fetch>()
             .mockRejectedValueOnce(new TypeError('Connection lost'))

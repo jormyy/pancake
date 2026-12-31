@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
-import { confirmAction } from '@/lib/alert'
+import { confirmTarget, type Confirmed } from '@/lib/confirmed-action'
 import { isOnline } from '@/lib/lifecycle'
 import { serverClockOffset } from '@/lib/server-clock'
 import { getErrorMessage } from '@/lib/shared/errors'
@@ -22,14 +22,14 @@ export function TradeReviewCancellation({ trade, memberId, onConfirmed, disabled
         active.current = true
         return () => { active.current = false }
     }, [])
-    const cancel = async () => {
+    const cancel = async (confirmedId: Confirmed<'withdraw'>) => {
         if (!active.current || pending.current || locked.current || !isOnline()) return
         if (!trade.vetoWindowExpiresAt || Date.parse(trade.vetoWindowExpiresAt) <= Date.now() + serverClockOffset()) return
         pending.current = true
         setSaving(true)
         setError(null)
         try {
-            await withdrawTrade(trade.id, memberId)
+            await withdrawTrade(confirmedId, memberId)
             if (active.current) { setCancelled(true); onConfirmed?.() }
         } catch (cause) {
             if (active.current) setError(getErrorMessage(cause))
@@ -38,7 +38,7 @@ export function TradeReviewCancellation({ trade, memberId, onConfirmed, disabled
             if (active.current) setSaving(false)
         }
     }
-    const requestCancel = () => confirmAction('Cancel trade?', 'Both rosters stay unchanged. Saved roster choices will not run.', cancel, 'Cancel trade')
+    const requestCancel = () => confirmTarget('withdraw', trade.id, 'Cancel trade?', 'Both rosters stay unchanged. Saved roster choices will not run.', cancel, 'Cancel trade')
     if (cancelled) return <span className={styles.notice}>Trade cancelled. Saved roster choices did not run.</span>
     if (trade.status !== 'accepted' || trade.proposerMemberId !== memberId || !trade.vetoWindowExpiresAt || Date.parse(trade.vetoWindowExpiresAt) <= Date.now() + serverClockOffset()) return null
     return <>
