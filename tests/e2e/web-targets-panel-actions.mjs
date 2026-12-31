@@ -97,10 +97,10 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
       await question.scrollIntoViewIfNeeded()
       const rect = await question.boundingBox()
       assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= page.viewportSize().height, 'The complete drop question must be reachable')
-      await press(button('Drop'))
     } finally {
       await page.setViewportSize(viewport)
     }
+    await press(button('Drop'))
     await wait(async () => (await roster()).find((row) => row.player_id === recovered.id)?.is_on_ir === false)
     await wait(async () => !(await roster()).some((row) => row.player_id === fixture.proposerPlayer.id))
     await page.waitForURL((url) => url.pathname === '/claim-player')
