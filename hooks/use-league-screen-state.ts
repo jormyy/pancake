@@ -16,7 +16,15 @@ export function useLeagueScreenState() {
     const [tab, setTab] = useState<LeagueSection>(() => parseLeagueTab(params.tab))
     const [sharing, setSharing] = useState(false)
     const tabResources = useLeagueTabResources(currentLeague?.id, current?.id, tab, membershipValidated)
-    const draft = useLeagueDraftController(currentLeague?.id, { memberId: current?.id, authorized: membershipValidated, view: useMemo(() => ({ draft: tabResources.activeDraft, loaded: tabResources.activeDraftLoaded, error: tabResources.activeDraftError }), [tabResources.activeDraft, tabResources.activeDraftLoaded, tabResources.activeDraftError]) })
+    const draft = useLeagueDraftController(tab === 'draft' ? currentLeague?.id : undefined, {
+        memberId: current?.id,
+        authorized: membershipValidated,
+        view: useMemo(() => ({
+            draft: tabResources.activeDraft,
+            loaded: tabResources.activeDraftLoaded,
+            error: tabResources.activeDraftError,
+        }), [tabResources.activeDraft, tabResources.activeDraftLoaded, tabResources.activeDraftError]),
+    })
     const mockRooms = useMockRoomsController({
         leagueId: currentLeague?.id,
         memberId: current?.id,

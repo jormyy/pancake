@@ -1,0 +1,134 @@
+// @vitest-environment happy-dom
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import League from '@/components/screens/tabs/league'
+import { FeedbackProvider } from '@/components/ui/feedback'
+import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'
+
+const api = vi.hoisted(() => ({
+    view: vi.fn(),
+    cached: vi.fn(),
+    warning: vi.fn(),
+    post: vi.fn(),
+}))
+vi.mock('@/lib/cache/screen-cache', () => ({
+    cachedScreenView: api.cached,
+    readScreenView: api.view,
+    screenCacheKey: JSON.stringify,
+    subscribeScreenView: () => () => {},
+    subscribeScreenContext: () => () => {},
+    latestScreenContext: () => ({ seasonId: 'season' }),
+}))
+vi.mock('@/lib/shared/api', () => ({ apiReadPost: api.warning, apiPost: api.post }))
+vi.mock('@/lib/supabase', () => ({ supabase: {} }))
+vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'account' } }) }))
+vi.mock('@/contexts/league-context', () => ({
+    useLeagueContext: () => ({
+        current: { id: 'member', leagues: { id: 'league' } },
+        currentLeague: { id: 'league', status: 'offseason' },
+        membershipValidated: true,
+        isCommissioner: true,
+    }),
+}))
+vi.mock('@/components/league/prefetchLeagueViews', () => ({ prefetchLeagueViews: vi.fn() }))
+vi.mock('@/lib/window-dimensions', () => ({
+    useWindowDimensions: () => ({ width: 390, height: 844 }),
+}))
+
+const lobby = {
+    activeDraft: null,
+    rooms: [
+        {
+            id: 'room',
+            status: 'pending',
+            roomName: 'Practice',
+            draftType: 'auction',
+            isCreator: true,
+            isJoined: true,
+            creatorTeamName: 'Team',
+            participants: [{ memberId: 'member' }, { memberId: 'other' }],
+        },
+    ],
+}
+
+beforeEach(() => {
+    vi.resetAllMocks()
+    clearSessionCaches()
+    setSessionOwner('account')
+    api.view.mockResolvedValue(lobby)
+    api.warning.mockResolvedValue({ warning: { code: null } })
+    api.post.mockResolvedValue({ draft: { id: 'room' } })
+})
+afterEach(() => {
+    vi.restoreAllMocks()
+})
+
+async function mount(path = '/league?tab=draft') {
+    const router = createMemoryRouter(
+        [
+            { path: '/league', Component: League },
+            { path: '/draft-room', element: 'Auction' },
+            { path: '/rookie-draft-room', element: 'Rookies' },
+        ],
+        { initialEntries: [path] },
+    )
+    await act(async () => {
+        render(
+            <FeedbackProvider>
+                <RouterProvider router={router} />
+            </FeedbackProvider>,
+        )
+    })
+    return router
+}
+
+const press = (name: string | RegExp) =>
+    act(async () => {
+        fireEvent.click(screen.getByRole('button', { name }))
+    })
+const startRookie = /Start rookie draft,/
+
+it('unlocks Start when the opening-night check finishes while hidden', async () => {
+    const check = Promise.withResolvers<unknown>()
+    api.warning.mockReturnValueOnce(check.promise)
+    await mount()
+    await press(startRookie)
+    const start = () => screen.getByRole('button', { name: startRookie })
+    expect(start()).toHaveProperty('disabled', true)
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await act(async () => check.resolve({ warning: { code: null } }))
+    visibility.mockReturnValue('visible')
+    await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(start()).toHaveProperty('disabled', false)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await press(startRookie)
+    expect(screen.getByRole('dialog', { name: 'Start Rookie Draft?' })).toBeTruthy()
+    expect(api.post).not.toHaveBeenCalled()
+})
+
+it.each(['mock Start', 'rookie warning'])(
+    'ignores a late %s after switching to Picks',
+    async (kind) => {
+        const pending = Promise.withResolvers<unknown>()
+        const mock = kind === 'mock Start'
+        const request = mock ? api.post : api.warning
+        request.mockReturnValueOnce(pending.promise)
+        const router = await mount()
+        await press(mock ? 'Start Practice' : startRookie)
+        expect(request).toHaveBeenCalledOnce()
+        await press('League sections')
+        await press('Picks')
+        expect(router.state.location.search).toBe('?tab=picks')
+        await act(async () =>
+            pending.resolve(mock ? { draft: { id: 'room' } } : { warning: { code: null } }),
+        )
+        expect(router.state.location).toMatchObject({ pathname: '/league', search: '?tab=picks' })
+        expect(screen.queryByRole('dialog', { name: 'Start Rookie Draft?' })).toBeNull()
+    },
+)

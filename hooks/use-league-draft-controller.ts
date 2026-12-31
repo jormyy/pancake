@@ -15,6 +15,7 @@ import { getActiveRookieDraft, getRookieStartWarning, reseedRookieDraftPicks, st
 import { confirmAction, showAlert, showSuccess } from '@/lib/alert'
 import { formatDraftDuration, normalizeDraftTimerSeconds, type DraftTimerOption, type RookieRoundOption } from '@/lib/draft-options'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
+import { useScope } from '@/hooks/use-scope'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
@@ -59,7 +60,10 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         mutationGenerationRef.current += 1
     }
     const [draftLoadingOwner, setDraftLoadingOwner] = useState<string | null>(null)
-    useStartsOverOnReturn(draftLoadingOwner !== null)
+    const openingNight = useScope(resourceKey, options.authorized, activity.revision)
+    const [checkingOpeningNight, setCheckingOpeningNight] = useState(false)
+    useEffect(() => { setCheckingOpeningNight(false) }, [openingNight])
+    useStartsOverOnReturn(draftLoadingOwner !== null || checkingOpeningNight)
     const [nominationMode, setNominationMode] = useState<NominationOrderMode>('user_nominated')
     const [draftTimerSeconds, setDraftTimerSecondsState] = useState<DraftTimerOption>(60)
     const [rookieRounds, setRookieRounds] = useState<RookieRoundOption>(3)
@@ -162,12 +166,15 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         else if (leagueId && refreshQueued.current) void fetchActiveDraft(leagueId)
     }, [activity.revision, options.authorized, leagueId, fetchActiveDraft, suspend])
 
+    // Mock Start also holds this callback while League can switch sections and back.
+    const visit = mutationGenerationRef.current
     const openDraftRoom = useCallback((draftId: string, draftType: string) => {
+        if (!leagueId || mutationGenerationRef.current !== visit) return
         push({
             pathname: draftType === 'snake' ? '/(modals)/rookie-draft-room' : '/(modals)/draft-room',
             params: { draftId },
         })
-    }, [push])
+    }, [leagueId, push, visit])
 
     const handleStartDraft = async () => {
         if (!leagueId || !admissionRef.current()) return
@@ -239,10 +246,11 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         const capturedLeagueId = leagueId
         const generation = mutationGenerationRef.current
         const selectedOptions = { isMock: false, timerSeconds: draftTimerSeconds, rounds: rookieRounds, timerExpiryBehavior: rookieTimerExpiryBehavior }
-        setDraftLoadingOwner(capturedLeagueId)
+        const check = openingNight.latest(admissionRef.current)
+        setCheckingOpeningNight(true)
         try {
             const warning = await getRookieStartWarning(capturedLeagueId, selectedOptions)
-            if (!ownsAction(capturedLeagueId, generation)) return
+            if (!check.live()) return
             const warningText = warning.code === 'opening_night_unpublished'
                 ? 'Opening night is not published yet. Its completion cutoff is unknown.'
                 : warning.code === 'opening_night_overrun'
@@ -271,9 +279,9 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
                 'Start Rookie',
             )
         } catch (error) {
-            if (ownsAction(capturedLeagueId, generation)) showAlert('Could not check opening night', error instanceof Error ? error.message : undefined)
+            if (check.live()) showAlert('Could not check opening night', error instanceof Error ? error.message : undefined)
         } finally {
-            if (ownsAction(capturedLeagueId, generation)) setDraftLoadingOwner(null)
+            check.commit(() => setCheckingOpeningNight(false))
         }
     }
 
@@ -308,7 +316,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         activeDraftError: options.view ? options.view.error : ownsState ? activeDraftError : null,
         activeDraftLoading: ownsState ? activeDraftLoading : Boolean(leagueId),
         activeDraftLoaded: options.view ? options.view.loaded : ownsState && activeDraftLoaded,
-        draftLoading: draftLoadingOwner === leagueId,
+        draftLoading: draftLoadingOwner === leagueId || checkingOpeningNight,
         draftTimerSeconds,
         fetchActiveDraft,
         handleJoinDraftRoom,
