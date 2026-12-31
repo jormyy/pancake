@@ -40,9 +40,12 @@ function retryVisibleChanges(failed: PreferenceChanges, shown: PreferenceChanges
     if (failed.masterEnabled !== undefined && failed.masterEnabled === shown.masterEnabled) {
         patch.masterEnabled ??= failed.masterEnabled
     }
+    // The master switch disables the category controls without changing their positions.
+    // A legacy activity opt-out, however, makes even a stored-on category appear off.
+    const displayed = preferenceRow({ ...DEFAULT_NOTIFICATION_PREFERENCES, ...shown, masterEnabled: true })
     for (const key of Object.keys(failed.categories ?? {}) as NotificationCategory[]) {
         const value = failed.categories?.[key]
-        if (value !== undefined && value === shown.categories?.[key]) patch.categories = { [key]: value, ...patch.categories }
+        if (value === notificationEnabled(displayed, key)) patch.categories = { [key]: value, ...patch.categories }
     }
     for (const key of Object.keys(failed.events ?? {}) as NotificationEvent[]) {
         const value = failed.events?.[key]

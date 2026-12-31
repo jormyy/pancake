@@ -114,20 +114,23 @@ describe('profile view ownership and readiness', () => {
         })
     })
 
-    it.each(['rejected after return', 'reply lost after another device opted out', 'still visible'] as const)(
+    it.each(['rejected after return', 'reply lost after another device opted out', 'still visible', 'legacy activity off after return'] as const)(
         'retries only failed alert edits still on screen: %s', async scenario => {
             vi.stubGlobal('requestAnimationFrame', undefined)
             const first = Promise.withResolvers<{ error: { message: string } }>()
+            const legacy = scenario === 'legacy activity off after return'
             let offered = false
             state.read.mockImplementation(async () => ({ profile: profile('a'), preferences: {
                 ...DEFAULT_NOTIFICATION_PREFERENCES, events: { trade_offered: offered },
+                // Older activity opt-outs could leave an individual category stored as on.
+                ...(legacy && { activityEnabled: false, categories: { matchup: true } }),
             } }))
             state.rpc.mockReturnValueOnce(first.promise).mockResolvedValue({ error: null })
             await act(async () => { renderer = renderDetached(React.createElement(NotificationSettingsScreen)) })
-            const choice = (name: string) => renderer!.getByLabelText(`Trades: ${name}`)
-            const tap = async (name: string) => { await act(async () => { fireEvent.click(choice(name)) }) }
-            await tap('New offer')
-            expect(choice('New offer').getAttribute('aria-checked')).toBe('true')
+            const firstChoice = () => renderer!.getByLabelText(legacy ? 'All matchups notifications' : 'Trades: New offer')
+            const counter = () => renderer!.getByLabelText('Trades: Counteroffer')
+            await act(async () => { fireEvent.click(firstChoice()) })
+            expect(firstChoice().getAttribute('aria-checked')).toBe('true')
             const lost = scenario === 'reply lost after another device opted out'
             const retry = scenario === 'still visible'
             if (!retry) {
@@ -142,25 +145,25 @@ describe('profile view ownership and readiness', () => {
                         // The first write committed, but another device reversed it before the response arrived.
                         offered = true
                         await show('visible')
-                        expect(choice('New offer').getAttribute('aria-checked')).toBe('true')
+                        expect(firstChoice().getAttribute('aria-checked')).toBe('true')
                         await show('hidden')
                         offered = false
                     }
                     await show('visible')
-                    expect(choice('New offer').getAttribute('aria-checked')).toBe('false')
+                    expect(firstChoice().getAttribute('aria-checked')).toBe('false')
                 } finally { visibility.mockRestore() }
             }
-            await tap('Counteroffer')
+            await act(async () => { fireEvent.click(counter()) })
             expect(state.rpc).toHaveBeenCalledOnce()
             await act(async () => {
                 if (lost) first.reject(new TypeError('Connection lost'))
                 else first.resolve({ error: { message: 'Change refused' } })
             })
             expect(state.rpc).toHaveBeenCalledTimes(2)
-            expect(state.rpc.mock.calls[1][1].p_settings.events).toEqual(retry
-                ? { trade_offered: true, trade_countered: false } : { trade_countered: false })
-            expect(choice('New offer').getAttribute('aria-checked')).toBe(String(retry))
-            expect(choice('Counteroffer').getAttribute('aria-checked')).toBe('false')
+            expect(state.rpc.mock.calls[1][1].p_settings).toEqual({ userId: 'a', events: retry
+                ? { trade_offered: true, trade_countered: false } : { trade_countered: false } })
+            expect(firstChoice().getAttribute('aria-checked')).toBe(String(retry))
+            expect(counter().getAttribute('aria-checked')).toBe('false')
         },
     )
 
