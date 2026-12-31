@@ -50,7 +50,13 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
     const [playingFilter, setPlayingFilter] = useRememberedState<PlayerPlayingFilter>(memoryKey, 'playing', 'all')
     const [sortMode, setSortMode] = useState<PlayerSearchSortMode>(() => readPlayerSort().mode)
     const [sortDir, setSortDir] = useState<PlayerSearchSortDir>(() => readPlayerSort().dir)
-    useEffect(() => { savePlayerSort({ mode: sortMode, dir: sortDir }) }, [sortMode, sortDir])
+    const previousSort = useRef({ mode: sortMode, dir: sortDir })
+    useEffect(() => {
+        // Activity replays effects for every retained panel, including ones the user did not edit.
+        if (previousSort.current.mode === sortMode && previousSort.current.dir === sortDir) return
+        previousSort.current = { mode: sortMode, dir: sortDir }
+        savePlayerSort(previousSort.current)
+    }, [sortMode, sortDir])
     const [health, setHealth] = useRememberedState<PlayerSearchHealthFilter>(memoryKey, 'health', 'all')
     const [availabilityFilter, setAvailabilityFilter] = useRememberedState<PlayerAvailabilityFilter>(memoryKey, 'availability', defaultAvailability)
     const [rookiesOnly, setRookiesOnly] = useRememberedState(memoryKey, 'rookiesOnly', false)

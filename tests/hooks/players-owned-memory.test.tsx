@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createContext, useContext } from 'react'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { boundary } from '../helpers/screen-view-boundary'
@@ -76,5 +76,19 @@ it('defaults a fresh membership to Browse on a plain Players path', async () => 
     const fresh = selected()
     await tabs.change('A')
     expect([fresh, selected()]).toEqual(['Show player search', 'Show saved players'])
+    tabs.dispose()
+})
+
+it('keeps the latest Browse sort through tab reveal and profile Back with Saved mounted', async () => {
+    const tabs = await mount('/players?section=saved')
+    const click = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Show player search' })) })
+    await click('Sort by Points')
+    await click('Sort by Points, descending')
+    await tabs.go('/roster')
+    await tabs.go('/players')
+    await click('Open Avery Lane')
+    await tabs.back()
+    expect(screen.getByRole('button', { name: /^Sort by Points/ }).getAttribute('aria-label')).toBe('Sort by Points, ascending')
     tabs.dispose()
 })
