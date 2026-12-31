@@ -19,7 +19,5 @@ LANGUAGE sql STABLE SET search_path='' AS $$
   JOIN public.weekly_lineups l ON l.league_id=g.league_id AND l.league_season_id=g.league_season_id AND l.game_date=g.game_date
     -- ANY keeps the date in the index condition instead of filtering both members' lineup histories.
     AND l.member_id=ANY(ARRAY[g.home_member_id,g.away_member_id]) AND l.slot_type NOT IN('BE','IR')
-  JOIN public.roster_players r ON r.league_id=g.league_id AND r.league_season_id=g.league_season_id
-    AND r.member_id=l.member_id AND r.player_id=l.player_id
   JOIN public.players p ON p.id=l.player_id AND p.nba_team IN(g.home_team,g.away_team);
 $$;

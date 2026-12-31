@@ -18,8 +18,7 @@ BEGIN
   IF NOT FOUND THEN RETURN '[]'::jsonb; END IF;
   SELECT COALESCE(array_agg(player_id ORDER BY player_id),'{}'::uuid[]),
     md5(COALESCE(string_agg(player_id::text,',' ORDER BY player_id),'')) INTO v_ids,v_roster_hash
-  FROM public.roster_players WHERE league_id=c.league_id AND league_season_id=c.league_season_id
-    AND member_id IN(c.home_member_id,c.away_member_id);
+  FROM private.matchup_forecast_players(p_matchup_id);
   SELECT revision INTO STRICT v_projection_revision FROM private.forecast_input_revisions WHERE kind='projection';
   SELECT COALESCE(array_agg(DISTINCT g.game_date ORDER BY g.game_date),'{}'::date[]) INTO v_dates
   FROM public.nba_games g WHERE g.season_year=c.season_year

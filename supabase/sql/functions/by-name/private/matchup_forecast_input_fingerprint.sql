@@ -15,8 +15,7 @@ WITH context AS MATERIALIZED (
   WHERE m.id=p_matchup_id AND NOT m.is_voided
 ), roster AS MATERIALIZED (
   SELECT r.member_id,r.player_id,r.is_on_ir,r.is_on_taxi,p.nba_team,p.eligible_positions,p.injury_status
-  FROM context c JOIN public.roster_players r ON r.league_id=c.league_id AND r.league_season_id=c.league_season_id
-    AND r.member_id IN(c.home_member_id,c.away_member_id)
+  FROM private.matchup_forecast_players(p_matchup_id) r
   JOIN public.players p ON p.id=r.player_id
 ), overnight AS MATERIALIZED (
   SELECT * FROM private.overnight_forecast_starts(p_matchup_id)

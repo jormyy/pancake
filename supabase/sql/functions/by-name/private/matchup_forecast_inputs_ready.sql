@@ -15,9 +15,7 @@ WITH context AS MATERIALIZED (
   JOIN public.season_weeks e ON e.season_year=s.season_year AND e.week_number=COALESCE(m.end_week_number,m.week_number)
   WHERE m.id=p_matchup_id AND NOT m.is_voided
 ), players AS MATERIALIZED (
-  SELECT r.player_id FROM context c JOIN public.roster_players r
-    ON r.league_id=c.league_id AND r.league_season_id=c.league_season_id
-    AND r.member_id IN(c.home_member_id,c.away_member_id)
+  SELECT player_id FROM private.matchup_forecast_players(p_matchup_id)
 ), roster AS (
   SELECT md5(COALESCE(string_agg(player_id::text,',' ORDER BY player_id),'')) AS fingerprint FROM players
 )

@@ -21,6 +21,7 @@ type Player = {
   eligible_positions: string[] | null
   injury_status: string | null
 }
+type ForecastPlayer = Pick<Player, 'player_id' | 'nba_team'>
 type Projection = {
   requested_date: string
   player_id: string
@@ -49,6 +50,7 @@ export type ForecastContext = {
   isFinalized: boolean
   teams: { memberId: string; currentPoints: number }[]
   roster: Player[]
+  departedPlayers?: ForecastPlayer[]
   games: Game[]
   seasonAverages?: { player_id: string; avg_fantasy_points: number | null }[]
   projections: Projection[]
@@ -87,7 +89,9 @@ export function computeForecast(context: ForecastContext) {
   const now = Date.parse(context.observedAt)
   if (!Number.isFinite(now)) throw new Error('Forecast observation time is invalid.')
   const missing = new Set<string>()
-  const eligible = new Set<string>()
+  const starterByDate = new Map<string, string>()
+  const players = new Map<string, ForecastPlayer>(context.roster.map(player => [player.player_id, player]))
+  for (const player of context.departedPlayers ?? []) players.set(player.player_id, player)
   const gameDetails: ForecastGameDetail[] = []
   const estimates: ForecastGame[] = []
   // The last night's games can still be running after midnight, when the week has ended.
@@ -105,8 +109,8 @@ export function computeForecast(context: ForecastContext) {
     average != null && Number.isFinite(average) ? [[player_id, average] as const] : []))
   const previous = new Map((context.previous?.games ?? []).map(row => [`${row.playerId}:${row.gameId}`, row]))
   const projections = new Map(context.projections.map(row => [`${row.player_id}:${row.requested_date}`, row]))
-  const playerGame = (player: Player, date: string) => gamesByTeam.get(player.nba_team ?? '')?.find(game => game.game_date === date)
-  const projectionFor = (player: Player, game: Game) => {
+  const playerGame = (player: ForecastPlayer, date: string) => gamesByTeam.get(player.nba_team ?? '')?.find(game => game.game_date === date)
+  const projectionFor = (player: ForecastPlayer, game: Game) => {
     const isStarted = startedGames.has(game)
     const frozen = previous.get(`${player.player_id}:${game.id}`)
     if (isStarted && frozen?.projection != null && Number.isFinite(frozen.projection)) return frozen
@@ -120,29 +124,27 @@ export function computeForecast(context: ForecastContext) {
     return { projection: average ?? 0, source: average === undefined ? 'Zero estimate' : 'Season average estimate',
       sourceAt: null, substituted: isStarted }
   }
+  const dates = new Set(context.games.map(game => game.game_date))
   for (const team of context.teams) {
-    if (!context.automaticMembers.includes(team.memberId)) {
-      for (const row of context.lineups) {
-        if (row.member_id === team.memberId && row.slot_type !== 'BE' && row.slot_type !== 'IR') {
-          eligible.add(`${row.player_id}:${row.game_date}`)
-        }
-      }
-      continue
-    }
-    const roster = context.roster.filter(row => row.member_id === team.memberId && !row.is_on_ir && !row.is_on_taxi)
-    for (const date of new Set(context.games.map(game => game.game_date))) {
-      const fixed = context.lineups.filter(row => {
-        if (row.member_id !== team.memberId || row.game_date !== date) return false
-        const player = roster.find(player => player.player_id === row.player_id)
+    const automatic = context.automaticMembers.includes(team.memberId)
+    const roster = context.roster.filter(row => row.member_id === team.memberId && (!automatic || !row.is_on_ir && !row.is_on_taxi))
+    for (const date of dates) {
+      const saved = context.lineups.filter(row => row.member_id === team.memberId && row.game_date === date)
+      // A locked slot belongs to its saved lineup, not to the player's next roster.
+      const fixed = saved.filter(row => {
+        const player = players.get(row.player_id)
         const game = player && playerGame(player, date)
-        return game && startedGames.has(game)
+        return game && (startedGames.has(game) || !automatic && roster.some(current => current.player_id === row.player_id))
       })
-      for (const row of fixed) if (!['BE', 'IR'].includes(row.slot_type)) eligible.add(`${row.player_id}:${date}`)
+      for (const row of fixed) {
+        if (!['BE', 'IR'].includes(row.slot_type)) starterByDate.set(`${row.player_id}:${date}`, team.memberId)
+      }
+      if (!automatic) continue
       const occupied = new Set(fixed.map(row => row.player_id))
       const slots = context.templates.flatMap(template => Array.from({ length: Math.max(0,
         template.slot_count - fixed.filter(row => row.slot_type === template.slot_type).length,
       ) }, () => template.slot_type))
-      const players = roster.flatMap(player => {
+      const candidates = roster.flatMap(player => {
         const game = playerGame(player, date)
         const injury = player.injury_status?.toLowerCase() ?? ''
         if (!game || occupied.has(player.player_id) || startedGames.has(game) || injury === 'out' || injury.startsWith('ir')) return []
@@ -151,18 +153,19 @@ export function computeForecast(context: ForecastContext) {
         return [{ playerId: player.player_id, eligiblePositions: player.eligible_positions ?? [],
           projected: projection?.projection ?? 0, avoidInLineup: false }]
       })
-      for (const assignment of chooseBestAssignments(slots, players, () => true, 'projection')) eligible.add(`${assignment.playerId}:${date}`)
+      for (const assignment of chooseBestAssignments(slots, candidates, () => true, 'projection')) starterByDate.set(`${assignment.playerId}:${date}`, team.memberId)
     }
   }
-  for (const player of context.roster) {
+  for (const player of players.values()) {
     for (const game of gamesByTeam.get(player.nba_team ?? '') ?? []) {
-      if (!eligible.has(`${player.player_id}:${game.game_date}`) || game.status === 'Final') continue
+      const memberId = starterByDate.get(`${player.player_id}:${game.game_date}`)
+      if (!memberId || game.status === 'Final') continue
       const fraction = remaining(game)
       const projection = projectionFor(player, game)
       if (projection.substituted || projection.source?.endsWith('estimate')) missing.add(`Projection substituted: ${player.player_id}:${game.id}`)
       if (fraction === null) missing.add(`Live progress unavailable: ${game.id}`)
       if (game.status !== 'InProgress' && startedGames.has(game)) missing.add(`Game status unavailable: ${game.id}`)
-      gameDetails.push({ gameId: game.id, playerId: player.player_id, memberId: player.member_id,
+      gameDetails.push({ gameId: game.id, playerId: player.player_id, memberId,
         date: game.game_date, projection: projection?.projection ?? null, source: projection?.source ?? null,
         sourceAt: projection?.sourceAt ?? null, remainingFraction: fraction,
         ...(projection.substituted ? { substituted: true } : {}) })
@@ -170,7 +173,7 @@ export function computeForecast(context: ForecastContext) {
       const average = averages.get(player.player_id)
       const expected = points > 0 && average !== undefined && BLENDED_SOURCES.has(projection.source ?? '')
         ? PROJECTION_WEIGHT * points + (1 - PROJECTION_WEIGHT) * average : points
-      estimates.push({ gameId: game.id, playerId: player.player_id, memberId: player.member_id,
+      estimates.push({ gameId: game.id, playerId: player.player_id, memberId,
         expectedPoints: expected * (fraction ?? 1), variance: fraction ?? 0, completed: false, eligible: true })
     }
   }

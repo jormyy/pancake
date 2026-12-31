@@ -15,8 +15,7 @@ WITH context AS MATERIALIZED (
   WHERE m.id=p_matchup_id AND NOT m.is_voided
 ), roster AS MATERIALIZED (
   SELECT r.member_id,r.player_id,r.is_on_ir,r.is_on_taxi,p.nba_team,p.eligible_positions,p.injury_status
-  FROM context c JOIN public.roster_players r ON r.league_id=c.league_id AND r.league_season_id=c.league_season_id
-    AND r.member_id IN(c.home_member_id,c.away_member_id)
+  FROM private.matchup_forecast_players(p_matchup_id) r
   JOIN public.players p ON p.id=r.player_id
 ), overnight AS MATERIALIZED (
   SELECT * FROM private.overnight_forecast_starts(p_matchup_id)
@@ -39,7 +38,9 @@ SELECT jsonb_build_object(
   'matchupId',c.id,'observedAt',c.observed_at,'today',c.today,'weekEnd',c.week_end,'isFinalized',c.is_finalized,
   'teams',jsonb_build_array(jsonb_build_object('memberId',c.home_member_id,'currentPoints',COALESCE(c.home_points,0)),
     jsonb_build_object('memberId',c.away_member_id,'currentPoints',COALESCE(c.away_points,0))),
-  'roster',COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.member_id,r.player_id) FROM roster r),'[]'::jsonb),
+  'roster',COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.member_id,r.player_id) FROM roster r WHERE r.member_id IS NOT NULL),'[]'::jsonb),
+  'departedPlayers',COALESCE((SELECT jsonb_agg(jsonb_build_object('player_id',r.player_id,'nba_team',r.nba_team) ORDER BY r.player_id)
+    FROM roster r WHERE r.member_id IS NULL),'[]'::jsonb),
   'games',COALESCE((SELECT jsonb_agg(to_jsonb(g) ORDER BY g.game_date,g.id) FROM games g),'[]'::jsonb),
   'projections',COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.requested_date,p.player_id) FROM projections p),'[]'::jsonb),
   'lineups',COALESCE((SELECT jsonb_agg(jsonb_build_object('member_id',l.member_id,'player_id',l.player_id,
