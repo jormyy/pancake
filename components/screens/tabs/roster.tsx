@@ -353,6 +353,15 @@ export default function RosterScreen() {
     const active = useMemo(() => [...partitioned.active].sort(compareRosterBySlot), [partitioned])
     const ir = useMemo(() => [...partitioned.ir].sort(compareRosterBySlot), [partitioned])
     const taxi = useMemo(() => [...partitioned.taxi].sort(compareRosterBySlot), [partitioned])
+    const latestActivation = useRef({ pending: activationPending, partitioned })
+    latestActivation.current = { pending: activationPending, partitioned }
+    useEffect(() => {
+        if (!activationPending || !data || !sameRosterLimits(activationPending.limits, limits)) return
+        if (active.length >= activationPending.limits.rosterSize) return
+        setActivationPending(null)
+        showAlert('Roster spot available', 'Choose Activate again without dropping a player.', 'info')
+    }, [activationPending, active.length, data, limits])
+
     const activationRoster = useMemo(() => {
         const toLineupPlayer = (item: RosterPlayer) => ({
             lineupPin: item.lineupPin, assetLocks: item.assetLocks, rosterPlayerId: item.id, playerId: item.players.id, displayName: item.players.display_name,
@@ -509,29 +518,46 @@ export default function RosterScreen() {
     }, [ownerIdentity, scope, limits, partitioned, load, isCurrentAction, limitsStillHold, statusChangeAllowed])
 
     function resolveActivationOverflow(freeRosterPlayerId: string, freeAction: 'drop' | 'ir') {
-        if (!onlineRef.current) {
-            showAlert('Offline', 'Check your connection before changing roster places.')
-            return
-        }
         const generation = actionGenerationRef.current
         const identity = ownerIdentity
-        if (!identity || !activationPending || !isCurrentAction(generation, identity)) return
-        const expectedLimits = activationPending.limits
-        if (!activationLimitsStillHold(expectedLimits)) return
-        const reserve = roster.find(item => item.id === activationPending.rosterPlayerId)
-        const chosen = active.find(item => item.id === freeRosterPlayerId)
-        if (!reserve || !chosen) return
+        if (!identity || !activationPending) return
+        // The confirmation and the lock read can each outlive the roster that prompted the drop.
+        const currentChoice = () => {
+            const { pending, partitioned } = latestActivation.current
+            if (!isCurrentAction(generation, identity) || pending !== activationPending) return null
+            if (!onlineRef.current) {
+                showAlert('Offline', 'Check your connection before changing roster places.')
+                return null
+            }
+            if (!activationLimitsStillHold(pending.limits) || partitioned.active.length < pending.limits.rosterSize) return null
+            const reserve = partitioned[pending.source].find(item => item.id === pending.rosterPlayerId)
+            const chosen = partitioned.active.find(item => item.id === freeRosterPlayerId)
+            if (!reserve || !chosen) {
+                setActivationPending(null)
+                showAlert('Roster changed', 'Check your roster and try again.')
+                return null
+            }
+            const reason = assetLockReason([...readAssetLocks(reserve), ...readAssetLocks(chosen)])
+            if (reason) {
+                showAlert('Roster locked', reason)
+                return null
+            }
+            return { reserve, chosen }
+        }
+        const choice = currentChoice()
+        if (!choice) return
+        const { reserve, chosen } = choice
         confirmRosterActivation({
             source: activationPending.source,
             reserveName: reserve.players.display_name,
             freeing: { name: chosen.players.display_name, action: freeAction },
         }, async () => {
-            if (!isCurrentAction(generation, identity) || !activationLimitsStillHold(expectedLimits)) return
+            if (!currentChoice()) return
             await rosterRecoveryRunnerRef.current(async () => {
                 setActivationSaving(true)
                 try {
-                    const lockMessage = onlineRef.current ? await getRosterStatusChangeLockMessage(chosen) : null
-                    if (!isCurrentAction(generation, identity) || !activationLimitsStillHold(expectedLimits)) return
+                    const lockMessage = await getRosterStatusChangeLockMessage(chosen)
+                    if (!currentChoice()) return
                     if (lockMessage) {
                         showAlert('Roster locked', lockMessage)
                         return

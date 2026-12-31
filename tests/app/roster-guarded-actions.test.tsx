@@ -272,3 +272,82 @@ it.each(['ir', 'taxi'] as const)(
         expect(actions[source]).toHaveBeenCalledExactlyOnceWith('row-Reserve', false)
     },
 )
+
+it.each(['choosing', 'confirming', 'checking the lock'])(
+    'abandons an overflow drop when space opens while %s',
+    async (step) => {
+        const chosen = row('Chosen'),
+            taxi = reserve('taxi')
+        fixture.rows = [chosen, row('Other'), taxi]
+        const view = render(<RosterScreen />)
+        await click('Activate Reserve')
+        expect(screen.getByLabelText('Drop Chosen').hasAttribute('disabled')).toBe(false)
+        if (step !== 'choosing') await click('Drop Chosen')
+        const lock = Promise.withResolvers<null>()
+        let saving: Promise<void> | undefined
+        if (step === 'checking the lock') {
+            actions.lock.mockReturnValueOnce(lock.promise)
+            await act(async () => {
+                saving = confirm()
+            })
+            expect(actions.lock).toHaveBeenCalledTimes(2)
+            expect(actions.lock).toHaveBeenLastCalledWith(expect.objectContaining(chosen))
+        }
+        fixture.rows = [chosen, taxi]
+        view.rerender(<RosterScreen />)
+        if (step === 'confirming') await act(confirm)
+        if (saving)
+            await act(async () => {
+                lock.resolve(null)
+                await saving
+            })
+        expect(actions.overflow).not.toHaveBeenCalled()
+        expect(screen.queryByLabelText('Drop Chosen')).toBeNull()
+        expect(actions.alert).toHaveBeenCalledOnce()
+        actions.confirm.mockClear()
+        await click('Activate Reserve')
+        await act(confirm)
+        expect(actions.taxi).toHaveBeenCalledExactlyOnceWith('row-Reserve', false)
+    },
+)
+
+it.each(['Chosen', 'Reserve'])(
+    'does not drop when %s becomes reserved during the final lock lookup',
+    async (name) => {
+        const active = row('Chosen'),
+            ir = reserve('ir')
+        fixture.rows = [active, row('Other'), ir]
+        const view = render(<RosterScreen />)
+        await click('Activate Reserve')
+        await click('Drop Chosen')
+        const lock = Promise.withResolvers<null>()
+        actions.lock.mockReturnValueOnce(lock.promise)
+        let saving!: Promise<void>
+        await act(async () => {
+            saving = confirm()
+        })
+        fixture.rows = fixture.rows.map((item) =>
+            item.players.id !== name
+                ? item
+                : {
+                      ...item,
+                      assetLocks: [
+                          {
+                              assetKind: 'player',
+                              assetId: name,
+                              sourceKind: 'trade',
+                              sourceId: 'trade',
+                              reason: 'Locked by trade',
+                          },
+                      ],
+                  },
+        )
+        view.rerender(<RosterScreen />)
+        await act(async () => {
+            lock.resolve(null)
+            await saving
+        })
+        expect(actions.overflow).not.toHaveBeenCalled()
+        expect(actions.alert).toHaveBeenCalledOnce()
+    },
+)
