@@ -7,6 +7,7 @@ import {
 import type { Profile } from '@/types/database'
 import { completeWebPushLogin, detachWebPushFromAccount, prepareWebPushLogin } from '@/lib/web-push'
 import { waitForAuthInitialization } from '@/lib/auth-lock'
+import { hasBlockingMutations } from '@/lib/cache/mutation-queue'
 import { onSessionCachesCleared, sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 
 export async function signUp(
@@ -38,7 +39,7 @@ export async function signIn(email: string, password: string) {
     })
 }
 
-export async function signOut() {
+export async function signOut({ discardConfirmed = false }: { discardConfirmed?: boolean } = {}) {
     return withPwaMutation('signOut', async () => {
         const owner = sessionOwner()
         const generation = sessionGeneration()
@@ -49,7 +50,17 @@ export async function signOut() {
             && (!expected.session || expected.session.user.id === owner) && localAuthSessionMatches(expected)
         if (!stillCurrent()) throw new Error('Your account changed. Please retry.')
 
-        if (!await invalidateLocalAuthSession(expected, stillCurrent)) throw new Error('Your account changed. Please retry.')
+        // Another tab can save work while either lock is pending. Only ask after both are released.
+        let needsDiscardConfirmation = false
+        const canClear = () => {
+            if (!stillCurrent()) return false
+            needsDiscardConfirmation = !discardConfirmed && !!owner && hasBlockingMutations(owner)
+            return !needsDiscardConfirmation
+        }
+        if (!(await invalidateLocalAuthSession(expected, canClear))) {
+            if (needsDiscardConfirmation && stillCurrent()) return { needsDiscardConfirmation }
+            throw new Error('Your account changed. Please retry.')
+        }
         const cleanupGeneration = sessionGeneration()
         const cleanupCurrent = () => sessionOwner() === null && sessionGeneration() === cleanupGeneration
         try {

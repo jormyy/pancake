@@ -155,10 +155,14 @@ export default function ProfileScreen() {
         const stillCurrent = () => ownerId && activeUserIdRef.current === ownerId
             && sessionOwner() === ownerId && sessionGeneration() === generation
 
-        async function finishSignOut() {
+        async function finishSignOut(discardConfirmed = false) {
             if (!stillCurrent()) return
             try {
-                const result = await signOut()
+                const result = await signOut({ discardConfirmed })
+                if (result.needsDiscardConfirmation) {
+                    if (stillCurrent()) confirmDiscard()
+                    return
+                }
                 if (!result.serverSignOutConfirmed && sessionOwner() === null && sessionGeneration() === generation + 1) {
                     showAlert('Signed out on this device', 'Server sign-out could not be confirmed. Other sessions may still be signed in.')
                 }
@@ -173,7 +177,7 @@ export default function ProfileScreen() {
             confirmAction(
                 'Sign out',
                 'Signing out will discard your unsent actions.',
-                finishSignOut,
+                () => finishSignOut(true),
                 'Sign out',
             )
         }

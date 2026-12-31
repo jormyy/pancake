@@ -8,6 +8,7 @@ import { configureMutationReplay, pendingMutations, replayMutations, type Queued
 import type { Confirmed } from '@/lib/confirmed-action'
 import { clearPersistentCaches } from '@/lib/persistent-cache'
 import { sessionOwner, setSessionOwner } from '@/lib/session-cache-registry'
+import { supabase } from '@/lib/supabase'
 import { cancelWaiverClaim } from '@/lib/waivers'
 
 vi.hoisted(() => {
@@ -26,10 +27,13 @@ const sent: QueuedMutation[] = []
 const warning = 'Signing out will discard your unsent actions.'
 const ordinary = 'Are you sure you want to sign out?'
 
+const request = vi.fn(
+    (_name: string, _options: LockOptions, grant: (lock: object) => Promise<unknown>) => grant({}),
+)
+
 beforeEach(() => {
-    vi.stubGlobal('navigator', { onLine: false, locks: {
-        request: (_name: string, _options: LockOptions, grant: (lock: object) => Promise<unknown>) => grant({}),
-    } })
+    vi.clearAllMocks()
+    vi.stubGlobal('navigator', { onLine: false, locks: { request } })
     setSessionOwner('manager')
     // A replay interrupted before dispatch is not a sent cancellation.
     configureMutationReplay(async (job, beforeDispatch) => {
@@ -75,23 +79,39 @@ async function answer(message: string, choice: 'Cancel' | 'Sign out') {
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: choice })) })
 }
 
-it.each(['Cancel', 'Sign out', 'session replaced'] as const)(
-    'requires fresh consent for a cancellation saved in another tab during sign-out: %s',
-    async (choice) => {
+it.each([
+    ['before confirmation', 'Cancel'],
+    ['before confirmation', 'Sign out'],
+    ['before confirmation', 'session replaced'],
+    ['while waiting for the lock', 'Cancel'],
+    ['while waiting for the lock', 'Sign out'],
+] as const)(
+    'requires fresh consent for a cancellation saved in another tab %s: %s',
+    async (when, choice) => {
         openProfile()
         fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
         expect(screen.getByText(ordinary)).toBeTruthy()
 
-        // Independent queue and session, shared storage, no storage event before the answer.
+        // Independent queue and session, shared storage, no storage event before the clear.
         vi.resetModules()
         const peer = await import('@/lib/session-cache-registry')
         const waivers = await import('@/lib/waivers')
         const queue = await import('@/lib/cache/mutation-queue')
         peer.setSessionOwner('manager')
         onTestFinished(() => peer.setSessionOwner(null))
+        const lock = Promise.withResolvers<void>()
+        if (when === 'while waiting for the lock') {
+            request.mockImplementationOnce((_name, _options, grant) =>
+                lock.promise.then(() => grant({})),
+            )
+            await answer(ordinary, 'Sign out')
+            expect(request).toHaveBeenCalledOnce()
+        }
         const { job } = queueCancellation(waivers.cancelWaiverClaim, queue.pendingMutations)
 
-        await answer(ordinary, 'Sign out')
+        if (when === 'before confirmation') await answer(ordinary, 'Sign out')
+        else await act(async () => lock.resolve())
+        expect(supabase.auth.signOut).not.toHaveBeenCalled()
         expect(sessionOwner()).toBe('manager')
         expect(pendingMutations()).toEqual([job])
         if (choice === 'session replaced') {
@@ -100,6 +120,7 @@ it.each(['Cancel', 'Sign out', 'session replaced'] as const)(
         }
         await answer(warning, choice === 'Cancel' ? 'Cancel' : 'Sign out')
         const discarded = choice === 'Sign out'
+        expect(supabase.auth.signOut).toHaveBeenCalledTimes(discarded ? 1 : 0)
         expect(sessionOwner()).toBe(discarded ? null : 'manager')
         if (discarded) setSessionOwner('manager')
         expect(pendingMutations()).toEqual(discarded ? [] : [job])
