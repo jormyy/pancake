@@ -10,6 +10,7 @@ import { showAlert } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { COMMISSIONER_SCORING_FIELDS } from '@/lib/commissioner-settings-fields'
 import { rosterLimits } from '@/lib/roster-capacity'
+import { defaultPlayoffEntrants } from '@/lib/playoff-projection'
 import {
     EMPTY_COMMISSIONER_SETTINGS_DRAFT,
     playoffFit,
@@ -32,8 +33,11 @@ function remoteDraft(
     const source = league.scoring_settings && typeof league.scoring_settings === 'object' &&
         !Array.isArray(league.scoring_settings) ? league.scoring_settings : {}
     const rounds = league.playoff_round_lengths ?? league.playoff_round_weeks ?? Array.from({ length: memberCount >= 10 ? 3 : 2 }, () => 1)
-    const roundCount = league.playoff_entrants ? Math.ceil(Math.log2(league.playoff_entrants)) : memberCount >= 10 ? 3 : 2
-    const roundInputs = rounds.map(String)
+    const entrants = league.playoff_entrants ?? defaultPlayoffEntrants(memberCount)
+    const roundCount = Math.ceil(Math.log2(entrants))
+    const roundInputs = league.playoff_entrants == null && entrants === 2 && rounds.length === 2
+        ? [String(rounds[0] + rounds[1])]
+        : rounds.map(String)
     if (roundInputs.length < roundCount) roundInputs.unshift('')
     if (roundInputs.length > roundCount) roundInputs.shift()
     const limits = rosterLimits(league)
@@ -43,7 +47,7 @@ function remoteDraft(
         teamLimit: String(league.team_limit ?? 10),
         taxiMaxSeasons: league.taxi_max_seasons == null ? '' : String(league.taxi_max_seasons),
         allowInactiveTrades: league.allow_inactive_trades ?? false,
-        playoffEntrants: String(league.playoff_entrants ?? (memberCount >= 10 ? 6 : 4)),
+        playoffEntrants: String(entrants),
         playoffRoundCount: String(roundCount),
         skippedWeeks: [],
         rosterSize: String(limits.rosterSize),

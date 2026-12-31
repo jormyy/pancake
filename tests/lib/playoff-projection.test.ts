@@ -26,7 +26,7 @@ it('uses four entrants without byes and preserves folded semifinal pairings', ()
     expect(result.rounds[0].matchups[0]).toMatchObject({ home: { team: { seed: 1 } }, away: { team: { seed: 4 } } })
 })
 
-it.each([[10, 6], [8, 4]])('uses the legacy entrant rule for %s teams', (teams, entrants) => {
+it.each([[2, 2], [3, 3], [8, 4], [10, 6]])('projects the default field for %s teams', (teams, entrants) => {
     const result = projectPlayoffs(standings(teams), { playoffEntrants: null })
     expect(result.kind === 'projected' && result.seeds.length).toBe(entrants)
 })

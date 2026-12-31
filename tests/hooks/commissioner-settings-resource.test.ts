@@ -118,6 +118,25 @@ describe('commissioner settings resource', () => {
         await act(async () => { renderer.unmount() })
     })
 
+    it.each([
+        { teams: 2, weeks: ['2'] },
+        { teams: 3, weeks: ['1', '1'] },
+    ])('shows the default playoff field and full window for $teams teams', async ({ teams, weeks }) => {
+        mocks.getLineupSlots.mockResolvedValue([])
+        mocks.getLeagueMembers.mockResolvedValue(Array.from({ length: teams }, (_, id) => ({ id: String(id), team_name: `Team ${id}` })))
+        const value = league('small')
+        let latest!: ReturnType<typeof useCommissionerSettingsResource>
+        const Probe = () => {
+            latest = useCommissionerSettingsResource({ league: value, ownerId: 'user', isCommissioner: true, refresh: vi.fn(), onSaved: vi.fn() })
+            return null
+        }
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
+        expect(latest.draft).toMatchObject({ playoffEntrants: String(teams), playoffRoundCount: String(weeks.length), playoffRoundWeeks: weeks })
+        expect(mocks.updateLeagueConfiguration).not.toHaveBeenCalled()
+        await act(async () => { renderer.unmount() })
+    })
+
     it('keeps semifinal and final lengths when a tenth member needs a quarterfinal', async () => {
         mocks.getLineupSlots.mockResolvedValue([])
         mocks.getLeagueMembers.mockResolvedValue(Array.from({ length: 10 }, (_, index) => ({ id: String(index), team_name: `Team ${index}` })))

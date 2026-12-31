@@ -26,8 +26,15 @@ BEGIN
     VALUES(v_member,v_league,v_user,CASE WHEN v_i=1 THEN 'commissioner' ELSE 'manager' END::league_member_role,'Team '||v_i);
   END LOOP;
   INSERT INTO season_weeks(season_year,week_number,week_start,week_end)
-  SELECT 2110,w,'2110-02-01'::date+(w-20)*7,'2110-02-07'::date+(w-20)*7 FROM generate_series(20,22) w;
-  SELECT array_agg(member_id ORDER BY seed_rank) INTO v_seeds FROM private.playoff_seed_rankings(v_league,v_season,20);
+  SELECT 2110,w,'2110-02-01'::date+(w-1)*7,'2110-02-07'::date+(w-1)*7 FROM generate_series(1,22) w;
+  BEGIN
+    PERFORM generate_playoff_bracket_atomic(v_league);
+    RAISE EXCEPTION 'A missing regular schedule was treated as a playoff-only season';
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    IF SQLERRM NOT LIKE '%regular season schedule%' THEN RAISE; END IF;
+  END;
+  UPDATE leagues SET playoff_start_week=1 WHERE id=v_league;
+  SELECT array_agg(member_id ORDER BY seed_rank) INTO v_seeds FROM private.playoff_seed_rankings(v_league,v_season,1);
   FOREACH v_reverse IN ARRAY ARRAY[true,false] LOOP
     FOR v_upset IN 0..3 LOOP
       PERFORM generate_playoff_bracket_atomic(v_league);

@@ -271,6 +271,7 @@ async function processLeagueBoundary(
   leagueSeasonId: string,
   leagueStatus: string,
   playoffStartWeek: number,
+  skippedWeeks: number[],
   referenceDate: Date,
   allowUnavailableRefresh = true,
 ): Promise<string[]> {
@@ -299,7 +300,7 @@ async function processLeagueBoundary(
     if (!allFinalized(regular)) {
       if (!allowUnavailableRefresh) throw new Error('Regular-season scores remain incomplete after confirmed-unavailability refresh')
       if (await refreshUnavailableRegularSeason(leagueId, leagueSeasonId, regular, referenceDate)) {
-        return await processLeagueBoundary(leagueId, leagueSeasonId, leagueStatus, playoffStartWeek, referenceDate, false)
+        return await processLeagueBoundary(leagueId, leagueSeasonId, leagueStatus, playoffStartWeek, skippedWeeks, referenceDate, false)
       }
     }
     if (playoffStartWeek > 1 && (!allFinalized(regular) || !(await seasonCorrectionWindow(leagueSeasonId, playoffStartWeek - 1, referenceDate)).elapsed)) return actions
@@ -309,7 +310,9 @@ async function processLeagueBoundary(
   }
 
   if (leagueStatus === 'active') {
-
+    // A bracket saved before scheduling is not evidence that regular play has finished.
+    const regularWeeks = playoffStartWeek - 1 - skippedWeeks.filter(week => week < playoffStartWeek).length
+    if (regularWeeks > 0 && !allFinalized(regular)) return actions
     await setLeagueStatusPlayoffs(leagueId)
     actions.push('status-playoffs')
   }
@@ -324,7 +327,7 @@ async function processLeagueBoundary(
       Math.min(...currentRound.map(matchup => matchup.week_number)))
     if (window.ended && !allFinalized(currentRound) && allowUnavailableRefresh) {
       await syncScores(leagueId, referenceDate, { recoverStats: false })
-      return await processLeagueBoundary(leagueId, leagueSeasonId, leagueStatus, playoffStartWeek, referenceDate, false)
+      return await processLeagueBoundary(leagueId, leagueSeasonId, leagueStatus, playoffStartWeek, skippedWeeks, referenceDate, false)
     }
     const roundDecided = currentRound.every((m) => m.is_finalized && m.winner_member_id != null)
     if (!roundDecided || !window.elapsed) return actions
@@ -413,6 +416,7 @@ export async function runSeasonBoundary(
   type CurrentSeason = {
     id: string
     league_id: string
+    skipped_weeks: number[]
     leagues: { status: string; playoff_start_week: number } | null
   }
   const seasons: CurrentSeason[] = []
@@ -420,7 +424,7 @@ export async function runSeasonBoundary(
   while (true) {
     let query = supabase
       .from('league_seasons')
-      .select('id, league_id, leagues!league_seasons_league_id_fkey!inner ( status, playoff_start_week )')
+      .select('id, league_id, skipped_weeks, leagues!league_seasons_league_id_fkey!inner ( status, playoff_start_week )')
       .eq('is_current', true)
       .in('leagues.status', ['active', 'playoffs', 'offseason', 'drafting'])
       .order('id')
@@ -457,6 +461,7 @@ export async function runSeasonBoundary(
             season.id,
             status,
             playoffStartWeek,
+            season.skipped_weeks,
             referenceDate,
           )
         reports.push({ leagueId: season.league_id, actions })

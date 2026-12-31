@@ -4,6 +4,45 @@ Deno.env.set('SUPABASE_URL', 'http://127.0.0.1:56221')
 Deno.env.set('PANCAKE_SUPABASE_SECRET_KEY', 'synthetic-unit-test')
 const { runSeasonBoundary } = await import('./seasonBoundary.ts')
 
+Deno.test('an early bracket cannot put an active league into playoffs ahead of its regular games', async () => {
+  const nativeFetch = globalThis.fetch
+  let start = 3
+  let skipped: number[] = []
+  let regular: { matchup_type: string; week_number: number; is_finalized: boolean }[] = []
+  let promotions = 0
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    if (url.pathname.endsWith('/league_seasons')) return Response.json([{ id: 'season', league_id: 'league',
+      skipped_weeks: skipped, leagues: { status: 'active', playoff_start_week: start } }])
+    if (url.pathname.endsWith('/matchups')) return Response.json([...regular,
+      { matchup_type: 'playoff_final', week_number: start, is_finalized: false }])
+    if (url.pathname.endsWith('/leagues') && init?.method === 'PATCH') {
+      promotions++
+      return new Response(null, { status: 204 })
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  }
+  const check = async (actions: string[]) => {
+    deepStrictEqual(await runSeasonBoundary(), [{ leagueId: 'league', actions }])
+    deepStrictEqual(promotions, actions.length)
+    promotions = 0
+  }
+  try {
+    await check([])
+    skipped = [1]
+    regular = [{ matchup_type: 'regular_season', week_number: 2, is_finalized: false }]
+    await check([])
+    regular[0].is_finalized = true
+    await check(['status-playoffs'])
+    regular = []
+    skipped = [1, 2]
+    await check(['status-playoffs'])
+    skipped = []
+    start = 1
+    await check(['status-playoffs'])
+  } finally { globalThis.fetch = nativeFetch }
+})
+
 Deno.test('rollover waits for an unpublished next-season calendar without reporting a failed transition', async () => {
   const nativeFetch = globalThis.fetch
   globalThis.fetch = (input, init) => {
