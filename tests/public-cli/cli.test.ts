@@ -7,6 +7,7 @@ import { run } from '../../packages/pancake-cli/bin/pancake.mjs'
 import contract from '../../packages/pancake-cli/schemas/v2.json'
 import options from '../../packages/pancake-cli/schemas/options-v2.json'
 import { createPublicHandler } from '../../supabase/functions/api/public/handler'
+import { modelObservation } from '../../supabase/functions/api/public/policy'
 import fixture from '../fixtures/public-cli/league-v2.json'
 
 const league='11111111-1111-4111-8111-111111111111'
@@ -26,24 +27,27 @@ describe('public CLI v2',()=>{
     expect(JSON.parse(result.stdout).items).toHaveLength(1)
     expect(result.stderr).toBe('')
   })
-  it('filters a playoff fixture by both weeks of the final and the requested team', async () => {
+  it('keeps a null-ended semifinal in week 19 only and the final in both weeks of a saved bracket', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'pancake-bracket-'))
     temporary.push(dir)
     const file = path.join(dir, 'bracket.json')
     const resource = fixture.resources['playoff-bracket']
     const final = { ...resource.items[0], matchupType: 'playoff_final', weekNumber: 20, endWeekNumber: 21, homeTeamId: league }
     const single = { ...final, id: 'single', matchupType: 'playoff_semifinal', weekNumber: 19, endWeekNumber: 19 }
-    await writeFile(file, JSON.stringify({ resources: { 'playoff-bracket': { ...resource, items: [single, final] } } }))
-    const read = async (week: number, team = league) => {
+    const legacy = { ...single, id: 'legacy', endWeekNumber: null, playoffPosition: 2 }
+    const items = [single, legacy, final]
+    await writeFile(file, JSON.stringify({ resources: { 'playoff-bracket': { ...resource, items } } }))
+    const check = async (week: number, expected: typeof items, team = league) => {
       const result = await invoke(['playoff-bracket', '--fixture', file, '--league', league, '--week', String(week), '--team', team])
       expect(result.code).toBe(0)
-      return JSON.parse(result.stdout).items
+      const model = modelObservation('playoff-bracket', items, { league, week, team })
+      expect({ cli: JSON.parse(result.stdout).items, model: model.items }).toEqual({ cli: expected, model: expected })
     }
-    expect(await read(19)).toEqual([single])
-    expect(await read(20)).toEqual([final])
-    expect(await read(21)).toEqual([final])
-    expect(await read(22)).toEqual([])
-    expect(await read(21, '22222222-2222-4222-8222-222222222222')).toEqual([])
+    await check(19, [single, legacy])
+    await check(20, [final])
+    await check(21, [final])
+    await check(22, [])
+    await check(21, [], '22222222-2222-4222-8222-222222222222')
   })
   it('describes commands offline and removes the operator command',async()=>{
     const description=JSON.parse((await invoke(['describe'])).stdout)

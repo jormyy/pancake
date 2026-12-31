@@ -141,7 +141,7 @@ async function fixtureRead(filename, name, params) {
     if (!params.has(key) || !fields.length) continue
     const target = params.get(key)
     items = items.filter(item => key === 'query' ? fields.some(field => String(item[field] ?? '').toLowerCase().includes(target.toLowerCase()))
-      : key === 'week' ? Number(target) >= item[fields[0]] && Number(target) <= item[fields[1]]
+      : key === 'week' ? Number(target) >= item[fields[0]] && Number(target) <= (item[fields[1]] ?? item[fields[0]])
       : fields.some(field => Array.isArray(item[field]) ? item[field].includes(target) : String(item[field]) === target))
   }
   const tie = supported[name].tieBreaker.field
