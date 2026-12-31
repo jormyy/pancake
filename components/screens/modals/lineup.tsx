@@ -123,7 +123,7 @@ const StarterRow = memo(function StarterRow({
         </PressButton>
             <LockedAssetNotice locks={locks} />
             {p && pinCompact && status ? <span className={isLocked ? styles.lockedStatus : styles.moveStatus}>{status}</span>
-                : p ? <LineupPinControl compact={pinCompact} name={p.displayName} pin={pin} disabled={pinDisabled || isLocked}
+                : p ? <LineupPinControl key={p.playerId} compact={pinCompact} name={p.displayName} pin={pin} disabled={pinDisabled || isLocked}
                 onChange={pin => onPinChange(p, pin)} /> : null}
         </div>
     )

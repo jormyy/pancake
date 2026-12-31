@@ -198,3 +198,30 @@ it('releases the linked player when their game starts during a refresh', async (
     expect(screen.getByLabelText('Bench First').getAttribute('aria-selected')).toBe('false')
     expect(screen.getByLabelText('Empty PG slot').hasAttribute('disabled')).toBe(false)
 })
+
+const pins = vi.hoisted(() => ({ save: vi.fn() }))
+vi.mock('@/lib/lineup/pins', () => ({ setLineupPlayerPin: pins.save, optimizeLineupDate: vi.fn() }))
+
+it('requires a fresh pin choice when the starter changes, even for players with the same name', async () => {
+    const first = player('First', 'LAL'),
+        second = { ...player('Second', 'BOS'), displayName: 'First' }
+    lineupView(first, [])
+    await act(async () => {
+        render(<LineupScreen />)
+    })
+    await click('Lineup pin for First: Auto')
+    expect(screen.getByRole('dialog').textContent).toContain('Pin First')
+    lineupView(second, [])
+    await refreshLineup()
+    expect(screen.getByLabelText('PG First').textContent).toContain('BOS')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(pins.save).not.toHaveBeenCalled()
+    await click('Lineup pin for First: Auto')
+    await click('Pin First to start')
+    expect(pins.save).toHaveBeenCalledExactlyOnceWith(
+        'league',
+        'Second',
+        expect.any(String),
+        'start',
+    )
+})
