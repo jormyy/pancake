@@ -8,6 +8,8 @@ import { retainEditorDrafts } from '@/lib/editor-draft'
 import { retainTradeDrafts } from '@/lib/trade-composer-draft'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import { onLifecycle } from '@/lib/lifecycle'
+// Register the Saved cleanup even on a cold launch that never imports the Players route.
+import '@/lib/saved-players'
 
 type AuthContextValue = {
     session: Session | null

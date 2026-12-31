@@ -34,7 +34,7 @@ const PRUNE_EXCLUDED_PREFIXES = [
 ] as const
 
 const memoryCache = new Map<string, CacheEnvelope<unknown>>()
-const parsedStorageCache = new WeakMap<Storage, Map<string, { raw: string; envelope: CacheEnvelope<unknown> }>>()
+let parsedStorageCache = new WeakMap<Storage, Map<string, { raw: string; envelope: CacheEnvelope<unknown> }>>()
 
 function storageParsedMap(storage: Storage): Map<string, { raw: string; envelope: CacheEnvelope<unknown> }> {
     let map = parsedStorageCache.get(storage)
@@ -214,6 +214,7 @@ export function removePersistentCache(key: string): void {
 
 export function clearPersistentCaches({ preservePending = false } = {}): void {
     memoryCache.clear()
+    parsedStorageCache = new WeakMap()
     savedAtIndex.clear()
     const storage = localStorageForCache()
     try {
