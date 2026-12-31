@@ -55,7 +55,7 @@ async function sourceSelection(source: typeof event, nbaTime = now, nbaBox = box
   return {response,body:await response.json(),calls}
 }
 
-function unsyncedFinal() {
+function unsyncedFinal(route: 'source' | 'deployed') {
   const final = { ...box, gameStatus: 3, period: 4, gameClock: '', gameStatusText: 'Final',
     homeTeam: { ...box.homeTeam, score: 30, statistics: { points: 30 }, players: [
       { ...box.homeTeam.players[0], statistics: { ...stats, points: 22 } },
@@ -71,6 +71,9 @@ function unsyncedFinal() {
     return Response.json({ meta, game: url.pathname.endsWith(`boxscore_${final.gameId}.json`) ? final : sibling })
   })
   const handler = createLiveHandler({ now: () => clock })
+  // Vercel runs the tracked bundle, not the source handler exercised by local development.
+  if (route === 'deployed') vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now)
+  const deployed = route === 'deployed' ? bundledLiveHandler() : null
   const saved = {
     selectedDate: date, liveStats: {}, matchup: { id: 'm', myMemberId: 'a', opponentMemberId: 'b' },
     todaysGames: [{ id: 'g', nba_game_id: final.gameId, game_date: date, home_team: 'BOS', away_team: 'NYK', status: 'InProgress' }],
@@ -80,9 +83,15 @@ function unsyncedFinal() {
   let poll: LiveSnapshot | null = null
   async function read(elapsed: number) {
     clock = now + elapsed
-    const response = await handler(new Request(`http://local/api/live/${date}`))
-    expect(response.status).toBe(200)
-    const snapshot: LiveSnapshot = await response.json()
+    let snapshot: LiveSnapshot
+    if (deployed) {
+      vi.setSystemTime(clock)
+      snapshot = await readBundled(deployed)
+    } else {
+      const response = await handler(new Request(`http://local/api/live/${date}`))
+      expect(response.status).toBe(200)
+      snapshot = await response.json()
+    }
     poll = keepNewestGames(poll, snapshot)
     return { snapshot, view: liveScoreView(saved, poll, { points: 1 }, clock) }
   }
@@ -335,8 +344,8 @@ describe('public live route', () => {
     expect(result.calls.some(path=>path.endsWith('/summary'))).toBe(false)
   })
 
-  it('withholds a public final when player and board totals agree but team statistics disagree', async () => {
-    const { final, read } = unsyncedFinal()
+  it.each(['source', 'deployed'] as const)('%s withholds a public final when player and board totals agree but team statistics disagree', async route => {
+    const { final, read } = unsyncedFinal(route)
     final.homeTeam.score = 28
     final.homeTeam.players[0].statistics.points = 20
     const rejected = await read(0)
@@ -349,8 +358,8 @@ describe('public live route', () => {
     expect(recovered.view).toMatchObject({ delayed: false, matchup: { myPoints: 20 } })
   })
 
-  it('rechecks an unsynced final for scorer corrections with unchanged team totals', async () => {
-    const { final, read } = unsyncedFinal()
+  it.each(['source', 'deployed'] as const)('%s rechecks an unsynced final for scorer corrections with unchanged team totals', async route => {
+    const { final, read } = unsyncedFinal(route)
     const first = await read(0)
     expect(first.view).toMatchObject({ delayed: false, matchup: { myPoints: 22 } })
     final.homeTeam.players[0].statistics.points = 20

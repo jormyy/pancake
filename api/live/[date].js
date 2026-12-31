@@ -22,17 +22,12 @@ var __toCommonJS = (from) => {
   return entry;
 };
 var __moduleCache;
-var __returnValue = (v) => v;
-function __exportSetter(name, newValue) {
-  this[name] = __returnValue.bind(null, newValue);
-}
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, {
       get: all[name],
       enumerable: true,
-      configurable: true,
-      set: __exportSetter.bind(all, name)
+      configurable: true
     });
 };
 
@@ -214,10 +209,10 @@ function sourceEnvironment(name) {
 var NBA_CDN = sourceEnvironment("NBA_CDN_BASE_URL") ?? "https://cdn.nba.com/static/json";
 var NBA_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
-  Accept: "application/json, text/plain, */*",
+  "Accept": "application/json, text/plain, */*",
   "Accept-Language": "en-US,en;q=0.9",
-  Origin: "https://www.nba.com",
-  Referer: "https://www.nba.com/"
+  "Origin": "https://www.nba.com",
+  "Referer": "https://www.nba.com/"
 };
 
 class CdnHttpError extends Error {
@@ -596,7 +591,7 @@ function parseEspnSummary(summary, event) {
     const team = teamCode(side.team.abbreviation);
     if (![game.homeTeam.teamTricode, game.awayTeam.teamTricode].includes(team))
       throw new Error(`ESPN ${event.id}: unexpected box side`);
-    const groups = side.statistics.filter((group2) => group2.names.includes("PTS"));
+    const groups = side.statistics.filter((group) => group.names.includes("PTS"));
     if (groups.length !== 1)
       throw new Error(`ESPN ${event.id}: ambiguous statistics`);
     const group = groups[0];
@@ -795,7 +790,7 @@ function newerNba(nba, espn, board, event) {
 }
 function reuseWindow(game, now) {
   if (game.status === "Final")
-    return Infinity;
+    return 300000;
   if (game.completionPending)
     return now - game.updatedAt >= 1800000 ? Infinity : 300000;
   return 0;
@@ -865,6 +860,9 @@ function compactBox(box, board, event, observedAt, ids, fallbackNbaId) {
     const players = side.players.map((player) => compactPlayer(player, ids?.get(player), Boolean(ids)));
     if (!players.length || new Set(players.map((row) => row[0])).size !== players.length || !Number.isFinite(side.score) || players.reduce((sum, row) => sum + row[1], 0) !== side.score)
       throw new Error("Provider box is incomplete");
+    if (box.gameStatus === 3 && side.statistics?.points != null && side.statistics.points !== side.score) {
+      throw new Error("Final score disagrees with team statistics");
+    }
     return { team: side.teamTricode, score: side.score, players };
   });
   const identities = sides.flatMap((side) => side.players.map((player) => player[0]));
@@ -1071,7 +1069,7 @@ function createSnapshotSource(now = Date.now) {
             unchanged.set(id, { key: state.key, game: prior.game, at: now() });
           games.push(prior.game);
         } else if (prior && !reversal && !finished && prior.game.status === "InProgress" && now() - prior.at <= 120000) {
-          games.push(prior.game);
+          games.push({ ...prior.game, observedAt: prior.at });
         } else {
           failures.push(expectedNbaId ?? `espn:${event.id}`);
         }
