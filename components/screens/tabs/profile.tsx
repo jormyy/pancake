@@ -154,10 +154,8 @@ export default function ProfileScreen() {
         const generation = sessionGeneration()
         const stillCurrent = () => ownerId && activeUserIdRef.current === ownerId
             && sessionOwner() === ownerId && sessionGeneration() === generation
-        const message = ownerId && hasBlockingMutations(ownerId)
-            ? 'Signing out will discard your unsent actions.'
-            : 'Are you sure you want to sign out?'
-        confirmAction('Sign out', message, async () => {
+
+        async function finishSignOut() {
             if (!stillCurrent()) return
             try {
                 const result = await signOut()
@@ -169,7 +167,28 @@ export default function ProfileScreen() {
                 console.error(e)
                 showAlert('Error', 'Sign out failed. Please try again.')
             }
-        }, 'Sign out')
+        }
+
+        function confirmDiscard() {
+            confirmAction(
+                'Sign out',
+                'Signing out will discard your unsent actions.',
+                finishSignOut,
+                'Sign out',
+            )
+        }
+
+        if (ownerId && hasBlockingMutations(ownerId)) return confirmDiscard()
+        confirmAction(
+            'Sign out',
+            'Are you sure you want to sign out?',
+            () => {
+                if (!stillCurrent()) return
+                // A second tab's write can precede its storage event in this tab.
+                return hasBlockingMutations(ownerId) ? confirmDiscard() : finishSignOut()
+            },
+            'Sign out',
+        )
     }
 
     const showTeamSection = Boolean(current) || leagueLoading

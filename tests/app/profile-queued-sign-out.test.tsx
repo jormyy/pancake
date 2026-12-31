@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import ProfileScreen from '@/components/screens/tabs/profile'
 import { FeedbackProvider } from '@/components/ui/feedback'
 import { configureMutationReplay, pendingMutations, replayMutations, type QueuedMutation } from '@/lib/cache/mutation-queue'
@@ -44,13 +44,18 @@ afterEach(() => {
     clearPersistentCaches()
     setSessionOwner(null)
     sent.length = 0
+})
+
+afterAll(() => {
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
 })
 
-function queueCancellation() {
-    const result = cancelWaiverClaim('future' as Confirmed<'cancel'>, 'member', 'league').catch((error: unknown) => error)
-    const [job] = pendingMutations()
+function queueCancellation(cancel = cancelWaiverClaim, read = pendingMutations) {
+    const result = cancel('future' as Confirmed<'cancel'>, 'member', 'league').catch(
+        (error: unknown) => error,
+    )
+    const [job] = read()
     expect(job).toMatchObject({ path: '/waivers/claims/future/cancel', status: 'pending' })
     return { job, result }
 }
@@ -59,12 +64,55 @@ function openProfile() {
     render(<MemoryRouter><FeedbackProvider><ProfileScreen /></FeedbackProvider></MemoryRouter>)
 }
 
-async function decide(message: string, choice: 'Cancel' | 'Sign out') {
+function decide(message: string, choice: 'Cancel' | 'Sign out') {
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    return answer(message, choice)
+}
+
+async function answer(message: string, choice: 'Cancel' | 'Sign out') {
     const dialog = within(screen.getByRole('dialog', { name: 'Sign out' }))
     expect(dialog.getByText(message)).toBeTruthy()
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: choice })) })
 }
+
+it.each(['Cancel', 'Sign out', 'session replaced'] as const)(
+    'requires fresh consent for a cancellation saved in another tab during sign-out: %s',
+    async (choice) => {
+        openProfile()
+        fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+        expect(screen.getByText(ordinary)).toBeTruthy()
+
+        // Independent queue and session, shared storage, no storage event before the answer.
+        vi.resetModules()
+        const peer = await import('@/lib/session-cache-registry')
+        const waivers = await import('@/lib/waivers')
+        const queue = await import('@/lib/cache/mutation-queue')
+        peer.setSessionOwner('manager')
+        onTestFinished(() => peer.setSessionOwner(null))
+        const { job } = queueCancellation(waivers.cancelWaiverClaim, queue.pendingMutations)
+
+        await answer(ordinary, 'Sign out')
+        expect(sessionOwner()).toBe('manager')
+        expect(pendingMutations()).toEqual([job])
+        if (choice === 'session replaced') {
+            setSessionOwner(null)
+            setSessionOwner('manager')
+        }
+        await answer(warning, choice === 'Cancel' ? 'Cancel' : 'Sign out')
+        const discarded = choice === 'Sign out'
+        expect(sessionOwner()).toBe(discarded ? null : 'manager')
+        if (discarded) setSessionOwner('manager')
+        expect(pendingMutations()).toEqual(discarded ? [] : [job])
+
+        vi.stubGlobal('navigator', { ...navigator, onLine: true })
+        await replayMutations()
+        await replayMutations()
+        expect(sent).toEqual(discarded ? [] : [job])
+        expect(pendingMutations()).toEqual([])
+        await decide(ordinary, 'Sign out')
+        expect(sessionOwner()).toBeNull()
+    },
+)
 
 it('warns before discarding an offline waiver cancellation and replays it once after Cancel', async () => {
     openProfile()
