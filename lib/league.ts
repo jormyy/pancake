@@ -1,6 +1,7 @@
 import { fetchAllPages } from '@pancake/core'
 import { rememberLeagueTimezone } from '@/lib/league-timezones'
 import { sessionGeneration } from '@/lib/session-cache-registry'
+import { assertAccount } from '@/lib/session-fetch'
 import { notifyLeagueChange } from '@/lib/league-changes'
 import { withPwaMutation } from '@/lib/shared/pwa-mutation'
 import { supabase } from '@/lib/supabase'
@@ -107,12 +108,13 @@ function joinedLeagueFromJson(value: Json | null): JoinedLeague {
 }
 
 export async function createLeague(
-    _userId: string,
+    userId: string,
     name: string,
     teamName: string,
     auctionBudget: number = 200,
 ) {
     return withPwaMutation('createLeague', async () => {
+        assertAccount(userId)
         const { data: league, error } = await supabase.rpc('create_league', {
             p_name: name,
             p_team_name: teamName,
@@ -124,8 +126,9 @@ export async function createLeague(
     })
 }
 
-export async function joinLeague(inviteCode: string, _userId: string, teamName: string) {
+export async function joinLeague(inviteCode: string, userId: string, teamName: string) {
     return withPwaMutation('joinLeague', async () => {
+        assertAccount(userId)
         const { data, error } = await supabase.rpc('join_league_by_invite_code', {
             p_invite_code: inviteCode,
             p_team_name: teamName,

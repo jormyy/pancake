@@ -11,6 +11,15 @@ export function authStorageKey(projectUrl: string): string {
     return `sb-${new URL(projectUrl).hostname.split('.')[0]}-auth-token`
 }
 
+/** One text claim of an access token. The signature is not checked, so this never grants access. */
+export function tokenClaim(token: string, name: 'sub' | 'session_id'): string | null {
+    try {
+        const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+        const value = JSON.parse(atob(part.padEnd(Math.ceil(part.length / 4) * 4, '=')))[name]
+        return typeof value === 'string' && value ? value : null
+    } catch { return null }
+}
+
 export function inspectSession(value: unknown, projectUrl: string, now = Date.now()): StoredAuthState {
     if (value == null) return { session: null, status: 'missing' }
     try {

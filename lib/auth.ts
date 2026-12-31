@@ -1,4 +1,5 @@
 import { notifyProfileUpdated } from '@/lib/profile-updates'
+import { assertAccount } from '@/lib/session-fetch'
 import { updateTeamName } from '@/lib/league'
 import { assertMutationOnline, withPwaMutation } from '@/lib/shared/pwa-mutation'
 import {
@@ -188,6 +189,8 @@ export async function updateProfile(userId: string, updates: { display_name?: st
 export async function saveProfileNames(userId: string, displayName: string, team?: { memberId: string; name: string }) {
     return withPwaMutation('saveProfileNames', async () => {
         assertMutationOnline()
+        // The function saves to whoever signed the request, so the account cannot come from its arguments.
+        assertAccount(userId)
         const generation = sessionGeneration()
         const { error } = await supabase.rpc('save_profile_names_atomic', {
             p_display_name: displayName, p_member_id: team?.memberId, p_team_name: team?.name,

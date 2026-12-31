@@ -1,7 +1,7 @@
 import { queuedRpcFetch } from '@/lib/cache/rpc-queue'
 import { createClient, isAuthApiError, isAuthSessionMissingError } from '@supabase/supabase-js'
 import { Database } from '@/types/database'
-import { fenceDataRequests } from '@/lib/session-fetch'
+import { bindAccount, fenceDataRequests } from '@/lib/session-fetch'
 import { authStorageKey, inspectSession, readStoredAuth, type StoredAuthState } from '@/lib/auth-session'
 import { createAuthStorage } from '@/lib/auth-storage'
 import { createAuthInvalidation } from '@/lib/auth-invalidation'
@@ -122,6 +122,9 @@ export const supabase = createClient<Database>(
         global: { fetch: authStorage.fetch(fenceDataRequests(queuedRpcFetch(createMutationFetch((input, init) => fetch(input, init), sessionGeneration), resolvedSupabaseUrl, resolvedSupabasePublicKey))) },
     },
 )
+
+const rpc = supabase.rpc
+supabase.rpc = ((...call: Parameters<typeof rpc>) => bindAccount(rpc.apply(supabase, call))) as typeof rpc
 
 type SessionTokens = { access_token: string; refresh_token: string }
 
