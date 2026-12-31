@@ -208,6 +208,7 @@
     "private.notif_wake_draft_trigger()": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.notif_watch_drop_trigger()": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.notif_weekly_limit_trigger()": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
+    "private.overnight_forecast_starts(uuid)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.parse_multi_team_trade_items(jsonb)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.pending_trades_withdrawn_by(uuid)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.pick_band_digest(uuid)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},

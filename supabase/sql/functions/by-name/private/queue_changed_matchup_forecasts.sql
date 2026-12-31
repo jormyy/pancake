@@ -62,7 +62,8 @@ BEGIN
       AND r.league_season_id=s.id AND r.member_id IN(m.home_member_id,m.away_member_id)))
     AND (affected IS NULL OR EXISTS(SELECT 1 FROM jsonb_array_elements(affected) hint
       WHERE hint->>'season_id'=s.id::text AND hint->>'member_id' IN(m.home_member_id::text,m.away_member_id::text)
-        AND (hint->>'date' IS NULL OR (hint->>'date')::date BETWEEN GREATEST(w.week_start,today) AND e.week_end)))
+        -- A correction may remove the last live start; check the date even if none remain.
+        AND (hint->>'date' IS NULL OR (hint->>'date')::date BETWEEN GREATEST(w.week_start,today-1) AND e.week_end)))
   ORDER BY m.id
   ON CONFLICT(scope) DO UPDATE SET revision=request.revision+1,available_at=now()
     WHERE request.available_at>now();
