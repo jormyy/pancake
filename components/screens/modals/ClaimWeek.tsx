@@ -55,9 +55,9 @@ export function ClaimWeek({ accountId, leagueId, memberId, seasonId, playerId, c
     const [away, setAway] = useState(false)
     const button = useRef<HTMLButtonElement>(null)
     const id = useId()
-    const request = useMemo(() => ({ accountId, leagueId, memberId, seasonId, playerId, claimId, destination, dropId, revision, epoch, ready, expanded }),
-        [accountId, leagueId, memberId, seasonId, playerId, claimId, destination, dropId, revision, epoch, ready, expanded])
-    const scope = useScope(request)
+    const request = useMemo(() => ({ accountId, leagueId, memberId, seasonId, playerId, claimId, destination, dropId, epoch, ready, expanded }),
+        [accountId, leagueId, memberId, seasonId, playerId, claimId, destination, dropId, epoch, ready, expanded])
+    const scope = useScope(request, revision)
     const [reply, setReply] = useState<{ request: typeof request; preview: Preview | null } | null>(null)
     useEffect(() => {
         if (!expanded || !button.current || typeof IntersectionObserver === 'undefined') return
@@ -81,7 +81,9 @@ export function ClaimWeek({ accountId, leagueId, memberId, seasonId, playerId, c
         })).catch(() => ticket.commit(() => setReply({ request, preview: null })))
         return () => { scope.supersede(); clearTimeout(timer); stopChanges(); stopClaims(); stopFocus() }
     }, [request, scope])
-    const preview = ready ? reply?.request === request ? reply.preview : undefined : null
+    // A focus notification changes the read, not the claim. Never carry an expired game day or different terms.
+    const current = reply?.request === request ? reply.preview : undefined
+    const preview = !ready ? null : current && current.refreshAt <= serverTime() ? undefined : current
     const result = preview && details(preview, bid)
     const summary = result?.summary ?? (preview === undefined ? 'Checking…' : 'Unconfirmed')
     const announcement = result && [summary, result.risk, ...result.losses?.map(loss => lossText(loss, true)) ?? [],
@@ -116,7 +118,7 @@ export function ClaimWeek({ accountId, leagueId, memberId, seasonId, playerId, c
                     </div>)}
                 </div>}
                 {result?.message && <span className={styles.note}>{result.message}</span>}
-                {preview === null && <button type="button" className={styles.link} onClick={() => { button.current?.focus(); setRevision(n => n + 1) }}>Retry preview</button>}
+                {preview === null && <button type="button" className={styles.link} onClick={() => { button.current?.focus(); setReply(null); setRevision(n => n + 1) }}>Retry preview</button>}
             </div>}
         </div>
         <span role="status" aria-atomic="true" className={styles.spoken}>{expanded ? announcement ?? summary : ''}</span>
