@@ -176,7 +176,7 @@ function LeaguePage({ owner, screen, locks }: {
             )
         }
 
-        if (screen.tab === 'schedule') return <LeagueSchedule rows={screen.schedule} onOpenMatchup={screen.openMatchup} />
+        if (screen.tab === 'schedule') return <LeagueSchedule rows={screen.schedule} onOpenMatchup={screen.openMatchup} visit={visit} />
 
         if (screen.tab === 'settings') {
             return (
