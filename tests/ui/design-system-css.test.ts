@@ -20,7 +20,31 @@ it('rejects raw colors, gradients and a literal touch size', () => {
     ])
 })
 
-it('ignores comments and files outside app and components', () => {
+it('ignores comments and files outside the app style roots', () => {
     expect(scan('/* padding: 12px; color: #000 */ .a { margin: 0 }')).toEqual([])
     expect(scanCssModule('.a { padding: 12px }', 'web/fonts.module.css')).toEqual([])
+})
+
+it('rejects fixed text and control colors that stay dark on a dark screen', () => {
+    expect(scan(':where(.text) { color: black; } .status { background-color: white; }')).toEqual([
+        'color:color:black', 'color:background-color:white',
+    ])
+    expect(scanCssModule('.retry { color: navy; }', 'lib/recovery.module.css')).toMatchObject([{ kind: 'color', property: 'color' }])
+    expect(scan('.label { color: inherit; background: transparent; fill: currentColor; }')).toEqual([])
+})
+
+it('keeps a lock button’s whole touch box in the row instead of borrowing its neighbor’s space', () => {
+    const slot = `composes: button from '../ui/base.module.css'; width: var(--pancake-touch); height: var(--pancake-touch);`
+    expect(scan(`.lock { ${slot} margin: 0 calc((var(--pancake-icon-sm) - var(--pancake-touch)) / 2); }`))
+        .toEqual(['overlap:margin:0 calc((var(--pancake-icon-sm) - var(--pancake-touch)) / 2)'])
+    expect(scan(`.lock { ${slot} margin-inline: var(--pancake-space-2xl); } .icon { width: 18px; }`)).toEqual([])
+    expect(scan(`.lock { composes: button from '../ui/base.module.css'; width: 18px; height: 32px; }`))
+        .toEqual(['target:width:18px', 'target:height:32px'])
+})
+
+it('counts padding and borders inside full-width date controls so adjacent ranges do not overlap', () => {
+    const field = `width: 100%; min-height: var(--pancake-touch); padding-left: var(--pancake-space-sm);
+        border: var(--pancake-border-thin) solid var(--pancake-border-light);`
+    expect(scan(`.date { ${field} }`)).toEqual(['overlap:width:100%'])
+    expect(scan(`.date { box-sizing: border-box; ${field} }`)).toEqual([])
 })

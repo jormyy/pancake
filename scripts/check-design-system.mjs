@@ -142,18 +142,45 @@ export function scanDesignSystem(source, file = 'app/fixture.tsx') {
 }
 
 const cssTouch = /^(?:min-|max-)?(?:height|width|block-size|inline-size)$/
+const cssPaint = /^(?:[a-z-]*color|fill|stroke|background)$/
+const inheritedPaint = /^(?:inherit|initial|unset|revert|none|currentcolor|transparent)$/i
+
+function controlViolations(css, file, lineOf) {
+    const violations = []
+    for (const block of css.matchAll(/\{([^{}]*)\}/g)) {
+        const declarations = [...block[1].matchAll(/([\w-]+)\s*:\s*([^;{}]+)/g)]
+        const values = new Map(declarations.map(([, property, value]) => [property, value.trim()]))
+        const button = /\bbutton\b/.test(values.get('composes') ?? '')
+        const fixedTarget = ['width', 'height', 'inline-size', 'block-size'].some(key => values.get(key) === 'var(--pancake-touch)')
+        const paddedField = (fixedTarget || values.get('min-height') === 'var(--pancake-touch)')
+            && !values.has('composes') && values.get('box-sizing') !== 'border-box'
+            && [...values.keys()].some(name => /^padding(?:-(?:left|right|inline))?$/.test(name)) && values.has('border')
+        for (const declaration of declarations) {
+            const property = declaration[1]
+            const value = declaration[2].trim()
+            const report = kind => violations.push({ file, line: lineOf(block.index + 1 + declaration.index), kind, property, value })
+            if (button && cssTouch.test(property) && /^\d+(?:\.\d+)?px$/.test(value) && Number.parseFloat(value) < TOUCH) report('target')
+            // A 44px box still steals taps if negative margins reserve only the icon's width in the row.
+            if (button && fixedTarget && /^margin(?:-|$)/.test(property) && /(?:^|[\s(])-\s*(?:\d|var\()/.test(value)) report('overlap')
+            if (paddedField && property === 'width' && value === '100%') report('overlap')
+        }
+    }
+    return violations
+}
 
 /** CSS Modules follow the same rules as style objects: scale values and colors come from --pancake-* tokens. */
 export function scanCssModule(source, file = 'components/fixture.module.css') {
-    if (!/^(?:app|components)\//.test(file)) return []
-    const violations = []
+    if (!/^(?:app|components|lib)\//.test(file)) return []
     const lineOf = index => source.slice(0, index).split('\n').length
     const css = source.replace(/\/\*[\s\S]*?\*\//g, comment => comment.replace(/[^\n]/g, ' '))
+    const violations = controlViolations(css, file, lineOf)
     for (const declaration of css.matchAll(/([a-z-]+)\s*:\s*([^;{}]+)/g)) {
         const [, property, raw] = declaration
         const value = raw.replace(/var\([^()]*(?:\([^()]*\)[^()]*)*\)/g, match => ' '.repeat(match.length))
         const at = declaration.index + declaration[0].indexOf(raw)
-        if (rawColor.test(value)) violations.push({ file, line: lineOf(at), kind: 'color', property, value: raw.trim() })
+        const paint = raw.trim().replace(/\s*!important$/i, '')
+        const namedColor = cssPaint.test(property) && /^[a-z]+$/i.test(paint) && !inheritedPaint.test(paint)
+        if (namedColor || rawColor.test(raw)) violations.push({ file, line: lineOf(at), kind: 'color', property, value: raw.trim() })
         if (gradientLiteral.test(value)) violations.push({ file, line: lineOf(at), kind: 'gradient', property, value: raw.trim() })
         const metric = new RegExp(cssMetric.source).test(`${property}: x`) || property === 'font-size'
         for (const literal of value.matchAll(/(?<![\w.-])-?\d*\.?\d+(px|rem|em)\b/g)) {
@@ -189,14 +216,15 @@ export function composesViolations(source, file, readModule) {
 const listSources = (root, folders) => folders.flatMap(folder => readdirSync(path.join(root, folder), { recursive: true })
     .map(file => `${folder}/${String(file).split(path.sep).join('/')}`)).filter(file => /\.tsx?$|\.module\.css$/.test(file)).sort()
 
-export const EXCEPTIONS = [
+const EXCEPTIONS = [
     { file: 'components/ui/Badge.tsx', property: 'fontSize', value: '9', reason: 'Compact eligibility tags (DTD, O, OUT, IR) sit one step below the 10px game line in Matchup and Roster rows; tests/components/player-eligibility-tags.test.ts pins it.' },
 ]
 
 export function designSystemViolations(root = process.cwd(), exceptions = EXCEPTIONS) {
     const allowed = new Map(exceptions.map(item => [`${item.file}|${item.property}|${item.value}`, item]))
     const used = new Set()
-    const violations = listSources(root, ['app', 'components'])
+    const violations = listSources(root, ['app', 'components', 'lib'])
+        .filter(file => !file.startsWith('lib/') || file.endsWith('.module.css'))
         .flatMap(file => {
             const source = readFileSync(path.join(root, file), 'utf8')
             if (file.endsWith('.module.css')) {
@@ -217,7 +245,15 @@ export function designSystemViolations(root = process.cwd(), exceptions = EXCEPT
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
     const violations = designSystemViolations()
-    for (const item of violations) console.error(item.kind === 'composes' ? `${item.file}:${item.line} composes ${item.value}, which is not defined` : item.kind === 'gradient' ? `${item.file}:${item.line} ${item.value} is a gradient; the screen backdrop must be flat` : item.kind === 'type' ? `${item.file}:${item.line} ${item.value} is a raw type scale; use typeScale or textStyles` : `${item.file}:${item.line} ${item.property}: ${item.value} requires a shared token`)
+    for (const { file, line, kind, property, value } of violations) {
+        const message = kind === 'composes' ? `composes ${value}, which is not defined`
+            : kind === 'gradient' ? `${value} is a gradient; the screen backdrop must be flat`
+            : kind === 'type' ? `${value} is a raw type scale; use typeScale or textStyles`
+            : kind === 'target' ? `${property}: ${value} is smaller than --pancake-touch`
+            : kind === 'overlap' ? `${property}: ${value} can overlap adjacent controls; ${property === 'width' ? 'use box-sizing: border-box' : 'reserve the full touch target'}`
+            : `${property}: ${value} requires a shared token`
+        console.error(`${file}:${line} ${message}`)
+    }
     if (violations.length) process.exitCode = 1
-    else console.log('Design system conformance passes for app/** and components/**')
+    else console.log('Design system conformance passes for app/**, components/** and lib CSS Modules')
 }
