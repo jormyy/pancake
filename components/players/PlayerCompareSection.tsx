@@ -17,6 +17,7 @@ import { useAuth } from '@/hooks/use-auth'
 import { useLeagueDay } from '@/hooks/use-league-day'
 import { usePlayerSearch } from '@/hooks/use-player-search'
 import { useScope } from '@/hooks/use-scope'
+import { useRememberedState } from '@/lib/view-memory'
 import {
     buildCompareColumn,
     buildCompareGroups,
@@ -335,7 +336,7 @@ function currentSnapshot(player: PlayerRow | null): CompareCurrent | null {
     }
 }
 
-export function PlayerCompareSection() {
+export function PlayerCompareSection({ ignoreLink = false }: { ignoreLink?: boolean }) {
     const route = useLocalSearchParams<{
         section?: string
         a?: string
@@ -345,18 +346,23 @@ export function PlayerCompareSection() {
         pb?: string
     }>()
     const { push, setParams: updateRoute } = useRouter()
-    // A plain tab return omits the previous search string. Explicit comparison links replace it in full.
-    const lastLink = useRef(route)
-    const linked = route.section === 'compare' || route.a !== undefined || route.b !== undefined
-    useLayoutEffect(() => { if (linked) lastLink.current = route }, [linked, route])
-    const params = linked ? route : lastLink.current
-    const setParams = (next: typeof route) => updateRoute(linked ? next : { ...params, ...next })
     const focused = useIsFocused()
     const { padX } = usePageMetrics()
     const compact = useWindowDimensions().width < breakpoints.phone
     const { user } = useAuth()
     const { current, currentLeague, online, membershipValidated } = useLeagueContext()
     const leagueId = currentLeague?.id ?? null
+    // A plain tab return drops the search string, and a later profile visit unmounts the tab.
+    // An explicit comparison still replaces both slots and all periods, including omitted ones.
+    const owner = JSON.stringify(['compare', user?.id, current?.id, leagueId])
+    const [remembered, remember] = useRememberedState<typeof route>(owner, 'link', {})
+    const { a, b, p, pa, pb } = route
+    const linked = !ignoreLink && (route.section === 'compare' || a !== undefined || b !== undefined)
+    useLayoutEffect(() => {
+        if (linked) remember({ a, b, p, pa, pb })
+    }, [linked, a, b, p, pa, pb, remember])
+    const params = linked ? route : remembered
+    const setParams = (next: typeof route) => updateRoute(linked ? next : { ...remembered, ...next })
     const today = useLeagueDay('America/New_York')
     const aId = paramId(params.a)
     const bId = paramId(params.b)

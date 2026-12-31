@@ -18,6 +18,13 @@ vi.doMock('@/contexts/league-context', () => ({
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'account' }, loading: false }) }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 1280 }) }))
 vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ adding: null }) }))
+vi.mock('@/lib/players', async original => ({
+    ...await original<typeof import('@/lib/players')>(),
+    getPlayerCompareBio: async () => null,
+    getPlayerCompareCoverage: async () => [],
+    getPlayerCompareGames: async () => [],
+    getPlayerCompareStarts: async () => [],
+}))
 vi.mock('@/hooks/use-saved-players', () => ({ useSavedPlayers: () => ({ verified: true, savedIdList: [], savedIds: new Set(), pendingIds: new Set() }) }))
 vi.mock('@/components/QuickAddModals', () => ({ QuickAddModals: () => null }))
 vi.mock('@/components/waivers/WaiversSection', () => ({ WaiversSection: () => null }))
@@ -90,5 +97,32 @@ it('keeps the latest Browse sort through tab reveal and profile Back with Saved 
     await click('Open Avery Lane')
     await tabs.back()
     expect(screen.getByRole('button', { name: /^Sort by Points/ }).getAttribute('aria-label')).toBe('Sort by Points, ascending')
+    tabs.dispose()
+})
+
+it('remembers a comparison after plain tab return followed by profile Back', async () => {
+    const tabs = await mount('/players?section=compare&a=one&b=two&p=r15')
+    await tabs.go('/roster')
+    await tabs.go('/players')
+    const comparison = () => ['Open Avery Lane', 'Open Blair West', 'Period: Past 15 days'].map(label => Boolean(screen.queryByLabelText(label)))
+    expect(comparison()).toEqual([true, true, true])
+    await act(async () => { fireEvent.click(screen.getByLabelText('Open Avery Lane')) })
+    await tabs.back()
+    expect(comparison()).toEqual([true, true, true])
+    tabs.dispose()
+})
+
+it('restores each member’s own comparison and accepts a new partial link in full', async () => {
+    saveScreenSection('account', 'member-B', 'players', 'compare')
+    const tabs = await mount('/players?section=compare&a=one&b=two&pa=r7&pb=all')
+    await tabs.change('B')
+    const empty = Boolean(screen.queryByLabelText('Search players to compare as player 1'))
+    const inheritedReads = boundary.read.mock.calls.filter(([scope]) => scope.leagueId === 'B' && scope.params.includePlayerIds)
+    await tabs.go('/players?section=compare&a=two&b=one&p=r30')
+    await tabs.change('A')
+    const periods = ['Player 1 period: Past 7 days', 'Player 2 period: All records'].map(label => Boolean(screen.queryByLabelText(label)))
+    await tabs.go('/players?section=compare&a=two')
+    expect([empty, inheritedReads.length, periods, Boolean(screen.queryByLabelText('Open Avery Lane')), Boolean(screen.queryByLabelText('Open Blair West'))])
+        .toEqual([true, 0, [true, true], false, true])
     tabs.dispose()
 })

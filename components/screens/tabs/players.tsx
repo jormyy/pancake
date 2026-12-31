@@ -547,14 +547,14 @@ function initialSection(value: string | string[] | undefined): PlayersSection {
 
 function PlayersScreen() {
     const focused = useIsFocused()
-    const params = useLocalSearchParams<{ section?: string }>()
+    const params = useLocalSearchParams()
     const { setParams } = useRouter()
     const { user, loading: authLoading } = useAuth()
     const { memberships, current, currentLeague, loading: leagueLoading, online, membershipValidated } = useLeagueContext()
     const owner = user && current && currentLeague ? JSON.stringify([sessionGeneration(), user.id, current.id, currentLeague.id]) : null
     const entry = useContext(TabEntryContext)
     const requested = params.section
-    const resolveSection = (link?: string) => initialSection(link ?? readScreenSection(user?.id, current?.id, 'players'))
+    const resolveSection = (link?: string | string[]) => initialSection(link ?? readScreenSection(user?.id, current?.id, 'players'))
     const [route, setRoute] = useState(() => ({ owner, entry, requested, inherited: false, section: resolveSection(requested) }))
     const { section } = route
     const [opened, setOpened] = useState(() => new Set([section]))
@@ -574,12 +574,13 @@ function PlayersScreen() {
         online,
     })
 
+    const clearingLink = route.inherited && [params.section, params.a, params.b, params.p, params.pa, params.pb].some(value => value !== undefined)
     useEffect(() => {
-        if (!owner || !requested) return
+        if (!owner) return
         // Replace the old link too, or profile Back would treat it as a new deep link.
-        if (route.inherited) setParams({ section: undefined })
-        else saveScreenSection(user?.id, current?.id, 'players', section)
-    }, [owner, requested, route.inherited, section, user?.id, current?.id, setParams])
+        if (clearingLink) setParams({ section: undefined, a: undefined, b: undefined, p: undefined, pa: undefined, pb: undefined })
+        else if (requested) saveScreenSection(user?.id, current?.id, 'players', section)
+    }, [owner, requested, clearingLink, section, user?.id, current?.id, setParams])
 
     const [lastDynasty, setLastDynasty] = useState<'rankings' | 'news'>('rankings')
     const openSection = useCallback((next: PlayersSection) => {
@@ -635,7 +636,7 @@ function PlayersScreen() {
                 ) : null}
                 {opened.has('compare') ? (
                     <RetainedPanel active={focused && section === 'compare'}>
-                        <PlayerCompareSection key={owner} />
+                        <PlayerCompareSection key={owner} ignoreLink={clearingLink} />
                     </RetainedPanel>
                 ) : null}
                 {opened.has('waivers') ? <RetainedPanel active={focused && section === 'waivers'}><WaiversSection active={focused && section === 'waivers'} onFindPlayer={() => openSection('players')} /></RetainedPanel> : null}
