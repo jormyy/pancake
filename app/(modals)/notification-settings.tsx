@@ -7,7 +7,7 @@ import { WebPushSettings } from '@/components/WebPushSettings'
 import { ErrorBanner, usePageMetrics } from '@/components/ui'
 import { ModalScreen } from '@/components/ui/ModalScreen'
 import { useGoBack } from '@/components/ui/useGoBack'
-import { createNotificationPreferenceWriter, updateNotificationPreferences, type NotificationPreferences } from '@/lib/notification-preferences'
+import { createNotificationPreferenceWriter, notificationPreferenceChanges, updateNotificationPreferences, type NotificationPreferences } from '@/lib/notification-preferences'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { showAlert } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
@@ -33,14 +33,18 @@ export default function NotificationSettingsScreen() {
     function change(update: (current: NotificationPreferences) => NotificationPreferences) {
         if (!user || !profileLoaded) return
         const session = state.current
-        const next = update(session.preferences)
+        const previous = session.preferences
+        const next = update(previous)
         session.preferences = next
-        setPreferences(next)
-        void session.writer.enqueue(next).catch(async error => {
-            if (activeOwner.current !== session.owner) return
-            if (state.current.preferences === next) await retryProfile()
-            if (activeOwner.current === session.owner) showAlert('Error', getErrorMessage(error))
+        const saved = session.writer.enqueue(notificationPreferenceChanges(previous, next)).then(() => true, error => {
+            if (activeOwner.current !== session.owner) return false
+            if (state.current.preferences === next) void retryProfile()
+            const message = getErrorMessage(error)
+            if (message === 'Unknown settings kind.') showAlert('Notification change not saved', 'Please try again in a few minutes.')
+            else showAlert('Error', message)
+            return false
         })
+        setPreferences(next, saved)
     }
     return (
         <>

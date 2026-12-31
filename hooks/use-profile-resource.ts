@@ -8,9 +8,9 @@ import type { Profile } from '@/types/database'
 
 type ProfileView = { profile: Profile | null; preferences: NotificationPreferences }
 
-// Reopening can reuse the same cached view before revalidation. Keep its edits in memory
-// only: the settings writer, not the screen cache, owns persistence and failure recovery.
-const editedPreferences = new WeakMap<ProfileView, NotificationPreferences>()
+// A cached view can reopen before revalidation. Never promote an optimistic edit
+// into that view: the server may reject it after the screen has closed.
+const savedPreferences = new WeakMap<ProfileView, NotificationPreferences>()
 
 export function useProfileResource(userId: string | undefined, resourceType: 'profile' | 'preferences' = 'profile') {
     const activity = useBrowserReadActivity()
@@ -28,24 +28,25 @@ export function useProfileResource(userId: string | undefined, resourceType: 'pr
     }, [userId, view.data])
     useEffect(() => userId && resourceType === 'profile' ? listenForProfileUpdates(userId, change => { setProfile(previous => previous ? { ...previous, ...change } : previous) }) : undefined, [userId, resourceType, setProfile])
 
-    // A background profile response may predate the edit. During this visit each full-row
-    // save must build on the last edit, not on the response that happened to finish last.
+    // A background profile response can predate the tap even if it finishes later.
     const visit = JSON.stringify([userId, sessionGeneration(), activity.revision, resourceType])
-    const [edit, setEdit] = useState<{ visit: string; value: NotificationPreferences }>()
-    const cached = view.data && editedPreferences.get(view.data)
+    const [edit, setEdit] = useState<{ visit: string; value: NotificationPreferences; saved?: Promise<boolean> }>()
+    const cached = view.data && savedPreferences.get(view.data)
     const base = cached ?? view.data?.preferences ?? DEFAULT_NOTIFICATION_PREFERENCES
-    const currentEdit = edit?.visit === visit ? edit.value : undefined
-    const preferences = currentEdit ?? base
-    const setPreferences = useCallback((update: React.SetStateAction<NotificationPreferences>) => {
-        setEdit(previous => ({ visit, value: typeof update === 'function' ? update(previous?.visit === visit ? previous.value : base) : update }))
+    const currentEdit = edit?.visit === visit ? edit : undefined
+    const preferences = currentEdit?.value ?? base
+    const setPreferences = useCallback((update: React.SetStateAction<NotificationPreferences>, saved?: Promise<boolean>) => {
+        setEdit(previous => ({ visit, saved, value: typeof update === 'function' ? update(previous?.visit === visit ? previous.value : base) : update }))
     }, [visit, base])
     useEffect(() => {
-        if (view.data && currentEdit) editedPreferences.set(view.data, currentEdit)
+        const data = view.data
+        if (data && currentEdit?.saved) void currentEdit.saved.then(ok => {
+            if (ok) savedPreferences.set(data, currentEdit.value)
+        })
     }, [view.data, currentEdit])
     const retryProfile = useCallback(async () => {
-        if (view.data) editedPreferences.delete(view.data)
         setEdit(undefined)
         await refreshView(true)
-    }, [refreshView, view.data])
+    }, [refreshView])
     return { profile, preferences, profileLoaded: view.loaded, profileError: view.error?.message ?? null, retryProfile, setProfile, setPreferences }
 }

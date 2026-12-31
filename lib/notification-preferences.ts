@@ -12,14 +12,50 @@ export type NotificationPreferences = {
     events?: Partial<Record<NotificationEvent, boolean>>
 }
 
+type PreferenceChanges = Partial<NotificationPreferences>
+
+export function notificationPreferenceChanges(before: NotificationPreferences, after: NotificationPreferences): PreferenceChanges {
+    const changes: PreferenceChanges = {}
+    if (before.masterEnabled !== after.masterEnabled) changes.masterEnabled = after.masterEnabled
+    for (const { key } of notificationEvents) {
+        const value = after.events?.[key]
+        if (value !== undefined && value !== before.events?.[key]) (changes.events ??= {})[key] = value
+    }
+    // Restoring one legacy activity category also seeds its siblings locally. Compare
+    // effective switches so a second device cannot overwrite an intervening opt-in.
+    if (before.categories !== after.categories) {
+        const previous = preferenceRow(before), next = preferenceRow(after)
+        for (const key of Object.keys(notificationCategories) as NotificationCategory[]) {
+            const enabled = notificationEnabled(next, key)
+            if (enabled !== notificationEnabled(previous, key)) (changes.categories ??= {})[key] = enabled
+        }
+    }
+    return changes
+}
+
 export function createNotificationPreferenceWriter(
-    write: (preferences: NotificationPreferences) => Promise<void>,
+    write: (changes: PreferenceChanges) => Promise<void>,
 ) {
     let queue: Promise<void> = Promise.resolve()
+    let failed: PreferenceChanges | undefined
     return {
-        enqueue(preferences: NotificationPreferences): Promise<void> {
+        enqueue(changes: PreferenceChanges): Promise<void> {
             const previous = queue
-            const task = withPwaMutation('notification preferences', () => previous.catch(() => undefined).then(() => write(preferences)))
+            const task: Promise<void> = withPwaMutation('notification preferences', () => previous.catch(() => undefined).then(async () => {
+                // A later tap made during a failed save still includes that unsaved edit
+                // on screen. Carry only those pending switches, never confirmed ones.
+                const patch = failed ? {
+                    ...failed, ...changes,
+                    categories: { ...failed.categories, ...changes.categories },
+                    events: { ...failed.events, ...changes.events },
+                } : changes
+                failed = undefined
+                try { await write(patch) }
+                catch (error) {
+                    if (queue !== task) failed = patch
+                    throw error
+                }
+            }))
             queue = task
             return task
         },
@@ -38,11 +74,11 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
 
 export async function updateNotificationPreferences(
     userId: string,
-    preferences: NotificationPreferences,
+    changes: PreferenceChanges,
 ): Promise<void> {
     return withPwaMutation('updateNotificationPreferences', async () => {
         const { error } = await supabase.rpc('save_client_settings_atomic', {
-            p_kind: 'notifications', p_settings: { userId, ...preferences },
+            p_kind: 'notification_patch', p_settings: { userId, ...changes },
         })
         if (error) throw error
     })
@@ -51,9 +87,8 @@ export async function updateNotificationPreferences(
 export { notificationEvents, notificationCategories }
 export type { NotificationCategory, NotificationEvent }
 
-export function eventEnabled(preferences: NotificationPreferences, event: NotificationEvent): boolean {
-    const definition = notificationEvents.find(item => item.key === event)!
-    return notificationEnabled({
+function preferenceRow(preferences: NotificationPreferences) {
+    return {
         trade_enabled: preferences.tradeEnabled,
         waiver_enabled: preferences.waiverEnabled,
         draft_enabled: preferences.draftEnabled,
@@ -61,7 +96,12 @@ export function eventEnabled(preferences: NotificationPreferences, event: Notifi
         master_enabled: preferences.masterEnabled,
         category_settings: preferences.categories,
         event_settings: preferences.events,
-    }, definition.category, event)
+    }
+}
+
+export function eventEnabled(preferences: NotificationPreferences, event: NotificationEvent): boolean {
+    const definition = notificationEvents.find(item => item.key === event)!
+    return notificationEnabled(preferenceRow(preferences), definition.category, event)
 }
 
 export function setNotificationCategory(

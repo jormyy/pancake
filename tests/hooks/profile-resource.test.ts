@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useProfileResource } from '@/hooks/use-profile-resource'
 import { clearScreenViews, saveScreenView } from '@/lib/cache/screen-cache'
 
-const state = vi.hoisted(() => ({ owner: 'a', generation: 0, read: vi.fn(), rpc: vi.fn() }))
+const state = vi.hoisted(() => ({ owner: 'a', generation: 0, read: vi.fn(), rpc: vi.fn(), alert: vi.fn() }))
+vi.mock('@/lib/alert', () => ({ showAlert: state.alert }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: state.owner } }) }))
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => vi.fn() }))
 vi.mock('@/components/WebPushSettings', () => ({ WebPushSettings: () => null }))
@@ -29,6 +30,7 @@ const Probe = ({ userId = 'a', type = 'profile' }: { userId?: string; type?: 'pr
 }
 beforeEach(() => {
     state.owner = 'a'; state.generation += 1; state.read.mockReset(); clearScreenViews(); snapshots.length = 0
+    state.alert.mockReset(); state.rpc.mockReset()
     state.read.mockImplementation(async (id: string) => payload(id))
     vi.stubGlobal('fetch', vi.fn(async (_input: string, init: RequestInit) => new Response(JSON.stringify(await state.read(init.headers && new Headers(init.headers).get('Authorization')?.replace('Bearer ', ''))))))
 })
@@ -54,15 +56,15 @@ describe('profile view ownership and readiness', () => {
         else expect(latest.profile).toEqual(fresh.profile)
     })
 
-    it.each(['late reply', 'reopen'] as const)('keeps both opt-outs in the next full settings save after a %s', async scenario => {
+    it.each(['late reply', 'reopen'] as const)('keeps both opt-outs across separate saves after a %s', async scenario => {
         vi.stubGlobal('requestAnimationFrame', undefined)
         let saved = DEFAULT_NOTIFICATION_PREFERENCES
         const snapshot = () => ({ profile: profile('a'), preferences: saved })
         const stale = snapshot()
         const read = Promise.withResolvers<typeof stale>()
         state.read.mockImplementation(async () => snapshot())
-        state.rpc.mockReset().mockImplementation(async (_name: string, { p_settings }: { p_settings: NotificationPreferences }) => {
-            saved = p_settings
+        state.rpc.mockImplementation(async (_name: string, { p_kind, p_settings }: { p_kind: string; p_settings: NotificationPreferences }) => {
+            saved = p_kind === 'notifications' ? p_settings : { ...saved, ...p_settings, events: { ...saved.events, ...p_settings.events } }
             return { error: null }
         })
         const open = async () => { await act(async () => { renderer = renderDetached(React.createElement(NotificationSettingsScreen)) }) }
@@ -75,11 +77,18 @@ describe('profile view ownership and readiness', () => {
             await tap('Trades: New offer')
             expect(saved.events?.trade_offered).toBe(false)
             await act(async () => { read.resolve(stale) })
+            expect(renderer!.getByLabelText('Trades: New offer').getAttribute('aria-checked')).toBe('false')
             await tap('Trades: Counteroffer')
+            expect(state.rpc).toHaveBeenLastCalledWith('save_client_settings_atomic', {
+                p_kind: 'notification_patch', p_settings: { userId: 'a', events: { trade_countered: false } },
+            })
             expect(saved.events).toEqual({ trade_offered: false, trade_countered: false })
         } else {
             await tap('All notifications')
             expect(saved.masterEnabled).toBe(false)
+            expect(state.rpc).toHaveBeenCalledWith('save_client_settings_atomic', {
+                p_kind: 'notification_patch', p_settings: { userId: 'a', masterEnabled: false },
+            })
             await act(async () => renderer!.unmount())
             state.read.mockReturnValueOnce(read.promise)
             await open()
@@ -89,6 +98,61 @@ describe('profile view ownership and readiness', () => {
             expect(state.rpc).toHaveBeenCalledOnce()
             await act(async () => { read.resolve(snapshot()) })
         }
+    })
+
+    it.each([
+        ['All trades notifications', { categories: { trade: false } }],
+        ['Trades: Counteroffer', { events: { trade_countered: false } }],
+    ] as const)('sends only %s from a stale second device', async (label, patch) => {
+        const stale = { ...DEFAULT_NOTIFICATION_PREFERENCES, categories: { lineup: true }, events: { trade_offered: true } }
+        state.read.mockResolvedValue({ profile: profile('a'), preferences: stale })
+        state.rpc.mockResolvedValue({ error: null })
+        await act(async () => { renderer = renderDetached(React.createElement(NotificationSettingsScreen)) })
+        await act(async () => { fireEvent.click(renderer!.getByLabelText(label)) })
+        expect(state.rpc).toHaveBeenCalledExactlyOnceWith('save_client_settings_atomic', {
+            p_kind: 'notification_patch', p_settings: { userId: 'a', ...patch },
+        })
+    })
+
+    it('does not send synthetic sibling opt-outs when restoring a legacy activity switch', async () => {
+        const stale = { ...DEFAULT_NOTIFICATION_PREFERENCES, activityEnabled: false, categories: { player: true, matchup: true } }
+        state.read.mockResolvedValue({ profile: profile('a'), preferences: stale })
+        state.rpc.mockResolvedValue({ error: null })
+        await act(async () => { renderer = renderDetached(React.createElement(NotificationSettingsScreen)) })
+        await act(async () => { fireEvent.click(renderer!.getByLabelText('All matchups notifications')) })
+        expect(state.rpc).toHaveBeenCalledExactlyOnceWith('save_client_settings_atomic', {
+            p_kind: 'notification_patch', p_settings: { userId: 'a', categories: { matchup: true } },
+        })
+    })
+
+    it('restores the switch and reports an old server rejection even before a retry read returns', async () => {
+        const initial = payload('a')
+        const held = Promise.withResolvers<typeof initial>()
+        state.read.mockResolvedValueOnce(initial).mockReturnValueOnce(held.promise)
+        state.rpc.mockResolvedValue({ error: { code: '22023', message: 'Unknown settings kind.' } })
+        await act(async () => { renderer = renderDetached(React.createElement(NotificationSettingsScreen)) })
+        const master = () => renderer!.getByLabelText('All notifications')
+        await act(async () => { fireEvent.click(master()) })
+        expect(master().getAttribute('aria-checked')).toBe('true')
+        expect(state.alert).toHaveBeenCalledExactlyOnceWith('Notification change not saved', 'Please try again in a few minutes.')
+        expect(state.rpc).toHaveBeenCalledOnce()
+        await act(async () => { held.resolve(initial) })
+        expect(master().getAttribute('aria-checked')).toBe('true')
+    })
+
+    it('does not cache a rejected change when the settings screen closes before the server replies', async () => {
+        vi.stubGlobal('requestAnimationFrame', undefined)
+        const save = Promise.withResolvers<{ error: { message: string } }>()
+        state.rpc.mockReturnValue(save.promise)
+        await act(async () => { renderer = renderDetached(React.createElement(NotificationSettingsScreen)) })
+        await act(async () => { fireEvent.click(renderer!.getByLabelText('All notifications')) })
+        await act(async () => renderer!.unmount())
+        await act(async () => { save.resolve({ error: { message: 'Unknown settings kind.' } }) })
+        const held = Promise.withResolvers<ReturnType<typeof payload>>()
+        state.read.mockReturnValueOnce(held.promise)
+        await act(async () => { renderer = renderDetached(React.createElement(NotificationSettingsScreen)) })
+        expect(renderer!.getByLabelText('All notifications').getAttribute('aria-checked')).toBe('true')
+        await act(async () => { held.resolve(payload('a')) })
     })
 
     it('hides the previous user immediately and ignores its late completion', async () => {
