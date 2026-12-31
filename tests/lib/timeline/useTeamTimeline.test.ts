@@ -1,12 +1,17 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import TimelineScreen from '@/components/timeline/TimelineScreen'
 import { useTeamTimeline } from '@/lib/timeline/useTeamTimeline'
 import type { TimelineEvent, TimelinePage } from '@/lib/timeline'
 
 const mocks = vi.hoisted(() => ({ read: vi.fn(), generation: 0 }))
 vi.mock('@/lib/timeline', () => ({ getTeamTimeline: mocks.read }))
+vi.mock('@/lib/navigation', () => ({ useLocalSearchParams: () => ({}) }))
+vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
+    current: { id: 'a' }, currentLeague: { id: 'league' }, membershipValidated: true, online: navigator.onLine,
+}) }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionGeneration: () => mocks.generation }))
 const event = (id: string): TimelineEvent => ({ id, createdAt: '2026-10-27T10:00:00Z', kind: 'claim.failed',
     summary: 'Waiver claim failed', reason: 'Another team bid more.', memberId: 'a', entityId: id, detail: { bid_amount: 12 } })
@@ -23,6 +28,29 @@ function Probe({ memberId = 'a', enabled = true }: { memberId?: string; enabled?
     return null
 }
 beforeEach(() => { mocks.read.mockReset(); mocks.generation = 0 })
+
+afterEach(() => { vi.unstubAllGlobals() })
+
+it('shows offline recovery until a reconnected timeline read confirms an empty history', async () => {
+    const reply = deferred()
+    mocks.read.mockReturnValueOnce(reply.promise)
+    vi.stubGlobal('navigator', { onLine: false })
+    const beforeReply: string[] = []
+    const view = render(React.createElement(React.Profiler, {
+        id: 'timeline', onRender: () => { beforeReply.push(document.body.textContent ?? '') },
+    }, React.createElement(TimelineScreen)))
+    expect(mocks.read).not.toHaveBeenCalled()
+    expect(view.baseElement.textContent).not.toContain('No activity here yet')
+    expect(view.baseElement.textContent).toContain('Reconnect')
+    vi.stubGlobal('navigator', { onLine: true })
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    expect(mocks.read).toHaveBeenCalledExactlyOnceWith('league', 'a')
+    expect(view.getByLabelText('Loading timeline')).toBeTruthy()
+    expect(beforeReply.join('\n')).not.toContain('No activity here yet')
+    await act(async () => { reply.resolve(page([])) })
+    expect(view.baseElement.textContent).toContain('No activity here yet')
+    expect(view.baseElement.textContent).not.toContain('Reconnect')
+})
 
 describe('team timeline requests', () => {
     it('loads exact reasons and bids without rewriting them', async () => {

@@ -16,17 +16,18 @@ const filters: { value: TimelineFilter; label: string }[] = [
     { value: 'lineups', label: 'Lineups' }, { value: 'scores', label: 'Scores' },
 ]
 
-export function TeamTimelineScreen({ leagueId, memberId, teamName, entityId, filter: initialFilter = 'all', enabled = true, showTitle = true, timezone }: {
+export function TeamTimelineScreen({ leagueId, memberId, teamName, entityId, filter: initialFilter = 'all', enabled = true, online = true, showTitle = true, timezone }: {
     leagueId: string | null
     memberId: string | null
     teamName?: string
     entityId?: string
     filter?: TimelineFilter
     enabled?: boolean
+    online?: boolean
     showTitle?: boolean
     timezone?: string
 }) {
-    const timeline = useTeamTimeline({ leagueId, memberId, enabled })
+    const timeline = useTeamTimeline({ leagueId, memberId, enabled: enabled && online })
     const [filter, setFilter] = useState(initialFilter)
     const [focusedEntity, setFocusedEntity] = useState(entityId)
     const [now, setNow] = useState(Date.now)
@@ -70,7 +71,9 @@ export function TeamTimelineScreen({ leagueId, memberId, teamName, entityId, fil
                 <Button variant="outline" size="sm" title="Try again" style={{ alignSelf: 'flex-start' }} onClick={() => { void timeline.retry() }} />
             </div> : null}
             {timeline.loading && !timeline.events.length ? <Spinner aria-label="Loading timeline" color={colors.primary} /> : null}
-            {!timeline.loading && !timeline.error && !events.length ? <span className={styles.body}>
+            {timeline.unavailable ? <span role="status" className={styles.body}>
+                {online ? 'Timeline unavailable.' : "You're offline. Reconnect to load the timeline."}
+            </span> : !timeline.loading && !timeline.error && !events.length ? <span className={styles.body}>
                 {timeline.hasMore ? 'No matching activity on this page. Load older activity to continue.' : 'No activity here yet. Team results appear here when they happen.'}
             </span> : null}
             <div className={styles.events}>

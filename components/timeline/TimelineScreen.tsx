@@ -6,11 +6,11 @@ import type { TimelineFilter } from '@/lib/timeline'
 
 export default function TimelineScreen() {
     const { memberId, entityId, filter } = useLocalSearchParams<{ memberId?: string; entityId?: string; filter?: string }>()
-    const { current, currentLeague, membershipValidated, membershipError } = useLeagueContext()
+    const { current, currentLeague, membershipValidated, membershipError, online } = useLeagueContext()
     const activity = useBrowserReadActivity()
     const selectedFilter: TimelineFilter = filter === 'claims' || filter === 'trades' || filter === 'lineups' || filter === 'scores' ? filter : 'all'
     return <TeamTimelineScreen timezone={currentLeague?.timezone} leagueId={currentLeague?.id ?? null} memberId={memberId ?? current?.id ?? null}
-        entityId={entityId} filter={selectedFilter} showTitle={false}
+        entityId={entityId} filter={selectedFilter} showTitle={false} online={online}
         teamName={!memberId || memberId === current?.id ? current?.team_name ?? undefined : undefined}
         enabled={membershipValidated && !membershipError && activity.active} />
 }

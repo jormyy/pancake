@@ -13,7 +13,7 @@ type TimelineState = {
     errorSource: 'refresh' | 'page' | null
 }
 const emptyState = (key: string | null): TimelineState => ({
-    key, events: [], cursor: null, hasMore: false, loading: false, loadingMore: false, error: null, errorSource: null,
+    key, events: [], cursor: null, hasMore: false, loading: key !== null, loadingMore: false, error: null, errorSource: null,
 })
 
 export function useTeamTimeline({ leagueId, memberId, enabled = true }: {
@@ -76,7 +76,7 @@ export function useTeamTimeline({ leagueId, memberId, enabled = true }: {
         }
     }, [generation, key, leagueId, memberId])
 
-    return { events: current.events, loading: current.loading, loadingMore: current.loadingMore,
+    return { events: current.events, unavailable: key === null, loading: current.loading, loadingMore: current.loadingMore,
         hasMore: current.hasMore, error: current.error, refresh, loadMore, retry: current.errorSource === 'page' ? loadMore : refresh }
 }
 
