@@ -3,8 +3,15 @@ import { byteSizes, documentAssets } from '../scripts/measure-web-bytes.mjs'
 
 describe('web byte measurement', () => {
     it('counts each local document dependency once', () => {
-        expect(documentAssets('<script src="/a.js"></script><script src="/a.js"></script><link rel="preload" href="/font.woff2" as="font"><img src="https://outside.invalid/image"><img src="/logo.png"><link rel="stylesheet" href="/a.css">'))
-            .toEqual(['/a.css', '/a.js', '/font.woff2', '/logo.png'])
+        const html = `
+            <script type="module" src="/assets/main.js"></script>
+            <link href="/assets/main.js" rel="modulepreload">
+            <link rel="modulepreload" href="/assets/vendor.js" crossorigin="">
+            <link rel="modulepreload" href="//outside.invalid/vendor.js">
+            <link rel="preload" href="/font.woff2" as="font">
+            <img src="https://outside.invalid/image"><img src="/logo.png">
+            <link rel="stylesheet" href="/a.css">`
+        expect(documentAssets(html)).toEqual(['/a.css', '/assets/main.js', '/assets/vendor.js', '/font.woff2', '/logo.png'])
     })
 
     it('compresses actual bytes with both codecs', () => {
