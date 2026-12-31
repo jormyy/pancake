@@ -18,6 +18,17 @@ const root = process.cwd()
 const db = async (operation) => { const result = await operation; if (result.error) throw new Error(result.error.message ?? String(result.error)); return result.data }
 const wait = async (probe) => { for (let i = 0; i < 100; i += 1) { if (await probe()) return; await new Promise((resolve) => setTimeout(resolve, 200)) } throw new Error('Saved state did not match the browser action') }
 
+async function checkRefusedReserveDrop(page, reserve, incoming) {
+  const row = page.getByRole('button', { name: `Select ${reserve} to drop`, exact: true })
+  await row.scrollIntoViewIfNeeded()
+  const position = () => row.evaluate(node => node.getBoundingClientRect().top)
+  const before = await position()
+  await row.tap()
+  assert.equal(await position(), before, 'Refusing an IR drop moved the claim list')
+  await page.getByText(`Dropping ${reserve} does not make room for ${incoming}.`, { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Dismiss', exact: true }).tap()
+}
+
 export async function runWebActionTargets({ artifactDir, season = 0 }) {
   const frontend = process.env.E2E_FRONTEND_URL ?? 'http://127.0.0.1:8082'
   assert.equal(new URL(frontend).hostname, '127.0.0.1')
@@ -248,8 +259,14 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
           const balances = await db(fixture.admin.from('faab_balances').select('id').eq('member_id', fixture.proposer.id).eq('league_season_id', fixture.currentSeason.id))
           if (balances.length) await db(fixture.admin.from('faab_balances').update({ balance: 100 }).eq('id', balances[0].id))
           else await db(fixture.admin.from('faab_balances').insert({ league_id: fixture.league.id, league_season_id: fixture.currentSeason.id, member_id: fixture.proposer.id, balance: 100 }))
-          const [spare, ...players] = await findAvailablePlayers(fixture.admin, fixture.league.id, fixture.currentSeason.id, 3, fixture.registerCreatedPlayer, { createOnly: true })
-          await db(fixture.admin.from('roster_players').insert({ league_id: fixture.league.id, league_season_id: fixture.currentSeason.id, member_id: fixture.proposer.id, player_id: spare.id, acquired_via: 'draft' }))
+          const [spare, first, second, reserve] = await findAvailablePlayers(fixture.admin, fixture.league.id, fixture.currentSeason.id, target.mobile ? 4 : 3, fixture.registerCreatedPlayer, { createOnly: true })
+          const players = [first, second]
+          const slot = { league_id: fixture.league.id, league_season_id: fixture.currentSeason.id, member_id: fixture.proposer.id, acquired_via: 'draft' }
+          await db(fixture.admin.from('roster_players').insert({ ...slot, player_id: spare.id }))
+          if (target.mobile) {
+            await db(fixture.admin.from('players').update({ injury_status: 'Out' }).eq('id', reserve.id))
+            await db(fixture.admin.from('roster_players').insert({ ...slot, player_id: reserve.id, is_on_ir: true }))
+          }
           const drops = [fixture.proposerPlayer, spare]
           await db(fixture.admin.from('waiver_wire_log').insert(players.map((player) => ({ league_id: fixture.league.id, league_season_id: fixture.currentSeason.id, player_id: player.id, clears_at: new Date(Date.now() + 172800000).toISOString() }))))
           const claims = () => db(fixture.admin.from('waiver_claims').select('id,player_id,status,bid_amount,claim_order,drop_player_id,process_date').eq('league_id', fixture.league.id).eq('member_id', fixture.proposer.id).order('claim_order').order('submitted_at').order('id'))
@@ -263,8 +280,9 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
           const balance = async () => (await db(fixture.admin.from('faab_balances').select('balance').eq('member_id', fixture.proposer.id).eq('league_season_id', fixture.currentSeason.id).single())).balance
           for (const [index, player] of players.entries()) {
             await open(`/claim-player?playerId=${player.id}`)
-            await page.getByRole('textbox', { name: 'FAAB bid amount', exact: true }).fill(String(index + 2))
             await page.getByText('Your active roster is full. Without a drop, this claim goes through only if a spot opens before it processes.', { exact: true }).waitFor()
+            if (target.mobile && index === 0) await checkRefusedReserveDrop(page, reserve.display_name, player.display_name)
+            await page.getByRole('textbox', { name: 'FAAB bid amount', exact: true }).fill(String(index + 2))
             await wait(() => button('Submit waiver claim').isEnabled())
             if (index === 1) assert.equal(await button(`Select ${drops[0].display_name} to drop`).isDisabled(), true, 'A player promised to the first claim is locked')
             await press(button(`Select ${drops[index].display_name} to drop`))
