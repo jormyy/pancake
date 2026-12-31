@@ -106,7 +106,10 @@
     color: var(--pancake-text-primary);
 }
 
-.rowValue { composes: text from '../ui/base.module.css'; }
+.rowValue {
+    composes: body from '../ui/text.module.css';
+    color: var(--pancake-text-primary);
+}
 
 .settingHint {
     composes: text from '../ui/base.module.css';
@@ -167,6 +170,8 @@
 
 .memberChip {
     composes: button from '../ui/base.module.css';
+    min-width: var(--pancake-touch);
+    max-width: 100%;
     min-height: var(--pancake-touch);
     justify-content: center;
     border-radius: var(--pancake-radius-md);
@@ -174,6 +179,7 @@
     padding: 0 var(--pancake-space-md);
 }
 
+.memberChip .chipText { text-align: center; }
 .memberChipActive { background-color: var(--pancake-primary); }
 
 .overrideRow {
