@@ -2,7 +2,9 @@ import { useScreenView } from '@/hooks/use-screen-view'
 import { screenScope } from '@/lib/cache/screen-scope'
 import type { RosterView } from '@/lib/cache/view-types'
 import { useAuth } from '@/hooks/use-auth'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react'
+import { TabEntryContext } from '@/contexts/kept-tab'
+import { BeforeTradePlayer, useTradePlayerReturn } from '@/hooks/use-trade-player-return'
 import { useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useOnlineStatus } from '@/hooks/use-online-status'
@@ -19,6 +21,34 @@ import styles from './WaiversSection.module.css'
 const SUMMARY = { gap: spacing.lg }
 const SECTION = { overflow: 'hidden' as const }
 const EDIT_ACTION = { marginInline: spacing.lg, marginBottom: spacing.lg }
+
+function useResultReturn(userId: string | undefined, scope: string, ready: boolean) {
+    const entry = useContext(TabEntryContext)
+    const scroll = useRef<HTMLDivElement>(null)
+    const { view: returned, remember, restore } = useTradePlayerReturn(JSON.stringify(['waivers', userId, scope, entry]))
+    const restored = useRef(false)
+    useLayoutEffect(() => {
+        if (!ready || !returned || restored.current || !scroll.current) return
+        restored.current = true
+        restore(scroll.current)
+        const focus = returned.profileFocus
+        if (focus) {
+            const row = document.getElementById(focus.rowId)
+            const target = row?.querySelector<HTMLButtonElement>(`button[aria-label="${CSS.escape(focus.label)}"]`)
+            target?.focus({ preventScroll: true })
+        }
+    }, [ready, restore, returned])
+    const rememberResult = () => {
+        const list = scroll.current
+        if (!list) return
+        const focused = list.querySelector('button:focus-visible')
+        // A player can appear on both sides of different results. Restore only the original keyboard target.
+        const rowId = focused?.closest('[id^="waiver-result-"]')?.id
+        const label = focused?.getAttribute('aria-label')
+        remember({ scrollTop: list.scrollTop, profileFocus: rowId && label ? { rowId, label } : undefined })
+    }
+    return { scroll, rememberResult }
+}
 
 export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFindPlayer: () => void }) {
     const { current, currentLeague } = useLeagueContext()
@@ -59,6 +89,7 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
     const visible = data?.scope === scope ? data : null
     const pending = visible?.claims.filter(claim => claim.status === 'pending') ?? []
     const results = visible?.claims.filter(claim => claim.status !== 'pending') ?? []
+    const { scroll, rememberResult } = useResultReturn(user?.id, scope, active && !!visible)
     const timezone = currentLeague?.timezone
     const confirmCancellation = useRosterConfirmation(active, user?.id, leagueId, memberId, timezone, online, busyId, pending)
     const cancel = (claim: WaiverClaim) => {
@@ -77,7 +108,8 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
             void mutate(claim.id, () => cancelWaiverClaim(claim.id, memberId, leagueId))
         })
     }
-    const renderClaim = (claim: WaiverClaim) => <div key={claim.id} className={styles.claim}>
+    const renderClaim = (claim: WaiverClaim) => <div key={claim.id} className={styles.claim}
+        id={claim.status !== 'pending' ? `waiver-result-${claim.id}` : undefined}>
         <RosterClaimItem claim={claim}
             cancellingId={busyId ? claim.id : null} waiverMode={currentLeague?.waiver_mode ?? 'rolling'}
             onCancel={() => cancel(claim)}
@@ -86,7 +118,7 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
         {claim.status === 'pending' && scheduledClaimRunAt(claim.processDate, currentLeague?.timezone).getTime() > Date.now() ? <Button title="Edit claim and drop" variant="secondary" style={EDIT_ACTION} aria-label={`Edit claim and drop for ${claim.playerName}`}
             disabled={Boolean(busyId)} onClick={() => router.push({ pathname: '/(modals)/claim-player', params: { playerId: claim.playerId, claimId: claim.id } })} /> : null}
     </div>
-    return <ScrollArea contentClassName={styles.root} contentStyle={{ paddingInline: padX }}>
+    return <ScrollArea ref={scroll} contentClassName={styles.root} contentStyle={{ paddingInline: padX }}>
         <Card style={SUMMARY}>
             <div className={styles.summaryRow}>
                 <div className={styles.summaryStat}>
@@ -113,7 +145,9 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
         </Card>
         <Card padding="none" elevated="none" style={SECTION}>
             <SectionBand label="Recent results" />
-            {results.length ? results.map(renderClaim) : visible ? <span className={styles.empty}>No recent results.</span> : null}
+            <BeforeTradePlayer.Provider value={rememberResult}>
+                {results.length ? results.map(renderClaim) : visible ? <span className={styles.empty}>No recent results.</span> : null}
+            </BeforeTradePlayer.Provider>
         </Card>
     </ScrollArea>
 }

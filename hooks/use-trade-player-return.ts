@@ -12,6 +12,7 @@ type View = {
     analyzerId?: string
     acceptance?: Acceptance
     page?: TradePage
+    profileFocus?: { rowId: string; label: string }
 }
 
 // Only a player link creates a return point. A fresh visit, even to the same URL, must start clean.

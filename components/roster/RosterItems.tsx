@@ -123,15 +123,21 @@ export const RosterClaimItem = memo(function RosterClaimItem({
     const statusText = claim.status === 'pending'
         ? `Processes ${scheduledClaimLabel(claim.processDate, timezone)}`
         : `${claim.status === 'succeeded' ? 'Succeeded' : claim.status === 'failed_roster' ? 'Failed: roster full' : 'Failed: outbid'} · ${claimResultDateLabel(claim, timezone)}`
+    const dropLink = dropPlayer ? <button type="button" className={isPending ? styles.claimDropLink : styles.resultDropLink}
+        aria-label={`View ${dropPlayer.name} stats`} onClick={() => openPlayer(dropPlayer)}>
+        {isPending ? <span className={styles.metaOneLine}>Drop <span className={styles.claimDropName}>{dropPlayer.name}</span></span> : <>
+            <span className={styles.meta}>Drop</span>
+            <span className={cx(styles.meta, styles.claimDropName)}>{dropPlayer.name}</span>
+        </>}
+    </button> : null
     return (
-
-        <MotionView className={styles.claimRow} preset="rise">
+        <MotionView className={cx(styles.claimRow, !isPending && styles.resultRow)} preset="rise">
             <div className={styles.claimTop}>
                 <PendingMutationBadge rowId={claim.id} />
                 <TradePlayerLink name={claim.playerName} nbaId={claim.playerNbaId} team={claim.playerTeam} positions={claim.playerPosition ? [claim.playerPosition] : []} injuryStatus={claim.playerInjuryStatus}
                     playerId={claim.playerId} yearsExp={claim.playerYearsExp} careerGames={claim.playerCareerGames}
                     stats={<div className={styles.claimStats}>
-                        <span className={styles.metaClamp}>{[
+                        <span className={isPending ? styles.metaClamp : styles.meta}>{[
                             claim.toTaxi ? 'To taxi' : claim.toIr ? 'To IR' : null,
                             usesFaab ? `Bid $${claim.bidAmount}` : null,
                         ].filter(Boolean).join(' · ')}</span>
@@ -150,11 +156,9 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                         <span className={styles.actionButtonText}>Cancel</span>
                     </PressButton>
                 ) : null}
+                {!isPending && dropLink}
             </div>
-            {dropPlayer ? <button type="button" className={styles.claimDropLink} aria-label={`View ${dropPlayer.name} stats`}
-                onClick={() => openPlayer(dropPlayer)}>
-                <span className={styles.metaOneLine}>Drop <span className={styles.claimDropName}>{dropPlayer.name}</span></span>
-            </button> : null}
+            {isPending && dropLink}
             {onTimeline ? <PressButton onClick={onTimeline} role="button" aria-label="What happened?" className={styles.actionButton}>
                 <span className={styles.actionButtonText}>What happened?</span>
             </PressButton> : null}
