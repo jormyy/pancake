@@ -18,6 +18,13 @@ const root = process.cwd()
 const db = async (operation) => { const result = await operation; if (result.error) throw new Error(result.error.message ?? String(result.error)); return result.data }
 const wait = async (probe) => { for (let i = 0; i < 100; i += 1) { if (await probe()) return; await new Promise((resolve) => setTimeout(resolve, 200)) } throw new Error('Saved state did not match the browser action') }
 
+export async function submitWebClaim(button, press, drops, index) {
+  await wait(() => button('Submit waiver claim').isEnabled())
+  if (index === 1) assert.equal(await button(`Select ${drops[0].display_name} to drop`).isDisabled(), true, 'A player promised to the first claim is locked')
+  await press(button(`Select ${drops[index].display_name} to drop`))
+  await press(button('Submit waiver claim'))
+}
+
 async function checkRefusedReserveDrop(page, reserve, incoming) {
   const row = page.getByRole('button', { name: `Select ${reserve} to drop`, exact: true })
   await row.scrollIntoViewIfNeeded()
@@ -283,10 +290,7 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
             await page.getByText('Your active roster is full. Without a drop, this claim goes through only if a spot opens before it processes.', { exact: true }).waitFor()
             if (target.mobile && index === 0) await checkRefusedReserveDrop(page, reserve.display_name, player.display_name)
             await page.getByRole('textbox', { name: 'FAAB bid amount', exact: true }).fill(String(index + 2))
-            await wait(() => button('Submit waiver claim').isEnabled())
-            if (index === 1) assert.equal(await button(`Select ${drops[0].display_name} to drop`).isDisabled(), true, 'A player promised to the first claim is locked')
-            await press(button(`Select ${drops[index].display_name} to drop`))
-            await press(button('Submit waiver claim'))
+            await submitWebClaim(button, press, drops, index)
             await wait(async () => (await claims()).filter((row) => row.status === 'pending').length === index + 1)
           }
           assert.deepEqual(await roster(), beforeRoster, 'Submitting a claim cannot transfer or drop a player')

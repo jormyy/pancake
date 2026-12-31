@@ -5,7 +5,11 @@ import { configureBrowserDriver } from './browser-agent.mjs'
 import { installRuntimeOverrides } from './browser-runtime-overrides.mjs'
 import { confirmTradeAcceptance } from './confirm-trade-acceptance.mjs'
 import { runWithScenarioResourceOwner } from './scenario-resource-owner.mjs'
+import { submitWebClaim } from './web-targets-actions.mjs'
 import { browser, clickTestId } from './trade-browser-harness.mjs'
+
+// The seed runner imports Node files by URL, which would resolve against the simulated browser origin.
+vi.mock('./soak-fixtures.mjs', () => ({}))
 
 afterEach(() => {
   configureBrowserDriver()
@@ -76,4 +80,34 @@ it.each(['trade-edit-saved', 'trade-confirm-accept'])('waits for the read to ena
   button.disabled = false
   await Promise.all([action, vi.runAllTimersAsync()])
   expect(delivered).toHaveBeenCalledOnce()
+})
+
+it('waits for the waiver read before pressing a drop and submitting the claim once', async () => {
+  vi.useFakeTimers({ now: 0 })
+  const form = document.createElement('form')
+  const drop = document.createElement('button')
+  const submit = document.createElement('button')
+  drop.type = 'button'
+  submit.type = 'submit'
+  submit.disabled = true
+  form.append(drop, submit)
+  document.body.append(form)
+  const events: string[] = []
+  form.onpointerdown = event => { events.push(event.target === drop ? 'drop' : 'submit') }
+  form.onsubmit = event => { event.preventDefault(); events.push('sent') }
+  const button = (name: string) => {
+    const node = new Map([['Select Alex Green to drop', drop], ['Submit waiver claim', submit]]).get(name)
+    if (!node) throw new Error(`No button named ${name}`)
+    return { node, isEnabled: () => !node.disabled }
+  }
+  const press = ({ node }: ReturnType<typeof button>) => {
+    node.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    node.click()
+  }
+  const action = submitWebClaim(button, press, [{ display_name: 'Alex Green' }], 0)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(events).toEqual([])
+  submit.disabled = false
+  await Promise.all([action, vi.runAllTimersAsync()])
+  expect(events).toEqual(['drop', 'submit', 'sent'])
 })
