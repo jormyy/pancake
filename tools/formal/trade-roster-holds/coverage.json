@@ -61,8 +61,8 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20270115100000_trade_settlement_fairness.sql",
-    "sha256": "991fb2e145a5a514aaa9e497bf74c08edf7309be86b5bb532fef04c88fecf529"
+    "through": "20270115100100_waiver_batch_preparation.sql",
+    "sha256": "a64ef9683c0862d48f818158832477d7b4ed279b8540a8efd0f724cbc8ff3168"
   },
   "filesSha256": "df027881cfea300a63ef1354916132588ebfb9bf107336bc9945cead8837d805"
 }

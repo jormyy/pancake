@@ -225,7 +225,7 @@ Check `tests/db/live-clock-review-corrections.sql`, `tests/db/live-fallback-guar
 
 **Deploy `matchup-forecast` before applying it**, the reverse of the usual order. The new worker accepts input with or without scoring history. The worker before it rejects input without it and saves nothing, so forecasts would stay at their last values until the deploy. No frontend change is needed. The worker alone delivers the new odds; the migration only removes work it no longer uses, so it can wait for a later release.
 
-When it ships in the same release as the eight migrations above, apply it last. Apply the eight from a staged tree that does not hold this file, because `supabase db push` applies every pending migration and would put this one ahead of its worker.
+When it ships in the same release as the eight migrations above, apply it last in that group. Because `supabase db push` applies every pending migration, stage only through `20270115091100` for step 2 and through `20270115094000` for step 5. Keep the [trade and waiver migrations](#trade-settlement-and-waiver-release) out of both steps.
 
 1. Get approval that names the exact revision, all nine migrations and every Edge deployment below. Complete the preflight of [Offers and rookie preparation](#offers-and-rookie-preparation) and the earlier group against the preceding 855 migrations.
 2. Apply the seven, then `20270115091100`. The dry run must list the eight in order and not `20270115094000`. Require 863 migrations, an empty dry run of the staged tree, and the checks of each group.
@@ -241,13 +241,31 @@ After the deploy, each matchup takes the new odds at its next calculation, at th
 
 Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average` on an isolated stack. To roll back, first use a forward migration that restores the table and its `REVOKE ALL` from `20261115000600_precomputed_forecast_inputs.sql`, the index from `20261211000300_forecast_inputs_bound.sql`, the retention row from `20261119001600_complete_public_read_retention.sql`, the five forecast functions from `20261215230000_game_availability_single_rule.sql` and `private.screen_statistics_targets` from `20261201000100_daily_screen_statistics.sql`. Then restore the previous worker.
 
-### Fair trade settlement
+### Trade settlement and waiver release
 
-`20270115100000_trade_settlement_fairness.sql` follows `20270115094000`, for 865 migrations. Apply it after merge, after the forecast step above. If it is the only pending migration, use [Single migration after merge](#single-migration-after-merge). No Edge or frontend deploy is required. Verify that `public.process_due_accepted_trades_atomic(integer)` still has service-only execution and that `private.trade_settlement_retries` exists with no client grants.
+Both migrations work with the previous workers and web app. **After merge, apply both migrations before deploying `process-waivers`.** The new worker needs the new batch RPC. No other Edge deployment or activation is needed for this pair.
+
+1. With approval for both migrations and the worker, use the [database steps](#how-a-database-release-runs) from the exact merged revision, not the single-migration or Edge-first runner. Require the 864-migration prefix through `20270115094000`, including the forecast verification above. Save the previous definitions, grants and worker source. Stop on drift.
+2. With exclusive migration access, repeat preflight. The dry run must show only `20270115100000_trade_settlement_fairness.sql` then `20270115100100_waiver_batch_preparation.sql`. Apply in that order with `--skip-vault`. Require 866 migrations, an empty dry run and the reviewed definitions, owners and grants below. Stop on partial application and recover forward.
+3. Deploy `process-waivers` from the same revision. Verify the active version, source and `verify_jwt = false` against the release and check invocation errors. Avoid a waiver window during the switch or rollback: the previous worker can still award claims before Auto IR.
+
+For a combined rollback, restore and verify the previous `process-waivers` first. Once no new worker can call the batch RPC, recover waiver preparation, then trade settlement, using the forward migrations described below.
+
+#### Fair trade settlement
+
+`20270115100000_trade_settlement_fairness.sql` follows `20270115094000`, for 865 migrations. Verify that `public.process_due_accepted_trades_atomic(integer)` still has service-only execution and that `private.trade_settlement_retries` exists with no grants to `anon`, `authenticated` or `service_role`.
 
 Both the regular and nightly workers keep their 50-trade limit. A trade that stays accepted takes its next place from its last attempt, behind trades already waiting but ahead of later arrivals. This includes unchanged holds, game locks and retryable failures. The worker still settles the selected batch in deadline, proposal and ID order. The private retry row disappears on queue completion or trade deletion. No existing deadline, plan or roster needs a backfill.
 
 Run `tests/db/trade-settlement-fairness.sql` and `tests/db/trade-settlement-batch.sql` on an isolated migrated database. To roll back, use [the previous worker and retry cleanup](rollbacks/20270115100000_trade_settlement_fairness.sql) as a forward migration. It discards only queue positions, not completed transfers or held agreements. The old worker can again stall behind a full batch of holds.
+
+#### Waiver batch preparation
+
+`20270115100100_waiver_batch_preparation.sql` follows `20270115100000`, for 866 migrations. It changes no stored data. Verify service-only execution of `public.process_waiver_batch(date, integer, jsonb, text)` and `public.count_due_waiver_claims(date)` and owner-only execution of `private.due_waiver_claims(date)`.
+
+The batch requests Auto IR for every due zone before trades and claims, even for a roster-floor or manual drain. The scheduled zone still gets its nightly pass when no claims are due. Run `tests/db/waiver-batch-preparation.sql` and the `process-waivers` Edge tests on a disposable stack. Verify that two leagues with the same local midnight in different zones both award the priority-one team in either worker order.
+
+After restoring the previous worker, a forward migration can restore `public.count_due_waiver_claims` from `20261121000001_league_midnight_waivers.sql`, then drop `public.process_waiver_batch` and finally `private.due_waiver_claims`. This does not undo completed awards.
 
 ### Earlier league roster policy release
 

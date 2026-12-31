@@ -4208,6 +4208,13 @@
       "statementCount": 9,
       "statementsSha256": "c2272e47f50b62877ced117bf10af1434b325adaa26560e6f9957c8949e50880",
       "sha256": "e5f2c555c513a2457acc1e7052166348ecd5d9612b2ce938ba3da573761ec839"
+    },
+    {
+      "name": "waiver_batch_preparation",
+      "version": "20270115100100",
+      "statementCount": 10,
+      "statementsSha256": "a87c33a3584db2fdbe11e19236dc69c03517e086c740b3d3f04b580d9c0279f6",
+      "sha256": "350bcb482e5bdb306c6c9188babf0bbabc54a6126fc73213ffbef805ae7409a3"
     }
   ]
 }

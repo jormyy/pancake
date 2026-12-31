@@ -7174,6 +7174,19 @@ export type Database = {
         Args: { p_league_id?: string; p_league_season_id?: string }
         Returns: Json
       }
+      process_waiver_batch: {
+        Args: {
+          p_limit: number
+          p_prepared: Json
+          p_process_date: string
+          p_timezone?: string
+        }
+        Returns: {
+          prepare_day: string
+          prepare_timezone: string
+          processed: boolean
+        }[]
+      }
       projection_stat_fantasy_points: {
         Args: {
           p_assists: number
