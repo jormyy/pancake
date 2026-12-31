@@ -130,7 +130,7 @@ const mount = async () => {
     await act(async () => { renderer = renderDetached(React.createElement(Harness, scope)) })
 }
 
-it('keeps a cold save that overtakes the list read without hiding stored players', async () => {
+it('keeps bookmarks from another device after adding during the first read and removing that new bookmark', async () => {
     const read = Promise.withResolvers<string[]>()
     api.fetchSavedPlayerIds.mockReturnValueOnce(read.promise)
     await mount()
@@ -139,7 +139,11 @@ it('keeps a cold save that overtakes the list read without hiding stored players
     await act(async () => read.resolve(['a', 'b']))
     expect(latest.loading).toBe(false)
     expect(cached()).toEqual(['a', 'b', 'new'])
-    expect(latest.savedIdList).toEqual(cached())
+    expect(latest.savedIdList).toEqual(['a', 'b', 'new'])
+    await act(async () => { await latest.toggleSave('new') })
+    expect(latest.loading).toBe(false)
+    expect(latest.savedIdList).toEqual(['a', 'b'])
+    expect(cached()).toEqual(['a', 'b'])
 })
 
 it.each(['read first', 'write first'])('reconciles independent pending writes with a refresh, %s', async order => {
