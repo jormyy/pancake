@@ -62,6 +62,15 @@ export function checkedDenoRecipes(scripts) {
   }))].sort()
 }
 
+export function edgeTestPlan(tests, scopedSet = null) {
+  const active = tests.filter(file => !scopedSet || scopedSet.has(relative(file)))
+  const live = new Set(active.filter(file => readFileSync(file, 'utf8').includes("Deno.env.get('SUPABASE_DB_URL')")))
+  const unitTests = active.filter(file => !live.has(file)).map(relative)
+  // Without a database nothing loads the live tests, so always include them in deno check.
+  const checked = [...live].map(relative)
+  return { checked, unitTests, liveTests: process.env.SUPABASE_DB_URL ? checked : [] }
+}
+
 async function run() {
   const { entrypoints, tests } = checkInventory()
   console.log(`Edge inventory: ${entrypoints.length} entrypoints, ${tests.length} test files`)
@@ -84,31 +93,25 @@ async function run() {
     ? entrypoints.filter((file) => entrypointsArg.split(',').map((item) => item.trim()).includes(relative(file)))
     : entrypoints
 
-  const activeTests = scopedSet ? tests.filter((file) => scopedSet.has(relative(file))) : tests
-  const liveTests = activeTests.filter(file => readFileSync(file, 'utf8').includes("Deno.env.get('SUPABASE_DB_URL')"))
-  // Without a database nothing below loads the live tests, so check their types here.
-  const checked = [...selectedEntrypoints, ...liveTests].map(relative)
-  if (checked.length) execFileSync('deno', ['check', ...checked], { cwd: ROOT, stdio: 'inherit' })
+  const { checked, unitTests, liveTests } = edgeTestPlan(tests, scopedSet)
+  const typeChecks = [...selectedEntrypoints.map(relative), ...checked]
+  if (typeChecks.length) execFileSync('deno', ['check', ...typeChecks], { cwd: ROOT, stdio: 'inherit' })
 
-  const unitTests = activeTests.filter(file => !liveTests.includes(file))
   const unitEnvironment = { ...process.env }
   delete unitEnvironment.SUPABASE_DB_URL
 
   if (unitTests.length) {
     const { defaultEdgeJobs, runDenoTestBatches } = await import('./run-deno-tests.mjs')
     const status = await runDenoTestBatches(
-      unitTests.map(relative),
+      unitTests,
       ['test', '--v8-flags=--expose-gc', '--allow-env', '--allow-net', '--allow-read'],
       { cwd: ROOT, env: unitEnvironment, jobs: defaultEdgeJobs(process.env) },
     )
     if (status !== 0) process.exit(status)
   }
 
-  // Every test in these files ignores itself without a database.
-  if (process.env.SUPABASE_DB_URL) {
-    for (const file of liveTests) {
-      execFileSync('deno', ['test', '--v8-flags=--expose-gc', '--allow-env', '--allow-net', '--allow-read', '--allow-run=psql', relative(file)], { cwd: ROOT, stdio: 'inherit' })
-    }
+  for (const file of liveTests) {
+    execFileSync('deno', ['test', '--v8-flags=--expose-gc', '--allow-env', '--allow-net', '--allow-read', '--allow-run=psql', file], { cwd: ROOT, stdio: 'inherit' })
   }
 }
 
