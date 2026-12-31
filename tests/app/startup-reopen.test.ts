@@ -24,7 +24,7 @@ import SignInScreen from '@/app/(auth)/sign-in'
 import type { LeagueMembership } from '@/types/app'
 
 const mocks = vi.hoisted(() => ({
-    getSession: vi.fn(), fetchUserLeagues: vi.fn(), replace: vi.fn(),
+    getSession: vi.fn(), fetchUserLeagues: vi.fn(), navigate: vi.fn(),
     route: '/' as string,
     callback: null as null | ((event: string, session: unknown) => void),
     shellRemoved: vi.fn(),
@@ -33,9 +33,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/components/screens/player/[id]', () => ({ default: () => null }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, usePathname: () => mocks.route, useGlobalSearchParams: () => ({}),
     onNavigationStart: () => () => {},
-    useRouter: () => ({ replace: mocks.replace }),
     Link: 'link' }))
-vi.mock('react-router', () => ({ Outlet: () => React.createElement(RouteProbe) }))
+vi.mock('react-router', () => ({
+    useLocation: () => ({ pathname: mocks.route }), useNavigate: () => mocks.navigate,
+    Outlet: () => React.createElement(RouteProbe),
+}))
 vi.mock('@/hooks/use-web-push-notifications', () => ({ useWebPushNotifications: () => {} }))
 vi.mock('@/components/ui', () => ({
     Button: 'button', Input: 'input',
@@ -141,7 +143,7 @@ describe('installed PWA restoration', () => {
         const refresh = pending<{ data: { session: unknown }; error: null }>()
         mocks.getSession.mockReturnValue(refresh.promise)
         await mount()
-        expect(mocks.replace).not.toHaveBeenCalled()
+        expect(mocks.navigate).not.toHaveBeenCalled()
         expect(snapshots.at(-1)?.loading).toBe(true)
         expect(notice()).toBe(false)
         expect(mocks.fetchUserLeagues).not.toHaveBeenCalled()
@@ -149,7 +151,7 @@ describe('installed PWA restoration', () => {
         await act(async () => { refresh.resolve({ data: { session: seedSession() }, error: null }) })
         expect(snapshots.at(-1)?.league).toBe(selected.id)
         expect(snapshots.every((value) => value.route !== '/sign-in' && value.league !== first.id)).toBe(true)
-        expect(mocks.replace).not.toHaveBeenCalled()
+        expect(mocks.navigate).not.toHaveBeenCalled()
         expect(notice()).toBe(false)
         expect(mocks.shellRemoved).toHaveBeenCalled()
     })
@@ -160,13 +162,13 @@ describe('installed PWA restoration', () => {
         const refresh = pending<{ data: { session: null }; error: AuthApiError }>()
         mocks.getSession.mockReturnValue(refresh.promise)
         await mount()
-        expect(mocks.replace).not.toHaveBeenCalled()
+        expect(mocks.navigate).not.toHaveBeenCalled()
         await act(async () => {
             window.localStorage.removeItem(authStorageKey(fixtureProject))
             mocks.callback?.('SIGNED_OUT', null)
             refresh.resolve({ data: { session: null }, error: new AuthApiError('Refresh rejected', 400, 'refresh_token_not_found') })
         })
-        expect(mocks.replace).toHaveBeenCalledWith('/sign-in')
+        expect(mocks.navigate).toHaveBeenCalledWith('/sign-in', { replace: true, state: null })
         expect(notice()).toBe(true)
         expect(readPersistentCache(selectionKey())).toBeNull()
     })
@@ -176,7 +178,7 @@ describe('installed PWA restoration', () => {
         seedSession('owner', true)
         seedCache(selectionKey(), selected.id)
         await mount()
-        expect(mocks.replace).toHaveBeenCalledWith('/sign-in')
+        expect(mocks.navigate).toHaveBeenCalledWith('/sign-in', { replace: true, state: null })
         expect(notice()).toBe(true)
         expect(mocks.getSession).not.toHaveBeenCalled()
         expect(mocks.fetchUserLeagues).not.toHaveBeenCalled()
@@ -190,7 +192,7 @@ describe('installed PWA restoration', () => {
         seedCache(membershipKey(), [first, selected])
         mocks.getSession.mockResolvedValueOnce({ data: { session: null }, error: new Error('Network down') })
         await mount()
-        expect(mocks.replace).not.toHaveBeenCalled()
+        expect(mocks.navigate).not.toHaveBeenCalled()
         expect(notice()).toBe(false)
         expect(snapshots.at(-1)?.loading).toBe(true)
         mocks.getSession.mockImplementationOnce(async () => ({ data: { session: seedSession() }, error: null }))
@@ -202,7 +204,7 @@ describe('installed PWA restoration', () => {
         seedSession('owner', true)
         Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
         await mount()
-        expect(mocks.replace).not.toHaveBeenCalled()
+        expect(mocks.navigate).not.toHaveBeenCalled()
         expect(mocks.getSession).not.toHaveBeenCalled()
         Object.defineProperty(document, 'visibilityState', { value: 'visible' })
         mocks.getSession.mockImplementationOnce(async () => ({ data: { session: seedSession() }, error: null }))
@@ -243,7 +245,7 @@ describe('installed PWA restoration', () => {
         expect(snapshots.at(-1)?.league).toBe(selected.id)
         expect(sessionGeneration()).toBe(generation)
         expect(readPersistentCache(selectionKey())).toBe(selected.id)
-        expect(mocks.replace).not.toHaveBeenCalled()
+        expect(mocks.navigate).not.toHaveBeenCalled()
     })
 
     it('keeps the user and private data across repeated expired-token resume events', async () => {
@@ -268,7 +270,7 @@ describe('installed PWA restoration', () => {
         expect(snapshots.at(-1)?.user).toBe('owner')
         expect(snapshots.at(-1)?.league).toBe(selected.id)
         expect(sessionGeneration()).toBe(generation)
-        expect(mocks.replace).not.toHaveBeenCalled()
+        expect(mocks.navigate).not.toHaveBeenCalled()
     })
 
     it('publishes sign-out when a resumed expired-token refresh is rejected', async () => {
@@ -289,7 +291,7 @@ describe('installed PWA restoration', () => {
         expect(snapshots.at(-1)?.user).toBeNull()
         expect(snapshots.at(-1)?.loading).toBe(false)
         expect(readPersistentCache(selectionKey())).toBeNull()
-        expect(mocks.replace).toHaveBeenCalledWith('/sign-in')
+        expect(mocks.navigate).toHaveBeenCalledWith('/sign-in', { replace: true, state: null })
     })
 
     it('clears an expired user and private data when the device goes offline during refresh', async () => {
@@ -329,7 +331,7 @@ describe('installed PWA restoration', () => {
             else seedSession('other')
             window.dispatchEvent(new StorageEvent('storage', { key: authStorageKey(fixtureProject) }))
         })
-        if (transition !== 'account switch') expect(mocks.replace).toHaveBeenCalledWith('/sign-in')
+        if (transition !== 'account switch') expect(mocks.navigate).toHaveBeenCalledWith('/sign-in', { replace: true, state: null })
         expect(document.querySelector('[role=dialog]')).toBeNull()
         expect(document.body.textContent).not.toContain('Offer from E2E Team 2')
         expect(isPwaUpdateHeld()).toBe(false)
@@ -504,7 +506,7 @@ describe('installed PWA restoration', () => {
             window.dispatchEvent(new Event('pancake-local-auth-change'))
             mocks.callback?.('INITIAL_SESSION', null)
         })
-        expect(mocks.replace).not.toHaveBeenCalled()
+        expect(mocks.navigate).not.toHaveBeenCalled()
         expect(readPersistentCache(selectionKey())).toBeNull()
         await act(async () => { refresh.resolve({ data: { session: old }, error: null }) })
         expect(snapshots.at(-1)?.user).toBe('other')
@@ -520,7 +522,7 @@ describe('installed PWA restoration', () => {
             window.localStorage.removeItem(authStorageKey(fixtureProject))
             refresh.resolve({ data: { session: null }, error: null })
         })
-        expect(mocks.replace).toHaveBeenCalledWith('/sign-in')
+        expect(mocks.navigate).toHaveBeenCalledWith('/sign-in', { replace: true, state: null })
         expect(notice()).toBe(true)
     })
 
@@ -533,7 +535,7 @@ describe('installed PWA restoration', () => {
             await mount()
             expect(snapshots.at(-1)?.user).toBeNull()
             expect(snapshots.at(-1)?.status).toBe('invalid')
-            expect(mocks.replace).toHaveBeenCalledWith('/sign-in')
+            expect(mocks.navigate).toHaveBeenCalledWith('/sign-in', { replace: true, state: null })
             await act(async () => { renderer?.unmount() })
         }
     })

@@ -39,11 +39,12 @@ function readSelectedMembershipId(userId: string | null): string | null {
     return typeof value === 'string' ? value : null
 }
 
-export function LeagueProvider({ children }: PropsWithChildren) {
+export function LeagueProvider({ children, returningMemberId }: PropsWithChildren<{ returningMemberId?: string }>) {
     const { user } = useAuth()
     const { memberships, loading, error: membershipError, membershipStatus, membershipValidated, online, refresh } = useLeagues()
     const userId = user?.id ?? null
-    const persistedMembershipId = useMemo(() => readSelectedMembershipId(userId), [userId])
+    // Expiry clears the saved selection. Prefer the interrupted visit over the first league, never over a newer selection.
+    const persistedMembershipId = useMemo(() => readSelectedMembershipId(userId), [userId]) ?? returningMemberId ?? null
     const [selection, setSelection] = useState<LeagueSelection>(() => ({
         userId,
         membershipId: persistedMembershipId,

@@ -1,7 +1,7 @@
 import { OfflineMutationNotice } from '@/components/OfflineMutationNotice'
-import { Outlet } from 'react-router'
-import { usePathname, useRouter } from '@/lib/navigation'
-import { useEffect, useState } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router'
+import { interruptedTrade, tradeVisitKey } from '@/lib/trade-composer-draft'
+import { useEffect, useMemo, useState } from 'react'
 import styles from './_layout.module.css'
 
 import { AuthProvider, useAuth } from '@/hooks/use-auth'
@@ -26,28 +26,35 @@ export default function RootLayout() {
 }
 
 function RootContent() {
-    const { session, loading } = useAuth()
+    const { session, loading, restorationStatus } = useAuth()
     const [navigationMounted, setNavigationMounted] = useState(false)
     useBootShellHandoff()
-    const router = useRouter()
-    const pathname = usePathname()
+    const navigate = useNavigate()
+    const location = useLocation()
+    const { pathname } = location
     const inAuthGroup = pathname === '/sign-in' || pathname === '/sign-up'
     const route = inAuthGroup ? pathname.slice(1) : null
     const authenticated = !!session && !inAuthGroup
+    const trade = useMemo(() => session && location.pathname === '/sign-in'
+        ? interruptedTrade(location.state, session.user.id) : null, [session, location])
 
     useEffect(() => { setNavigationMounted(true) }, [])
 
     useEffect(() => {
         if (loading || !navigationMounted) return
         if (session && inAuthGroup) {
-            router.replace('/')
+            if (trade) {
+                void navigate({ pathname: '/propose-trade', search: trade.search }, { replace: true, state: { tradeVisitKey: trade.key } })
+            } else void navigate('/', { replace: true })
         } else if (!session && !inAuthGroup) {
-            router.replace('/sign-in')
+            const state = pathname === '/propose-trade' && restorationStatus === 'expired'
+                ? { interruptedTrade: { key: tradeVisitKey(location), search: location.search } } : null
+            void navigate('/sign-in', { replace: true, state })
         }
-    }, [session, loading, inAuthGroup, router, navigationMounted])
+    }, [session, loading, restorationStatus, inAuthGroup, location, pathname, navigate, navigationMounted, trade])
 
     return (
-        <LeagueProvider>
+        <LeagueProvider returningMemberId={trade?.memberId}>
             {/* Retire private dialogs and their update holds on account changes without remounting the shell. */}
             <FeedbackProvider key={session?.user.id}>{null}</FeedbackProvider>
             {authenticated ? <AuthenticatedRuntime /> : null}
@@ -60,7 +67,8 @@ function RootContent() {
                                 <OfflineMutationNotice />
                             </>
                         ) : null}
-                        <Outlet />
+                        {/* A direct account replacement stays on the same route; retire the previous owner's local selections. */}
+                        <Outlet key={pathname === '/propose-trade' ? session?.user.id : undefined} />
                     </div>
                 </AuthHydrationFrame>
             </WebAppShell>

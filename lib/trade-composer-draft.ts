@@ -82,6 +82,32 @@ function ownsDraft(ownerIdentity: string): boolean {
     return account === undefined || (account !== null && ownerIdentity.startsWith(`${account}:`))
 }
 
+// Replacing the editor with sign-in changes the history key. Keep the original only on that return,
+// never in the URL: a fresh push to the same address must start a separate draft.
+export function tradeVisitKey({ key, state }: { key: string; state: unknown }): string {
+    return state && typeof state === 'object' && 'tradeVisitKey' in state && typeof state.tradeVisitKey === 'string'
+        ? state.tradeVisitKey : key
+}
+
+export function interruptedTrade(state: unknown, account: string) {
+    if (!state || typeof state !== 'object' || !('interruptedTrade' in state)) return null
+    const route = state.interruptedTrade
+    if (!route || typeof route !== 'object' || !('key' in route) || typeof route.key !== 'string' ||
+        !('search' in route) || typeof route.search !== 'string') return null
+    const request = new URLSearchParams(route.search).get('rosterVisit')
+    const visit = request ? `roster:${request}` : route.key + route.search
+    try {
+        const storage = draftStorage()
+        if (!storage || sessionOwner() !== account) return null
+        const raw = storage.getItem(visitKey(storage, visit))
+        const draft = raw && parseDraft(raw)
+        if (!draft || draft.visit !== visit || !draft.ownerIdentity.startsWith(`${account}:`) || !draft.seasonId) return null
+        return { key: route.key, search: route.search, memberId: draft.participantIds[0] }
+    } catch {
+        return null
+    }
+}
+
 export function saveTradeComposerDraft(serialized: string): boolean {
     try {
         const storage = draftStorage()

@@ -9,7 +9,7 @@ import { isTradeRosterLegal } from '@/lib/trade-legality-step'
 import { invalidateSeasonCache } from '@/lib/shared/season'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
-import { useLocalSearchParams } from '@/lib/navigation'
+import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 
 import { MAX_TRADE_ITEMS, MAX_TRADE_PARTICIPANTS } from '@pancake/core'
 import { EmptyState } from '@/components/EmptyState'
@@ -64,7 +64,7 @@ import {
     proposeTrade,
 } from '@/lib/trades'
 import { takeTradeAnalyzerDraft } from '@/lib/trade-analyzer-session'
-import { type TradePicker, clearTradeComposerDraft, readTradeComposerDraft, saveTradeComposerDraft } from '@/lib/trade-composer-draft'
+import { type TradePicker, clearTradeComposerDraft, readTradeComposerDraft, saveTradeComposerDraft, tradeVisitKey } from '@/lib/trade-composer-draft'
 import { useGoBack } from '@/components/ui/useGoBack'
 
 function PageFrame({ children }: { children: ReactNode }) {
@@ -93,9 +93,11 @@ export default function ProposeTradeScreen() {
         analyzerDraftId?: string
     }>()
     const back = useGoBack('/trades')
-    const { key, search } = useLocation()
-    // Back and reload return to the same history entry. A page opened by its address has the entry key "default", so its search is needed too.
-    const routeVisit = params.rosterVisit ? `roster:${params.rosterVisit}` : key + search
+    const router = useRouter()
+    const location = useLocation()
+    const entry = tradeVisitKey(location)
+    const returning = entry !== location.key
+    const routeVisit = params.rosterVisit ? `roster:${params.rosterVisit}` : entry + location.search
     const [visit] = useState(routeVisit)
     const myMemberId = current?.id ?? ''
     const leagueId = currentLeague?.id ?? ''
@@ -266,7 +268,7 @@ export default function ProposeTradeScreen() {
     }, [multiTeamMode, myMemberId, selectedRecipientId, setParticipantIds])
 
     useEffect(() => {
-        if (!params.analyzerDraftId || analyzerDraftKeyRef.current === params.analyzerDraftId) return
+        if (returning || !params.analyzerDraftId || analyzerDraftKeyRef.current === params.analyzerDraftId) return
         analyzerDraftKeyRef.current = params.analyzerDraftId
         const draft = takeTradeAnalyzerDraft(params.analyzerDraftId)
         if (!draft || draft.leagueId !== leagueId || draft.actorMemberId !== myMemberId) return
@@ -274,7 +276,7 @@ export default function ProposeTradeScreen() {
             ? draft.participantMemberIds.find((id) => id !== myMemberId) ?? null
             : null)
         prefillFromItems(draft.participantMemberIds, draft.items)
-    }, [leagueId, myMemberId, params.analyzerDraftId, prefillFromItems])
+    }, [leagueId, myMemberId, params.analyzerDraftId, prefillFromItems, returning])
 
     useEffect(() => {
         if (!draftSeasonId) return
@@ -290,6 +292,12 @@ export default function ProposeTradeScreen() {
         if (!ownerIdentity) return
         draftOwnerRef.current = ownerIdentity
         const draft = readTradeComposerDraft(ownerIdentity, visit, mode, sourceTradeId, draftSeasonId)
+        // An interrupted URL can still name an old offer or requested player after the team or season changes.
+        // Only the exact draft may supply terms on this return, never the original entry prefill.
+        if (returning && !draft) {
+            router.replace('/trades')
+            return
+        }
         if (draft) {
             restoredSeasonRef.current = draftSeasonId
             setSourceMultiTeam(draft.multiTeamMode)
@@ -308,7 +316,7 @@ export default function ProposeTradeScreen() {
             routePrefillKeyRef.current = `${draft.selectedRecipientId}:${params.requestPlayerId ?? ''}:${params.requestPickId ?? ''}`
         }
         setDraftReady(true)
-    }, [mode, ownerIdentity, params.requestPickId, params.requestPlayerId, prefillFromItems, sourceTradeId, draftSeasonId, visit, view])
+    }, [mode, ownerIdentity, params.requestPickId, params.requestPlayerId, prefillFromItems, sourceTradeId, draftSeasonId, visit, view, returning, router])
 
     // Opening a player also unmounts this screen, so only a sent or discarded trade drops its draft here.
     const finishedRef = useRef(false)
@@ -316,7 +324,7 @@ export default function ProposeTradeScreen() {
     useEffect(() => () => { if (finishedRef.current) clearTradeComposerDraft(visit) }, [visit])
 
     useEffect(() => {
-        if (!canRead() || tradePrefillKey.current === `${ownerIdentity}:${sourceTradeId}`) return
+        if (returning || !canRead() || tradePrefillKey.current === `${ownerIdentity}:${sourceTradeId}`) return
         const generation = capture()
         if (!sourceTradeId || !myMemberId) return
         const capturedOwner = ownerIdentity
@@ -347,7 +355,7 @@ export default function ProposeTradeScreen() {
         return () => {
             cancelled = true
         }
-    }, [mode, myMemberId, ownerIdentity, ownsOwner, prefillFromTrade, sourceTradeId, canRead, capture, isCurrent, epoch])
+    }, [mode, myMemberId, ownerIdentity, ownsOwner, prefillFromTrade, sourceTradeId, canRead, capture, isCurrent, epoch, returning])
 
     useEffect(() => {
         // Roster requests already have a saved selection. Even an empty or rerouted draft wins over its entry URL.
