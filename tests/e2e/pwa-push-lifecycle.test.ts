@@ -5,6 +5,8 @@ import { renderDetached } from '../helpers/detached-render'
 import { createElement } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useWebPushNotifications } from '@/hooks/use-web-push-notifications'
+import { LEAGUE_TABS, parseLeagueTab } from '@/lib/league/tabs'
+import { webPushPayload } from '@/supabase/functions/_shared/webPushDelivery'
 
 const sync = vi.hoisted(() => vi.fn(async () => {}))
 const dismissTo = vi.hoisted(() => vi.fn())
@@ -46,7 +48,9 @@ function pushWorker(open: boolean, owner = 'local-owner') {
     const controller = { postMessage: (data: unknown) => dispatch('message', { source: client, data }) }
     vi.stubGlobal('navigator', { onLine: true, serviceWorker: Object.assign(serviceWorker, { controller, ready: Promise.resolve({ active: controller }) }) })
     const openWindow = vi.fn()
+    const showNotification = vi.fn(async (_title: string, _options: NotificationOptions) => {})
     const self = {
+        registration: { showNotification },
         location: { origin },
         addEventListener: (name: string, fn: (event: WorkerEvent) => void) => listeners.set(name, fn),
         clients: { matchAll: async () => open ? [client] : [], openWindow },
@@ -58,7 +62,12 @@ function pushWorker(open: boolean, owner = 'local-owner') {
     }
     new Function('self', 'caches', readFileSync('public/sw.js', 'utf8'))(self, { open: async () => cache })
     const click = (url: string) => dispatch('notificationclick', { notification: { data: { userId: owner, url }, close: vi.fn() } })
-    return { click, posted: posted.promise, openWindow }
+    const tapPush = async (payload: unknown) => {
+        await dispatch('push', { data: { json: () => payload } })
+        const [, options] = showNotification.mock.calls[0]
+        await dispatch('notificationclick', { notification: { ...options, close: vi.fn() } })
+    }
+    return { click, posted: posted.promise, openWindow, tapPush }
 }
 
 it.each(['local-owner', 'previous-owner'])('routes a startup tap for %s once after mount, then handles mounted taps', async owner => {
@@ -75,6 +84,20 @@ it.each(['local-owner', 'previous-owner'])('routes a startup tap for %s once aft
         ['/players?section=waivers'],
     ])
     expect(worker.openWindow).not.toHaveBeenCalled()
+})
+
+it('opens a cold commissioner announcement in the named league’s Activity tab', async () => {
+    const worker = pushWorker(false)
+    await worker.tapPush(webPushPayload({
+        title: 'Commissioner announcement', body: 'Draft now', userId: 'local-owner', category: 'league',
+        data: { notificationEvent: 'commissioner_announcement', announcementId: 'notice', leagueId: 'league-a' },
+    }))
+    expect(worker.openWindow).toHaveBeenCalledOnce()
+    const url = new URL(worker.openWindow.mock.calls[0][0], 'http://127.0.0.1')
+    expect(url.pathname).toBe('/league')
+    expect(url.searchParams.get('league')).toBe('league-a')
+    const tab = parseLeagueTab(url.searchParams.get('tab'))
+    expect(LEAGUE_TABS.find(item => item.key === tab)?.label).toBe('Activity')
 })
 
 it('reconciles rotated subscriptions on worker messages and reconnect, then removes listeners', async () => {

@@ -47,6 +47,7 @@ export function notificationUrl(category: WebPushCategory, data: Record<string, 
   const playerId = id(data.playerId)
   // Trade links start on Offers; the trades screen moves to History for a finished trade.
   if (tradeId) { path = '/trades'; query.set('tab', 'offers'); query.set('tradeId', tradeId) }
+  else if (data.notificationEvent === 'commissioner_announcement') { path = '/league'; query.set('tab', 'history') }
   else if (category === 'playoff') { path = '/league'; query.set('tab', 'bracket') }
   else if (matchupId) { path = '/matchup'; query.set('matchupId', matchupId) }
   else if (category === 'draft' || id(data.draftId)) path = '/draft'
