@@ -127,6 +127,7 @@ function TradesScreen() {
         seekingOffer,
         hasData: offersHaveData,
         loading,
+        refreshing: offersRefreshing,
         loadingMore: offersLoadingMore,
         hasMore: offersHaveMore,
         error: tradesError,
@@ -364,12 +365,14 @@ function TradesScreen() {
         <SegmentedControl<TradeTabKey> variant="tabs" equalWidth options={tabOptions} value={tab} onChange={changeTab}
             idBase="trade-section" aria-label="Trade sections" />
     )
-    const needsCard = tab === 'offers' && offersHaveData ? (
+    const initialOffers = tab === 'offers' && !offersHaveData && online && !activeError
+    const needsCard = tab === 'offers' && (offersHaveData || initialOffers) ? (
         <TradeNeedsCard
             counts={expired ? undefined : offerCounts}
             memberVote={tradeVetoMode === 'member_vote' && !commissioner}
-            saved={!online || !!tradesError || tradesSnapshot}
-            proposeDisabled={!online || tradingClosed}
+            saved={isSnapshot}
+            checking={online && !activeError && (!offersHaveData || tradesSnapshot || offersRefreshing || expired)}
+            proposeDisabled={!offersHaveData || !online || tradingClosed}
             proposeLabel={!online ? 'Offline' : tradingClosed ? 'Locked' : 'Propose trade'}
             onPropose={proposeTrade}
         />
@@ -456,11 +459,11 @@ function TradesScreen() {
         <BeforeTradePlayer.Provider value={sheet => remember({ acceptance: sheet?.acceptance, page: offersVisit.page })}>
         <ReturningAcceptance.Provider value={view?.acceptance}>
         <DeferredContent key={`${user?.id}:${leagueId}:${myMemberId}:${tab}`} ready={!activeTabLoading || tab === 'offers'}>
-        {activeTabLoading ? <div className={styles.loading} role="status" aria-busy>
+        {activeTabLoading && !initialOffers ? <div className={styles.loading} role="status" aria-busy>
             {tab === 'offers' ? <span className={styles.freshness}>Loading offers…</span> : null}
         </div>
                     : gridColumns === 1 && (staticTradeList || tab === 'block' || listData.every((item) => item._type === 'empty')) ? (
-                        <ScrollView ref={restore} onScroll={track} contentContainerStyle={{ paddingInline: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] }}>
+                        <ScrollView ref={initialOffers ? undefined : restore} onScroll={track} contentContainerStyle={{ paddingInline: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] }}>
                             {needsHeader}
                             {listData.map((item, index) => <div key={tradeListKey(item, index)} className={styles.staticRow}>
                                 {renderItem({ item, index })}

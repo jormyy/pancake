@@ -32,7 +32,6 @@
 
 .rowLabel { composes: body from '../ui/text.module.css'; overflow-wrap: anywhere; flex-shrink: 1; min-width: 0; color: var(--pancake-text-primary); }
 
-.unavailable { composes: clear; padding: var(--pancake-space-md) var(--pancake-space-lg) 0; }
 .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 .action { composes: view from '../ui/base.module.css'; padding: var(--pancake-space-md) var(--pancake-space-lg); }
