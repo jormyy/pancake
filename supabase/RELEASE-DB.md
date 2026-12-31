@@ -229,7 +229,7 @@ Check `tests/db/live-clock-review-corrections.sql`, `tests/db/live-fallback-guar
 
 **Deploy `matchup-forecast` before applying it**, the reverse of the usual order. The new worker accepts input with or without scoring history. The worker before it rejects input without it and saves nothing, so forecasts would stay at their last values until the deploy. No frontend change is needed. The worker alone delivers the new odds; the migration only removes work it no longer uses, so it can wait for a later release.
 
-When it ships in the same release as the eight migrations above, apply it last in that group. Because `supabase db push` applies every pending migration, stage only through `20270115091100` for step 2 and through `20270115094000` for step 5. Keep [all seven later migrations](#trade-settlement-and-waiver-release) out of both steps.
+When it ships in the same release as the eight migrations above, apply it last in that group. Because `supabase db push` applies every pending migration, stage only through `20270115091100` for step 2 and through `20270115094000` for step 5. Keep [the later migrations](#trade-settlement-and-waiver-release) out of both steps.
 
 1. Get approval that names the exact revision, all nine migrations and every Edge deployment below. Complete the preflight of [Offers and rookie preparation](#offers-and-rookie-preparation) and the earlier group against the preceding 855 migrations.
 2. Apply the seven, then `20270115091100`. The dry run must list the eight in order and not `20270115094000`. Require 863 migrations, an empty dry run of the staged tree, and the checks of each group.
@@ -247,11 +247,11 @@ Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average
 
 ### Trade settlement and waiver release
 
-**Database → `api` → `process-trades` → web merge and service worker → remaining workers.** Merging publishes the web app automatically. The old `api` cannot handle `POST /waivers/claims/:id/bid`; the new one needs `edit_waiver_bid_atomic` even for queued inline edits from the previous app. Do not defer these migrations to `afterMerge`, deploy Edge first or use the [single-migration runner](#single-migration-after-merge).
+**Database → `api` → `process-trades` → web merge and service worker → remaining workers.** Merging publishes the web app automatically. Never deploy the new `api` before the database: it passes an offer version to both Accept functions. The old `api` cannot handle `POST /waivers/claims/:id/bid`; the new one needs `edit_waiver_bid_atomic` even for queued inline edits from the previous app. Do not defer these migrations to `afterMerge`, deploy Edge first or use the [single-migration runner](#single-migration-after-merge).
 
 1. Wait for required review, passing checks and [isolated release verification](../docs/verification.md#trade-settlement-and-waiver-release) on the exact candidate. Obtain explicit **pre-merge** authorization for every listed migration (including the saved playoff plan repair), `api` and `process-trades`, and authorization for each remaining deploy. Keep the switch and any rollback clear of waiver runs, score finalization and season transitions. The previous workers can still award before Auto IR or consume an inconsistent final.
 2. Confirm the full **864-migration** prefix through `20270115094000` read-only, including [the worker and natural forecast check](#forecast-scoring-history-retired). If that prerequisite is missing, stop; never push through forecast retirement in this batch. Compare definitions, owners, effective grants and deployed bundles with the expected base. Save the previous definitions, grants, web artifact and each worker's source and settings. Check for [early brackets](#playoff-entry) before proceeding.
-3. With exclusive migration access, repeat preflight and use the [database steps](#how-a-database-release-runs) from the reviewed revision. The dry run must list only the files below in order. Push with `--skip-vault`. Verify the exact ledger delta, **884 migrations** through `20270115102000`, an empty dry run and the reviewed definitions, owners, grants and data below. Stop on drift or partial application; do not merge.
+3. With exclusive migration access, repeat preflight and use the [database steps](#how-a-database-release-runs) from the reviewed revision. The dry run must list only the files below in order. Push with `--skip-vault`. Verify the exact ledger delta, **887 migrations** through `20270115102300`, an empty dry run and the reviewed definitions, owners, grants and data below. Stop on drift or partial application; do not merge.
 
     | Count | Migration                                          |
     | ----: | -------------------------------------------------- |
@@ -275,8 +275,11 @@ Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average
     |   882 | `20270115101800_auction_nomination_candidates.sql` |
     |   883 | `20270115101900_notification_preference_patch.sql` |
     |   884 | `20270115102000_profile_names.sql`                 |
+    |   885 | `20270115102100_projection_game_dates.sql`         |
+    |   886 | `20270115102200_player_projection_dates.sql`       |
+    |   887 | `20270115102300_trade_acceptance.sql`              |
 
-4. Deploy and verify `api`, then `process-trades`, from that same revision **before merge**. Both import the changed push delivery code. Test both bid request shapes and device targeting in the isolated rehearsal, not by changing a live claim or sending a live alert. Stop if the reviewed code or base changes.
+4. Deploy and verify `api`, then `process-trades`, from that same revision **before merge**. Both import the changed push delivery code. Test both bid request shapes, delayed trade acceptance after Undo and device targeting in the isolated rehearsal, not by changing a live claim or sending a live alert. Stop if the reviewed code or base changes.
 5. Only after verification and merge approval, merge the frontend and verify the published app, `public/sw.js` and the generated `api/live/[date].js` route. Check the served score and clock against the newest saved reading.
 6. From the matching merged revision, deploy `process-waivers`, then `live-poll`, `sync-stats`, `sync-scores`, `backfill` and `season-boundary`. All five scoring bundles import the final box-score check in `syncStats.ts`. `season-boundary` reaches it through `syncScores.ts` and also contains the playoff guard. Deploy it once. Then deploy `matchup-forecast` for locked ownership and dated lineup pins. No cron change or deployment of `lineup-optimizer` is needed.
 
@@ -373,13 +376,25 @@ Before the [preference rollback](rollbacks/20270115101900_notification_preferenc
 
 For the [profile rollback](rollbacks/20270115102000_profile_names.sql), withdraw the dependent web app and service worker first and wait for outstanding saves. Removing the function does not reverse saved names. If clients still rely on the combined save, retain the function and fix forward.
 
+#### Playable projection dates
+
+`20270115102100` updates `public.get_league_projection_rows` and `private.public_projection_rows`. Count playable game dates, exclude postponed games and keep a live game's own projection even if a later game has a line. `20270115102200` applies the same rules to both `public.view_player` reads. Verify unchanged response keys and grants. Neither migration changes scoring or stored results.
+
+The first migration and its [undo](rollbacks/20270115102100_projection_game_dates.sql) each increment the single `projection` row in `private.forecast_input_revisions`. This makes prepared inputs stale across all leagues, so the next preparation rebuilds them once. Verify the revision advances once per direction. Restore [the player reader](rollbacks/20270115102200_player_projection_dates.sql) before reverting the projection readers.
+
+#### Trade acceptance after Undo
+
+`20270115102300` adds optional `p_expected_version integer` to `public.accept_trade_atomic` and `public.accept_trade_with_plan_atomic`, replacing the shorter signatures. Check service-only execution for both and `public.retract_trade_acceptance_atomic`. Undo increments the offer version under the existing lock. A delayed Accept carrying the old version must return 409 without changing answers or applying a drop. Existing request receipts still replay.
+
+The new app needs the new `api` to pass the version. Older apps and previously queued Accepts can omit it. A delayed unversioned Accept can still complete a trade of three or more teams after Undo, including a planned drop. Updating the app does not rewrite queued requests.
+
 #### Combined recovery
 
-Stop promotion and identify the applied prefix and active versions. If the web app was published, restore the previous frontend and service worker first. Retain the compatible settings function until pending patches drain. Restore `process-trades` before reverting `api`. Keep the compatible `api` and bid RPC while any newer client or offline queue can still send `/bid`; if in doubt, keep both and fix forward. Only after those requests have drained may the previous `api` return.
+Stop promotion and identify the applied prefix and active versions. If the web app was published, restore the previous frontend and service worker first. Retain the compatible settings function until pending patches drain. Drain open windows and queued Accepts carrying versions before restoring `process-trades` and then `api`. The old `api` ignores the version. If the drain cannot be verified, keep the compatible functions and fix forward. Keep the compatible `api` and bid RPC while any newer client or offline queue can still send `/bid`; if in doubt, keep both and fix forward. Only after those requests have drained may the previous `api` return.
 
 Restore and verify the previous `process-waivers` before removing either batch dependency. Restore the affected scoring workers together, including `season-boundary` before reverting playoff entry. Wait for in-flight calls to finish before database recovery. Older workers can accept inconsistent finals again. Rollback does not reopen settled results or undo awards.
 
-Recover only applied changes that need reversal, in reverse order from `20270115102000` through `20270115100000`, with **new reviewed forward migrations** using the definitions and rollback files above. Keep the bid function while its API is active. Recover waiver preparation before trade settlement. Preserve later independent changes and verify the new ledger, definitions, grants and retained data after each step. Never delete ledger entries.
+After restoring the previous `api`, reverse [trade acceptance](rollbacks/20270115102300_trade_acceptance.sql), then player dates, then projection dates. Undo does not reverse completed trades. Recover only applied changes that need reversal, in reverse order from `20270115102300` through `20270115100000`, with **new reviewed forward migrations** using the definitions and rollback files above. Keep the bid function while its API is active. Recover waiver preparation before trade settlement. Preserve later independent changes and verify the new ledger, definitions, grants and retained data after each step. Never delete ledger entries.
 
 ### Earlier league roster policy release
 

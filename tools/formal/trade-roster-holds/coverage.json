@@ -62,8 +62,8 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20270115102000_profile_names.sql",
-    "sha256": "0529ca6a4a9443239221f93dc2f3b061488c45beb38d54622b1a7f0d622f0b22"
+    "through": "20270115102300_trade_acceptance.sql",
+    "sha256": "94a62c0299103218f9db02b6f03257d6780804624abb56ac988d9270cc7d2712"
   },
-  "filesSha256": "c5c04b354210fc0f938ea2b3d15c9ec748852a84432225d827e8ce9cf4528a4f"
+  "filesSha256": "07f572e349f473ce5af19fca5913fbab8668663ea38649d076f4fec77e3f5dd5"
 }

@@ -4341,6 +4341,27 @@
       "statementCount": 7,
       "statementsSha256": "ba963d73867f4d891f4c033411c41470c9d00106033e8fd70f8f062819e4875d",
       "sha256": "aed8453b52e93cc5a2239e903baa8e17d9e6a0c0462aacf94a60d008a8147864"
+    },
+    {
+      "name": "projection_game_dates",
+      "version": "20270115102100",
+      "statementCount": 7,
+      "statementsSha256": "a04c020dbe8d625c8e4375b864e839e4349864d1689d11d9d7a8fea4ff905dbf",
+      "sha256": "1841591f6f5731f382d5cde80855f7a4b301c1ac21e3b58dc30d0aee92101fea"
+    },
+    {
+      "name": "player_projection_dates",
+      "version": "20270115102200",
+      "statementCount": 5,
+      "statementsSha256": "4cecdeaf7f416f47e011e10cdfdf9247a480adc2a1eb03f5cd323e665ef18eaa",
+      "sha256": "a513ec801ded58a69c467204fc389a75138d126c211ef278080e924322b5f3bc"
+    },
+    {
+      "name": "trade_acceptance",
+      "version": "20270115102300",
+      "statementCount": 14,
+      "statementsSha256": "dd8578fa912570cea6c218d14ff6888136bb86b48b02524c06a930b67b8e91fb",
+      "sha256": "889526b85ee939cba22be4ee11c9945d3a9347eb9583ff48c09e73486cf7dd8d"
     }
   ]
 }

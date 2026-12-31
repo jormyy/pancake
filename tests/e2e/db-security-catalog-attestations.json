@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115102000",
+  "candidateVersion": "20270115102300",
   "common": {
     "functions": [
       {
@@ -3152,6 +3152,18 @@
     {
       "filename": "20270115102000_profile_names.sql",
       "sha256": "aed8453b52e93cc5a2239e903baa8e17d9e6a0c0462aacf94a60d008a8147864"
+    },
+    {
+      "filename": "20270115102100_projection_game_dates.sql",
+      "sha256": "1841591f6f5731f382d5cde80855f7a4b301c1ac21e3b58dc30d0aee92101fea"
+    },
+    {
+      "filename": "20270115102200_player_projection_dates.sql",
+      "sha256": "a513ec801ded58a69c467204fc389a75138d126c211ef278080e924322b5f3bc"
+    },
+    {
+      "filename": "20270115102300_trade_acceptance.sql",
+      "sha256": "889526b85ee939cba22be4ee11c9945d3a9347eb9583ff48c09e73486cf7dd8d"
     }
   ],
   "preMigration": {
