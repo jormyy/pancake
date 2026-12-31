@@ -152,8 +152,8 @@ export const GameLogTable = memo(function GameLogTable({
                 <button type="button" className={styles.loadMoreBtn} onClick={event => reveal(event, onShowAll)} aria-label="Show all games">Show all games</button>
             ) : !previewing && rows.length > 0 && !error ? (
                 <div ref={endRef} data-testid="game-log-end" className={styles.pageStatus}>
-                    {loading || loadingMore ? <span role="status">Loading recent games…</span>
-                        : !hasMore ? <span>All games shown.</span> : null}
+                    {!hasMore ? <span>All games shown.</span>
+                        : loading || loadingMore ? <span role="status">Loading recent games…</span> : null}
                     {hasMore && !automatic && (
                         <button type="button" className={styles.loadMoreBtn} onClick={event => reveal(event, onLoadMore)}
                             disabled={loadingMore || loading} aria-label="Load more games"

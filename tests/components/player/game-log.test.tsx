@@ -56,6 +56,19 @@ it('opens the phone Full grid box score with partial shooting, signed plus/minus
     expect(document.activeElement).toBe(row)
 })
 
+it('keeps the end of a complete game log on reconnect but still reports a failed refresh', () => {
+    const { games } = summarizePlayerSeason([seasonLine()], 'LAL', null)
+    const props = { games, fantasyPointsMap: null, hasMore: false, loadingMore: false, onLoadMore: vi.fn() }
+    const view = render(<GameLogTable {...props} />)
+    const end = view.getByText('All games shown.')
+    view.rerender(<GameLogTable {...props} loading loadingMore />)
+    expect(view.getByText('All games shown.')).toBe(end)
+    expect(end.closest('[aria-busy="true"]')).not.toBeNull()
+    view.rerender(<GameLogTable {...props} error="Connection lost" onRetry={vi.fn()} />)
+    expect(view.getByRole('button', { name: 'Retry recent games' })).toBeTruthy()
+    expect(view.queryByText('All games shown.')).toBeNull()
+})
+
 it('lets a keyboard reader continue at the first game revealed by Show all and Load more', () => {
     const lines = ['23', '25', '28'].map(day => {
         const line = seasonLine({ id: day })
