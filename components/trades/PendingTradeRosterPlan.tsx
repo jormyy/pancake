@@ -1,6 +1,6 @@
 import { isOnline } from '@/lib/lifecycle'
 import { useIsFocused } from '@/lib/navigation'
-import { useScope, type ScopeTicket } from '@/hooks/use-scope'
+import { useScope, type Scope, type ScopeTicket } from '@/hooks/use-scope'
 import { useTradeWindow } from '@/hooks/use-trade-window'
 import { tradeRosterPlanKey } from '@/lib/trade-roster-preview'
 import { BeforeTradePlayer } from '@/hooks/use-trade-player-return'
@@ -17,6 +17,8 @@ import { TradeLegalityScreen } from './TradeLegalityScreen'
 import { useLeagueContext } from '@/contexts/league-context'
 import { rosterLimits } from '@/lib/roster-capacity'
 import styles from './PendingTradeRosterPlan.module.css'
+
+const emptyRoster: RosterPlayer[] = []
 
 export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, onConfirmed, initial }: {
     initial?: { plan: TradeRosterPlan; scrollTop: number }
@@ -37,50 +39,49 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
         other.memberId !== memberId && other.acceptedAt == null)
     const { tradingClosed } = useTradeWindow(currentLeague, focused && finalResponse ? memberId : undefined)
     const sendBlock = disabled ? 'snapshot' : finalResponse && tradingClosed ? 'closed' : undefined
-    const [plan, setPlan] = useState<TradeRosterPlan>(() => initial?.plan ?? prefillTradeRosterPlan(trade, memberId))
-    const owner = JSON.stringify([leagueId, memberId, trade.id])
+    const tradeKey = tradeRosterPlanKey(trade)
+    const owner = JSON.stringify([leagueId, memberId, tradeKey])
+    const [draft, setDraft] = useState(() => initial && { owner, plan: initial.plan })
+    const plan = draft?.owner === owner ? draft.plan : prefillTradeRosterPlan(trade, memberId)
     // Ties submission callbacks to this mounted review visit while allowing same-offer refreshes to confirm.
     const scope = useScope(leagueId, memberId, trade.id, focused)
     const onConfirmedRef = useRef(onConfirmed)
     onConfirmedRef.current = onConfirmed
-    const [result, setResult] = useState<{ owner: string; key: string; teams: TradeRosterPreview[] } | null>(null)
+    const [result, setResult] = useState<{ owner: string; scope: Scope; teams: TradeRosterPreview[] }>()
     const preview = result?.owner === owner ? result.teams : []
-    const [roster, setRoster] = useState<RosterPlayer[]>([])
+    const [rosterResult, setRosterResult] = useState<{ scope: Scope; rows?: RosterPlayer[]; error?: string }>()
     const [stats, setStats] = useState<RosterStatsMaps>()
-    const [previewError, setPreviewError] = useState<{ owner: string; message: string } | null>(null)
+    const [previewError, setPreviewError] = useState<{ scope: Scope; message: string }>()
     const [submitError, setSubmitError] = useState<{ owner: string; message: string } | null>(null)
-    const error = (submitError?.owner === owner ? submitError.message : null)
-        ?? (previewError?.owner === owner ? previewError.message : null)
     const [attempt, setAttempt] = useState(0)
+    const [rosterAttempt, setRosterAttempt] = useState(0)
     const activeSubmit = useRef<ScopeTicket | null>(null)
     const [savingTicket, setSavingTicket] = useState<ScopeTicket | null>(null)
     const saving = Boolean(savingTicket?.live())
     const serializedPlan = JSON.stringify(plan)
-    const planKey = JSON.stringify([tradeRosterPlanKey(trade), serializedPlan])
-    const planKeyRef = useRef(planKey)
-    planKeyRef.current = planKey
-    const loading = result?.owner !== owner || result.key !== planKey
-    const rosterScope = useScope(leagueId, memberId)
-    const previewScope = useScope(leagueId, memberId, trade.id, planKey, attempt)
+    const rosterScope = useScope(owner, rosterAttempt)
+    const previewScope = useScope(owner, serializedPlan, attempt)
+    const currentRoster = rosterResult?.scope === rosterScope ? rosterResult : undefined
+    const roster = currentRoster?.rows ?? emptyRoster
     const incoming = useMemo(() => trade.routedItems.filter(item => item.toMemberId === memberId), [trade, memberId])
     const statIds = useMemo(() => [...roster.map(row => row.players.id), ...incoming.flatMap(item => item.kind === 'player' ? [item.playerId] : [])], [incoming, roster])
     const statsScope = useScope(leagueId, statIds)
     useEffect(() => {
         if (!leagueId) return
         const ticket = rosterScope.latest()
-        void getRoster(memberId, leagueId).then(rows => ticket.commit(() => setRoster(rows)))
-            .catch(cause => ticket.commit(() => setPreviewError({ owner, message: getErrorMessage(cause) })))
-    }, [leagueId, memberId, owner, rosterScope])
+        void getRoster(memberId, leagueId).then(rows => ticket.commit(() => setRosterResult({ scope: rosterScope, rows })))
+            .catch(cause => ticket.commit(() => setRosterResult({ scope: rosterScope, error: getErrorMessage(cause) || 'Could not load your roster.' })))
+    }, [leagueId, memberId, rosterScope])
     useEffect(() => {
         if (!leagueId) return
         const ticket = previewScope.latest()
         const timer = setTimeout(() => {
             void previewTradeLegality({ leagueId, tradeId: trade.id, plans: { [memberId]: JSON.parse(serializedPlan) } }).then(teams => {
-                ticket.commit(() => { setResult({ owner, key: planKey, teams }); setPreviewError(null) })
-            }).catch(cause => ticket.commit(() => setPreviewError({ owner, message: getErrorMessage(cause) })))
+                ticket.commit(() => setResult({ owner, scope: previewScope, teams }))
+            }).catch(cause => ticket.commit(() => setPreviewError({ scope: previewScope, message: getErrorMessage(cause) })))
         }, 150)
         return () => { previewScope.supersede(); clearTimeout(timer) }
-    }, [leagueId, memberId, serializedPlan, trade.id, attempt, owner, planKey, previewScope])
+    }, [leagueId, memberId, serializedPlan, trade.id, owner, previewScope])
     useEffect(() => {
         if (!leagueId) return
         const ticket = statsScope.latest()
@@ -88,6 +89,23 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
             .catch(() => ticket.commit(() => setStats(undefined)))
     }, [leagueId, statIds, statsScope])
     const offered = new Set(trade.routedItems.flatMap(item => item.kind === 'player' ? [item.playerId] : []))
+    // A legal preview can include drops saved before Undo, even when the editor has no row for them.
+    const editable = roster.filter(row => !offered.has(row.players.id))
+    const names = new Map(editable.map(({ players }) => [players.id, players.display_name.trim()]))
+    const drops = plan.dropPlayerIds.map(id => names.get(id))
+    const missingChoice = drops.some(name => !name)
+        || plan.rosterMoves?.some(move => !names.get(move.playerId))
+        || [...plan.irPlayerIds, ...plan.taxiPlayerIds].some(id => !incoming.some(item =>
+            item.kind === 'player' && item.playerId === id && item.playerName.trim()))
+    const rosterError = currentRoster?.error ?? (currentRoster?.rows && missingChoice ? 'A player in your plan is missing from the roster.' : null)
+    const error = rosterError ?? (submitError?.owner === owner ? submitError.message : null)
+        ?? (previewError?.scope === previewScope ? previewError.message : null)
+    const loading = !currentRoster?.rows || missingChoice || result?.scope !== previewScope
+    const retry = () => {
+        if (rosterError) setRosterAttempt(value => value + 1)
+        setSubmitError(null)
+        setAttempt(value => value + 1)
+    }
     const own = preview.find(team => team.memberId === memberId)
     const legal = isTradeRosterLegal(own)
     const close = () => { scope.supersede(); onCancel() }
@@ -95,6 +113,7 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
         if (sendBlock || !isOnline() || saving || activeSubmit.current?.live() || loading || error || !legal || !leagueId) return
         const ticket = scope.latest()
         if (!ticket.live()) return
+        const recheck = previewScope.latest()
         activeSubmit.current = ticket
         setSavingTicket(ticket)
         try {
@@ -105,7 +124,7 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
             if (!ticket.live()) return
             ticket.commit(() => setSubmitError({ owner, message: getErrorMessage(cause) }))
             const teams = await previewTradeLegality({ leagueId, tradeId: trade.id, plans: { [memberId]: plan } }).catch(() => null)
-            if (teams && planKeyRef.current === planKey) ticket.commit(() => setResult({ owner, key: planKey, teams }))
+            if (teams && recheck.live()) ticket.commit(() => setResult({ owner, scope: previewScope, teams }))
         } finally {
             if (activeSubmit.current === ticket) activeSubmit.current = null
             ticket.commit(() => setSavingTicket(current => current === ticket ? null : current))
@@ -114,11 +133,12 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
     return <ModalLayer visible={focused} animationType="slide" onRequestClose={close}>
         <div className={styles.root}>
             <BeforeTradePlayer.Provider value={() => remember({ acceptance: saving ? undefined : {
-                tradeKey: tradeRosterPlanKey(trade), plan, scrollTop: scrollPosition.current,
+                tradeKey, plan, scrollTop: scrollPosition.current,
             } })}>
             <TradeLegalityScreen scrollPosition={scrollPosition} trade={trade} memberId={memberId} teams={preview} loading={loading} saving={saving}
-                sendBlock={sendBlock} error={error} onRetry={() => { setSubmitError(null); setAttempt(value => value + 1) }} onClose={close} onSubmit={confirm} mode="accept"
-                editor={{ incoming, avgMap: stats?.avgMap, avgStatsMap: stats?.avgStatsMap, roster: roster.filter(row => !offered.has(row.players.id)), value: plan, onChange: next => { setSubmitError(null); setPlan(next) },
+                sendBlock={sendBlock} error={error} onRetry={retry} onClose={close} onSubmit={confirm} mode="accept"
+                value={drops.length > 0 && !missingChoice ? <span className={styles.drops}>Drop {drops.join(', ')} at completion</span> : null}
+                editor={{ incoming, avgMap: stats?.avgMap, avgStatsMap: stats?.avgStatsMap, roster: editable, value: plan, onChange: next => { setSubmitError(null); setDraft({ owner, plan: next }) },
                     allowIR: limits ? limits.irSlots > 0 : false, allowTaxi: limits ? limits.taxiSlots > 0 : false,
                     unavailableMoves: own?.unavailableMoves, unavailableDestinations: own?.unavailableDestinations }} />
             </BeforeTradePlayer.Provider>

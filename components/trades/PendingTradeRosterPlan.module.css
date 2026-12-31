@@ -1,3 +1,9 @@
+.drops {
+    composes: rowTitle from '../ui/text.module.css';
+    color: var(--pancake-danger-dark);
+    overflow-wrap: anywhere;
+}
+
 /* SafeAreaView on the web: the screen inset by the device's safe areas. */
 .root {
     composes: view from '../ui/base.module.css';
