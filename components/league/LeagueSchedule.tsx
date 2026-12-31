@@ -18,6 +18,7 @@ const CONTENT = { paddingTop: spacing.md, paddingBottom: spacing.md }
 const CARD = { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden' } as const
 const TABLE = { ...CARD, containerType: 'inline-size', fontSize: 'var(--pancake-type-small-size)' } as const
 const HEADER = { paddingInline: spacing.none }
+const BAND_LABEL = { color: colors.textSecondary }
 
 const OUTCOME: Partial<Record<LeagueScheduleRow['status'], string>> = { win: 'W', loss: 'L', tie: 'T', live: 'Live' }
 const STATUS: Partial<Record<LeagueScheduleRow['status'], string>> = { skipped: 'Skipped', playoffs: 'Playoffs', pending: 'Pending', upcoming: 'Upcoming' }
@@ -48,7 +49,7 @@ export function LeagueSchedule({ rows, onOpenMatchup }: { rows: LeagueScheduleRo
     return (
         <ScreenStatusScrollView contentContainerStyle={{ ...CONTENT, paddingInline: padX }}>
             <Card padding="none" elevated="none" style={TABLE}>
-            <SectionBand label="Schedule" />
+            <SectionBand label="Schedule" labelStyle={BAND_LABEL} />
             <ListHeader style={HEADER}>
                 <div className={styles.columns}>
                     <span className={styles.heading}>Week</span>

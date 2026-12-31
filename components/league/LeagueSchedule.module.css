@@ -16,7 +16,7 @@
     padding-inline: var(--pancake-space-lg);
 }
 
-.heading { composes: tableHeader from '../ui/text.module.css'; }
+.heading { composes: tableHeader from '../ui/text.module.css'; color: var(--pancake-text-secondary); }
 .weekCell { composes: tableCell from '../ui/text.module.css'; }
 .opponent { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-sm); }
 .opponentName { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex-shrink: 1; }
