@@ -30,7 +30,13 @@ export async function checkOfflineNotice(page, control, warning, result) {
     assert.ok(await fullyVisible(notice), 'The offline warning must be readable')
     if (result) {
       assert.ok(await fullyVisible(control), 'Offline Search is clipped')
-      assert.ok(await fullyVisible(result.name) && (await position(result.name)).reachable, 'Offline prospect is not readable')
+      // The name's flex box can be clear at its center while a strip covers the actual letters.
+      assert.ok(await fullyVisible(result.name) && await result.name.evaluate(node => {
+        const text = document.createRange()
+        text.selectNodeContents(node)
+        const { x, y, width, height } = text.getBoundingClientRect()
+        return node.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+      }), 'Offline prospect is not readable')
       assert.ok(await fullyVisible(result.action), 'The results viewport clips the prospect action')
       const title = page.getByText(/^\d{4} Rookie Draft$/, { exact: true })
       assert.ok(await title.evaluate(node => node.scrollWidth <= node.clientWidth), 'The warning clips the draft title')
@@ -49,9 +55,16 @@ export async function checkShortRoom(page) {
   const action = page.getByRole('button', { name: 'Add E2E Player001 to shortlist' })
   const result = { name: page.getByText('E2E Player001', { exact: true }), action }
   const add = action.and(page.locator(':enabled'))
-  await search.fill('Player001')
-  await page.getByRole('button', { name: 'Add E2E Player002 to shortlist' }).waitFor({ state: 'hidden' })
+  const second = page.getByRole('button', { name: 'Add E2E Player002 to shortlist' })
   try {
+    await page.setViewportSize({ width: 844, height: 390 })
+    await second.waitFor()
+    await checkOfflineNotice(page, search, 'Offline. Showing last known availability.', {
+      name: page.getByText('E2E Player002', { exact: true }), action: second,
+    })
+    await add.waitFor()
+    await search.fill('Player001')
+    await second.waitFor({ state: 'hidden' })
     for (const [width, height] of [[320, 568], [844, 390], [1366, 450]]) {
       await page.setViewportSize({ width, height })
       await add.waitFor()

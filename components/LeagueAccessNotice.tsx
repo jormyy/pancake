@@ -44,7 +44,7 @@ export function LeagueAccessNotice() {
     useMeasuredHeightVar(overlay, '--pancake-league-notice-height', visible, retainUsedSpace)
     if (!visible) return null
     return (
-        <div ref={overlay} className={styles.overlay} role="status" aria-live="polite">
+        <div ref={overlay} className={styles.overlay} role="status" aria-live="polite" data-offline-fallback={!online && !saved || undefined}>
             {online && membershipError ? <ErrorBanner message={`League access could not be checked. Tap to retry.${date}`} onRetry={() => { void refresh() }} /> : (
                 <div className={styles.notice}>
                     <span className={styles.text}>{online ? 'Showing saved data' : 'Offline · showing saved data'}{date}</span>

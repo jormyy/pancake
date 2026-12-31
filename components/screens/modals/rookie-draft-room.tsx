@@ -40,7 +40,7 @@ import type { RosterPlayer } from '@/lib/roster'
 
 export default function RookieDraftRoomScreen() {
     const { draftId } = useLocalSearchParams<{ draftId: string }>()
-    const { current, currentLeague, isCommissioner } = useLeagueContext()
+    const { current, currentLeague, isCommissioner, online } = useLeagueContext()
     const limits = rosterLimits(currentLeague)
     const router = useRouter()
     const { width, height } = useWindowDimensions()
@@ -179,9 +179,12 @@ export default function RookieDraftRoomScreen() {
     // On short screens the footer would consume the last visible result, sometimes even Search.
     const shortRoom = height < 640
     const checking = shortRoom ? 'Checking. Last known availability.' : 'Checking the draft. Showing last known availability.'
-    const availability = shortlist && !actionsReady && !loadError && !prospectsLoadError
-        ? isOnline() ? checking : 'Offline. Showing last known availability.'
-        : null
+    const availability = shortlist && !actionsReady && !loadError && !prospectsLoadError ? (
+        <span role={shortRoom ? 'status' : undefined} data-draft-offline={!online || undefined}
+            className={shortRoom ? cx(styles.headerNotice, width < breakpoints.phone && styles.phoneNotice) : styles.stale}>
+            {online ? checking : 'Offline. Showing last known availability.'}
+        </span>
+    ) : null
     const isPending = draft.status === 'pending'
     const totalPicks = picks.length
     const madePicks = picks.filter((p) => p.player || p.skippedAt).length
@@ -261,9 +264,7 @@ export default function RookieDraftRoomScreen() {
 
             <ScreenFrame className={styles.container}>
                 <DraftScreenHeader title={draftTitle} onBack={() => navigateBackToDraftList()}>
-                    {shortRoom && availability && <span role="status" className={cx(styles.headerNotice, width < breakpoints.phone && styles.phoneNotice)}>
-                        {availability}
-                    </span>}
+                    {shortRoom && availability}
                     {needsTrim && trimAfterPick === 'dismissed' ? (
                         <Button title="Trim" aria-label="Trim Your Roster" size="sm" onClick={() => setTrimAfterPick(null)} />
                     ) : isCommissioner && !isDone && isDesktop ? (
@@ -281,9 +282,7 @@ export default function RookieDraftRoomScreen() {
                     ) : null}
                 </DraftScreenHeader>
                 {loadError || (shortlist && prospectsLoadError) ? <ErrorBanner message="Draft updates unavailable. Showing last known availability. Retry." onRetry={() => { void refresh() }} />
-                    : availability && !shortRoom ? <RookieAvailabilityNotice>
-                        <span className={styles.stale}>{availability}</span>
-                    </RookieAvailabilityNotice> : null}
+                    : availability && !shortRoom ? <RookieAvailabilityNotice>{availability}</RookieAvailabilityNotice> : null}
                 {!draft.isMock && !isDone && canCommissionerPick ? (
                     <SettingsRow
                         label="Draft to taxi"
