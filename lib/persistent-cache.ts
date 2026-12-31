@@ -223,5 +223,5 @@ export function clearPersistentCaches({ preservePending = false } = {}): void {
         }
     } catch {
     }
-    clearSessionCaches(!preservePending)
+    clearSessionCaches(!preservePending, preservePending ? 'renewal' : 'reset')
 }

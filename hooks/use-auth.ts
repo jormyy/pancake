@@ -52,13 +52,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const pending = !!refreshOwner && online()
             const keepPublished = pending && publishedUserId === refreshOwner
             const nextOwner = next.session?.user.id ?? refreshOwner
+            // Publishing null on offline expiry and republishing the same owner both invalidate live caches.
+            const renewing = !forceClear && nextOwner !== null && nextOwner === cacheOwnerId
             if (forceClear || (cacheOwnerId !== null && cacheOwnerId !== nextOwner)) clearPersistentCaches()
             else if (refreshOwner && !pending) clearPersistentCaches({ preservePending: true })
             cacheOwnerId = nextOwner
             current = next
             if (!keepPublished) {
                 publishedUserId = next.session?.user.id ?? null
-                setSessionOwner(publishedUserId)
+                setSessionOwner(publishedUserId, renewing ? 'renewal' : 'reset')
                 setRestored(previous => previous.status === next.status
                     && previous.session?.access_token === next.session?.access_token
                     && previous.refreshIdentity?.userId === next.refreshIdentity?.userId ? previous : next)

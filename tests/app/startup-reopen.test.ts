@@ -12,6 +12,7 @@ import { clearPersistentCaches, readPersistentCache, writePersistentCache } from
 import { setSessionOwner, sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { discardMutation, mutationSnapshot, pendingMutations, replayMutations } from '@/lib/cache/mutation-queue'
 import { cancelWaiverClaim } from '@/lib/waivers'
+import { readTradeComposerDraft, saveTradeComposerDraft } from '@/lib/trade-composer-draft'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useBootShellHandoff } from '@/hooks/use-boot-shell-handoff'
@@ -336,6 +337,62 @@ describe('installed PWA restoration', () => {
         expect(document.querySelector('[role=dialog]')).toBeNull()
         expect(accept).not.toHaveBeenCalled()
     })
+
+    it.each(['same owner', 'other owner', 'logout', 'rejected refresh', 'other league', 'other team', 'new season'])(
+        'isolates an unsent proposal through offline expiry and %s', async outcome => {
+            const session = seedSession()
+            mocks.getSession.mockResolvedValueOnce({ data: { session }, error: null })
+            await mount()
+            const draft = {
+                ownerIdentity: 'owner:league-selected:selected', visit: 'proposal', seasonId: 'current',
+                mode: 'propose', sourceTradeId: null, multiTeamMode: false, selectedRecipientId: 'rival',
+                participantIds: ['selected', 'rival'], notes: 'Would this work before Friday?', expirationDays: '5',
+                items: [
+                    { kind: 'player', playerId: 'offered', fromMemberId: 'selected', toMemberId: 'rival' },
+                    { kind: 'player', playerId: 'requested', fromMemberId: 'rival', toMemberId: 'selected' },
+                ],
+                rosterPlan: { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] },
+            }
+            const read = (owner = draft.ownerIdentity, season = draft.seasonId) =>
+                readTradeComposerDraft(owner, draft.visit, draft.mode, null, season)
+            const saved = JSON.stringify(draft)
+            expect(saveTradeComposerDraft(saved)).toBe(true)
+            expect(read()).toEqual(draft)
+
+            vi.stubGlobal('navigator', { onLine: false })
+            await act(async () => { window.dispatchEvent(new Event('offline')) })
+            await act(async () => { await vi.advanceTimersByTimeAsync(3600_001) })
+            expect(sessionOwner()).toBeNull()
+            expect(read()).toBeNull()
+            expect(sessionStorage.getItem('pancake:trade-composer-draft')).toBe(saved)
+            expect(saveTradeComposerDraft(JSON.stringify({ ...draft, notes: '' }))).toBe(false)
+
+            if (outcome === 'logout') {
+                window.localStorage.removeItem(authStorageKey(fixtureProject))
+                await act(async () => { mocks.callback?.('SIGNED_OUT', null) })
+            }
+            vi.stubGlobal('navigator', { onLine: true })
+            const account = outcome === 'other owner' ? 'other' : 'owner'
+            if (outcome === 'rejected refresh') {
+                const error = new AuthApiError('Rejected', 400, 'refresh_token_not_found')
+                mocks.getSession.mockResolvedValueOnce({ data: { session: null }, error })
+            } else {
+                mocks.getSession.mockImplementationOnce(async () => ({ data: { session: seedSession(account) }, error: null }))
+            }
+            await act(async () => { window.dispatchEvent(new Event('online')) })
+            expect(sessionOwner()).toBe(outcome === 'rejected refresh' ? null : account)
+            if (outcome === 'other league') expect(read('owner:other:selected')).toBeNull()
+            if (outcome === 'other team') expect(read('owner:league-selected:other')).toBeNull()
+            if (outcome === 'new season') expect(read(draft.ownerIdentity, 'next')).toBeNull()
+            if (outcome === 'other owner') {
+                expect(sessionStorage.getItem('pancake:trade-composer-draft')).toBeNull()
+                expect(saveTradeComposerDraft(saved)).toBe(false)
+                expect(read('other:league-selected:selected')).toBeNull()
+            }
+            expect(read()).toEqual(outcome === 'same owner' ? draft : null)
+            expect(sessionStorage.getItem('pancake:trade-composer-draft')).toBe(outcome === 'same owner' ? saved : null)
+        },
+    )
 
     it.each(['same owner', 'other owner', 'logout', 'rejected refresh'])('isolates an offline cancellation through expiry and %s', async outcome => {
         vi.stubGlobal('navigator', { onLine: false })

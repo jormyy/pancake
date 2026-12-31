@@ -1,5 +1,5 @@
 import { isMultiTeamTradeItemPayload } from '@/lib/multi-team-trade-state'
-import { onSessionCachesCleared } from '@/lib/session-cache-registry'
+import { onSessionCachesCleared, sessionOwner } from '@/lib/session-cache-registry'
 import type { MultiTeamTradeItemPayload, TradeRosterPlan } from '@/lib/trades'
 
 export type TradePicker = { memberId: string; query: string; scrollTop: number }
@@ -77,11 +77,17 @@ function draftKeys(storage: Storage) {
     return keys
 }
 
+function ownsDraft(ownerIdentity: string): boolean {
+    const account = sessionOwner()
+    return account === undefined || (account !== null && ownerIdentity.startsWith(`${account}:`))
+}
+
 export function saveTradeComposerDraft(serialized: string): boolean {
     try {
         const storage = draftStorage()
-        if (!storage) return false
-        const key = visitKey(storage, JSON.parse(serialized).visit)
+        const { ownerIdentity, visit } = JSON.parse(serialized)
+        if (!storage || !ownsDraft(ownerIdentity)) return false
+        const key = visitKey(storage, visit)
         storage.setItem(key, serialized)
         return storage.getItem(key) === serialized
     } catch {
@@ -120,7 +126,7 @@ export function readTradeComposerDraft(
 ): TradeComposerDraft | null {
     try {
         const storage = draftStorage()
-        if (!storage) return null
+        if (!storage || !ownsDraft(ownerIdentity)) return null
         for (const key of draftKeys(storage)) {
             const raw = storage.getItem(key)
             if (!raw) continue
@@ -137,4 +143,6 @@ export function readTradeComposerDraft(
     return null
 }
 
-onSessionCachesCleared(() => clearTradeComposerDraft())
+onSessionCachesCleared((_, transition) => {
+    if (transition !== 'renewal') clearTradeComposerDraft()
+})
