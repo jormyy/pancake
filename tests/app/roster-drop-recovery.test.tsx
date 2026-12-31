@@ -6,6 +6,7 @@ import Claim from '@/components/screens/modals/claim-player'
 import Roster from '@/components/screens/tabs/roster'
 import Trades from '@/components/screens/tabs/trades'
 import { FeedbackProvider } from '@/components/ui/feedback'
+import type { ScreenScope } from '@/lib/cache/screen-cache'
 import { isPwaUpdateHeld } from '@/lib/pwa-update-guard'
 import type { RosterPlayer } from '@/lib/roster'
 import { setSessionOwner } from '@/lib/session-cache-registry'
@@ -30,7 +31,9 @@ vi.mock('@/hooks/use-screen-view', () => ({
 }))
 vi.mock('@/lib/cache/screen-cache', async (original) => ({
     ...(await original<object>()),
-    readScreenView: source.claim,
+    // Roster can prefetch Lineup after it unmounts. That read must not count as a claim refresh.
+    readScreenView: (scope: ScreenScope, options?: { force?: boolean }) =>
+        scope.screen === 'claim-editor' ? source.claim(options) : Promise.resolve({}),
 }))
 vi.mock('@/lib/waivers', async (original) => ({
     ...(await original<object>()),
@@ -189,7 +192,9 @@ it.each(['claim', 'roster'] as const)(
         expect(screen.queryByLabelText('Drop Alex')).toBeNull()
         expect(screen.queryByText('Resolve roster')).toBeNull()
         expect(writes).toEqual([])
-        if (path === 'claim') expect(source.claim).toHaveBeenCalledTimes(2)
+        if (path === 'claim') {
+            expect(source.claim.mock.calls).toEqual([[{ force: false }], [{ force: true }]])
+        }
     },
 )
 
@@ -290,7 +295,7 @@ it('does not reopen the claim resolution from a delayed editor refresh after the
     await open('claim')
     await click('Drop Jordan')
     await click('Drop')
-    expect(source.claim).toHaveBeenCalledTimes(2)
+    expect(source.claim.mock.calls).toEqual([[{ force: false }], [{ force: true }]])
     await click('Submit waiver claim')
     expect(screen.queryByText('Resolve roster')).toBeNull()
     expect(screen.queryByLabelText('Drop Alex')).toBeNull()
