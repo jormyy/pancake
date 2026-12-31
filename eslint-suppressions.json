@@ -109,11 +109,6 @@
       "count": 5
     }
   },
-  "components/trades/TradeReviewCancellation.tsx": {
-    "pancake/scoped-resource": {
-      "count": 3
-    }
-  },
   "components/ui/SegmentedControl.tsx": {
     "pancake/scoped-resource": {
       "count": 1
