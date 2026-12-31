@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { FilterSelect } from '@/components/ui/FilterSelect'
 import { Sheet } from '@/components/ui/Sheet'
 
@@ -18,6 +18,34 @@ function Filters() {
         </Sheet>
     </>
 }
+
+it.each([
+    { key: 'Tab', shiftKey: false },
+    { key: 'Shift+Tab', shiftKey: true },
+])('moves $key past disabled destinations but keeps the first legend and link reachable', ({ shiftKey }) => {
+    render(<Sheet visible title="Draft" onClose={() => {}}>
+        <button>Retry</button>
+        <fieldset disabled>
+            <legend><button>Review</button></legend>
+            <button role="tab" tabIndex={0}>Active</button>
+            <a href="#rules">Rules</a>
+        </fieldset>
+        <button>Cancel</button>
+    </Sheet>)
+    const active = screen.getByRole('tab', { name: 'Active' })
+    // happy-dom only checks the button's own attribute for :disabled, not its fieldset.
+    const matches = active.matches.bind(active)
+    vi.spyOn(active, 'matches').mockImplementation(selector =>
+        selector === ':disabled' ? active.closest('fieldset')!.disabled : matches(selector))
+
+    const stops = ['Retry', 'Review', 'Rules', 'Cancel'].map(name => screen.getByText(name))
+    if (shiftKey) stops.reverse()
+    stops[0].focus()
+    for (const next of stops.slice(1)) {
+        fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey })
+        expect(document.activeElement).toBe(next)
+    }
+})
 
 it('keeps Tab inside the Players position picker and returns through one sheet per Escape', () => {
     render(<Filters />)
