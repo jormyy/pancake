@@ -88,8 +88,27 @@ export async function apiReadPost<T = unknown>(
     return sendApiPost<T>(path, JSON.stringify({ ...body, requestId: id }), { ...options, requestId: id })
 }
 
-function liveDraftPolicy(path: string) {
-    switch (/^\/draft\/[^/]+\/([^/]+)$/.exec(path)?.[1]) {
+function liveActionPolicy(path: string) {
+    if (/^\/trades\/[^/]+\/veto$/.test(path)) {
+        return {
+            blocked: 'Resolve the pending action before voting or vetoing.',
+            stale: 'Your veto or vote was not sent. Review the trade again.',
+        }
+    }
+    const action = /^\/draft\/[^/]+\/([^/]+)$/.exec(path)?.[1]
+    if (path === '/draft/start' || path === '/draft/start-rookie' || action === 'start-mock-room') {
+        return {
+            blocked: 'Resolve the pending action before starting the draft.',
+            stale: 'Start was not sent. Check the draft before starting it again.',
+        }
+    }
+    switch (action) {
+        case 'pause':
+        case 'resume':
+            return {
+                blocked: `Resolve the pending action before you ${action} the draft.`,
+                stale: `The ${action} request was not sent. Check the draft room first.`,
+            }
         case 'bid':
             return {
                 blocked: 'Resolve the pending action in this league before bidding.',
@@ -128,20 +147,20 @@ export async function apiPost<T = unknown>(
     const accountId = options.expectedUserId ?? sessionOwner()
     const leagueId = options.queueLeagueId ?? (typeof body.leagueId === 'string' ? body.leagueId : null)
     const memberId = options.queueLeagueId && typeof body.memberId === 'string' ? body.memberId : undefined
-    const liveDraft = liveDraftPolicy(path)
+    const liveAction = liveActionPolicy(path)
     const sendOptions = { ...options, requestId: id }
-    if (liveDraft) {
+    if (liveAction) {
         assertMutationOnline()
         if (!accountId) throw new Error('Your account changed. Please retry.')
         sendOptions.expectedUserId = accountId
     }
     const send = () => sendApiPost<T>(path, payload, sendOptions)
     if (accountId && (typeof navigator !== 'undefined' && navigator.onLine === false || hasBlockingMutations(accountId, leagueId, memberId))) {
-        if (liveDraft) throw new Error(liveDraft.blocked)
+        if (liveAction) throw new Error(liveAction.blocked)
         const rowIds = [...mutationRowIds(body), ...(path.match(/[0-9a-f]{8}-[0-9a-f-]{27}/gi) ?? [])]
         return withPwaMutation(`API ${path}`, send, { requestId: id, queued: { accountId, leagueId, memberId, rowIds, path, body: payload } })
     }
-    const result = await withPwaMutation(`API ${path}`, send, { requestId: id, waitForOnline: !liveDraft })
+    const result = await withPwaMutation(`API ${path}`, send, { requestId: id, waitForOnline: !liveAction })
     refreshAfterMutation(path, leagueId)
     return result
 }
@@ -172,7 +191,7 @@ async function sendApiPost<T>(path: string, body: string, options: ApiRequestOpt
             headers['x-request-id'] = options.requestId!
             await options.beforeSend?.()
             if (options.expectedUserId && generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
-            if (liveDraftPolicy(path)) assertMutationOnline()
+            if (liveActionPolicy(path)) assertMutationOnline()
             res = await createMutationFetch((input, init) => fetch(input, init), sessionGeneration)(`${apiUrl()}${path}`, {
                 method: 'POST',
                 headers,
@@ -207,9 +226,9 @@ async function sendApiPost<T>(path: string, body: string, options: ApiRequestOpt
 }
 
 configureMutationReplay(async mutation => {
-    // A saved confirmation can outlive its turn or the whole draft. A 409 allows discard but not retry.
-    const liveDraft = liveDraftPolicy(mutation.path)
-    if (liveDraft) throw new RequestError(liveDraft.stale, { status: 409 })
+    // A saved command can outlive its turn or authority. A 409 shows the reason and allows discard but not retry.
+    const liveAction = liveActionPolicy(mutation.path)
+    if (liveAction) throw new RequestError(liveAction.stale, { status: 409 })
     const result = await withPwaMutation(`API ${mutation.path}`, () => sendApiPost(mutation.path, mutation.body, { requestId: mutation.id, expectedUserId: mutation.accountId }), { requestId: mutation.id })
     refreshAfterMutation(mutation.path, mutation.leagueId)
     return result

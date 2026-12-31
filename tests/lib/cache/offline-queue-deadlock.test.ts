@@ -412,54 +412,86 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         expect(queue.pendingMutations()).toEqual([])
     })
 
-    const draftCommands = [
-        { action: 'reset', draftId: 'auction' as Confirmed<'reset'> },
-        { action: 'stop', draftId: 'rookie' as Confirmed<'stop'> },
+    // A delayed start can run an unattended clock. A delayed vote can become a veto after promotion.
+    const liveCommands = [
+        { action: 'reset', path: '/draft/auction/reset', notice: 'To reset the draft, confirm again in the draft room.' },
+        { action: 'stop', path: '/draft/rookie/stop', notice: 'To stop the draft, confirm again in the draft room.' },
+        { action: 'pause', path: '/draft/auction/pause', notice: /pause.*draft/i },
+        { action: 'resume', path: '/draft/rookie/resume', notice: /resume.*draft/i },
+        { action: 'auction start', path: '/draft/start', notice: /start.*draft/i, body: { leagueId: 'A', nominationOrderMode: 'user_nominated', isMock: false } },
+        { action: 'rookie start', path: '/draft/start-rookie', notice: /start.*draft/i, body: { leagueId: 'A', isMock: false } },
+        { action: 'mock start', path: '/draft/mock/start-mock-room', notice: /start.*draft/i, body: { memberId: 'member' } },
+        { action: 'veto', path: '/trades/offer/veto', notice: /veto.*trade/i, body: { memberId: 'member' } },
     ] as const
+    type LiveCommand = typeof liveCommands[number]
+    const leagueOf = (row: LiveCommand) => 'body' in row && 'leagueId' in row.body ? row.body.leagueId : null
 
-    const runConfirmed = (draft: typeof import('@/lib/draft'), row: typeof draftCommands[number]) =>
-        row.action === 'reset' ? draft.resetDraft(row.draftId) : draft.stopDraft(row.draftId)
+    async function command(row: LiveCommand) {
+        const draft = await import('@/lib/draft')
+        switch (row.action) {
+            case 'reset': return () => draft.resetDraft('auction' as Confirmed<'reset'>)
+            case 'stop': return () => draft.stopDraft('rookie' as Confirmed<'stop'>)
+            case 'pause': return () => draft.pauseDraft('auction')
+            case 'resume': return () => draft.resumeDraft('rookie')
+            case 'auction start': return () => draft.startDraft(row.body.leagueId)
+            case 'rookie start': {
+                const { startRookieDraft } = await import('@/lib/rookieDraft')
+                return () => startRookieDraft(row.body.leagueId)
+            }
+            case 'mock start': {
+                const { startMockDraftRoom } = await import('@/lib/mockDraftRooms')
+                return () => startMockDraftRoom('mock', row.body.memberId)
+            }
+            case 'veto': {
+                const { vetoTrade } = await import('@/lib/trades')
+                return () => vetoTrade('offer' as Confirmed<'veto'>, row.body.memberId)
+            }
+        }
+    }
 
-    it.each(draftCommands)('does not queue $action behind a failed mock join', async (row) => {
+    async function queuePredecessor(league: string | null) {
+        if (!league) {
+            const { joinMockDraftRoom } = await import('@/lib/mockDraftRooms')
+            return () => joinMockDraftRoom('mock', 'member')
+        }
+        const { cancelWaiverClaim } = await import('@/lib/waivers')
+        return () => cancelWaiverClaim('claim' as Confirmed<'cancel'>, 'member', league)
+    }
+
+    it.each(liveCommands)('does not queue $action behind a failed action', async (row) => {
         const { setSessionOwner } = await import('@/lib/session-cache-registry')
         setSessionOwner('user-1')
         const queue = await import('@/lib/cache/mutation-queue')
-        const { joinMockDraftRoom } = await import('@/lib/mockDraftRooms')
-        const draft = await import('@/lib/draft')
-        const send = vi
-            .fn<typeof fetch>()
-            .mockResolvedValueOnce(Response.json({ error: 'Unavailable' }, { status: 503 }))
-            .mockResolvedValueOnce(Response.json({ ok: true }))
+        const queueFirst = await queuePredecessor(leagueOf(row))
+        const run = await command(row)
+        const send = vi.fn<typeof fetch>(async () => Response.json({ error: 'Unavailable' }, { status: 503 }))
         vi.stubGlobal('fetch', send)
-        const rejected = expect(joinMockDraftRoom('mock', 'member')).rejects.toMatchObject({
+        const rejected = expect(queueFirst()).rejects.toMatchObject({
             status: 503,
         })
         online = true
         await queue.replayMutations()
         await rejected
-        const [join] = queue.pendingMutations()
-        expect(join.status).toBe('failed')
-        expect(join.permanent).toBeFalsy()
+        const [first] = queue.pendingMutations()
+        expect(first.status).toBe('failed')
+        expect(first.permanent).toBeFalsy()
 
-        const attempt = runConfirmed(draft, row)
-        expect(queue.pendingMutations()).toEqual([join])
+        send.mockClear()
+        const attempt = run()
+        expect(queue.pendingMutations()).toEqual([first])
         await expect(attempt).rejects.toThrow(/pending action/i)
-        queue.discardMutation(join.id)
+        queue.discardMutation(first.id)
         await queue.replayMutations()
-        expect(send).toHaveBeenCalledOnce()
+        expect(send).not.toHaveBeenCalled()
         expect(queue.pendingMutations()).toEqual([])
     })
 
-    it.each(draftCommands)('requires a fresh $action after a disconnect', async (row) => {
+    it.each(liveCommands)('requires a fresh $action after a disconnect', async (row) => {
         const { setSessionOwner } = await import('@/lib/session-cache-registry')
         setSessionOwner('user-1')
         const queue = await import('@/lib/cache/mutation-queue')
-        const draft = await import('@/lib/draft')
-        const run = () => runConfirmed(draft, row)
-        const send = vi
-            .fn<typeof fetch>()
-            .mockRejectedValueOnce(new TypeError('Connection lost'))
-            .mockResolvedValueOnce(Response.json({ ok: true }))
+        const run = await command(row)
+        const send = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Connection lost'))
         vi.stubGlobal('fetch', send)
         const offline = run()
         expect(queue.pendingMutations()).toEqual([])
@@ -469,23 +501,30 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         expect(send).not.toHaveBeenCalled()
 
         await expect(run()).rejects.toThrow('Connection lost')
+        // An idempotent transport retry with the same request ID is not a later queue replay.
+        expect(new Set(send.mock.calls.map(([, init]) => new Headers(init?.headers).get('x-request-id'))).size).toBe(1)
+        send.mockClear()
+        send.mockResolvedValueOnce(Response.json({ ok: true, draft: {
+            id: 'new', league_id: 'A', draft_type: row.action === 'rookie start' ? 'snake' : 'auction', status: 'in_progress',
+        } }))
         await queue.replayMutations()
-        expect(send).toHaveBeenCalledOnce()
+        expect(send).not.toHaveBeenCalled()
         await run()
-        expect(send).toHaveBeenCalledTimes(2)
+        expect(send).toHaveBeenCalledOnce()
         expect(send).toHaveBeenLastCalledWith(
-            expect.stringMatching(new RegExp(`/draft/${row.draftId}/${row.action}$`)),
+            expect.stringMatching(new RegExp(`${row.path}$`)),
             expect.objectContaining({ method: 'POST' }),
         )
         expect(queue.pendingMutations()).toEqual([])
     })
 
-    const savedCommands = draftCommands.flatMap((command) =>
+    const savedCommands = liveCommands.flatMap((command) =>
         ['pending', 'failed'].map((status) => ({ ...command, status })),
     )
     it.each(savedCommands)(
-        'refuses a previously saved $status draft $action without losing the next mock join',
-        async ({ action, draftId, status }) => {
+        'refuses a previously saved $status $action without losing the next mock join',
+        async row => {
+            const { status, path, notice } = row
             const { setSessionOwner } = await import('@/lib/session-cache-registry')
             setSessionOwner('user-1')
             const queue = await import('@/lib/cache/mutation-queue')
@@ -499,11 +538,11 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
                     {
                         id,
                         accountId: 'user-1',
-                        leagueId: null,
+                        leagueId: leagueOf(row),
                         rowIds: [],
-                        path: `/draft/${draftId}/${action}`,
+                        path,
                         status,
-                        body: JSON.stringify({ requestId: id }),
+                        body: JSON.stringify({ ...('body' in row ? row.body : {}), requestId: id }),
                         error: status === 'failed' ? 'Unavailable' : null,
                         createdAt: Date.now() - 86_400_000,
                     },
@@ -524,7 +563,7 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
                     id,
                     permanent: true,
                     status: 'failed',
-                    error: `To ${action} the draft, confirm again in the draft room.`,
+                    error: typeof notice === 'string' ? notice : expect.stringMatching(notice),
                 }),
             ])
             expect(queue.hasBlockingMutations()).toBe(false)
