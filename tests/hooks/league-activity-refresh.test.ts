@@ -70,3 +70,24 @@ it('keeps the second Activity page on Back and revalidates through it without a 
         expect(back.result.current.transactions).toEqual([])
     } finally { back.unmount() }
 })
+
+// A visible Load More can be pressed while Activity is checking its first page.
+it('honours one queued page against the new Activity cursor, not the pre-refresh rows', async () => {
+    const fresh = held<ReturnType<typeof activity>>()
+    boundary.read.mockResolvedValueOnce(activity(1, 'Casey Reed')).mockReturnValueOnce(fresh.promise)
+        .mockResolvedValueOnce(activity(3, 'Jordan Park'))
+    const { result, unmount } = renderHook(() => useLeagueTabResources('league', 'member', 'history'))
+    try {
+        await waitFor(() => expect(result.current.activityHasMore).toBe(true))
+        let request!: Promise<void>
+        await act(async () => { request = result.current.refreshTab('history') })
+        expect(result.current.isTabRefreshing).toBe(true)
+        await act(async () => { void result.current.loadMoreActivity(); void result.current.loadMoreActivity() })
+        expect(result.current.activityLoadingMore).toBe(true)
+        expect(boundary.read).toHaveBeenCalledTimes(2)
+        await act(async () => { fresh.resolve({ ...activity(2, 'Alex Moss'), hasMore: true }); await request })
+        await waitFor(() => expect(result.current.activityLoadingMore).toBe(false))
+        expect(boundary.read.mock.calls.map(([scope]) => scope.params.offset)).toEqual([undefined, undefined, 2])
+        expect(result.current.transactions.map(row => row.playerName)).toEqual(['Alex Moss', 'Jordan Park'])
+    } finally { unmount() }
+})

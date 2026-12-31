@@ -59,6 +59,7 @@ export function useLeagueTabResources(leagueId: string | undefined, memberId: st
     const snapshot = useRef(selected)
     snapshot.current = selected
     const [activityLoadingMore, setActivityLoadingMore] = useState(false)
+    const [queued, setQueued] = useState<string>()
     const [activityLoadMoreError, setActivityLoadMoreError] = useState<string | null>(null)
     const pending = useRef<(() => void) | null>(null)
     const releasePage = useCallback(() => {
@@ -84,7 +85,12 @@ export function useLeagueTabResources(leagueId: string | undefined, memberId: st
     const invalidateTab = useCallback((_tab: LeagueTab) => { if (leagueId) invalidateScreenViews(leagueId) }, [leagueId])
     const refreshMockRooms = useCallback(() => refreshTab('mockRooms'), [refreshTab])
     const loadMoreActivity = useCallback(async () => {
-        if (!scope || !authorized || !focused || !readsAllowed() || view.refreshing || retained || !selected.hasMore || pending.current || tab !== 'history') return
+        if (!scope || !authorized || !focused || !readsAllowed() || !selected.hasMore || pending.current || tab !== 'history') return
+        // While a new cursor is being checked the visible button still owns one request, not a read at the old offset.
+        if (view.refreshing || retained) {
+            setQueued(identity)
+            return
+        }
         const previous = snapshot.current
         const pageScope = { ...scope, params: { ...scope.params, offset: previous.offset } }
         // The last subscriber owns the cache's in-flight read. Release it on refresh so a retry at this offset
@@ -105,8 +111,16 @@ export function useLeagueTabResources(leagueId: string | undefined, memberId: st
                 setActivityLoadingMore(false)
             }
         }
-    }, [scope, authorized, focused, selected.hasMore, tab, view.refreshing, releasePage, retained, setPage])
+    }, [scope, authorized, focused, selected.hasMore, tab, view.refreshing, releasePage, retained, setPage, identity])
+    useEffect(() => {
+        if (!queued) return
+        if (queued === identity && authorized && focused && !view.offline && !view.error && !error) {
+            if (view.refreshing || retained) return
+            void loadMoreActivity()
+        }
+        setQueued(undefined)
+    }, [queued, identity, authorized, focused, view.offline, view.error, error, view.refreshing, retained, loadMoreActivity])
     const merged = useMemo(() => mergeAnnouncementActivity(selected.rows, selected.base?.announcements ?? [], selected.hasMore), [selected])
     const transactions = useTradeActivityAverages(leagueId, merged)
-    return { settings: tab === 'settings' ? view.data : undefined, schedule: view.data?.schedule ?? [], seasons: view.data?.seasons ?? [], trades: view.data?.trades, tradeCounts: view.data?.tradeCounts, tradeSeasons: view.data?.tradeSeasons, activeDraft: view.data?.activeDraft ?? null, activeDraftLoaded: view.loaded, activeDraftError: view.error?.message ?? null, activityHasMore: selected.hasMore, activityLoadMoreError, activityLoadingMore, currentLeaguePicks: view.data?.picks ?? [], ensureTab, invalidateTab, isTabLoading: view.loading && !selected.base, isTabLoaded: Boolean(selected.base), isTabRefreshing: view.refreshing || (rebuilding && !error), isOnline: !view.offline, loadMoreActivity, mockRooms: view.data?.rooms ?? [], refreshTab, refreshMockRooms, standings: view.data?.standings ?? [], tabError: view.error?.message ?? error ?? undefined, transactions, waiverOrder: view.data?.waiverOrder ?? [] }
+    return { settings: tab === 'settings' ? view.data : undefined, schedule: view.data?.schedule ?? [], seasons: view.data?.seasons ?? [], trades: view.data?.trades, tradeCounts: view.data?.tradeCounts, tradeSeasons: view.data?.tradeSeasons, activeDraft: view.data?.activeDraft ?? null, activeDraftLoaded: view.loaded, activeDraftError: view.error?.message ?? null, activityHasMore: selected.hasMore, activityLoadMoreError, activityLoadingMore: activityLoadingMore || queued === identity, currentLeaguePicks: view.data?.picks ?? [], ensureTab, invalidateTab, isTabLoading: view.loading && !selected.base, isTabLoaded: Boolean(selected.base), isTabRefreshing: view.refreshing || (rebuilding && !error), isOnline: !view.offline, loadMoreActivity, mockRooms: view.data?.rooms ?? [], refreshTab, refreshMockRooms, standings: view.data?.standings ?? [], tabError: view.error?.message ?? error ?? undefined, transactions, waiverOrder: view.data?.waiverOrder ?? [] }
 }
