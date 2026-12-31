@@ -130,8 +130,14 @@ export async function prepareMeasurement(options, env) {
   if ((!local && !(options.live === 'true' && url.protocol === 'https:')) || url.username || url.password || url.search || url.hash) throw new Error('Use a loopback API or explicitly approved --live=true HTTPS URL')
   const { version } = schema
   if (options.version !== undefined && options.version !== String(version)) throw new Error(`Use --version=${version}`)
-  const cases = options.cases ? JSON.parse(await readFile(options.cases, 'utf8')) : Object.keys(schema.resources).map(resource => ({ resource,
-    query: { ...(resource !== 'leagues' ? { league: env.PANCAKE_LEAGUE_ID } : {}), ...(resource === 'rosters' ? { team: env.PANCAKE_TEAM_ID } : {}) } }))
+  const cases = options.cases ? JSON.parse(await readFile(options.cases, 'utf8')) : Object.keys(schema.resources).map(resource => ({
+    resource,
+    query: {
+      ...(resource !== 'leagues' ? { league: env.PANCAKE_LEAGUE_ID } : {}),
+      ...(resource === 'rosters' ? { team: env.PANCAKE_TEAM_ID } : {}),
+      ...(resource === 'player-games' ? { week: '1' } : {}),
+    },
+  }))
   if (!Array.isArray(cases) || cases.length < 1 || cases.length > 100 || cases.some(entry => !schema.resources[entry.resource]
     || !entry.query || typeof entry.query !== 'object' || Array.isArray(entry.query)
     || Object.keys(entry.query).some(key => !['league', 'team', 'player', 'season', 'week', 'query', 'position', 'draft', 'trade', 'sort', 'direction'].includes(key))

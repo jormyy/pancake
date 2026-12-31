@@ -1,10 +1,11 @@
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { databaseCounter, measure, prepareMeasurement, readBody, summarize, summary } from './public-cli.mjs'
-import { resourceNames } from '../../supabase/functions/api/public/handler.ts'
+import { createPublicHandler, resourceNames } from '../../supabase/functions/api/public/handler.ts'
 
 const plan = { cases: [{ resource: 'players', query: {} }], samples: 2, warmup: 1, pages: 2, limit: 1, intervalMs: 1100 }
 const page = cursor => Response.json({ version: 2, resource: 'players', items: [{ id: 'one' }], nextCursor: cursor })
@@ -19,6 +20,26 @@ test('default measurements load every v2 resource without a share token', async 
   const { plan } = await prepareMeasurement({}, environment)
   assert.equal(plan.version, 2)
   assert.deepEqual(plan.cases.map(entry => entry.resource), resourceNames)
+})
+
+test('the complete v2 HTTP plan samples player-games and every other resource', async t => {
+  const handler = createPublicHandler({
+    admit: async () => ({ status: 200 }),
+    read: async () => ({ status: 200, items: [], hasMore: false }),
+  })
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, `http://${req.headers.host}`)
+    const response = await handler(new Request(url, { headers: req.headers }), url.pathname)
+    res.writeHead(response.status, Object.fromEntries(response.headers))
+    res.end(await response.text())
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server[Symbol.asyncDispose]())
+  const { plan, request } = await prepareMeasurement({
+    'api-url': `http://127.0.0.1:${server.address().port}`, version: '2', samples: '1', warmup: '0', pages: '1',
+  }, environment)
+  const samples = await measure(plan, { request, wait: async () => {} })
+  assert.deepEqual(samples.map(sample => sample.resource), resourceNames)
 })
 
 test('reports nearest-rank percentiles and rejects invalid measurements', () => {
