@@ -56,7 +56,7 @@
 .opponent { display: flex; text-align: left; justify-content: space-between; align-items: center; }
 .opponent > span:first-child { min-width: 0; color: var(--pancake-text-primary); font-weight: var(--pancake-weight-semibold); }
 .row [data-stat="FP"], .stat[data-stat="FP"] { color: var(--pancake-primary-dark); font-weight: var(--pancake-weight-bold); }
-.dnp { grid-column: stats / -1; padding-left: var(--pancake-space-sm); text-align: left; color: var(--pancake-text-muted); }
+.dnp { grid-column: stats / -1; padding-left: var(--pancake-space-sm); text-align: left; color: var(--pancake-text-muted); font-family: var(--pancake-font-system); }
 .compact .date { text-align: left; }
 .compact .row { grid-template-rows: 1fr 1fr; }
 .compact .row .date { grid-area: 1 / 1; align-self: end; color: var(--pancake-text-muted); font-size: var(--pancake-type-caption-size); }
