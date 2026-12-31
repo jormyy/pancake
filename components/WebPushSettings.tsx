@@ -78,9 +78,13 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
         try {
             const result = await sendTestWebPush()
             if (action.live() && result.sent === 0) {
-                showAlert('No notification sent', 'This device is not registered anymore. Turn notifications off and on again.')
                 const next = await getWebPushStatus()
-                action.commit(() => setStatus(next))
+                action.commit(() => {
+                    setStatus(next)
+                    showAlert('No notification sent', result.failed === 0 && next === 'off'
+                        ? 'This device is not registered. Turn notifications on again.'
+                        : 'Try again in a moment.')
+                })
             }
         } catch (failure) {
             action.commit(() => showAlert('Error', getErrorMessage(failure)))

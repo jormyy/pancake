@@ -79,6 +79,24 @@ describe('web notification controls retain their initiating owner', () => {
         await act(async () => { view.renderer.unmount() })
     })
 
+    it('suggests retrying a failed device test without claiming registration loss', async () => {
+        const view = await mount('on')
+        try {
+            vi.mocked(sendTestWebPush).mockResolvedValueOnce({ sent: 0, failed: 1, pruned: 0 })
+            await act(async () => { view.press('Test') })
+            expect(showAlert).toHaveBeenCalledExactlyOnceWith('No notification sent', expect.stringMatching(/try again/i))
+            expect(getWebPushStatus).toHaveBeenCalledTimes(2)
+            expect(shown(view.renderer)).toContain('Push notifications are on.')
+            vi.mocked(sendTestWebPush).mockResolvedValueOnce({ sent: 0, failed: 0, pruned: 1 })
+            vi.mocked(getWebPushStatus).mockResolvedValueOnce('off')
+            await act(async () => { view.press('Test') })
+            expect(showAlert).toHaveBeenLastCalledWith('No notification sent', expect.stringMatching(/not registered/i))
+            expect(shown(view.renderer)).toContain('Turn on')
+        } finally {
+            await act(async () => { view.renderer.unmount() })
+        }
+    })
+
     it('does not show the old test recovery message or start another read for the next account', async () => {
         const pending = deferred<{ sent: number; pruned: number; failed: number }>()
         vi.mocked(sendTestWebPush).mockReturnValue(pending.promise)
