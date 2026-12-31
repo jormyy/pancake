@@ -7,6 +7,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PlayerDetailScreen from '@/components/screens/player/[id]'
 import { headerPlayer, memberTransactionState } from '@/tests/helpers/fixtures'
 import { usePlayerScreenData } from '@/hooks/use-player-screen-data'
+import { confirmAction, showAlert } from '@/lib/alert'
+import { dropPlayer } from '@/lib/roster'
 import { notifyMemberClaimsChanged } from '@/lib/claim-updates'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
@@ -67,6 +69,50 @@ beforeEach(() => {
     state.roster.mockResolvedValue({ status: { status: 'free_agent' }, transactionState: memberTransactionState(), claimPending: false })
 })
 afterEach(async () => { await act(async () => { screen?.unmount() }); screen = undefined })
+
+async function openDrop() {
+    state.data.isCurrentRead = (epoch: string) => epoch === state.data.readEpoch
+    state.roster.mockResolvedValue({ status: { status: 'mine', rosterPlayerId: 'roster-a' }, transactionState: memberTransactionState() })
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    await act(async () => press(findByLabel(screen!.baseElement, 'Drop Player A')))
+    return vi.mocked(confirmAction).mock.calls[0][2]
+}
+
+async function hideAndReturn() {
+    for (const readEpoch of ['background', 'visible']) {
+        state.data = { ...state.data, readEpoch, canRead: () => readEpoch === 'visible' }
+        await act(async () => screen!.rerender(React.createElement(PlayerDetailScreen)))
+    }
+}
+
+it('honors a profile Drop confirmed after returning to the same player', async () => {
+    const approve = await openDrop()
+    await hideAndReturn()
+    await act(async () => approve())
+    expect(dropPlayer).toHaveBeenCalledExactlyOnceWith('roster-a')
+    expect(state.dismissTo).toHaveBeenCalledExactlyOnceWith('/(tabs)/roster')
+})
+
+it('reports a failed Drop and restores the action after a return during the write', async () => {
+    const approve = await openDrop()
+    let reject!: (error: Error) => void
+    vi.mocked(dropPlayer).mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+    await act(async () => { approve() })
+    const button = () => findByLabel(screen!.baseElement, 'Drop Player A') as HTMLButtonElement
+    expect(button().disabled).toBe(true)
+    await hideAndReturn()
+    await act(async () => reject(new Error('The game has started.')))
+    expect(showAlert).toHaveBeenCalledWith('Error', 'The game has started.')
+    expect(button().disabled).toBe(false)
+    expect(state.dismissTo).not.toHaveBeenCalled()
+})
+
+it('does not honor a Drop after leaving the profile', async () => {
+    const approve = await openDrop()
+    await act(async () => screen!.unmount())
+    await act(async () => approve())
+    expect(dropPlayer).not.toHaveBeenCalled()
+})
 
 it('keeps the persistent player owner stable after a new session for the same member', async () => {
     setSessionOwner('user')

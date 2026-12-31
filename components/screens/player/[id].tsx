@@ -1,4 +1,5 @@
 import { readAssetLocks } from '@/lib/locked-assets'
+import { useScope } from '@/hooks/use-scope'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { screenScope } from '@/lib/cache/screen-scope'
 import type { RosterView } from '@/lib/cache/view-types'
@@ -116,12 +117,14 @@ export default function PlayerDetailScreen() {
         roster?: Pick<RosterPlayer, 'is_on_ir'>[]
     }>({ ownerIdentity, transactionState: null })
     const pickupState = pickupStateResource.ownerIdentity === ownerIdentity ? pickupStateResource.transactionState : null
+    // Hiding the app ends a read, not approval for the same mounted profile and roster entry.
+    const dropScope = useScope(ownerIdentity, membershipValidated, rosterStatus?.status === 'mine' ? rosterStatus.rosterPlayerId : null)
     const [dropping, setDropping] = useState(false)
 
     useEffect(() => {
         generationRef.current += 1
-        setDropping(false)
     }, [ownerIdentity])
+    useEffect(() => setDropping(false), [dropScope])
 
     const statusRequest = useRef<{ epoch: string; queued: boolean } | null>(null)
     const lastStatusSignal = useRef<string | null>(null)
@@ -178,22 +181,21 @@ export default function PlayerDetailScreen() {
     function handleDrop() {
         if (!actionsReady || rosterStatus?.status !== 'mine') return
         const rosterPlayerId = rosterStatus.rosterPlayerId
-        const generation = generationRef.current
-        const requestedOwner = ownerIdentity
+        const ticket = dropScope.latest()
         confirmAction(
             `Drop ${player.display_name}?`,
             'They will stay on waivers until the first league-local midnight after 48 hours.',
             async () => {
-                if (!isCurrent(generation, requestedOwner)) return
+                if (!ticket.live()) return
                 setDropping(true)
                 try {
                     await dropPlayer(rosterPlayerId)
-                    if (isCurrent(generation, requestedOwner)) router.dismissTo('/(tabs)/roster')
+                    ticket.commit(() => router.dismissTo('/(tabs)/roster'))
                 } catch (e) {
-                    if (isCurrent(generation, requestedOwner)) {
+                    ticket.commit(() => {
                         showAlert('Error', getErrorMessage(e))
                         setDropping(false)
-                    }
+                    })
                 }
             },
             'Drop',
