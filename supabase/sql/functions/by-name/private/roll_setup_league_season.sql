@@ -60,12 +60,58 @@ BEGIN
         m.matchup_type <> 'regular_season' OR m.winner_member_id IS NOT NULL
         OR COALESCE(m.home_points,0) <> 0 OR COALESCE(m.away_points,0) <> 0
         OR COALESCE(m.home_max_possible_points,0) <> 0 OR COALESCE(m.away_max_possible_points,0) <> 0
-        OR ((m.is_finalized OR m.finalized_at IS NOT NULL) AND NOT EXISTS (
+      )
+    ) THEN RETURN false;
+    ELSIF EXISTS (
+      SELECT FROM public.matchups m WHERE m.league_season_id = v_season.id
+        AND (m.is_finalized OR m.finalized_at IS NOT NULL) AND NOT EXISTS (
           SELECT FROM private.score_week_certificates c
            WHERE c.league_season_id = m.league_season_id AND c.week_number = m.week_number
-        ))
-      )
-    ) THEN RETURN false; END IF;
+        )
+    ) THEN
+      -- Version 0 marks an existing schedule at the order migration. It is
+      -- not sufficient alone: certificates and revision triggers came first.
+      -- They did not backfill, but even deleted inputs leave revision keys.
+      IF v_season.matchup_order_version <> 0 OR v_season.playoff_round_weeks IS NOT NULL
+         OR EXISTS (SELECT FROM private.retired_score_inputs WHERE league_season_id = v_season.id)
+         OR EXISTS (SELECT FROM private.score_week_certificates WHERE league_season_id = v_season.id)
+         OR EXISTS (SELECT FROM private.score_input_revisions
+                     WHERE scope = 'season:' || v_season.id
+                        OR scope LIKE 'lineup:' || v_season.id || ':%'
+                        OR scope LIKE 'result:' || v_season.id || ':%')
+         OR EXISTS (SELECT FROM public.lineup_player_pins WHERE league_season_id = v_season.id)
+         OR EXISTS (SELECT FROM public.waiver_claims WHERE league_season_id = v_season.id)
+         OR EXISTS (SELECT FROM public.waiver_wire_log WHERE league_season_id = v_season.id)
+         OR EXISTS (SELECT FROM public.trades WHERE league_id = p_league_id)
+         OR EXISTS (SELECT FROM public.draft_pick_swaps WHERE league_id = p_league_id)
+         OR EXISTS (SELECT FROM public.draft_picks WHERE league_id = p_league_id AND current_owner_id <> original_owner_id)
+         OR EXISTS (
+           SELECT FROM public.matchups m WHERE m.league_season_id = v_season.id AND (
+             m.is_voided OR m.playoff_round IS NOT NULL OR m.playoff_position IS NOT NULL
+             OR m.is_finalized <> (m.finalized_at IS NOT NULL)
+             OR num_nonnulls(m.home_points, m.away_points, m.home_max_possible_points, m.away_max_possible_points)
+                <> CASE WHEN m.is_finalized THEN 4 ELSE 0 END
+             OR (NOT m.is_finalized AND m.score_read_started_at IS NOT NULL)
+           )
+         ) OR EXISTS (
+           SELECT FROM public.matchups WHERE league_season_id = v_season.id
+            GROUP BY week_number HAVING bool_or(is_finalized) <> bool_and(is_finalized)
+         ) THEN RETURN false; END IF;
+
+      -- The old worker counted one tie per empty pairing. An incomplete
+      -- snapshot or any additional result cannot be explained by the preview.
+      IF EXISTS (
+        WITH expected AS (
+          SELECT member_id, week_number, row_number() OVER (PARTITION BY member_id ORDER BY week_number) AS ties
+            FROM public.matchups m CROSS JOIN LATERAL (VALUES (m.home_member_id), (m.away_member_id)) team(member_id)
+           WHERE m.league_season_id = v_season.id AND m.is_finalized
+        )
+        SELECT FROM expected FULL JOIN (
+          SELECT member_id, week_number, ties FROM public.standings WHERE league_season_id = v_season.id
+        ) saved USING (member_id, week_number)
+        WHERE expected.ties IS DISTINCT FROM saved.ties
+      ) THEN RETURN false; END IF;
+    END IF;
 
     UPDATE public.league_seasons SET is_current = false, setup_preview = true WHERE id = v_season.id;
     INSERT INTO public.league_seasons(league_id, season_year, is_current, playoff_start_week, skipped_weeks)

@@ -345,5 +345,110 @@ BEGIN
   END LOOP;
 END $$;
 
+CREATE FUNCTION pg_temp.check_legacy_setup(fixture text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+  f record; old public.league_seasons; games jsonb; records jsonb; picks jsonb; d public.drafts;
+  player uuid; game uuid; played_on date; y int:=public.current_season_year_et();
+BEGIN
+  PERFORM pg_temp.setup_calendar(-9);
+  SELECT * INTO f FROM pg_temp.setup_league();
+  PERFORM pg_temp.setup_calendar(-190);
+  -- The last pre-certificate finalizer wrote explicit zeros, read and final
+  -- times and cumulative ties even with no draft, roster or lineup.
+  UPDATE league_seasons SET matchup_order_version=0 WHERE id=f.season AND fixture<>'modern';
+  UPDATE matchups SET is_finalized=true,finalized_at=now(),score_read_started_at=now(),
+    home_points=0,away_points=0,home_max_possible_points=0,away_max_possible_points=0
+    WHERE league_season_id=f.season AND week_number=1;
+  INSERT INTO standings(league_id,league_season_id,member_id,week_number,ties,waiver_priority)
+    SELECT f.league,f.season,member_id,1,1,priority FROM waiver_priorities WHERE league_season_id=f.season;
+
+  IF fixture='played' THEN
+    SELECT week_start INTO STRICT played_on FROM season_weeks WHERE season_year=y AND week_number=1;
+    INSERT INTO players(first_name,last_name,nba_team,position) VALUES('Zero','Starter','XIA','PG') RETURNING id INTO player;
+    INSERT INTO nba_games(nba_game_id,season_year,week_number,game_date,home_team,away_team,status,game_time)
+      VALUES('002-setup-'||player,y,1,played_on,'XIA','XIB','Final',played_on) RETURNING id INTO game;
+    INSERT INTO player_game_stats(player_id,game_id,season_year,week_number,minutes_played,points,did_not_play)
+      VALUES(player,game,y,1,12,0,false);
+    INSERT INTO weekly_lineups(league_id,league_season_id,member_id,player_id,game_date,week_number,slot_type)
+      SELECT f.league,f.season,id,player,played_on,1,'PG' FROM league_members WHERE league_id=f.league AND user_id=f.owner_id;
+  ELSIF fixture='used pick' THEN
+    UPDATE draft_picks SET is_used=true,used_at=now() WHERE id=(SELECT id FROM draft_picks WHERE league_id=f.league LIMIT 1);
+  ELSIF fixture='retired' THEN
+    INSERT INTO private.retired_score_inputs(league_season_id) VALUES(f.season);
+  ELSIF fixture='extra tie' THEN
+    UPDATE standings SET ties=2 WHERE league_season_id=f.season;
+  ELSIF fixture='partial' THEN
+    UPDATE matchups SET home_max_possible_points=NULL WHERE league_season_id=f.season AND week_number=1;
+  ELSIF fixture='winner' THEN
+    UPDATE matchups SET winner_member_id=home_member_id WHERE league_season_id=f.season AND week_number=1;
+  END IF;
+  -- Only remove the synthetic revisions today's insert triggers produced for
+  -- this fixture. Migration 20261011000029 did not backfill these keys.
+  IF fixture<>'tracked' THEN
+    DELETE FROM private.score_input_revisions WHERE scope='season:'||f.season
+      OR scope LIKE 'result:'||f.season||':%' OR scope LIKE 'lineup:'||f.season||':%';
+  END IF;
+  IF fixture='captured' THEN
+    PERFORM public.capture_score_inputs(f.season,1);
+  ELSIF fixture='revised' THEN
+    UPDATE matchups SET home_points=10 WHERE league_season_id=f.season AND week_number=1;
+    UPDATE matchups SET home_points=0 WHERE league_season_id=f.season AND week_number=1;
+  END IF;
+  SELECT * INTO STRICT old FROM league_seasons WHERE id=f.season;
+  SELECT jsonb_agg(m ORDER BY id) INTO games FROM matchups m WHERE league_season_id=f.season;
+  SELECT jsonb_agg(s ORDER BY id) INTO records FROM standings s WHERE league_season_id=f.season;
+  SELECT jsonb_agg(p ORDER BY id) INTO picks FROM draft_picks p WHERE league_id=f.league;
+  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT FROM private.score_week_certificates WHERE league_season_id=f.season)
+    AND (SELECT count(*)=2 FROM matchups WHERE league_season_id=f.season AND is_finalized AND home_points=0 AND away_points=0),
+    fixture||': both regular games are final 0-0 without a certificate');
+
+  IF fixture<>'auction' THEN
+    PERFORM private.roll_setup_league_seasons();
+    PERFORM private.roll_setup_league_seasons();
+  END IF;
+  IF fixture IN ('auction','sweep') THEN
+    IF fixture='sweep' THEN
+      PERFORM pg_temp.check_rules((SELECT season_year=y+1 AND id<>f.season FROM league_seasons WHERE league_id=f.league AND is_current),
+        'legacy empty ties roll by the sweep before the auction');
+    END IF;
+    SET LOCAL ROLE service_role;
+    d:=public.start_auction_draft_atomic(f.league);
+    RESET ROLE;
+    PERFORM pg_temp.check_rules(d.status='in_progress' AND NOT d.is_mock
+      AND (SELECT count(*)=4 AND bool_and(remaining=250) FROM draft_budgets WHERE draft_id=d.id)
+      AND (SELECT is_current AND season_year=y+1 AND skipped_weeks=old.skipped_weeks AND NOT setup_preview
+        FROM league_seasons WHERE id=d.league_season_id)
+      AND (SELECT trade_deadline=make_date(y+1,2,11) AND auction_budget=250 FROM leagues WHERE id=f.league)
+      AND (SELECT jsonb_agg(to_jsonb(p)||jsonb_build_object('season_year',season_year-1) ORDER BY id)=picks
+        FROM draft_picks p WHERE league_id=f.league)
+      AND NOT EXISTS(SELECT FROM matchups WHERE league_season_id=d.league_season_id)
+      AND NOT EXISTS(SELECT FROM standings WHERE league_season_id=d.league_season_id),
+      fixture||': a clean next-year auction keeps the commissioner settings');
+    old.is_current:=false;
+    old.setup_preview:=true;
+  ELSE
+    PERFORM pg_temp.reject_rules(format('SELECT public.start_auction_draft_atomic(%L)',f.league),
+      '%season has ended%',fixture||': no auction for a played or ambiguous uncertified tie');
+    PERFORM pg_temp.check_rules(NOT EXISTS(SELECT FROM drafts WHERE league_id=f.league)
+      AND (SELECT jsonb_agg(p ORDER BY id)=picks FROM draft_picks p WHERE league_id=f.league),
+      fixture||': rejected rollover leaves the draft and assets alone');
+    IF fixture='played' THEN
+      PERFORM pg_temp.check_rules(EXISTS(SELECT FROM weekly_lineups w JOIN player_game_stats g USING(player_id,game_date)
+        WHERE w.league_season_id=f.season AND w.week_number=1 AND w.slot_type='PG' AND NOT g.did_not_play
+          AND g.minutes_played=12 AND g.points=0), 'the zero-point starter and recorded minutes stay attached');
+    END IF;
+  END IF;
+  PERFORM pg_temp.check_rules((SELECT s IS NOT DISTINCT FROM old FROM league_seasons s WHERE id=f.season)
+    AND (SELECT jsonb_agg(m ORDER BY id)=games FROM matchups m WHERE league_season_id=f.season)
+    AND (SELECT jsonb_agg(s ORDER BY id)=records FROM standings s WHERE league_season_id=f.season)
+    AND NOT EXISTS(SELECT FROM private.score_week_certificates WHERE league_season_id=f.season),
+    fixture||': original season, games and tie records survive without a fabricated certificate');
+END $$;
+
+SELECT pg_temp.check_legacy_setup(fixture) FROM unnest(ARRAY[
+  'played','used pick','retired','extra tie','partial','winner','modern','tracked','captured','revised']) fixture;
+SELECT pg_temp.check_legacy_setup('sweep');
+SELECT pg_temp.check_legacy_setup('auction');
+
 SELECT count(*) AS passed_checks FROM rules_checks;
 ROLLBACK;
