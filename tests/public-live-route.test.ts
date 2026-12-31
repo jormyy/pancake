@@ -55,6 +55,40 @@ async function sourceSelection(source: typeof event, nbaTime = now, nbaBox = box
   return {response,body:await response.json(),calls}
 }
 
+function unsyncedFinal() {
+  const final = { ...box, gameStatus: 3, period: 4, gameClock: '', gameStatusText: 'Final',
+    homeTeam: { ...box.homeTeam, score: 30, statistics: { points: 30 }, players: [
+      { ...box.homeTeam.players[0], statistics: { ...stats, points: 22 } },
+      { ...box.homeTeam.players[0], personId: 12, statistics: { ...stats, points: 8 } },
+    ] } }
+  const sibling = liveBox('0022600002', 'LAL', 'GSW')
+  let clock = now
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    if (url.hostname === 'site.api.espn.com') return Response.json({ events: [] })
+    const meta = { time: new Date(clock).toISOString() }
+    if (url.pathname.includes('scoreboard')) return Response.json({ meta, scoreboard: { games: [boardRow(final), boardRow(sibling)] } })
+    return Response.json({ meta, game: url.pathname.endsWith(`boxscore_${final.gameId}.json`) ? final : sibling })
+  })
+  const handler = createLiveHandler({ now: () => clock })
+  const saved = {
+    selectedDate: date, liveStats: {}, matchup: { id: 'm', myMemberId: 'a', opponentMemberId: 'b' },
+    todaysGames: [{ id: 'g', nba_game_id: final.gameId, game_date: date, home_team: 'BOS', away_team: 'NYK', status: 'InProgress' }],
+    liveBasis: [{ id: 'm', homeMemberId: 'a', awayMemberId: 'b', homePoints: 0, awayPoints: 0, finalized: false,
+      players: [{ playerId: 'one', memberId: 'a', team: 'BOS', nbaId: '10', gameId: final.gameId, savedAt: 0, savedPoints: 0, starter: true }] }],
+  } as unknown as Parameters<typeof liveScoreView>[0]
+  let poll: LiveSnapshot | null = null
+  async function read(elapsed: number) {
+    clock = now + elapsed
+    const response = await handler(new Request(`http://local/api/live/${date}`))
+    expect(response.status).toBe(200)
+    const snapshot: LiveSnapshot = await response.json()
+    poll = keepNewestGames(poll, snapshot)
+    return { snapshot, view: liveScoreView(saved, poll, { points: 1 }, clock) }
+  }
+  return { final, read }
+}
+
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
 type BundledHandler = (request: { url?: string; method?: string }, response: {
@@ -299,6 +333,20 @@ describe('public live route', () => {
     const result = await sourceSelection(structuredClone(event),now-600000,final)
     expect(result.body.games[0]).toMatchObject({source:'nba',status:'Final'})
     expect(result.calls.some(path=>path.endsWith('/summary'))).toBe(false)
+  })
+
+  it('withholds a public final when player and board totals agree but team statistics disagree', async () => {
+    const { final, read } = unsyncedFinal()
+    final.homeTeam.score = 28
+    final.homeTeam.players[0].statistics.points = 20
+    const rejected = await read(0)
+    expect.soft(rejected.snapshot.unavailable).toEqual([final.gameId])
+    expect.soft(rejected.view.todaysGames[0].status).toBe('InProgress')
+    expect.soft(rejected.view).toMatchObject({ delayed: true, matchup: { myPoints: 0 } })
+    final.homeTeam.statistics.points = 28
+    const recovered = await read(21000)
+    expect(recovered.view.todaysGames[0].status).toBe('Final')
+    expect(recovered.view).toMatchObject({ delayed: false, matchup: { myPoints: 20 } })
   })
 
   it('shares a live game within the 20s refresh window, revalidates on the next origin tick, and reuses completion-pending for five minutes', async () => {

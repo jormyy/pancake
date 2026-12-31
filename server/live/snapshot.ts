@@ -85,6 +85,9 @@ function compactBox(box: NBABoxScore, board: NBAGame | undefined, event: EspnEve
     const players = side.players.map(player => compactPlayer(player, ids?.get(player), Boolean(ids)))
     if (!players.length || new Set(players.map(row => row[0])).size !== players.length || !Number.isFinite(side.score)
       || players.reduce((sum, row) => sum+row[1],0) !== side.score) throw new Error('Provider box is incomplete')
+    if (box.gameStatus === 3 && side.statistics?.points != null && side.statistics.points !== side.score) {
+      throw new Error('Final score disagrees with team statistics')
+    }
     return { team: side.teamTricode, score: side.score!, players }
   })
   const identities = sides.flatMap(side => side.players.map(player => player[0]))
