@@ -405,6 +405,7 @@ function TradesScreen() {
         onWithdraw: () => tradeActions.withdraw(openTrade.id),
         onUndoAcceptance: () => tradeActions.undoAcceptance(openTrade),
     } : null
+    const restoredPadding = tab === 'offers' ? Math.max(spacing.none, extraSpace - statusScroll.paddingBottom) : spacing.none
     const list = (
         <VirtualList ref={restoreList} onScroll={event => { statusScroll.onScroll(event); track(event, statusScroll.paddingBottom) }} data={listData} keyExtractor={tradeListKey}
             key={`${tab}:${gridColumns}`}
@@ -414,7 +415,7 @@ function TradesScreen() {
             fullSpan={item => item._type === 'header' || item._type === 'empty'}
             ItemSeparatorComponent={gridColumns > 1 ? CardGap : undefined}
             renderItem={renderItem}
-            contentContainerStyle={statusScroll.contentStyle({ paddingInline: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] + (tab === 'offers' ? Math.max(0, extraSpace - statusScroll.paddingBottom) : 0) })}
+            contentContainerStyle={statusScroll.contentStyle({ paddingInline: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] + restoredPadding })}
             endReachedKey={tab === 'offers' && offersCursor ? `${snapshotAt}:${offersCursor.token}` : undefined}
             onEndReached={tab === 'offers' && online && !tradesError && !offersLoadMoreError && offersHaveMore && !offersLoadingMore ? loadMoreOffers : undefined}
             onEndReachedThreshold={0.4} />
