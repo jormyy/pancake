@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { RookiePickRow, rookiePickRowStyles } from '@/components/league/draft-room/RookiePickRow'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
@@ -111,6 +112,18 @@ export default function RookieDraftRoomScreen() {
             },
         })
 
+    // Escape during an automatic handoff must not turn a cancelled pick into a room exit.
+    const [trimAfterPick, setTrimAfterPick] = useState<'open' | 'dismissed' | null>(null)
+    const needsTrim = !!trimOverflow || trimAwaitingLimits
+    useEffect(() => {
+        if (!needsTrim) {
+            if (trimAfterPick) setTrimAfterPick(null)
+        } else if (selection && !picking) {
+            cancelSelection()
+            setTrimAfterPick('open')
+        }
+    }, [needsTrim, selection, picking, cancelSelection, trimAfterPick])
+
     const confirmDrop = useRosterConfirmation(draftId, currentLeague?.id, myMemberId, state?.draft,
         limits?.rosterSize, actionsReady, trimOverflow, rosterOverflow, rosterForDrop)
     function requestDrop(player: RosterPlayer, submit: (id: string) => Promise<void>) {
@@ -196,8 +209,12 @@ export default function RookieDraftRoomScreen() {
                 </div>
             </Sheet>
 
-            <Sheet visible={!!trimOverflow || trimAwaitingLimits} title="Trim Your Roster"
-                onClose={() => { if (!trimmingId) navigateBackToDraftList() }}>
+            <Sheet visible={needsTrim && trimAfterPick !== 'dismissed'} title="Trim Your Roster"
+                onClose={() => {
+                    if (trimmingId) return
+                    if (trimAfterPick === 'open') setTrimAfterPick('dismissed')
+                    else navigateBackToDraftList()
+                }}>
                 <div className={styles.overflowCard}>
                     {trimOverflow ? (
                         <span className={styles.overflowBody}>
@@ -222,7 +239,7 @@ export default function RookieDraftRoomScreen() {
             </Sheet>
 
             <RookieSelectionSheet
-                selection={selection}
+                selection={needsTrim ? null : selection}
                 limits={limits}
                 nextPick={nextPick}
                 memberId={memberId}
@@ -237,7 +254,9 @@ export default function RookieDraftRoomScreen() {
 
             <ScreenFrame className={styles.container}>
                 <DraftScreenHeader title={draftTitle} onBack={() => navigateBackToDraftList()}>
-                    {isCommissioner && !isDone && isDesktop ? (
+                    {needsTrim && trimAfterPick === 'dismissed' ? (
+                        <Button title="Trim" aria-label="Trim Your Roster" size="sm" onClick={() => setTrimAfterPick(null)} />
+                    ) : isCommissioner && !isDone && isDesktop ? (
                         <DraftAdminBar
                             disabled={adminBusy || !actionsReady}
                             inline

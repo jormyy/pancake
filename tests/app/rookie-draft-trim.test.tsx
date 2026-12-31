@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import RookieDraftRoomScreen from '@/components/screens/modals/rookie-draft-room'
 import { FeedbackProvider } from '@/components/ui/feedback'
 import { setSessionOwner } from '@/lib/session-cache-registry'
@@ -9,6 +9,7 @@ import { rosterPlayer } from '../helpers/fixtures'
 
 const room = vi.hoisted(() => ({
     read: vi.fn(),
+    post: vi.fn(),
     roster: vi.fn(),
     drop: vi.fn(),
     reconnect: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock('@/contexts/league-context', () => ({
     }),
 }))
 vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: room.read }))
+vi.mock('@/lib/shared/api', () => ({ apiPost: room.post }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
 vi.mock('@/lib/roster', () => ({ getRoster: room.roster, dropPlayer: room.drop }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
@@ -62,13 +64,23 @@ const players = ['Marcus Reed', 'Isaiah Cole', 'Sam Lee'].map((name, index) =>
     }),
 )
 
-beforeEach(async () => {
+beforeEach(() => {
     vi.resetAllMocks()
     setSessionOwner('manager-account')
     room.read.mockResolvedValue(finished)
     room.roster.mockResolvedValue(players)
+})
+
+afterEach(() => {
+    vi.useRealTimers()
+})
+
+async function mountRoom() {
     const router = createMemoryRouter(
-        [{ path: '/rookie-draft-room', Component: RookieDraftRoomScreen }],
+        [
+            { path: '/rookie-draft-room', Component: RookieDraftRoomScreen },
+            { path: '/league', element: 'League' },
+        ],
         {
             initialEntries: ['/rookie-draft-room?draftId=rookies'],
         },
@@ -80,10 +92,72 @@ beforeEach(async () => {
             </FeedbackProvider>,
         )
     })
-    expect(screen.getByText('2 over')).toBeTruthy()
+    return router
+}
+
+it('replaces an open selection with Trim when the final pick expires without leaving the room', async () => {
+    vi.useFakeTimers()
+    const prospect = { ...players[1].players, taxi_eligible: true, draft_overall_pick: 1 }
+    const pick = {
+        overallPick: 1,
+        round: 1,
+        pickInRound: 1,
+        memberId: 'manager',
+        teamName: 'Team',
+        player: null,
+        skippedAt: null,
+        timerExpiresAt: new Date(Date.now() + 5000).toISOString(),
+    }
+    room.read.mockResolvedValue({
+        ...finished,
+        draft: {
+            ...finished.draft,
+            status: 'in_progress',
+            timerExpiryBehavior: 'auto_pick',
+            pickTimerSeconds: 60,
+        },
+        picks: [pick],
+        nextPick: pick,
+        prospects: [prospect],
+    })
+    room.roster.mockResolvedValue(players.slice(0, 1))
+    const router = await mountRoom()
+    await press('Select Isaiah Cole')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Drop Marcus Reed' }))
+    expect(button('Confirm drafting Isaiah Cole')).toHaveProperty('disabled', false)
+
+    room.post.mockResolvedValue({ processed: true, picked: true })
+    room.roster.mockResolvedValue(players.slice(0, 2))
+    room.read.mockResolvedValue({
+        ...finished,
+        draft: { ...finished.draft, completedAt: pick.timerExpiresAt },
+        picks: [
+            {
+                ...pick,
+                timerExpiresAt: null,
+                player: { id: prospect.id, displayName: prospect.display_name },
+            },
+        ],
+    })
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+    expect(room.post).toHaveBeenCalledExactlyOnceWith('/draft/rookies/process-expired-pick', {
+        memberId: 'manager',
+    })
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(screen.getByRole('dialog', { name: 'Trim Your Roster' })).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(router.state.location.pathname).toBe('/rookie-draft-room')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await press('Trim Your Roster')
+    expect(screen.getByText('1 over')).toBeTruthy()
+    expect(room.drop).not.toHaveBeenCalled()
+    await press('Back to League')
+    expect(router.state.location.pathname).toBe('/league')
 })
 
 it('keeps names inert and makes the named waiver decision cancellable', async () => {
+    await mountRoom()
+    expect(screen.getByText('2 over')).toBeTruthy()
     await act(async () => {
         fireEvent.click(screen.getByText('Marcus Reed'))
     })
@@ -98,6 +172,7 @@ it('keeps names inert and makes the named waiver decision cancellable', async ()
 })
 
 it('does not queue a second choice or submit twice on repeated presses', async () => {
+    await mountRoom()
     const first = button('Drop Marcus Reed')
     const second = button('Drop Isaiah Cole')
     await act(async () => {
@@ -125,6 +200,7 @@ it('does not queue a second choice or submit twice on repeated presses', async (
 })
 
 it('discards a decision if the draft was reopened while it was on screen', async () => {
+    await mountRoom()
     await press('Drop Marcus Reed')
     room.read.mockResolvedValue({
         ...finished,
@@ -139,6 +215,7 @@ it('discards a decision if the draft was reopened while it was on screen', async
 })
 
 it('requires a fresh choice if the active roster no longer identifies the same player', async () => {
+    await mountRoom()
     await press('Drop Marcus Reed')
     const replacement = rosterPlayer({ id: players[0].id })
     room.roster.mockResolvedValue([replacement, ...players.slice(1)])
@@ -148,6 +225,7 @@ it('requires a fresh choice if the active roster no longer identifies the same p
 })
 
 it('waits for a new choice if the room is rejoining during the roster check', async () => {
+    await mountRoom()
     await press('Drop Marcus Reed')
     const check = Promise.withResolvers<typeof players>()
     room.roster.mockReturnValueOnce(check.promise)
