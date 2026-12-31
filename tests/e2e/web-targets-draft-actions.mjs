@@ -1,4 +1,4 @@
-import { reloadWebTarget } from './web-targets-browser.mjs'
+import { reloadWebTarget, waitForWebTargetReads } from './web-targets-browser.mjs'
 import { ensureWebActionCalendar, webRookieClass } from './web-targets-action-calendar.mjs'
 import assert from 'node:assert/strict'
 import { setupTradeGameplayFixture, findAvailablePlayers } from './trade-fixture.mjs'
@@ -71,9 +71,28 @@ export async function auditWebDraftActions({ check, env, season, page, press, bu
     await db(fixture.admin.from('draft_budgets').insert(members.map((member) => ({ draft_id: draft.id, member_id: member.id, initial_budget: 200, remaining: 200 }))))
     await open(`/draft-room?draftId=${draft.id}`)
     const pauseRequests = await checkPendingAdmin(draft.id, fixture.admin)
-    await adminAction('Resume draft')
-    await wait(async () => (await db(fixture.admin.from('drafts').select('status').eq('id', draft.id).single())).status === 'in_progress')
-    return { draftId: draft.id, pauseRequests, blockedConflictingControls: true, resumed: true }
+    const roomRead = '**/rest/v1/rpc/view_draft_room'
+    const retry = button('Live draft refresh failed. Tap to retry.')
+    await waitForWebTargetReads(page)
+    await page.route(roomRead, route => route.abort())
+    try {
+      await adminAction('Resume draft')
+      await wait(async () => (await db(fixture.admin.from('drafts').select('status').eq('id', draft.id).single())).status === 'in_progress')
+      await retry.waitFor()
+      await waitForWebTargetReads(page)
+      const target = await retry.evaluate(node => {
+        const { left, top, width, height } = node.getBoundingClientRect()
+        const hits = [top + 1, top + height / 2, top + height - 1].every(y =>
+          node.contains(document.elementFromPoint(left + width / 2, y)))
+        return { width, height, hits }
+      })
+      assert.ok(target.width >= 44 && target.height >= 44, `Auction retry is ${target.width}×${target.height}`)
+      assert.ok(target.hits, 'Auction retry must receive taps at both edges and the center')
+    } finally { await page.unroute(roomRead) }
+    await press(retry)
+    await retry.waitFor({ state: 'hidden' })
+    await wait(() => button('Pause draft').isEnabled())
+    return { draftId: draft.id, pauseRequests, blockedConflictingControls: true, resumed: true, refreshRetried: true }
   })
   await run('auction-nominate-withdraw-admin', async (fixture) => {
     await db(fixture.admin.from('leagues').update({ status: 'setup', playoff_total_weeks: 2, playoff_round_weeks: [1, 1] }).eq('id', fixture.league.id))

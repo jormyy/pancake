@@ -57,6 +57,9 @@
 
 .refreshWarning {
     composes: button from '../../ui/base.module.css';
+    min-width: var(--pancake-touch);
+    min-height: var(--pancake-touch);
+    justify-content: center;
     padding: var(--pancake-space-sm) var(--pancake-space-xl);
     background-color: var(--pancake-danger-light);
     border-bottom: var(--pancake-border-thin) solid var(--pancake-danger);
