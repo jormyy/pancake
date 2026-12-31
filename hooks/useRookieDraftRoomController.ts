@@ -1,9 +1,10 @@
 import { readScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
 import { subscribeLeagueVersion } from '@/lib/league-version'
+import { leagueChangesConnected } from '@/lib/league-changes'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { sessionOwner } from '@/lib/session-cache-registry'
-import { onLifecycle } from '@/lib/lifecycle'
+import { isOnline, onLifecycle } from '@/lib/lifecycle'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
 import { activateRookieDraftLeague, commissionerSnakePick, makeRookieSelection, makeSnakePick, processExpiredSnakePick, subscribeToRookieDraft, unsubscribeFromRookieDraft, type RookieDestination, type RookieDraftState, type RookieProspect } from '@/lib/rookieDraft'
@@ -13,7 +14,7 @@ import { dropPlayer, getRoster, type RosterPlayer } from '@/lib/roster'
 import { errorStatus, getErrorMessage } from '@/lib/shared/errors'
 import { reportRealtimeCleanup } from '@/lib/realtime'
 import { partitionRoster, planRookiePlacement } from '@/lib/roster-capacity'
-import { serverClockOffset, subscribeServerClock } from '@/lib/server-clock'
+import { serverClockKnown, serverClockOffset, subscribeServerClock } from '@/lib/server-clock'
 
 import { completeProspects, filterProspects, useRookieShortlist } from '@/components/league/draft-room/useRookieShortlist'
 import type { RookieTab } from '@/components/league/draft-room/RookieTargets'
@@ -64,9 +65,19 @@ function invalidPick(room: RookieDraftState | null, memberId: string | undefined
     return null
 }
 
-// A room waits this long before reporting a zero it cannot vouch for: another manager's clock, whose own room
-// normally reports first, or a zero left over from the pick before, which the countdown replaces on its next render.
+// Give the manager on the clock priority, including when consecutive deadlines are both at zero.
 const UNSURE_EXPIRY_DELAY_MS = 1_500
+const pendingBoards = new Map<string, Promise<RookieDraftState>>()
+
+function restoredBoard(key: string) {
+    const room = readPersistentCache<{ state: RookieDraftState | null }>(key)?.state
+    if (isOnline() && (room?.nextPick || room?.picks.length)) return null
+    return room ?? null
+}
+
+function remainingSeconds(deadline: number, offset: number) {
+    return Math.max(0, Math.ceil((deadline - (Date.now() + offset)) / 1000))
+}
 
 export function useRookieDraftRoomController({
     draftId,
@@ -102,9 +113,8 @@ export function useRookieDraftRoomController({
     }, [rosterSize])
 
     const cacheKey = `pancake:rookie-room:v1:${sessionOwner()}:${memberId}:${leagueId}:${draftId}`
-    const [initialCache] = useState(() => readPersistentCache<{ state: RookieDraftState | null }>(cacheKey))
-    const [state, setState] = useState<RookieDraftState | null>(initialCache?.state ?? null)
-    const [loading, setLoading] = useState(!initialCache)
+    const [state, setState] = useState(() => restoredBoard(cacheKey))
+    const [loading, setLoading] = useState(!state)
     const [loadError, setLoadError] = useState<{ ownerKey: string; message: string } | null>(null)
     const [prospectsError, setProspectsError] = useState<string | null>(null)
     const [query, setQuery] = useState('')
@@ -138,7 +148,7 @@ export function useRookieDraftRoomController({
         key: string; attempts: number; nextAt: number; inFlight: boolean; completed: boolean
     } | null>(null)
     const zeroClockRef = useRef<{ seconds: number | null; clockEnd: number | null }>({ seconds: null, clockEnd: null })
-    const roomSnapshotRef = useRef<RookieDraftState | null>(initialCache?.state ?? null)
+    const roomSnapshotRef = useRef(state)
     const channelRef = useRef<ReturnType<typeof subscribeToRookieDraft> | null>(null)
     const activity = useDraftActivity(draftId && memberId && leagueId ? `${draftId}:${memberId}:${leagueId}` : null)
     const { epoch, capture, canRead: canRefresh, isCurrent: activityIsCurrent, canAct, markReady, blockActions } = activity
@@ -193,9 +203,9 @@ export function useRookieDraftRoomController({
         stateOwnerRef.current = readOwnerKey
         draftEndCheckedRef.current = false
         expiryAttemptRef.current = null
-        const cached = readPersistentCache<{ state: RookieDraftState | null }>(cacheKey)
-        roomSnapshotRef.current = cached?.state ?? null
-        setState(cached?.state ?? null)
+        const cached = restoredBoard(cacheKey)
+        roomSnapshotRef.current = cached
+        setState(cached)
         setLoading(Boolean(draftId) && !cached)
         setLoadError(null)
         setProspectsError(null)
@@ -239,8 +249,17 @@ export function useRookieDraftRoomController({
         const seq = ++loadSeqRef.current
         const ticket = readScope.ticket(() => activityIsCurrent(readEpoch) && seq === loadSeqRef.current && activeReadOwnerRef.current === readOwnerKey)
         try {
-            // The pool and the board must describe one instant. A saved room also carries no server clock.
-            const payload = await readScreenView<RookieDraftState>(screenScope('draft-room', leagueId, memberId, { draftId }), { force: true })
+            // Even a forced read would inherit an unfinished pre-join response from the previous visit.
+            const preceding = pendingBoards.get(readOwnerKey)
+            if (preceding) {
+                await preceding.catch(() => undefined)
+                if (!ticket.live()) return false
+            }
+            const request = readScreenView<RookieDraftState>(screenScope('draft-room', leagueId, memberId, { draftId }), { force: true })
+            pendingBoards.set(readOwnerKey, request)
+            const payload = await request.finally(() => {
+                if (pendingBoards.get(readOwnerKey) === request) pendingBoards.delete(readOwnerKey)
+            })
             if (!ticket.live()) return false
             const data = payload?.draft ? payload : null
             if (data && (data.draft.id !== draftId || data.draft.leagueId !== leagueId || !Array.isArray(data.picks))) {
@@ -260,6 +279,8 @@ export function useRookieDraftRoomController({
                 }
                 writePersistentCache(cacheKey, { state: data })
                 roomSnapshotRef.current = data
+                const deadline = data?.draft.status === 'in_progress' && data.nextPick?.timerExpiresAt
+                setSecondsLeft(deadline ? remainingSeconds(Date.parse(deadline), serverClockOffset()) : null)
                 setState(data)
                 setLoadError(null)
                 setProspectsError(null)
@@ -376,15 +397,24 @@ export function useRookieDraftRoomController({
     }, [draftId, memberId, readOwnerKey, reloadRoom, blockActions, leagueId])
 
     useEffect(() => {
-        if (canRefresh() && !canAct()) void reloadRoom.run(true)
-        else if (!canRefresh()) {
+        if (canRefresh() && !canAct()) {
+            // Let the first private join supply the board and pool together on an already connected socket.
+            if (!roomSnapshotRef.current && leagueId && serverClockKnown() && leagueChangesConnected(leagueId)) {
+                const seq = loadSeqRef.current
+                const timer = setTimeout(() => {
+                    if (seq === loadSeqRef.current && activityIsCurrent(epoch)) void reloadRoom.run(true)
+                }, 100)
+                return () => clearTimeout(timer)
+            }
+            void reloadRoom.run(true)
+        } else if (!canRefresh()) {
             if (!completionErrorRef.current) {
                 draftEndCheckedRef.current = false
                 setTrimOverflow(null)
             }
             reloadRoom.suspend()
         }
-    }, [epoch, canRefresh, canAct, reloadRoom])
+    }, [epoch, canRefresh, canAct, reloadRoom, leagueId, activityIsCurrent])
 
     const clockEnd = useMemo(() => {
         if (visibleState?.draft.status !== 'in_progress') return null
@@ -407,7 +437,7 @@ export function useRookieDraftRoomController({
         }
         const tick = () => {
             if (!canRefresh()) return
-            const remaining = Math.max(0, Math.ceil((clockEnd - serverNow()) / 1000))
+            const remaining = remainingSeconds(clockEnd, clockOffset)
             setSecondsLeft(remaining)
             if (remaining === 0) stop()
         }
@@ -436,7 +466,7 @@ export function useRookieDraftRoomController({
         // Every open room reports a clock at zero, whatever the rule, so the draft moves on without the manager on
         // the clock. That manager's room reports at once; the others wait long enough to see its result first.
         const onClock = visibleState.nextPick.memberId === stableMemberId
-        // When a pick ends, the next pick first renders with the old zero, before its countdown restarts.
+        // A zero that spans two deadlines is not proof the new turn just ran out.
         const leftOver = zeroClockRef.current.clockEnd !== clockEnd
         const showsErrors = onClock && visibleState.draft.timerExpiryBehavior === 'auto_pick'
         const key = `${draftId}:${visibleState.nextPick.overallPick}:${visibleState.nextPick.timerExpiresAt ?? ''}`

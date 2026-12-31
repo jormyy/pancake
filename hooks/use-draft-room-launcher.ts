@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from '@/lib/navigation'
+import { preloadDeferredScreenForPathname } from '@/lib/deferred-screens'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
 import { acquireJoinableDraft, type Draft } from '@/lib/draft'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -21,7 +22,7 @@ export function useDraftRoomLauncher(
     options: { notifyOnError?: boolean; renderAuctionInline?: boolean; scopeKey?: string; accountId?: string | null } = {},
 ) {
     const router = useRouter()
-    const { current } = useLeagueContext()
+    const { current, membershipValidated } = useLeagueContext()
     const memberId = options.scopeKey ?? (current?.leagues.id === leagueId ? current?.id : undefined)
     const accountId = options.accountId === undefined ? sessionOwner() : options.accountId
     const cacheKey = accountId && leagueId && memberId ? `pancake:draft-launcher:v1:${JSON.stringify([accountId, leagueId, memberId])}` : null
@@ -44,6 +45,15 @@ export function useDraftRoomLauncher(
     })
 
     useStartsOverOnReturn(Boolean(request?.loading))
+
+    // The live banner knows the league phase, not the room type. Warm code only; the tap still checks the draft.
+    const live = membershipValidated && current?.leagues.status === 'drafting'
+        && current.leagues.id === leagueId && current.id === memberId && accountId === sessionOwner()
+    useEffect(() => {
+        if (!live || !canRead()) return
+        void preloadDeferredScreenForPathname('/draft-room')
+        void preloadDeferredScreenForPathname('/rookie-draft-room')
+    }, [live, canRead, epoch])
 
     useEffect(() => () => { generationRef.current += 1 }, [])
     useEffect(() => () => {

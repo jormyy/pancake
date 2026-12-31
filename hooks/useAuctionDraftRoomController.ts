@@ -2,9 +2,10 @@ import { useLeagueContext } from '@/contexts/league-context'
 import { readScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
 import { subscribeLeagueVersion } from '@/lib/league-version'
+import { leagueChangesConnected } from '@/lib/league-changes'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { sessionOwner } from '@/lib/session-cache-registry'
-import { onLifecycle } from '@/lib/lifecycle'
+import { isOnline, onLifecycle } from '@/lib/lifecycle'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
 import { closeExpiredNominations, nominatePlayer, placeBid, subscribeToDraft, unsubscribeFromDraft, withdrawNomination, type DraftSearchPlayer, type DraftState } from '@/lib/draft'
@@ -22,6 +23,13 @@ export type DraftTab = 'budgets' | 'history'
 type AuctionRoom = DraftState & { searchResults: DraftSearchPlayer[] }
 type SearchReply = { room: AuctionRoom; query: string; results: DraftSearchPlayer[]; error: string | null }
 const nominationTopics = new Set(['draft', 'roster', 'inventory', 'catchup'])
+const pendingRooms = new Map<string, Promise<boolean>>()
+
+function restoredRoom(cache: { state: AuctionRoom | null } | null) {
+    const room = cache?.state
+    if (isOnline() && (room?.draft.status === 'in_progress' || room?.openNomination || room?.nominations.length)) return null
+    return room ?? null
+}
 
 function deadlineKey(state: DraftState | null) {
     const nomination = state?.openNomination
@@ -43,8 +51,8 @@ export function useAuctionDraftRoomController({
     const { identity, epoch, capture, canRead, isCurrent, canAct, markReady, blockActions } = activity
     const cacheKey = `pancake:auction-room:v1:${sessionOwner()}:${memberId}:${draftId}`
     const [initialCache] = useState(() => readPersistentCache<{ state: AuctionRoom | null }>(cacheKey))
-    const [state, setState] = useState<AuctionRoom | null>(initialCache?.state ?? null)
-    const [loading, setLoading] = useState(!initialCache)
+    const [state, setState] = useState(() => restoredRoom(initialCache))
+    const [loading, setLoading] = useState(!state)
     const [stateOwner, setStateOwner] = useState(identity)
     const activeIdentityRef = useRef(identity)
     activeIdentityRef.current = identity
@@ -91,10 +99,11 @@ export function useAuctionDraftRoomController({
 
     useEffect(() => {
         const cached = readPersistentCache<{ state: AuctionRoom | null }>(cacheKey)
-        setLoading(!cached)
+        const restored = restoredRoom(cached)
+        setLoading(!restored)
         loadSeqRef.current += 1
         searchSeqRef.current += 1
-        setState(cached?.state ?? null)
+        setState(restored)
         setStateOwner(identity)
         setLoadError(null)
         const cachedBidText = String((cached?.state?.openNomination?.currentBidAmount ?? 0) + 1)
@@ -123,8 +132,9 @@ export function useAuctionDraftRoomController({
         const readEpoch = capture()
         const previous = inFlightRef.current?.identity === identity ? inFlightRef.current : null
         if (previous?.epoch === readEpoch) return previous.promise
-        // A saved room cannot establish server time for bidding deadlines.
-        const force = previous !== null || pendingRefreshRef.current || options?.force || !serverClockKnown()
+        // Forced screen reads also join an unfinished request from an earlier visit.
+        const preceding = pendingRooms.get(identity)
+        const force = preceding !== undefined || pendingRefreshRef.current || options?.force || !serverClockKnown()
         pendingRefreshRef.current = false
         const requestedDraftId = draftId
         if (activeDraftIdRef.current !== requestedDraftId) return false
@@ -133,9 +143,8 @@ export function useAuctionDraftRoomController({
         setLoading(true)
         const task = (async () => {
             try {
-                // Even a forced read shares an unfinished screen request from before suspension.
-                if (previous) {
-                    await previous.promise
+                if (preceding) {
+                    await preceding
                     if (!current()) return false
                 }
                 const payload = viewLeagueId && memberId ? await readScreenView<AuctionRoom>(screenScope('draft-room', viewLeagueId, memberId, { draftId: requestedDraftId }), force ? { force: true } : undefined) : null
@@ -187,8 +196,10 @@ export function useAuctionDraftRoomController({
         })()
         const request = { epoch: readEpoch, identity, promise: task }
         inFlightRef.current = request
+        pendingRooms.set(identity, task)
         try { return await task }
         finally {
+            if (pendingRooms.get(identity) === task) pendingRooms.delete(identity)
             if (inFlightRef.current === request) {
                 const { followUp } = inFlightRef.current
                 inFlightRef.current = null
@@ -202,8 +213,19 @@ export function useAuctionDraftRoomController({
         if (!canRead()) {
             pendingRefreshRef.current = true
             loadSeqRef.current += 1
-        } else if (!canAct() || pendingRefreshRef.current) void load()
-    }, [epoch, canRead, canAct, load])
+        } else if (!canAct() || pendingRefreshRef.current) {
+            // An existing league socket normally joins before a speculative room read would finish.
+            // Bound the wait if the private channel stalls; its eventual join still forces a fresh read.
+            if (!pendingRefreshRef.current && viewLeagueId && serverClockKnown() && leagueChangesConnected(viewLeagueId)) {
+                const seq = loadSeqRef.current
+                const timer = setTimeout(() => {
+                    if (seq === loadSeqRef.current && isCurrent(epoch)) void load({ force: true })
+                }, 100)
+                return () => clearTimeout(timer)
+            }
+            void load({ force: true })
+        }
+    }, [epoch, canRead, canAct, load, viewLeagueId, isCurrent])
 
     useEffect(() => {
         if (!draftId || !memberId) return
@@ -220,6 +242,7 @@ export function useAuctionDraftRoomController({
             const pending = inFlightRef.current
             // Join and gap recovery must wait for the old read, not for the live bid burst timer as well.
             if (pending?.identity === identity && pending.epoch === capture()) {
+                if (joining) loadSeqRef.current += 1
                 if (immediate || joining) pending.followUp = refresh
                 else pending.followUp ??= trigger
             } else if (immediate) refresh()
