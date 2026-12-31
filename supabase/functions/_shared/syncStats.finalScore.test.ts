@@ -1,11 +1,13 @@
-import { deepStrictEqual, equal } from 'node:assert/strict'
+import { deepStrictEqual, equal, throws } from 'node:assert/strict'
+import type { NBABoxScore } from './nba.ts'
 
 Deno.env.set('SUPABASE_URL', 'http://127.0.0.1:56221')
 Deno.env.set('PANCAKE_SUPABASE_SECRET_KEY', 'synthetic-unit-test')
 Deno.env.set('NBA_CDN_BASE_URL', 'http://127.0.0.1:56280/static/json')
-const { syncLiveStatsGames } = await import('./syncStats.ts')
+const { syncLiveStatsGames, validateBoxScorePlayers } = await import('./syncStats.ts')
 const statistics = Object.fromEntries(['assists', 'blocks', 'fieldGoalsAttempted', 'fieldGoalsMade', 'foulsPersonal', 'freeThrowsAttempted', 'freeThrowsMade', 'plusMinusPoints', 'points', 'reboundsDefensive', 'reboundsOffensive', 'reboundsTotal', 'steals', 'threePointersAttempted', 'threePointersMade', 'turnovers'].map(key => [key, 0]))
-const player = (personId: number) => ({ personId, name: `Synthetic ${personId}`, played: '1', statistics: { ...statistics, minutes: 'PT1M00.00S' } })
+const player = (personId: number, score: unknown) => ({ personId, name: `Synthetic ${personId}`, played: '1',
+  statistics: { ...statistics, minutes: 'PT1M00.00S', points: typeof score === 'number' && Number.isInteger(score) && score >= 0 ? score : 0 } })
 type Box = { sourceTime?: string; gameStatus: number; gameStatusText?: string; homeScore?: unknown; awayScore?: unknown; homePlayers?: unknown[] }
 
 type Stored = { status: string; home_score?: number; away_score?: number; game_status_text?: string | null }
@@ -23,7 +25,8 @@ async function exercise(box: Box, fail: (path: string, count: number) => object 
     if (error) return Response.json(error, { status: 409 })
     if (url.port === '56280') {
       return Response.json({ meta: { time: box.sourceTime }, game: { gameStatus: box.gameStatus, gameStatusText: box.gameStatusText, period: 4, gameClock: 'PT00M00.00S',
-        homeTeam: { score: box.homeScore, players: box.homePlayers ?? [player(1)] }, awayTeam: { score: box.awayScore, players: [player(2)] } } })
+        homeTeam: { score: box.homeScore, players: box.homePlayers ?? [player(1, box.homeScore)] },
+        awayTeam: { score: box.awayScore, players: [player(2, box.awayScore)] } } })
     }
     equal(url.port, '56221')
     if (url.pathname.endsWith('/assert_nba_game_unambiguous')) return Response.json(null)
@@ -85,6 +88,25 @@ Deno.test('a final recheck repairs a frozen mid-game score and skips a settled o
     deepStrictEqual(settled.result.failures, [])
     deepStrictEqual(names(settled.rpc), ['assert_nba_game_unambiguous', 'resolve_player_imports_atomic', 'save_game_stats_atomic'])
   }
+})
+
+Deno.test('an unversioned final cannot save extra player points even when the other score is absent', async () => {
+  const { result, rpc } = await exercise({ gameStatus: 3, homeScore: 110, homePlayers: [player(1, 112)] }, undefined, { status: 'Final' })
+  equal(result.failures.length, 1)
+  deepStrictEqual(names(rpc), ['assert_nba_game_unambiguous'])
+})
+
+Deno.test('the final checks each available team point total without requiring optional totals', async () => {
+  const { game }: { game: NBABoxScore } = JSON.parse(await Deno.readTextFile('tests/fixtures/identity/boxscore-0022500756.json'))
+  const validate = () => validateBoxScorePlayers(game, game.gameId)
+  equal(validate().length, 33)
+  delete game.awayTeam.score
+  game.awayTeam.statistics!.points = 134
+  throws(validate, /132.*134/)
+  delete game.awayTeam.statistics
+  equal(validate().length, 33)
+  game.awayTeam.score = 134
+  throws(validate, /132.*134/)
 })
 
 Deno.test('an incomplete final box saves no score', async () => {

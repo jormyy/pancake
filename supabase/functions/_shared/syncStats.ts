@@ -134,7 +134,7 @@ async function syncGameBoxScore(
     await assertGameUnambiguous(game.id)
     validateBoxScorePlayers(boxScore, providerGameId)
     if (boxScore.gameStatus === 2 && (boxScore.liveSourceUpdatedAt ?? boxScore.sourceUpdatedAt)) {
-      validateLiveFeedTotals(boxScore, providerGameId)
+      validateBoxScoreTotals(boxScore, providerGameId)
     }
     const playerIds = boxScore.liveSource === 'espn' ? boxScore.livePlayerIds : await recordBoxSides(boxScore, providerGameId)
     const resolved = await resolveBoxScorePlayers(boxScore, providerGameId, playerIds)
@@ -173,10 +173,16 @@ async function retrySourceContention<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+type BoxScoreTeam = {
+  players?: NBABoxScorePlayer[]
+  score?: unknown
+  statistics?: { points?: number }
+}
+
 type BoxScorePlayers = {
   gameStatus?: number
-  homeTeam?: { players?: NBABoxScorePlayer[] }
-  awayTeam?: { players?: NBABoxScorePlayer[] }
+  homeTeam?: BoxScoreTeam
+  awayTeam?: BoxScoreTeam
 }
 
 export async function recordBoxSides(
@@ -203,20 +209,20 @@ export async function recordBoxSides(
 type FinalBoxScore = BoxScorePlayers & {
   sourceUpdatedAt?: string
   gameStatusText?: unknown
-  homeTeam?: { score?: unknown }
-  awayTeam?: { score?: unknown }
 }
 
 const isTeamScore = (score: unknown): score is number => Number.isSafeInteger(score) && (score as number) >= 0
 
-function validateLiveFeedTotals(boxScore: NBABoxScore, providerGameId: string): void {
-  if (boxScore.gameStatus !== 2) return
+function validateBoxScoreTotals(boxScore: BoxScorePlayers, providerGameId: string): void {
+  const final = boxScore.gameStatus === 3
   for (const side of [boxScore.homeTeam, boxScore.awayTeam]) {
-    if (!isTeamScore(side?.score)) continue
-    const players = side.players ?? []
-    const sum = players.reduce((total, player) => total + (typeof player.statistics?.points === 'number' && Number.isFinite(player.statistics.points) ? player.statistics.points : 0), 0)
-    if (!players.length || sum !== side.score) {
-      throw new Error(`Live box score player points (${sum}) disagree with team score (${side.score}) for ${providerGameId}`)
+    const scores = final ? [side?.score, side?.statistics?.points] : [side?.score]
+    const players = side?.players ?? []
+    const sum = players.reduce((total, player) => total + (Number.isFinite(player.statistics?.points) ? player.statistics.points : 0), 0)
+    for (const score of scores) {
+      if (isTeamScore(score) && (!players.length || sum !== score)) {
+        throw new Error(`${final ? 'Final' : 'Live'} box score player points (${sum}) disagree with team score (${score}) for ${providerGameId}`)
+      }
     }
   }
 }
@@ -270,6 +276,7 @@ export function validateBoxScorePlayers(boxScore: BoxScorePlayers, providerGameI
     FINAL_NUMERIC_STATS.some((key) => !Number.isFinite(player.statistics[key])))) {
     throw new Error(`Final box score has incomplete statistics for ${providerGameId}`)
   }
+  if (boxScore.gameStatus === 3) validateBoxScoreTotals(boxScore, providerGameId)
   return allPlayers
 }
 
