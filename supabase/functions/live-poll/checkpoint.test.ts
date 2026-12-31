@@ -73,11 +73,12 @@ Deno.test('a final checkpoint stops only after the last active game imports and 
   const games = [row(), row('other')]
   const records: string[][] = []
   let failSync = false
+  let boxLive = false
   const tick = createCheckpointPoller({
     now: () => start,
     load: async () => games,
     snapshot: async () => snapshot(start, 'Final'),
-    ingest: async () => ({ ...result(), keepRunning: false }),
+    ingest: async () => ({ ...result(), keepRunning: boxLive }),
     syncScores: async () => ({ scoreRetries: 0, failures: failSync ? ['score sync failed'] : [] }),
     record: async (_holder, ids) => { records.push(ids) },
   })
@@ -86,8 +87,11 @@ Deno.test('a final checkpoint stops only after the last active game imports and 
   failSync = true
   assert.equal((await tick('holder')).keepRunning, true, 'The score sync needs a retry')
   failSync = false
+  boxLive = true
+  assert.equal((await tick('holder')).keepRunning, true, 'The imported box is still live')
+  boxLive = false
   assert.equal((await tick('holder')).keepRunning, false)
-  assert.deepEqual(records, [['game'], ['game']])
+  assert.deepEqual(records, [['game'], ['game'], ['game']])
 })
 
 Deno.test('ESPN completion keeps requesting authoritative final checks',async()=>{

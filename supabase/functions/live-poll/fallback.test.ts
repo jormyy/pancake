@@ -126,6 +126,7 @@ Deno.test('ESPN post-game values remain live until NBA certification', async () 
     assert.equal(box.liveSource, 'espn')
     assert.equal(box.gameStatus, 2)
     assert.equal(box.gameStatusText, 'Awaiting final stats')
+    assert.equal(source.isFinalBox(game.id), false)
   })
 })
 
@@ -207,6 +208,7 @@ Deno.test('a newly final NBA box for an in-progress DB game skips the ESPN summa
     assert.equal(box.gameStatus, 3)
     assert.equal(source.observations[0].reason, 'nba-final')
     assert.equal(calls.filter(path => path === '/summary').length, 0)
+    assert.equal(source.isFinalBox(game.id), true)
   })
 })
 
