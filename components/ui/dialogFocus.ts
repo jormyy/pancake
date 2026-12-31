@@ -1,6 +1,7 @@
 export type DialogKeyboardEvent = {
     key: string
     shiftKey?: boolean
+    defaultPrevented?: boolean
     preventDefault?: () => void
 }
 
@@ -26,7 +27,8 @@ export function nextDialogFocusIndex(activeIndex: number, count: number, shiftKe
 }
 
 export function trapDialogTabFocus(dialogContainerId: string, event: DialogKeyboardEvent) {
-    if (event.key !== 'Tab' || typeof document === 'undefined') return
+    // A key handled by a portalled picker still bubbles to its parent sheet in React.
+    if (event.key !== 'Tab' || event.defaultPrevented || typeof document === 'undefined') return
 
     const dialog = document.getElementById(dialogContainerId)
     if (!(dialog instanceof HTMLElement)) return
