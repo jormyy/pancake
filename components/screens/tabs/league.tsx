@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { breakpoints } from '@/constants/tokens'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { useStandingsVisit } from '@/hooks/use-standings-visit'
@@ -108,8 +108,6 @@ function LeaguePage({ owner, screen, locks }: {
             )
         }
 
-        if (screen.tab === 'bracket') return <LeaguePlayoffs key={screen.currentLeague?.id} standings={screen.standings} playoffEntrants={screen.currentLeague?.playoff_entrants} />
-
         if (screen.tab === 'seasons') {
             return <LeagueHistory key={screen.currentLeague?.id} seasons={screen.seasons} trades={screen.trades} tradeCounts={screen.tradeCounts} tradeSeasons={screen.tradeSeasons} />
         }
@@ -210,6 +208,19 @@ function LeaguePage({ owner, screen, locks }: {
         )
     }
 
+    function renderPanel(children: ReactNode) {
+        return (
+            <DeferredContent
+                key={screen.tab === 'bracket' && !screen.isTabLoaded ? 'bracket-pending' : screen.tab}
+                ready={screen.isTabLoaded && (screen.tab !== 'draft' || screen.activeDraftLoaded)}
+                busy={screen.isTabRefreshing || screen.isTabLoading}
+                fallback={<LeagueTabSkeleton label={activeTabLabel} />}
+            >
+                {children}
+            </DeferredContent>
+        )
+    }
+
     return (
         <Page title="League">
             <PageHeader
@@ -242,7 +253,15 @@ function LeaguePage({ owner, screen, locks }: {
                 aria-labelledby={primary ? activeTabId : undefined}
             >
                 {phone && screen.tab === 'results' ? <LeagueMoreCard phone onSelect={screen.handleTabChange} /> : null}
-                <DeferredContent key={screen.tab} ready={screen.isTabLoaded && (screen.tab !== 'draft' || screen.activeDraftLoaded)} busy={screen.isTabRefreshing || screen.isTabLoading} fallback={<LeagueTabSkeleton label={activeTabLabel} />}>{renderTabContent()}</DeferredContent>
+                {primary || screen.tab === 'settings' ? (
+                    <LeaguePlayoffs
+                        standings={screen.standings}
+                        playoffEntrants={screen.currentLeague?.playoff_entrants}
+                        renderPanel={screen.tab === 'bracket' ? renderPanel : null}
+                        retryStandings={screen.retryCurrentTab}
+                    />
+                ) : null}
+                {screen.tab === 'bracket' ? null : renderPanel(renderTabContent())}
             </div>
             <ScreenStatusOverlay>
                 {(phone || screen.tab !== 'draft') && screen.isTabLoaded && !screen.isOnline ? (

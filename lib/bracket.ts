@@ -1,6 +1,5 @@
 import { fetchAllPages } from '@pancake/core'
 import { supabase } from '@/lib/supabase'
-import { getCurrentSeasonId } from '@/lib/shared/season'
 
 type BracketRound = 'quarterfinal' | 'semifinal' | 'final'
 
@@ -34,27 +33,30 @@ const ROUND_BY_TYPE: Record<string, BracketRound> = {
 }
 
 export async function getPlayoffBracket(leagueId: string, currentSeasonId?: string): Promise<PlayoffBracket> {
-    const seasonId = currentSeasonId ?? await getCurrentSeasonId(leagueId)
-
-    if (!seasonId) return { quarterfinals: [], semifinals: [], final: null, champion: null }
-
-    const rows = await fetchAllPages((from, to) => supabase
-        .from('matchups')
-        .select(
-            `
-            id, week_number, end_week_number, matchup_type, playoff_round, playoff_position, home_member_id, away_member_id, home_points, away_points, winner_member_id, is_finalized,
-            home:league_members!matchups_home_member_id_fkey(id, team_name),
-            away:league_members!matchups_away_member_id_fkey(id, team_name),
-            winner:league_members!matchups_winner_member_id_fkey(id, team_name)
-            `,
-        )
-        .eq('league_id', leagueId)
-        .eq('league_season_id', seasonId)
-        .in('matchup_type', ['playoff_quarterfinal', 'playoff_semifinal', 'playoff_final'])
-        .order('week_number', { ascending: true })
-        .order('playoff_position', { ascending: true })
-        .order('id')
-        .range(from, to))
+    // Check the season and read its games in the same snapshot. After rollover an old
+    // standings answer must not turn into either last year's final or a new projection.
+    const rows = await fetchAllPages(async (from, to) => {
+        const { data, error } = await supabase
+            .from('league_seasons')
+            .select(`id, games:matchups!matchups_league_season_id_fkey(
+                id, week_number, end_week_number, matchup_type, playoff_round, playoff_position, home_member_id, away_member_id, home_points, away_points, winner_member_id, is_finalized,
+                home:league_members!matchups_home_member_id_fkey(id, team_name),
+                away:league_members!matchups_away_member_id_fkey(id, team_name),
+                winner:league_members!matchups_winner_member_id_fkey(id, team_name)
+            )`)
+            .eq('league_id', leagueId)
+            .eq('is_current', true)
+            .eq('games.league_id', leagueId)
+            .in('games.matchup_type', ['playoff_quarterfinal', 'playoff_semifinal', 'playoff_final'])
+            .order('week_number', { referencedTable: 'games' })
+            .order('playoff_position', { referencedTable: 'games' })
+            .order('id', { referencedTable: 'games' })
+            .range(from, to, { referencedTable: 'games' })
+            .maybeSingle()
+        if (error) throw error
+        if (currentSeasonId && data?.id !== currentSeasonId) throw new Error('The current season changed.')
+        return { data: data?.games ?? [], error: null }
+    })
     if (rows.length === 0)
         return { quarterfinals: [], semifinals: [], final: null, champion: null }
 
