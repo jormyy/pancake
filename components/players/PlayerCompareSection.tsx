@@ -522,13 +522,13 @@ export function PlayerCompareSection({ ignoreLink = false }: { ignoreLink?: bool
     const [coverage, setCoverage] = useState<Record<number, SeasonCoverage>>({})
     const [coverageError, setCoverageError] = useState<Error | null>(null)
     const [coverageAttempt, setCoverageAttempt] = useState(0)
-    const coverageScope = useScope('compare-coverage', coverageKey, coverageAttempt)
+    const coverageScope = useScope('compare-coverage', leagueId, coverageKey, coverageAttempt)
     useEffect(() => {
         const years = coverageKey ? coverageKey.split(',').map(Number) : []
-        if (years.length === 0) return
+        if (!leagueId || years.length === 0) return
         const ticket = coverageScope.latest()
         setCoverageError(null)
-        loadCompareCoverage(years)
+        loadCompareCoverage(leagueId, years)
             .then((next) => {
                 ticket.commit(() => setCoverage((previous) => ({ ...previous, ...next })))
             })
@@ -537,7 +537,7 @@ export function PlayerCompareSection({ ignoreLink = false }: { ignoreLink?: bool
                     setCoverageError(error instanceof Error ? error : new Error(String(error)))
                 })
             })
-    }, [coverageKey, coverageScope])
+    }, [leagueId, coverageKey, coverageScope])
     const coverageReady = coverageSeasons.every((year) => Boolean(coverage[year]))
 
     const columnA = useMemo<CompareColumn | null>(() => {

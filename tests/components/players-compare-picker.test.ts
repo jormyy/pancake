@@ -4,11 +4,14 @@ import { act, render as mount, type RenderResult, fireEvent } from '@testing-lib
 import { elements, labelOf, textHosts, pressables, press } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { PlayerCompareSection } from '@/components/players/PlayerCompareSection'
-import type { PlayerRow } from '@/lib/players'
+import { getPlayerCompareGames, getPlayerCompareCoverage, type PlayerRow } from '@/lib/players'
+import { clearSessionCaches } from '@/lib/session-cache-registry'
+import { notifyLeagueChange, setLeagueChangesConnected } from '@/lib/league-changes'
+import { applyLeagueVersion } from '@/lib/league-version'
 import { playerRow } from '../helpers/fixtures'
 
 const state = vi.hoisted(() => ({
-    params: {} as { a?: string; b?: string },
+    params: {} as { a?: string; b?: string; p?: string },
     players: [] as PlayerRow[],
     shown: 20,
     query: 'pl',
@@ -134,6 +137,7 @@ const scrollTo = async (root: HTMLElement, offset: number) => {
 }
 
 beforeEach(() => {
+    clearSessionCaches()
     vi.clearAllMocks()
     state.params = {}
     state.query = 'pl'
@@ -323,6 +327,36 @@ it('keeps the picker buttons mounted but inert through pending, failed and retri
     await render()
     expect(pickerRows(root)[0]).toBe(first)
     expect(first.hasAttribute('disabled')).toBe(false)
+})
+
+it.each(['game', 'version', 'disconnected'])('reloads games and coverage after a final during a profile visit (%s)', async signal => {
+    setLeagueChangesConnected('league-1', signal !== 'disconnected')
+    vi.mocked(getPlayerCompareGames).mockReset()
+    vi.mocked(getPlayerCompareCoverage).mockReset()
+    state.params = { a: 'player-1', b: 'player-2', p: 'all' }
+    state.players = state.players.map(player => ({ ...player, stats_season_year: 2027 }))
+    const root = await render()
+    expect(root.textContent).toContain('No records')
+    screen!.unmount()
+    screen = undefined
+    if (signal === 'game') notifyLeagueChange('league-1', { topic: 'game', scopes: null })
+    if (signal === 'version') applyLeagueVersion('league-1', { version: '1', changes: [] })
+    const date = '2026-11-01'
+    vi.mocked(getPlayerCompareCoverage).mockResolvedValueOnce([{
+        seasonYear: 2027, firstRecorded: date, lastRecorded: date, recordedGames: 1, scheduledGames: 1,
+    }])
+    for (const points of [23, 17]) vi.mocked(getPlayerCompareGames).mockResolvedValueOnce([{
+        id: 'game', gameDate: date, statsDate: date, seasonYear: 2027, gameFinal: true,
+        didNotPlay: false, started: false, isHome: true, homeTeam: 'LAL', awayTeam: 'BOS',
+        minutesPlayed: 30, points, rebounds: 4, offensiveRebounds: 1, defensiveRebounds: 3,
+        assists: 2, steals: 1, blocks: 0, turnovers: 1, personalFouls: 2, fieldGoalsMade: 7,
+        fieldGoalsAttempted: 12, threePointersMade: 1, threePointersAttempted: 3, freeThrowsMade: points - 15,
+        freeThrowsAttempted: points - 15, plusMinus: 0, doubleDouble: false, tripleDouble: false,
+    }])
+    const returned = await render()
+    expect.soft(getPlayerCompareGames).toHaveBeenCalledTimes(4)
+    expect.soft(getPlayerCompareCoverage).toHaveBeenCalledTimes(2)
+    expect(returned.querySelector('[aria-label^="Points:"]')?.getAttribute('aria-label')).toMatch(/23\.0.*17\.0/)
 })
 
 it('retains both slots on plain tab return and honors the next explicit one-player link', async () => {

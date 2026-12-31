@@ -1,4 +1,6 @@
 import { onSessionCachesCleared } from '@/lib/session-cache-registry'
+import { leagueSnapshotRevision } from '@/lib/league-changes'
+import { leagueVersionSnapshot } from '@/lib/league-version'
 import {
     getPlayerCompareBio,
     getPlayerCompareCoverage,
@@ -12,17 +14,32 @@ export type ComparePlayerData = {
     games: CompareGame[]
 }
 
-const playerCache = new Map<string, Promise<ComparePlayerData>>()
-const coverageCache = new Map<number, SeasonCoverage>()
+type CompareCache = {
+    revision: string | null
+    version: string
+    players: Map<string, Promise<ComparePlayerData>>
+    coverage: Map<number, SeasonCoverage>
+}
 
-onSessionCachesCleared(() => {
-    playerCache.clear()
-    coverageCache.clear()
-})
+const leagues = new Map<string, CompareCache>()
+onSessionCachesCleared(() => leagues.clear())
+
+function compareCache(leagueId: string): CompareCache {
+    const revision = leagueSnapshotRevision(leagueId, 'live')
+    const { version } = leagueVersionSnapshot(leagueId)
+    const cached = leagues.get(leagueId)
+    if (revision && cached?.revision === revision && cached.version === version) return cached
+    // Without a connected stream we cannot certify a previous result. Replace both maps together
+    // so an older coverage request can finish without writing into the new game snapshot.
+    const next = { revision, version, players: new Map<string, Promise<ComparePlayerData>>(), coverage: new Map<number, SeasonCoverage>() }
+    if (revision) leagues.set(leagueId, next)
+    else leagues.delete(leagueId)
+    return next
+}
 
 export function loadComparePlayer(leagueId: string, playerId: string): Promise<ComparePlayerData> {
-    const cacheKey = `${leagueId}:${playerId}`
-    const hit = playerCache.get(cacheKey)
+    const playerCache = compareCache(leagueId).players
+    const hit = playerCache.get(playerId)
     if (hit) return hit
     const promise = Promise.all([
         getPlayerCompareBio(playerId),
@@ -40,16 +57,18 @@ export function loadComparePlayer(leagueId: string, playerId: string): Promise<C
             }
         })
         .catch((error: unknown) => {
-            if (playerCache.get(cacheKey) === promise) playerCache.delete(cacheKey)
+            if (playerCache.get(playerId) === promise) playerCache.delete(playerId)
             throw error
         })
-    playerCache.set(cacheKey, promise)
+    playerCache.set(playerId, promise)
     return promise
 }
 
 export async function loadCompareCoverage(
+    leagueId: string,
     seasonYears: number[],
 ): Promise<Record<number, SeasonCoverage>> {
+    const coverageCache = compareCache(leagueId).coverage
     const missing = [...new Set(seasonYears)].filter((year) => !coverageCache.has(year))
     if (missing.length > 0) {
         const rows = await getPlayerCompareCoverage(missing)
