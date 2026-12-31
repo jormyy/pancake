@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest'
 import { boundary, held } from '../../helpers/screen-view-boundary'
 import { cachedScreenView, readScreenView, saveScreenView, screenCacheKey } from '@/lib/cache/screen-cache'
-import { notifyProfileUpdated } from '@/lib/profile-updates'
+import { notifyProfileUpdated, startNameSave } from '@/lib/profile-updates'
 
 const scope = { accountId: 'account', screen: 'profile' } as const
 const initial = () => ({
@@ -78,4 +78,34 @@ it('ignores a confirmed name from a former account and never patches a mismatche
     saveScreenView(other, initial(), '0')
     notifyProfileUpdated('other', { display_name: 'Oak' })
     expect(cachedScreenView(other)?.value).toEqual(initial())
+})
+
+// A slow save reply can arrive after this browser has read a name saved later on another device or in another tab.
+it.each(['this tab', 'another tab'])('keeps a newer name that %s saved while an earlier save waited for its reply', async place => {
+    saveScreenView(scope, initial(), '0')
+    const slow = startNameSave('account')
+    const newer = initial()
+    newer.profile.display_name = 'Maple'
+    if (place === 'this tab') saveScreenView(scope, newer, '0')
+    else {
+        vi.resetModules()
+        const peer = await import('@/lib/cache/screen-cache')
+        peer.saveScreenView(scope, newer, '0')
+    }
+    notifyProfileUpdated('account', { display_name: 'June Maple' }, slow)
+    expect(cached()).toEqual(newer)
+    expect(stored()).toEqual(newer)
+    // The server may hold either name by now, so the next visit asks it.
+    expect(cachedScreenView(scope)?.dirty).toBe(true)
+})
+
+it.each([
+    ['in order', [0, 1]],
+    ['in reverse', [1, 0]],
+])('ends on the last of two overlapping saves when their replies arrive %s', (_order, replies) => {
+    saveScreenView(scope, initial(), '0')
+    const saves = ['June Maple', 'Maple'].map(display_name => ({ display_name, save: startNameSave('account') }))
+    for (const index of replies) notifyProfileUpdated('account', { display_name: saves[index].display_name }, saves[index].save)
+    expect(cached()?.profile.display_name).toBe('Maple')
+    expect(stored().profile.display_name).toBe('Maple')
 })

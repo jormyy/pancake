@@ -753,34 +753,49 @@ export function invalidateScreenViews(leagueId?: string, matches?: (entry: Scree
     }
 }
 
-export function confirmProfileName(accountId: string, displayName: string): void {
-    if (sessionOwner() !== accountId) return
+type SavedProfile = { profile: { id: string; display_name: string } | null }
+
+function savedProfile(accountId: string) {
     const scope = { screen: 'profile', accountId } as const
     const key = screenCacheKey(scope)
+    const entry = cachedScreenView<SavedProfile>(scope)
+    const storedKey = scopeKeyByLookup.get(key) ?? key
+    // Another tab may have changed the name or preferences, or removed its copy, since this tab opened.
+    let stored: ScreenEnvelope<SavedProfile> | null = null
+    try {
+        stored = JSON.parse(storage()?.getItem(storedKey) ?? 'null')
+        if (stored?.scope?.accountId !== accountId || stored.scope.screen !== 'profile' || stored.value?.profile?.id !== accountId) stored = null
+    } catch {}
+    return { key, storedKey, entry: entry?.value?.profile?.id === accountId ? entry : undefined, stored }
+}
+
+export function savedProfileNames(accountId: string): Set<string> {
+    const { entry, stored } = savedProfile(accountId)
+    return new Set([entry, stored].flatMap(copy => copy?.value.profile?.display_name ?? []))
+}
+
+/** Returns false when a newer name is already saved. That name stays, and the copy is read again. */
+export function confirmProfileName(accountId: string, displayName: string, replaces: (saved: string) => boolean): boolean {
+    if (sessionOwner() !== accountId) return false
+    const { key, storedKey, entry, stored } = savedProfile(accountId)
     // Even if the copy was evicted, a pre-save read must not repopulate it with the old name.
     if (pending.has(key)) revisions.set(key, (revisions.get(key) ?? 0) + 1)
-    type SavedProfile = { profile: { id: string; display_name: string } | null }
-    const entry = cachedScreenView<SavedProfile>(scope)
-    if (entry?.value?.profile?.id !== accountId) return
-    // Notification receipts are keyed by the view object. Keep that identity, age and dirty state.
-    entry.value.profile = { ...entry.value.profile, display_name: displayName }
-    const serialized = JSON.stringify(entry)
-    const storedKey = scopeKeyByLookup.get(key) ?? key
-    setEntry(key, storedKey, entry, byteLength(serialized), serialized)
+    if (!entry) return true
+    const newer = [stored, entry].map(copy => copy?.value.profile?.display_name)
+        .find(name => name !== undefined && name !== displayName && !replaces(name))
     const local = storage()
-    // Another tab may have changed preferences or removed its copy since this tab opened.
-    if (local) {
-        try {
-            const raw = local.getItem(storedKey)
-            const saved = raw ? JSON.parse(raw) as ScreenEnvelope<SavedProfile> : null
-            if (saved?.scope?.accountId === accountId && saved.scope.screen === 'profile' && saved.value?.profile?.id === accountId) {
-                saved.value.profile.display_name = displayName
-                persistScreenCopy(local, storedKey, JSON.stringify(saved))
-            }
-        } catch {}
+    for (const copy of [entry, stored]) {
+        if (!copy?.value.profile) continue
+        // Notification receipts are keyed by the view object. Keep that identity and its age.
+        copy.value.profile = { ...copy.value.profile, display_name: newer ?? displayName }
+        if (newer !== undefined) copy.dirty = true
     }
+    const serialized = JSON.stringify(entry)
+    setEntry(key, storedKey, entry, byteLength(serialized), serialized)
+    if (local && stored) persistScreenCopy(local, storedKey, JSON.stringify(stored))
     trimScreenCopies(local)
     publish(key)
+    return newer === undefined
 }
 
 export function invalidateScreenView(scope: ScreenScope): void {

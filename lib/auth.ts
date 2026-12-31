@@ -1,4 +1,4 @@
-import { notifyProfileUpdated } from '@/lib/profile-updates'
+import { notifyProfileUpdated, startNameSave, type NameSave } from '@/lib/profile-updates'
 import { assertAccount } from '@/lib/session-fetch'
 import { updateTeamName } from '@/lib/league'
 import { assertMutationOnline, withPwaMutation } from '@/lib/shared/pwa-mutation'
@@ -163,25 +163,26 @@ export function suspendProfileRead(userId: string): void {
     }
 }
 
-function publishSavedProfile(userId: string, updates: ProfileRead['patches'], generation: number): void {
+function publishSavedProfile(userId: string, updates: ProfileRead['patches'], generation: number, save: NameSave): void {
     if (sessionGeneration() !== generation) return
     const entry = profileReads.get(userId)
     if (entry) {
         if (entry.pending) entry.patches = { ...entry.patches, ...updates }
         if (entry.value) entry.value = { ...entry.value, ...updates }
     }
-    notifyProfileUpdated(userId, updates)
+    notifyProfileUpdated(userId, updates, save)
 }
 
 export async function updateProfile(userId: string, updates: { display_name?: string; avatar_url?: string }) {
     return withPwaMutation('updateProfile', async () => {
         const generation = sessionGeneration()
+        const save = startNameSave(userId)
         const { error } = await supabase
             .from('profiles')
             .update({ ...updates, updated_at: new Date().toISOString() })
             .eq('id', userId)
         if (error) throw error
-        publishSavedProfile(userId, updates, generation)
+        publishSavedProfile(userId, updates, generation, save)
     })
 }
 
@@ -192,6 +193,7 @@ export async function saveProfileNames(userId: string, displayName: string, team
         // The function saves to whoever signed the request, so the account cannot come from its arguments.
         assertAccount(userId)
         const generation = sessionGeneration()
+        const save = startNameSave(userId)
         const { error } = await supabase.rpc('save_profile_names_atomic', {
             p_display_name: displayName, p_member_id: team?.memberId, p_team_name: team?.name,
         })
@@ -209,7 +211,7 @@ export async function saveProfileNames(userId: string, displayName: string, team
             return
         }
         if (error) throw error
-        publishSavedProfile(userId, { display_name: displayName }, generation)
+        publishSavedProfile(userId, { display_name: displayName }, generation, save)
     })
 }
 
