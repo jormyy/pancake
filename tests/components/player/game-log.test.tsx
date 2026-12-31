@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render } from '@testing-library/react'
+import { fireEvent, render } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { GameLogTable } from '@/components/player/GameLogTable'
 import { summarizePlayerSeason } from '@/components/player/season-data'
@@ -37,4 +37,42 @@ it.each([false, true])('distinguishes missing saved game stats from reported zer
     expect(averages?.avgSteals).toBe(0.4)
     expect(averages?.avgBlocks).toBe(0.2)
     expect(avgFantasyPoints).toBe(40)
+})
+
+it('opens the phone Full grid box score with partial shooting, signed plus/minus and no invented fantasy points', () => {
+    const { games } = summarizePlayerSeason([seasonLine({ field_goals_made: null, plus_minus: -4 })], 'LAL', null)
+    const view = render(<GameLogTable games={games} compact fantasyPointsMap={null}
+        hasMore={false} loadingMore={false} onLoadMore={vi.fn()} />)
+    const row = view.getByRole('button', { name: /Oct 23 vs BOS.*box score/i })
+    expect(row.textContent).not.toContain('—/16')
+    fireEvent.click(row)
+    const dialog = view.getByRole('dialog', { name: 'Oct 23 vs BOS' })
+    expect(dialog.textContent).toContain('—/16')
+    expect(dialog.textContent).toContain('5-6')
+    expect(dialog.textContent).toContain('-4')
+    expect(dialog.textContent).not.toContain('FP')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(view.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(row)
+})
+
+it('lets a keyboard reader continue at the first game revealed by Show all and Load more', () => {
+    const lines = ['23', '25', '28'].map(day => {
+        const line = seasonLine({ id: day })
+        return { ...line, nba_games: { ...line.nba_games, id: day, game_date: `2026-10-${day}` } }
+    })
+    const { games } = summarizePlayerSeason(lines, 'LAL', null)
+    const props = { games: games.slice(0, 2), fantasyPointsMap: null, hasMore: true, loadingMore: false, onLoadMore: vi.fn() }
+    const view = render(<GameLogTable {...props} previewCount={1} onShowAll={vi.fn()} />)
+    const reveal = view.getByRole('button', { name: 'Show all games' })
+    reveal.focus()
+    fireEvent.click(reveal)
+    view.rerender(<GameLogTable {...props} />)
+    expect(document.activeElement).toBe(view.getByRole('button', { name: /Oct 25 vs BOS/ }))
+    const more = view.getByRole('button', { name: 'Load more games' })
+    more.focus()
+    fireEvent.click(more)
+    view.rerender(<GameLogTable {...props} loadingMore />)
+    view.rerender(<GameLogTable {...props} games={games} hasMore={false} />)
+    expect(document.activeElement).toBe(view.getByRole('button', { name: /Oct 23 vs BOS/ }))
 })

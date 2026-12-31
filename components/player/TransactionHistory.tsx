@@ -23,6 +23,7 @@ export function TransactionHistory({ playerId, leagueId, transactions: initial, 
         transactions: initial,
         hasMore: initial.length === PAGE_SIZE,
         loading: false,
+        failed: false,
     })
     const activeKey = useRef(resourceKey)
     const requestToken = useRef<{ key: string; token: symbol } | null>(null)
@@ -33,6 +34,7 @@ export function TransactionHistory({ playerId, leagueId, transactions: initial, 
         transactions: initial,
         hasMore: initial.length === PAGE_SIZE,
         loading: false,
+        failed: false,
     }
 
     async function loadMore() {
@@ -40,7 +42,8 @@ export function TransactionHistory({ playerId, leagueId, transactions: initial, 
         const token = Symbol('transaction-history-page')
         const requestKey = resourceKey
         requestToken.current = { key: requestKey, token }
-        setResource({ ...current, loading: true })
+        setResource({ ...current, loading: true, failed: false })
+        let failed = false
         try {
             const next = await getPlayerTransactionHistory(
                 playerId,
@@ -50,18 +53,17 @@ export function TransactionHistory({ playerId, leagueId, transactions: initial, 
             )
             if (activeKey.current !== requestKey) return
             setResource((latest) => latest.key === requestKey ? {
-                key: requestKey,
-                source: latest.source,
+                ...latest,
                 transactions: [...latest.transactions, ...next],
                 hasMore: next.length === PAGE_SIZE,
                 loading: false,
             } : latest)
-        } catch (e) {
-            if (activeKey.current === requestKey) console.error(e)
+        } catch {
+            failed = true
         } finally {
             if (requestToken.current?.token === token) requestToken.current = null
             if (activeKey.current === requestKey) {
-                setResource((latest) => latest.key === requestKey ? { ...latest, loading: false } : latest)
+                setResource((latest) => latest.key === requestKey ? { ...latest, loading: false, failed } : latest)
             }
         }
     }
@@ -87,9 +89,10 @@ export function TransactionHistory({ playerId, leagueId, transactions: initial, 
                     <span className={styles.date}>{formatLeagueDateTime(tx.occurredAt, timezone)}</span>
                 </div>
             ))}
+            {current.failed && <span role="alert" className={styles.team}>Could not load more history.</span>}
             {current.hasMore && (
-                <button type="button" className={styles.loadMore} onClick={loadMore} disabled={current.loading}>
-                    <span className={styles.loadMoreText}>Load More</span>
+                <button type="button" className={styles.loadMore} onClick={loadMore} disabled={current.loading} aria-busy={current.loading}>
+                    <span className={styles.loadMoreText}>{current.loading ? 'Loading…' : current.failed ? 'Retry loading history' : 'Load More'}</span>
                 </button>
             )}
         </div>

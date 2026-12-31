@@ -12,17 +12,16 @@
     flex-direction: row;
     align-items: center;
     gap: var(--pancake-space-sm);
-    min-height: var(--pancake-field-height);
+    min-height: var(--pancake-touch);
+    flex-wrap: wrap;
 }
 
-.identity:has([data-asset-lock]) { flex-wrap: wrap; }
 .identity:has([data-asset-lock]) .identityCopy { flex-basis: calc(4 * var(--pancake-touch)); }
-.metaRow:has([data-asset-lock]) > span { white-space: normal; }
-.identity:has([data-asset-lock]) .actionWrap { margin-left: auto; }
+.metaRow > span { white-space: normal; overflow-wrap: anywhere; }
 
 .avatarWrap { composes: view from '../ui/base.module.css'; flex-shrink: 0; }
-.identityCopy { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
-.name { composes: pageTitle from '../ui/text.module.css'; flex-shrink: 1; }
+.identityCopy { composes: view from '../ui/base.module.css'; flex: 1 1 128px; min-width: 0; gap: var(--pancake-space-xxs); }
+.name { composes: pageTitle from '../ui/text.module.css'; flex-shrink: 1; overflow-wrap: anywhere; }
 
 .nameCompact {
     font-size: var(--pancake-type-title-size);
@@ -39,16 +38,21 @@
     min-height: var(--pancake-type-body-line);
 }
 
-.summaryRow { composes: view from '../ui/base.module.css'; flex-direction: row; flex-wrap: nowrap; align-items: baseline; }
+.summaryRow {
+    composes: view from '../ui/base.module.css';
+    min-height: var(--pancake-touch);
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    flex-shrink: 1;
+}
 .summaryText { composes: rowTitle from '../ui/text.module.css'; color: var(--pancake-text-secondary); flex-shrink: 1; }
-.oneLine { composes: oneLine from '../ui/base.module.css'; }
-
 .rankControl {
     composes: button from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    min-height: var(--pancake-touch);
     flex-shrink: 1;
-    --rank-pad: calc((var(--pancake-touch) - var(--pancake-type-row-line)) / 2);
-    padding: var(--rank-pad) 0;
-    margin: calc(-1 * var(--rank-pad)) 0;
 }
 
 .rankControl:active { opacity: var(--pancake-pressed-opacity); }
@@ -59,7 +63,9 @@
     flex-direction: row;
     align-items: center;
     gap: var(--pancake-space-sm);
-    min-width: calc(2 * var(--pancake-touch));
+    margin-left: auto;
+    flex-wrap: wrap;
+    max-width: 100%;
     min-height: var(--pancake-touch);
     flex-shrink: 0;
     justify-content: flex-end;
@@ -67,8 +73,8 @@
 
 .placeholder {
     composes: view from '../ui/base.module.css';
-    height: var(--pancake-button-sm-height);
-    width: calc(2 * var(--pancake-touch));
+    height: var(--pancake-touch);
+    width: calc(var(--pancake-touch) + var(--pancake-space-lg));
     background-color: var(--pancake-bg-muted);
     border-radius: var(--pancake-radius-md);
 }
@@ -102,4 +108,10 @@
     line-height: var(--pancake-type-small-line);
     color: var(--pancake-danger-dark);
     font-weight: var(--pancake-weight-semibold);
+}
+
+@media (max-width: 350px) {
+    .identity, .actionWrap { gap: var(--pancake-space-xs); }
+    .identityCopy { flex-basis: 100px; }
+    .metaRow { gap: var(--pancake-space-xxs); }
 }

@@ -21,9 +21,9 @@ type Props = {
 
 export function StatsOverview({ averages, seasonYear, avgFantasyPoints = null, columns, seasonControl, loading = false, includesLive = false, actions, embedded = false, showFantasy = avgFantasyPoints != null }: Props) {
     const cells = [
-        showFantasy ? { label: 'FP/G', value: formatAvgPoints(avgFantasyPoints ?? 0), lead: true } : null,
+        showFantasy ? { label: 'FP/G', value: averages ? formatAvgPoints(avgFantasyPoints) : '—', lead: true } : null,
         { label: 'GP', value: averages ? String(averages.gamesPlayed) : '—' },
-        { label: 'MIN', value: (averages?.avgMinutesPlayed ?? 0).toFixed(1) },
+        { label: 'MIN', value: averages?.avgMinutesPlayed?.toFixed(1) ?? '—' },
         { label: 'PTS', value: averages ? averages.avgPoints.toFixed(1) : '—' },
         { label: 'REB', value: averages ? averages.avgRebounds.toFixed(1) : '—' },
         { label: 'AST', value: averages ? averages.avgAssists.toFixed(1) : '—' },

@@ -131,13 +131,18 @@ export function DynastyRankControl({ player }: { player: PlayerHeaderPlayer }) {
         <>
             <button
                 type="button"
-                onClick={() => setRankOpen(true)}
+                onClick={event => {
+                    event.currentTarget.focus({ preventScroll: true })
+                    setRankOpen(true)
+                }}
                 aria-label={`Dynasty rank #${rank}`}
+                aria-haspopup="dialog"
                 aria-description={rankExplanation?.text}
                 data-testid="player-rank-control"
                 className={styles.rankControl}
             >
-                <span className={cx(styles.summaryText, styles.oneLine)}>{`Dynasty rank #${rank}`}</span>
+                <span className={styles.summaryText}>{`Dynasty rank #${rank}`}</span>
+                <MaterialIcons name="chevron-right" size={controlSize.icon.sm} aria-hidden color={colors.textMuted} />
             </button>
             <Sheet visible={rankOpen} onClose={() => setRankOpen(false)} title={`Dynasty rank #${rank}`}>
                 <span className={styles.rankExplanation}>{rankExplanation?.text ?? 'This rank is stored from an unlabeled source.'}</span>
@@ -152,7 +157,7 @@ export function PlayerSummaryRow({ player }: { player: PlayerHeaderPlayer }) {
     if (!summary && !ranked) return null
     return (
         <div className={styles.summaryRow} data-testid="player-summary-row">
-            {summary ? <span className={cx(styles.summaryText, styles.oneLine)} data-testid="player-summary-line">{summary}</span> : null}
+            {summary ? <span className={styles.summaryText} data-testid="player-summary-line">{summary}</span> : null}
             {summary && ranked ? <span className={styles.summaryText} data-testid="player-summary-separator"> · </span> : null}
             <DynastyRankControl player={player} />
         </div>

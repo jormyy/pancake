@@ -23,7 +23,13 @@
     padding: var(--pancake-space-xs) 0;
 }
 
-.gridEmbedded { border-width: 0; border-radius: 0; background-color: transparent; }
+.gridEmbedded {
+    border-width: 0;
+    border-radius: 0;
+    background-color: transparent;
+    padding: var(--pancake-space-xs) var(--pancake-space-sm);
+}
+.gridEmbedded .cell { padding-block: var(--pancake-space-xxs); }
 
 .cell {
     composes: view from '../ui/base.module.css';

@@ -20,16 +20,16 @@ export function SeasonSelector({ seasons, selectedSeason, onSelect }: Props) {
                     fontSize: typeScale.title.fontSize,
                     lineHeight: `${typeScale.title.lineHeight}px`,
                     minHeight: controlSize.minTouch,
-                    height: controlSize.minTouch,
                     width: '100%',
                     appearance: 'none',
                     WebkitAppearance: 'none',
-                    padding: spacing.sm,
-                    paddingRight: spacing['2xl'],
-                    border: `1px solid ${colors.borderLight}`,
-                    borderRadius: radii.md,
-                    backgroundColor: colors.bgCard,
-                    color: colors.textPrimary,
+                    paddingBlock: spacing.xs,
+                    paddingLeft: spacing.lg,
+                    paddingRight: spacing['3xl'],
+                    border: 0,
+                    borderRadius: radii.full,
+                    backgroundColor: colors.bgMuted,
+                    color: colors.textSecondary,
                     fontFamily: fontFamily.control,
                     fontWeight: fontWeight.semibold,
                     cursor: 'pointer',
@@ -41,7 +41,7 @@ export function SeasonSelector({ seasons, selectedSeason, onSelect }: Props) {
             </select>
             <span
                 aria-hidden="true"
-                style={{ position: 'absolute', right: spacing.md, top: spacing.none, bottom: spacing.none, display: 'flex', alignItems: 'center', pointerEvents: 'none' }}
+                style={{ position: 'absolute', right: spacing.sm, top: spacing.none, bottom: spacing.none, display: 'flex', alignItems: 'center', pointerEvents: 'none' }}
             >
                 <MaterialIcons name="expand-more" size={controlSize.icon.md} color={colors.textMuted} />
             </span>

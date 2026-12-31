@@ -10,7 +10,8 @@ import { SeasonSelector } from '@/components/player/SeasonSelector'
 import { StatsOverview } from '@/components/player/StatsOverview'
 import { readPlayerHeader } from '@/components/player/navigation'
 import { TransactionHistory } from '@/components/player/TransactionHistory'
-import { breakpoints } from '@/constants/tokens'
+import { breakpoints, controlSize, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import styles from './[id].module.css'
 import { BackButton, Page, usePageMetrics } from '@/components/ui'
@@ -42,7 +43,9 @@ import { formatLeagueDate } from '@/lib/timezone'
 const WINGSPANS: Readonly<Record<string, string | undefined>> = wingspans
 const TWO_COLUMN_MIN = breakpoints.desktop
 
-const CARD = { overflow: 'hidden' } as const
+const CARD = { overflow: 'clip' } as const
+const BAND = { minHeight: controlSize.minTouch, paddingBlock: spacing.none, flexWrap: 'wrap', alignContent: 'center' } as const
+const LABEL = { whiteSpace: 'normal', overflowWrap: 'anywhere', flexBasis: 'max-content' } as const
 const FILL = { flex: 1, minHeight: 0 }
 
 export default function PlayerDetailScreen() {
@@ -55,7 +58,7 @@ export default function PlayerDetailScreen() {
     const { user } = useAuth()
     const router = useRouter()
     const { push } = router
-    const { padX, usableWidth } = usePageMetrics()
+    const { padX, usableWidth, compact } = usePageMetrics()
     const twoColumn = usableWidth >= TWO_COLUMN_MIN
     const goBack = useGoBack('/players')
 
@@ -91,7 +94,7 @@ export default function PlayerDetailScreen() {
     const {
         player: loadedPlayer, loading, canRead, readEpoch, isCurrentRead, rosterRevision, includesLive, view: overview,
         playerError,
-        availableSeasons, selectedSeason, handleSeasonSelect,
+        availableSeasons, selectedSeason, handleSeasonSelect, retrySeason,
         seasonAverages, seasonLoading, seasonError, gameLogLoading, gameLogError,
         gameLog, hasMoreGames, loadMoreGames,
         fantasyPointsMap, avgFantasyPoints,
@@ -203,7 +206,15 @@ export default function PlayerDetailScreen() {
         )
     }
 
-    const player = loadedPlayer ?? tappedPlayer ?? {
+    // Season reads have separate cache entries. Carry the identity and choices, never the old stats.
+    const [switching, setSwitching] = useState<{
+        owner: string | null; year: number; profile: typeof loadedPlayer; seasons: number[]
+    } | null>(null)
+    const pending = !loadedPlayer && (loading || playerError) && membershipValidated && ownerIdentity
+        && switching?.owner === ownerIdentity && switching.year === selectedSeason ? switching : null
+    const profile = loadedPlayer ?? pending?.profile ?? null
+    const seasons = pending?.seasons ?? availableSeasons
+    const player = profile ?? tappedPlayer ?? {
         id, display_name: 'Player', first_name: null, last_name: null, nba_team: null,
         position: null, eligible_positions: [], jersey_number: null, injury_status: null,
         dynasty_rank: null, dynasty_rank_source: null, dynasty_rank_fetched_at: null,
@@ -232,92 +243,96 @@ export default function PlayerDetailScreen() {
         transactionsError ? 'Transaction history could not refresh.' : null,
     ].filter((message): message is string => message != null)
 
-    const injuryDetails = loadedPlayer?.injury_status && (loadedPlayer.injury_reason || loadedPlayer.injury_expected_return)
-        ? [loadedPlayer.injury_status, loadedPlayer.injury_reason, loadedPlayer.injury_expected_return].filter(Boolean).join(' · ') : null
+    const injuryDetails = profile?.injury_status && (profile.injury_reason || profile.injury_expected_return)
+        ? [profile.injury_status, profile.injury_reason, profile.injury_expected_return].filter(Boolean).join(' · ') : null
     const bioLine = playerBioLine(player)
     const wingspan = player.nba_id ? WINGSPANS[player.nba_id] : null
     const onTaxi = (rosterStatus?.status === 'mine' || rosterStatus?.status === 'taken') && rosterStatus.isOnTaxi === true
     const infoLine = taxiGamesLabel(player.years_exp, player.career_regular_season_games, onTaxi, taxiSlots)
-    const statColumns = 5
-    const seasonControl = availableSeasons.length > 1 ? (
+    const previewCount = compact ? 10 : 12
+    const loadingGames = gameLogLoading || (loading && !gameLog.length)
+    const showGameToggle = gameLog.length > previewCount
+    const seasonControl = seasons.length > 1 ? (
         <SeasonSelector
-            seasons={availableSeasons}
+            seasons={seasons}
             selectedSeason={selectedSeason}
-            onSelect={handleSeasonSelect}
+            onSelect={year => {
+                setSwitching({ owner: ownerIdentity, year, profile, seasons })
+                handleSeasonSelect(year)
+            }}
         />
+    ) : seasons.length === 1 ? (
+        <span className={styles.season}>{selectedSeason - 1}–{String(selectedSeason).slice(2)}</span>
     ) : null
     const bandToggle = (label: string, section: 'games' | 'news' | 'history') => (
         <button type="button" aria-label={label} aria-expanded={opened[section] === true}
-            onClick={() => toggleSection(section)} className={styles.bandAction}>
+            onClick={() => toggleSection(section)} className={section === 'games' ? styles.bandAction : styles.fold}>
+            {section !== 'games' && <span aria-hidden className={styles.foldLabel}>{label}</span>}
             <span className={styles.bandLink}>{section === 'games' ? (opened.games === true ? 'Show fewer' : 'Show all') : opened[section] === true ? 'Hide' : 'Show'}</span>
         </button>
     )
-    const gameLogEmpty = !gameLogLoading && !gameLogError && gameLog.length === 0
+    const gameLogEmpty = !loadingGames && !gameLogError && gameLog.length === 0
     const availability = playerAvailability(rosterStatus, current?.team_name)
-    const infoCard = (
+    const hasSummary = player.birthdate || player.years_exp != null || player.dynasty_rank != null
+    const infoCard = availability.label || hasSummary || infoLine || bioLine || wingspan || injuryDetails || loading ? (
         <Card padding="none" elevated="none" style={CARD}>
-            <SectionBand label="Player info" />
-            <div className={styles.cardBody}>
+            <div className={cx(styles.bio, loading && !profile && styles.loadingBio)} role="group" aria-label="Player info">
                 {availability.label ? <span className={styles.availability} style={{ color: availability.tone }} data-testid="player-availability">{availability.label}</span> : null}
                 <PlayerSummaryRow player={player} />
                 {infoLine ? <span className={styles.infoLine} data-testid="player-info-line">{infoLine}</span> : null}
-                {bioLine ? <span className={styles.meta} data-testid="player-bio-line">{bioLine}</span> : null}
-                {typeof wingspan === 'string' ? <span className={styles.meta}>Wingspan {wingspan} (NBA.com combine)</span> : null}
-                {injuryDetails ? <span className={styles.meta}>{injuryDetails}</span> : null}
+                {bioLine ? <span className={styles.bioLine} data-testid="player-bio-line">{bioLine}</span> : null}
+                {typeof wingspan === 'string' ? <span className={styles.bioLine}>Wingspan {wingspan} (NBA.com combine)</span> : null}
+                {injuryDetails ? <span className={styles.injury}>{injuryDetails}</span> : null}
             </div>
         </Card>
-    )
+    ) : null
     const averagesCard = (
         <Card padding="none" elevated="none" style={CARD}>
-            <SectionBand label="Season averages" detail={includesLive || seasonControl ? (
+            <SectionBand label="Season averages" style={BAND} labelStyle={LABEL} detail={includesLive || seasonControl ? (
                 <div className={styles.bandDetail}>
                     {includesLive ? <span className={styles.bandHint}>Live</span> : null}
                     {seasonControl}
                 </div>
             ) : undefined} />
-            <div className={styles.cardBody}>
-                <StatsOverview
-                    averages={seasonAverages}
-                    seasonYear={selectedSeason}
-                    avgFantasyPoints={avgFantasyPoints}
-                    showFantasy={showFantasy}
-                    columns={statColumns}
-                    seasonControl={seasonControl}
-                    loading={seasonLoading}
-                    includesLive={includesLive}
-                    embedded
-                />
-            </div>
+            <StatsOverview
+                averages={seasonAverages}
+                seasonYear={selectedSeason}
+                avgFantasyPoints={avgFantasyPoints}
+                showFantasy={showFantasy}
+                columns={compact || twoColumn ? 5 : 10}
+                loading={seasonLoading}
+                embedded
+            />
         </Card>
     )
     const gameLogCard = (
         <Card padding="none" elevated="none" style={CARD}>
-            <SectionBand label="Game log" decorative detail={gameLogEmpty ? undefined : bandToggle('Game log', 'games')} />
-            <div className={styles.cardBody}>
-                {gameLogEmpty ? <span className={styles.meta}>No games yet</span> : (
-                    <GameLogTable
-                        games={gameLog}
-                        compact={!twoColumn}
-                        loading={gameLogLoading}
-                        fantasyPointsMap={showFantasy ? fantasyPointsMap : null}
-                        hasMore={hasMoreGames}
-                        loadingMore={gameLogLoading && gameLog.length > 0}
-                        loadOnScroll={false}
-                        onLoadMore={loadMoreGames}
-                        error={gameLogError}
-                        onRetry={() => { void retryGames(true) }}
-                        showHeading={false}
-                        embedded
-                        previewCount={opened.games === true ? undefined : 5}
-                        onShowAll={() => toggleSection('games')}
-                    />
-                )}
-            </div>
+            <SectionBand label="Game log" decorative style={BAND} labelStyle={LABEL}
+                detail={showGameToggle ? bandToggle('Game log', 'games') : undefined} />
+            {gameLogEmpty ? <span className={styles.empty}>{seasonError ? 'Recent games unavailable.' : 'No games yet'}</span> : (
+                <GameLogTable
+                    key={selectedSeason}
+                    games={gameLog}
+                    compact={compact}
+                    loading={loadingGames}
+                    fantasyPointsMap={showFantasy ? fantasyPointsMap : null}
+                    hasMore={hasMoreGames}
+                    loadingMore={gameLogLoading && gameLog.length > 0}
+                    loadOnScroll={false}
+                    onLoadMore={loadMoreGames}
+                    error={gameLogError}
+                    onRetry={() => { void retryGames(true) }}
+                    showHeading={false}
+                    embedded
+                    previewCount={opened.games === true ? undefined : previewCount}
+                    onShowAll={() => toggleSection('games')}
+                />
+            )}
         </Card>
     )
     const newsCard = (
         <Card padding="none" elevated="none" style={CARD}>
-            <SectionBand label="News" decorative detail={bandToggle('News', 'news')} />
+            {bandToggle('News', 'news')}
             {opened.news === true ? (
                 <div className={styles.cardBody}>
                     {newsLoading ? <span className={styles.meta}>Loading news…</span> : newsError ? <Button size="sm" variant="outline" title="Retry news" onClick={() => { void retryNews(true) }} /> : news.length === 0 ? <span className={styles.meta}>No recent news.</span> : news.map(item => {
@@ -326,10 +341,9 @@ export default function PlayerDetailScreen() {
                             <span className={styles.summary}>{item.summary}</span>
                             <span className={styles.meta}>{[item.source, formatLeagueDate(item.published_at, timezone)].filter(Boolean).join(' · ')}</span>
                         </>
-                        // Opens the story in a new tab.
                         return item.url && /^https?:\/\//.test(item.url)
                             ? <a key={item.id} href={item.url} target="_blank" rel="noopener" className={styles.newsLink}>{body}</a>
-                            : <div key={item.id} role={item.url ? 'link' : undefined} className={styles.newsItem}>{body}</div>
+                            : <div key={item.id} className={styles.newsItem}>{body}</div>
                     })}
                 </div>
             ) : null}
@@ -337,7 +351,7 @@ export default function PlayerDetailScreen() {
     )
     const historyCard = showTransactions ? (
         <Card padding="none" elevated="none" style={CARD}>
-            <SectionBand label="League history" decorative detail={bandToggle('League history', 'history')} />
+            {bandToggle('League history', 'history')}
             {opened.history === true ? (
                 <div className={styles.cardBody}>
                     {historyLoading ? <span className={styles.meta}>Loading history…</span> : transactionsError ? <Button size="sm" variant="outline" title="Retry history" onClick={() => { void retryHistory(true) }} /> : <TransactionHistory key={ownerIdentity} playerId={id} leagueId={leagueId!} transactions={transactions} showHeading={false} />}
@@ -369,29 +383,20 @@ export default function PlayerDetailScreen() {
                     padX={padX}
                 />
                 <ScrollArea data-testid="player-detail-scroll" style={FILL} contentClassName={styles.scroll} contentStyle={{ paddingInline: padX }}>
-                    <div className={styles.body}>
-                        {twoColumn ? (
-                            <div className={styles.columns}>
-                                <div className={styles.sideColumn}>
-                                    {averagesCard}
-                                </div>
-                                <div className={styles.mainColumn}>
-                                    {infoCard}
-                                    {gameLogCard}
-                                    {newsCard}
-                                    {historyCard}
-                                </div>
-                            </div>
-                        ) : (
-                            <>
-                                {infoCard}
-                                {averagesCard}
-                                {gameLogCard}
+                    <div className={cx(styles.body, twoColumn && styles.columns)}>
+                        <div className={styles.stack}>
+                            {infoCard}
+                            {averagesCard}
+                        </div>
+                        <div className={styles.stack}>
+                            {gameLogCard}
+                            <div className={cx(styles.folds, !compact && showTransactions && styles.wideFolds)}>
                                 {newsCard}
                                 {historyCard}
-                            </>
-                        )}
+                            </div>
+                        </div>
                         {dataWarnings.map(message => <span key={message} className={styles.warningText}>{message}</span>)}
+                        {seasonError && !seasonLoading && <Button size="sm" variant="outline" title="Retry season" onClick={retrySeason} />}
                         {!loadedPlayer && !loading ? <span className={styles.errorText}>{playerError ?? 'Player not found.'}</span> : null}
                     </div>
                 </ScrollArea>

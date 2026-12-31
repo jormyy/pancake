@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, isInaccessible, render, type RenderResult } from '@testing-library/react'
+import { act, fireEvent, isInaccessible, render, type RenderResult } from '@testing-library/react'
 import { elements, findByText, testIdOf, labelOf, hintOf, findAllByTestId, findByTestId, findAllByLabel, findByLabel, textHosts, press, a11yState } from '@/tests/helpers/dom-tree'
 import { findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -41,7 +41,7 @@ vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: (options: { onChanged: ()
 vi.mock('@/lib/roster-add-flow', () => ({ loadPickupState: state.roster }))
 vi.mock('@/lib/roster', () => ({ dropPlayer: vi.fn() }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))
-vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Page: mockHost('Page'), FilterSelect: mockHost('FilterSelect'), BackButton: mockHost('BackButton'), usePageMetrics: () => ({ padX: 16, usableWidth: 370 }) }) })
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Page: mockHost('Page'), FilterSelect: mockHost('FilterSelect'), BackButton: mockHost('BackButton'), usePageMetrics: () => ({ padX: 16, usableWidth: 370, compact: true }) }) })
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => vi.fn() }))
 vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: mockHost('Sheet') }) })
 vi.mock('@/components/IRResolutionModal', () => ({ IRResolutionModal: () => null }))
@@ -216,9 +216,36 @@ it('keeps Claim visible for an injured player during roster refresh and passes t
     expect(state.add).toHaveBeenCalledWith(expect.objectContaining({ id: 'player', display_name: 'Player A', injury_status: 'Out', years_exp: 2 }))
 })
 
-it('pins the header and its action above the scroll and shows the last five games before the log is opened', async () => {
-    const games = Array.from({ length: 6 }, (_, index) => ({
-        gameId: `game-${index}`, gameDate: `2026-10-${20 + index}`, opponent: 'vs BOS', isHome: true, didNotPlay: false,
+it('keeps the selected season focused without flashing a generic profile or showing the previous stats', async () => {
+    state.data.handleSeasonSelect = (selectedSeason: number) => {
+        state.data = { ...state.data, selectedSeason, availableSeasons: [2026], player: null, loading: true, gameLog: [] }
+    }
+    state.data.gameLog = [{ gameId: 'october', gameDate: '2025-10-22', opponent: 'vs BOS' }]
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    const season = screen!.getByRole('combobox', { name: 'Season' }) as HTMLSelectElement
+    season.focus()
+    fireEvent.change(season, { target: { value: '2025' } })
+    screen!.rerender(React.createElement(PlayerDetailScreen))
+    expect(document.activeElement).toBe(season)
+    expect(season.value).toBe('2025')
+    expect(screen!.getByText('Player A')).toBeDefined()
+    expect(screen!.queryByText('vs BOS')).toBeNull()
+    const retrySeason = vi.fn()
+    state.data = { ...state.data, loading: false, seasonLoading: false, playerError: 'Unavailable', seasonError: 'Unavailable', retrySeason }
+    screen!.rerender(React.createElement(PlayerDetailScreen))
+    expect(screen!.queryByText('No games yet')).toBeNull()
+    expect(document.activeElement).toBe(season)
+    fireEvent.click(screen!.getByRole('button', { name: 'Retry season' }))
+    expect(retrySeason).toHaveBeenCalledOnce()
+    state.params.id = 'second-player'
+    screen!.rerender(React.createElement(PlayerDetailScreen))
+    expect(screen!.queryByText('Player A')).toBeNull()
+    expect(screen!.queryByRole('combobox')).toBeNull()
+})
+
+it('keeps the action above the scroll and previews the ten newest games in the phone Full grid', async () => {
+    const games = Array.from({ length: 15 }, (_, index) => ({
+        gameId: `game-${index}`, gameDate: `2026-10-${10 + index}`, opponent: 'vs BOS', isHome: true, didNotPlay: false,
         minutes: 30, points: 20, rebounds: 5, assists: 4, steals: 1, blocks: 1, turnovers: 2,
         personalFouls: 2, fgMade: 7, fgAttempted: 15, threeMade: 3, threeAttempted: 7,
         ftMade: 3, ftAttempted: 4, plusMinus: 4, doubleDouble: false, tripleDouble: false,
@@ -229,14 +256,15 @@ it('pins the header and its action above the scroll and shows the last five game
     expect(findAllByLabel(scroll, 'Claim Player A')).toHaveLength(0)
     expect(instancesOf('PlayerHeader')).toHaveLength(1)
     const rows = elements(scroll).filter(node => String(testIdOf(node) ?? '').startsWith('game-log-row-'))
-    expect(rows).toHaveLength(5)
+    expect(rows).toHaveLength(10)
+    expect(rows[0].textContent).toContain('Oct 24')
     expect(a11yState(findByLabel(screen!.baseElement, 'Game log'))).toEqual({ expanded: false })
     await act(async () => press(findByLabel(screen!.baseElement, 'Show all games')))
     expect(state.data.toggleSection).toHaveBeenCalledWith('games')
 })
 
 it('exposes each player section button by name and expanded state without repeating the label', async () => {
-    state.data.gameLog = [{ gameId: 'game', gameDate: '2026-10-20', opponent: 'vs BOS' }]
+    state.data.gameLog = Array.from({ length: 11 }, (_, i) => ({ gameId: `game-${i}`, gameDate: `2026-10-${10 + i}`, opponent: 'vs BOS' }))
     await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
     for (const [name, section] of [['Game log', 'games'], ['News', 'news'], ['League history', 'history']]) {
         const toggle = screen!.getByRole('button', { name, expanded: false })
@@ -378,7 +406,6 @@ it('shows age, experience, and rank as one row inside Player info and absent fro
     const rankControl = findByTestId(row, 'player-rank-control')
     expect(rankControl.tagName).toBe('BUTTON')
     expect(findByText(rankControl, 'Dynasty rank #12').className).toContain('summaryText')
-    // The rank control pads itself to a full touch target and pulls its margin back by the same amount.
     expect(rankControl.className).toContain('rankControl')
     expect(labelOf(rankControl)).toBe('Dynasty rank #12')
     expect(hintOf(rankControl)).toContain('Pancake does not compute it.')
