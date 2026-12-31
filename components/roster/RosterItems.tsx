@@ -8,10 +8,11 @@ import { pickLabel, pickSpokenLabel } from '@/lib/picks'
 import { pickSlotText } from '@/components/PickSlotText'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { isTaxiEligible } from '@pancake/core'
+import { useLeagueContext } from '@/contexts/league-context'
 import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { TradePlayerLink, useTradePlayerNavigation } from '@/components/trades/TradePlayerLink'
-import { memo, useContext, useEffect, useState, type ReactNode } from 'react'
+import { memo, useContext, useState, type ReactNode } from 'react'
 import { alpha, colors, controlSize, spacing } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import { TextField } from '@/components/ui/TextField'
@@ -112,11 +113,16 @@ export const RosterClaimItem = memo(function RosterClaimItem({
     const usesFaab = waiverMode === 'faab'
     const openPlayer = useTradePlayerNavigation()
     const dropPlayer = claim.dropPlayerId && claim.dropPlayerName ? { playerId: claim.dropPlayerId, name: claim.dropPlayerName, nbaId: claim.dropPlayerNbaId } : null
-    const [bidText, setBidText] = useState(String(claim.bidAmount ?? 0))
-    useUnsentFormUpdate(editable && usesFaab && bidText !== String(claim.bidAmount ?? 0), 'pending claim bid')
-    useEffect(() => {
-        setBidText(String(claim.bidAmount ?? 0))
-    }, [claim.bidAmount])
+    const { current, currentLeague } = useLeagueContext()
+    const savedBid = String(claim.bidAmount ?? 0)
+    const bidKey = editable && usesFaab
+        ? JSON.stringify([currentLeague?.id, current?.id, claim.id, savedBid])
+        : null
+    // Activity reconnects effects on tab return even when the saved bid hasn't changed.
+    const initialBid = { key: bidKey, text: savedBid, dirty: false }
+    const [bid, setBid] = useState(initialBid)
+    if (bid.key !== bidKey) setBid(initialBid)
+    useUnsentFormUpdate(bid.dirty, 'pending claim bid')
     const statusColor =
         claim.status === 'succeeded' ? colors.successDark
         : claim.status === 'pending' ? colors.info
@@ -172,10 +178,10 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                     {usesFaab ? (
                         <TextField
                             className={styles.claimBidInput}
-                            value={bidText}
+                            value={bid.text}
                             readOnly={disabled}
                             onChange={(value) => {
-                                if (/^\d*$/.test(value)) setBidText(value)
+                                if (/^\d*$/.test(value)) setBid({ ...bid, text: value, dirty: value !== savedBid })
                             }}
                             inputMode="numeric"
                             aria-label={`Bid for ${claim.playerName}`}
@@ -202,11 +208,14 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                     {usesFaab ? (
                         <PressButton
                             className={styles.miniButton}
-                        disabled={disabled}
+                            disabled={disabled}
                             onClick={async () => {
-                                const submitted = bidText
-                                const amount = Math.max(0, parseInt(submitted || '0', 10) || 0)
-                                if (await onEditBid(claim, amount)) setBidText(value => value === submitted ? String(amount) : value)
+                                const amount = Math.max(0, parseInt(bid.text || '0', 10) || 0)
+                                if (await onEditBid(claim, amount)) {
+                                    setBid(latest => latest === bid
+                                        ? { ...bid, text: String(amount), dirty: false }
+                                        : latest)
+                                }
                             }}
                             role="button"
                             aria-label={`Save bid for ${claim.playerName}`}

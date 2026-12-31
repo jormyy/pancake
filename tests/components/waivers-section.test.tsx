@@ -1,9 +1,13 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { createContext, useContext } from 'react'
-import { MemoryRouter } from 'react-router'
+import { Activity, createContext, useContext } from 'react'
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import { expect, it, vi } from 'vitest'
+import { KeptTabs } from '@/components/navigation/KeptTabs'
+import Players from '@/components/screens/tabs/players'
+import { FeedbackProvider } from '@/components/ui/feedback'
 import { WaiversSection } from '@/components/waivers/WaiversSection'
+import { isPwaUpdateHeld } from '@/lib/pwa-update-guard'
 import type { RosterView } from '@/lib/cache/view-types'
 import { memberTransactionState } from '@/tests/helpers/fixtures'
 
@@ -13,6 +17,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'manager' } }) }))
 vi.mock('@/contexts/league-context', () => ({
     useLeagueContext: () => ({
+        memberships: [{ id: 'member' }],
         current: { id: useContext(Waivers).memberId ?? 'member' },
         currentLeague: { id: 'league', waiver_mode: 'faab' },
     }),
@@ -81,7 +86,8 @@ const pending = {
     submittedAt: '2026-12-23T12:00:00Z', processDate: '2099-01-02', priorityAtSubmission: 1,
     bidAmount: 10, claimOrder: 1, failureReason: null,
 }
-const changeBid = (value: string) => fireEvent.change(screen.getByLabelText('Bid for Sky Harper'), { target: { value } })
+const bid = () => screen.getByLabelText<HTMLInputElement>('Bid for Sky Harper')
+const changeBid = (value: string) => fireEvent.change(bid(), { target: { value } })
 const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
 
 async function rejectBid() {
@@ -110,6 +116,7 @@ it.each(['succeeds', 'fails'])('clears the rejected bid when a valid bid saves a
     if (result === 'fails') {
         tree.rerender(show({ data, refresh, error: new Error('Claims unavailable') }))
         expect(screen.getByRole('alert').textContent).toBe('Claims unavailable')
+        expect([bid().value, isPwaUpdateHeld()]).toEqual(['27', false])
     } else {
         tree.rerender(show({ data: { ...summary, claims: [{ ...pending, bidAmount: 27 }] }, refresh }))
         expect(screen.getByText('Bid $27')).toBeTruthy()
@@ -123,4 +130,78 @@ it('does not show a rejected bid to the next member', async () => {
     expect(screen.queryByRole('alert')).toBeNull()
     tree.rerender(show({ data, refresh }))
     expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('keeps an unsent bid and its update hold through Roster until the saved bid changes', async () => {
+    post.mockReset()
+    const router = createMemoryRouter([{
+        element: <KeptTabs />,
+        children: [{ path: '/players', element: <Players /> }, { path: '/roster', element: 'Roster' }],
+    }], { initialEntries: ['/players?section=waivers'] })
+    const tabs = (bidAmount: number) => (
+        <Waivers value={{ data: { ...summary, claims: [{ ...pending, bidAmount }] } }}>
+            <RouterProvider router={router} useTransitions={false} />
+        </Waivers>
+    )
+    const go = (path: string) => act(async () => { await router.navigate(path) })
+    const tree = render(tabs(10))
+    changeBid('27')
+    expect(isPwaUpdateHeld()).toBe(true)
+    const released = vi.fn()
+    const observe = () => { if (!isPwaUpdateHeld()) released() }
+    window.addEventListener('pancake-pwa-hold-change', observe)
+    try {
+        await go('/roster')
+        expect(screen.getByText('Roster')).toBeTruthy()
+        expect(isPwaUpdateHeld()).toBe(true)
+        await go('/players')
+        expect(screen.getByText('Bid $10')).toBeTruthy()
+        expect([bid().value, isPwaUpdateHeld()]).toEqual(['27', true])
+        expect(released).not.toHaveBeenCalled()
+    } finally {
+        window.removeEventListener('pancake-pwa-hold-change', observe)
+    }
+    tree.rerender(tabs(15))
+    expect(bid().value).toBe('15')
+    expect(isPwaUpdateHeld()).toBe(false)
+    expect(post).not.toHaveBeenCalled()
+})
+
+it('discards an unsent bid when another member has the same saved amount and claim key', () => {
+    const data = { ...summary, claims: [pending] }
+    const tree = render(show({ data }))
+    changeBid('27')
+    expect(isPwaUpdateHeld()).toBe(true)
+    tree.rerender(show({ data, memberId: 'other' }))
+    expect([bid().value, isPwaUpdateHeld()]).toEqual(['10', false])
+    tree.rerender(show({ data }))
+    expect(bid().value).toBe('10')
+})
+
+it('keeps the returned draft on Keep claim and releases it when confirmed cancellation removes the claim', async () => {
+    post.mockReset().mockResolvedValueOnce({})
+    const refresh = vi.fn(async () => true)
+    const panel = (active: boolean, claims = [pending]) => (
+        <FeedbackProvider>
+            <Activity mode={active ? 'visible' : 'hidden'}>
+                {show({ data: { ...summary, claims }, refresh })}
+            </Activity>
+        </FeedbackProvider>
+    )
+    const tree = render(panel(true))
+    changeBid('27')
+    tree.rerender(panel(false))
+    tree.rerender(panel(true))
+    await press('Cancel claim for Sky Harper')
+    await press('Keep claim')
+    expect(post).not.toHaveBeenCalled()
+    expect([bid().value, isPwaUpdateHeld()]).toEqual(['27', true])
+    await press('Cancel claim for Sky Harper')
+    await press('Cancel claim')
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+        '/waivers/claims/claim/cancel', { memberId: 'member' }, { queueLeagueId: 'league' },
+    )
+    tree.rerender(panel(true, []))
+    expect(screen.getByText(empty)).toBeTruthy()
+    expect(isPwaUpdateHeld()).toBe(false)
 })
