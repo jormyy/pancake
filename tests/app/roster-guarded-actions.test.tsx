@@ -225,3 +225,50 @@ it('requires a fresh pin choice when the starter changes, even for players with 
         'start',
     )
 })
+
+const actions = vi.hoisted(() => ({
+    lock: vi.fn(),
+    confirm: vi.fn(),
+    alert: vi.fn(),
+    ir: vi.fn(),
+    taxi: vi.fn(),
+    overflow: vi.fn(),
+}))
+vi.mock('@/lib/roster-locks', () => ({ getRosterStatusChangeLockMessage: actions.lock }))
+vi.mock('@/lib/alert', () => ({ confirmAction: actions.confirm, showAlert: actions.alert }))
+vi.mock('@/lib/roster', async (original) => ({
+    ...(await original<typeof import('@/lib/roster')>()),
+    toggleIR: actions.ir,
+    toggleTaxi: actions.taxi,
+    activateRosterPlayerWithOverflow: actions.overflow,
+}))
+const reserve = (source: 'ir' | 'taxi') => {
+    const item = row('Reserve')
+    return {
+        ...item,
+        is_on_ir: source === 'ir',
+        is_on_taxi: source === 'taxi',
+        players: { ...item.players, injury_status: source === 'ir' ? 'Out' : null },
+    }
+}
+const confirm = () => actions.confirm.mock.calls[0][2]() as Promise<void>
+beforeEach(() => {
+    actions.lock.mockReset().mockResolvedValue(null)
+})
+
+it.each(['ir', 'taxi'] as const)(
+    'reports a failed %s lock lookup without moving, then allows a retry',
+    async (source) => {
+        fixture.rows = [reserve(source)]
+        actions.lock.mockRejectedValueOnce(new Error('Cannot check the game lock'))
+        render(<RosterScreen />)
+        await click('Activate Reserve')
+        expect(actions.alert).toHaveBeenCalledExactlyOnceWith('Error', 'Cannot check the game lock')
+        expect(actions.confirm).not.toHaveBeenCalled()
+        expect(actions.ir).not.toHaveBeenCalled()
+        expect(actions.taxi).not.toHaveBeenCalled()
+        await click('Activate Reserve')
+        await act(confirm)
+        expect(actions[source]).toHaveBeenCalledExactlyOnceWith('row-Reserve', false)
+    },
+)

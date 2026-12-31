@@ -409,17 +409,24 @@ export default function RosterScreen() {
         push('/players?section=waivers')
     }, [claimsParam, loading, push, setParams])
 
+    const statusChangeAllowed = useCallback(async (item: RosterPlayer, expected: RosterLimits, ticket: ScopeTicket) => {
+        try {
+            const lockMessage = onlineRef.current ? await getRosterStatusChangeLockMessage(item) : null
+            if (!ticket.live() || !limitsStillHold(expected)) return false
+            if (!lockMessage) return true
+            showAlert('Roster locked', lockMessage)
+        } catch (error) {
+            if (ticket.live()) showAlert('Error', getErrorMessage(error))
+        }
+        return false
+    }, [limitsStillHold])
+
     const handleToggleIR = useCallback(async (item: RosterPlayer) => {
         const generation = actionGenerationRef.current
         const identity = ownerIdentity
         if (!identity || !limits) return
         const ticket = scope.ticket()
-        const lockMessage = onlineRef.current ? await getRosterStatusChangeLockMessage(item) : null
-        if (!isCurrentAction(generation, identity) || !limitsStillHold(limits)) return
-        if (lockMessage) {
-            showAlert('Roster locked', lockMessage)
-            return
-        }
+        if (!await statusChangeAllowed(item, limits, ticket) || !isCurrentAction(generation, identity)) return
 
         const name = item.players.display_name
 
@@ -470,18 +477,13 @@ export default function RosterScreen() {
                 }
             })
         })
-    }, [ownerIdentity, scope, currentLeague, limits, partitioned, load, isCurrentAction, limitsStillHold])
+    }, [ownerIdentity, scope, currentLeague, limits, partitioned, load, isCurrentAction, limitsStillHold, statusChangeAllowed])
 
     const handleToggleTaxi = useCallback(async (item: RosterPlayer) => {
         const generation = actionGenerationRef.current
         const identity = ownerIdentity
         if (!identity || !limits) return
-        const lockMessage = onlineRef.current ? await getRosterStatusChangeLockMessage(item) : null
-        if (!isCurrentAction(generation, identity) || !limitsStillHold(limits)) return
-        if (lockMessage) {
-            showAlert('Roster locked', lockMessage)
-            return
-        }
+        if (!await statusChangeAllowed(item, limits, scope.ticket()) || !isCurrentAction(generation, identity)) return
 
         if (rosterLocation(item) !== 'taxi') return
         const activeCount = partitioned.active.length
@@ -504,7 +506,7 @@ export default function RosterScreen() {
                 }
             })
         })
-    }, [ownerIdentity, limits, partitioned, load, isCurrentAction, limitsStillHold])
+    }, [ownerIdentity, scope, limits, partitioned, load, isCurrentAction, limitsStillHold, statusChangeAllowed])
 
     function resolveActivationOverflow(freeRosterPlayerId: string, freeAction: 'drop' | 'ir') {
         if (!onlineRef.current) {
