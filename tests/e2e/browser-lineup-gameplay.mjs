@@ -575,9 +575,18 @@ const verifyLockedLineup = async (fixture) => {
   return { lockedLineup: lockedRows?.[0] ?? null, benchRows: benchRows ?? [], failures }
 }
 
-const verifyForgedLockedLineupRpc = async (env, fixture) => {
-  const client = await signInClient(env, fixture.user.email, fixture.password)
+// Each probe signs in as the same manager as the browser. A global logout ends the browser run too.
+export async function withLineupProbe(env, user, run) {
+  const client = await signInClient(env, user.email, user.password)
   try {
+    return await run(client)
+  } finally {
+    await client.auth.signOut({ scope: 'local' }).catch(() => {})
+  }
+}
+
+const verifyForgedLockedLineupRpc = (env, fixture) =>
+  withLineupProbe(env, fixture.user, async client => {
     const { error } = await client.rpc('set_player_slot_atomic', {
       p_member_id: fixture.member.id,
       p_league_id: fixture.league.id,
@@ -600,15 +609,11 @@ const verifyForgedLockedLineupRpc = async (env, fixture) => {
       check,
       failures,
     }
-  } finally {
-    await client.auth.signOut({ scope: 'local' }).catch(() => {})
-  }
-}
+  })
 
-const verifyForgedLineupLegalityRpc = async (env, fixture) => {
-  const client = await signInClient(env, fixture.user.email, fixture.password)
-  const gameDate = offsetDateString(1)
-  try {
+const verifyForgedLineupLegalityRpc = (env, fixture) =>
+  withLineupProbe(env, fixture.user, async client => {
+    const gameDate = offsetDateString(1)
     const week = await ensureWeekForDate(fixture.admin, fixture.currentSeason.season_year, gameDate)
     const legal = await client.rpc('set_player_slot_atomic', {
       p_member_id: fixture.member.id,
@@ -673,14 +678,10 @@ const verifyForgedLineupLegalityRpc = async (env, fixture) => {
       rows: rows ?? [],
       failures,
     }
-  } finally {
-    await client.auth.signOut({ scope: 'local' }).catch(() => {})
-  }
-}
+  })
 
-const verifyForgedLockedAutoSetRpc = async (env, fixture) => {
-  const client = await signInClient(env, fixture.user.email, fixture.password)
-  try {
+const verifyForgedLockedAutoSetRpc = (env, fixture) =>
+  withLineupProbe(env, fixture.user, async client => {
     const { error } = await client.rpc('auto_set_lineup_atomic', {
       p_member_id: fixture.member.id,
       p_league_id: fixture.league.id,
@@ -701,14 +702,10 @@ const verifyForgedLockedAutoSetRpc = async (env, fixture) => {
       check,
       failures,
     }
-  } finally {
-    await client.auth.signOut({ scope: 'local' }).catch(() => {})
-  }
-}
+  })
 
-const verifyForgedLockedMovesRpc = async (env, fixture) => {
-  const client = await signInClient(env, fixture.user.email, fixture.password)
-  try {
+const verifyForgedLockedMovesRpc = (env, fixture) =>
+  withLineupProbe(env, fixture.user, async client => {
     const { error } = await client.rpc('set_player_slot_moves_atomic', {
       p_member_id: fixture.member.id,
       p_league_id: fixture.league.id,
@@ -733,10 +730,7 @@ const verifyForgedLockedMovesRpc = async (env, fixture) => {
       check,
       failures,
     }
-  } finally {
-    await client.auth.signOut({ scope: 'local' }).catch(() => {})
-  }
-}
+  })
 
 export async function runBrowserLineupScenario({
   season = 0,

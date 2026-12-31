@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path'
 import { json } from 'node:stream/consumers'
 import { promisify } from 'node:util'
 import { expect, it, vi } from 'vitest'
+import { withLineupProbe } from './e2e/browser-lineup-gameplay.mjs'
 import { runBrowserPerfSmoke } from './e2e/browser-perf-smoke.mjs'
 import { createScenarioResourceOwner } from './e2e/scenario-resource-owner.mjs'
 import { EXPECTED_DEFAULT_LINEUP_SLOTS, signInSupabaseClient } from './e2e/soak-fixtures.mjs'
@@ -109,4 +110,22 @@ it('populates an empty player pool and gives seed, soak and browser writes fresh
     await expect(Reflect.apply(runBrowserPerfSmoke, undefined, [{ season: 1, resourceOwner: owner }]))
         .rejects.toThrow('commissioner resume returned 403')
     checkWrites(Array(2).fill('/functions/v1/api/draft/auction/resume'))
+})
+
+it('limits lineup cleanup to the secondary session even after a failed read', async ({ onTestFinished }) => {
+    const server = fixtureServer(new Map(), [])
+    const logouts: string[] = []
+    server.on('request', req => {
+        const url = new URL(req.url ?? '/', fixture.url)
+        if (url.pathname === '/auth/v1/logout') logouts.push(url.searchParams.get('scope') ?? 'global')
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    onTestFinished(() => server[Symbol.asyncDispose]())
+    fixture.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const env = { supabaseUrl: fixture.url, anonKey: 'public' }
+    const manager = { email: 'manager@example.test', password: 'fixture' }
+    await expect(withLineupProbe(env, manager, async () => { throw new Error('Lineup read failed') }))
+        .rejects.toThrow('Lineup read failed')
+    expect(logouts).toEqual(['local'])
 })
