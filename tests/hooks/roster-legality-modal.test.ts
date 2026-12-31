@@ -51,7 +51,7 @@ it('keeps the capacity-independent Drop and hides capacity actions when limits d
 it('drops once and closes the sheet when limits are unknown', async () => {
     await act(async () => { await latest.check() })
     await act(async () => screen.rerender(React.createElement(Probe, { limits: null })))
-    state.roster.mockResolvedValue([])
+    state.drop.mockImplementationOnce(async () => { state.roster.mockResolvedValue([]) })
     const click = (label: string) => act(async () => { fireEvent.click(screen.getByLabelText(label)) })
     await click('Drop Healthy')
     expect(state.drop).not.toHaveBeenCalled()
@@ -62,6 +62,7 @@ it('drops once and closes the sheet when limits are unknown', async () => {
     expect(latest.modalProps.visible).toBe(true)
     await click('Drop Healthy')
     await click('Drop')
+    expect(state.roster.mock.invocationCallOrder[1]).toBeLessThan(state.drop.mock.invocationCallOrder[0])
     expect(state.drop).toHaveBeenCalledExactlyOnceWith('healthy')
     expect(latest.modalProps.visible).toBe(false)
     expect(state.changed).toHaveBeenCalledOnce()

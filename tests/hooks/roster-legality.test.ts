@@ -26,8 +26,9 @@ it('blocks acquisition for taxi problems and closes after a permitted drop repai
     expect(allowed).toBe(false)
     expect(latest.modalProps.ineligibleIR).toEqual([taxi])
     expect(latest.modalProps.visible).toBe(true)
-    state.roster.mockResolvedValue([])
+    state.drop.mockImplementationOnce(async () => { state.roster.mockResolvedValue([]) })
     await act(async () => latest.modalProps.onDrop(taxi))
+    expect(state.roster.mock.invocationCallOrder[1]).toBeLessThan(state.drop.mock.invocationCallOrder[0])
     expect(state.drop).toHaveBeenCalledExactlyOnceWith(taxi.id)
     expect(latest.modalProps.visible).toBe(false)
     expect(state.changed).toHaveBeenCalledOnce()
@@ -143,4 +144,55 @@ it('lets a capacity-neutral edit through while limits are unknown but still bloc
     expect(allowed).toBe(false)
     expect(latest.modalProps.visible).toBe(true)
     expect(latest.modalProps.ineligibleIR).toEqual([taxi])
+})
+
+it('does not reopen from an older read or a later caller still carrying the old overflow', async () => {
+    const stale = [rosterPlayer({ id: 'a' }), rosterPlayer({ id: 'b' })]
+    const pending = Promise.withResolvers<typeof stale>()
+    state.roster.mockReturnValueOnce(pending.promise).mockResolvedValue(stale.slice(1))
+    const first = latest.check()
+    await act(async () => { expect(await latest.check()).toBe(true) })
+    await act(async () => { pending.resolve(stale); await first })
+    expect(latest.modalProps.visible).toBe(false)
+    await act(async () => { await latest.check(stale) })
+    expect(latest.modalProps.visible).toBe(false)
+    expect(state.changed).toHaveBeenCalledOnce()
+})
+
+it('does not drop a now eligible reserve or activate by dropping for a spot that opened', async () => {
+    const active = rosterPlayer({ id: 'active' })
+    state.roster.mockResolvedValue([taxi, active])
+    await act(async () => { await latest.check() })
+    state.roster.mockResolvedValue([taxi])
+    await act(async () => latest.modalProps.onDropAndActivate(active, taxi))
+    expect(state.activate).not.toHaveBeenCalled()
+    expect(latest.modalProps.activeRoster).toEqual([])
+    expect(latest.modalProps.ineligibleIR).toEqual([taxi])
+    state.roster.mockResolvedValue([{ ...taxi, players: { ...taxi.players, career_regular_season_games: 1 } }])
+    await act(async () => latest.modalProps.onDrop(taxi))
+    expect(state.drop).not.toHaveBeenCalled()
+    expect(latest.modalProps.visible).toBe(false)
+})
+
+it('does not apply a pending overflow drop when the limit changes during verification', async () => {
+    const active = rosterPlayer({ id: 'active' })
+    const rows = [active, rosterPlayer({ id: 'other' })]
+    state.roster.mockResolvedValue(rows)
+    await act(async () => { await latest.check() })
+    const pending = Promise.withResolvers<typeof rows>()
+    state.roster.mockReturnValueOnce(pending.promise)
+    let action!: Promise<void>
+    await act(async () => { action = latest.modalProps.onDrop(active) })
+    await act(async () => screen.rerender(React.createElement(Probe, { limits: { rosterSize: 2, irSlots: 2, taxiSlots: 0 } })))
+    await act(async () => { pending.resolve(rows); await action })
+    expect(state.drop).not.toHaveBeenCalled()
+    expect(latest.modalProps.visible).toBe(false)
+})
+
+it('closes a prior resolution when the saved problem cannot be verified', async () => {
+    await act(async () => { await latest.check() })
+    state.roster.mockRejectedValue(new Error('Roster unavailable'))
+    await act(async () => { expect(await latest.check([taxi])).toBe(false) })
+    expect(latest.modalProps.visible).toBe(false)
+    expect(state.alert).toHaveBeenCalledOnce()
 })

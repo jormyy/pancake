@@ -1,6 +1,6 @@
 import { AssetSelectionRow, LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { assetLockReason, readAssetLocks } from '@/lib/locked-assets'
-import { useScope } from '@/hooks/use-scope'
+import { useScope, type ScopeTicket } from '@/hooks/use-scope'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { rosterViewData, type RosterView } from '@/lib/cache/view-types'
 import { screenScope } from '@/lib/cache/screen-scope'
@@ -11,6 +11,7 @@ import { StatCell } from '@/components/ui/StatCell'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { useScrollRestoration } from '@/lib/scroll-restoration'
 import { getRosterProblems } from '@/lib/roster-problems'
+import { dropStillApplies, readDropRoster } from '@/lib/roster-drop'
 import { useRosterLegality } from '@/hooks/use-roster-legality'
 import { IRResolutionModal } from '@/components/IRResolutionModal'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
@@ -280,9 +281,35 @@ export default function RosterScreen() {
     const { loading, refreshing, error } = rosterView
     const refresh = useCallback(async () => { await refreshRosterView(true) }, [refreshRosterView])
 
-    const roster = useMemo(() => data?.roster ?? EMPTY_ROSTER, [data?.roster])
+    const savedRoster = data?.roster ?? EMPTY_ROSTER
     const picks = useMemo(() => data?.picks ?? EMPTY_PICKS, [data?.picks])
     const limits = useMemo(() => rosterLimits(currentLeague), [currentLeague])
+    const memberId = current?.id
+    const dropScope = useScope(user?.id, memberId, leagueId, limits)
+    const [verified, setVerified] = useState<{
+        scope: typeof dropScope
+        saved: RosterPlayer[]
+        rows: RosterPlayer[] | null
+        afterDrop?: boolean
+    }>()
+    const checked = verified?.scope === dropScope && verified.saved === savedRoster ? verified.rows : undefined
+    const roster = checked ?? savedRoster
+    const unresolvedDrop = checked === null && verified?.afterDrop === true
+    const verifyRoster = useCallback(async (ticket: ScopeTicket, afterDrop = false) => {
+        if (!memberId || !leagueId || !ticket.live()) return null
+        try {
+            const rows = await readDropRoster(memberId, leagueId, savedRoster)
+            return ticket.commit(() => setVerified({ scope: dropScope, saved: savedRoster, rows })) ? rows : null
+        } catch {
+            ticket.commit(() => setVerified({ scope: dropScope, saved: savedRoster, rows: null, afterDrop }))
+            return null
+        }
+    }, [memberId, leagueId, savedRoster, dropScope])
+    // A forced screen refresh can join a read started before the drop. Only direct reads supply trim choices.
+    useEffect(() => {
+        if (!online || droppingId || checked !== undefined || !getRosterProblems(savedRoster, limits?.rosterSize ?? null).length) return
+        void verifyRoster(dropScope.latest())
+    }, [online, droppingId, checked, savedRoster, limits, verifyRoster, dropScope])
     const limitsRef = useRef(limits)
     limitsRef.current = limits
     const limitsStillHold = useCallback((expected: RosterLimits) => {
@@ -562,28 +589,42 @@ export default function RosterScreen() {
         })
     }
 
-    const handleDropPrompt = useCallback((item: RosterPlayer) => {
+    const handleDropPrompt = useCallback(async (item: RosterPlayer, reason: 'voluntary' | 'trim' = 'voluntary') => {
         const generation = actionGenerationRef.current
         const identity = ownerIdentity
-        if (!identity) return
+        if (!identity || droppingId || !isCurrentAction(generation, identity)) return
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
             showAlert('Offline', 'Connect to the internet to drop a player.')
             return
+        }
+        const ticket = dropScope.latest(() => isCurrentAction(generation, identity))
+        const applies = (rows: RosterPlayer[] | null) => rows && dropStillApplies(rows, limits?.rosterSize ?? null, item, reason)
+        if (reason === 'trim' || checked === null) {
+            const rows = await verifyRoster(ticket)
+            if (!ticket.live() || !applies(rows)) return
         }
         if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate([50])
         confirmAction(
             `Drop ${item.players.display_name}?`,
             'They will stay on waivers until the first league-local midnight after 48 hours.',
             async () => {
-                if (!isCurrentAction(generation, identity)) return
+                if (!ticket.live()) return
                 await rosterRecoveryRunnerRef.current(async () => {
-                    if (!isCurrentAction(generation, identity)) return
+                    if (!ticket.live()) return
                     setDroppingId(item.id)
                     try {
-                        await dropPlayer(item.id)
+                        const before = await verifyRoster(ticket)
+                        if (!ticket.live() || !applies(before)) return
+                        let failure: unknown
+                        try { await dropPlayer(item.id) } catch (error) { failure = error }
+                        if (!isCurrentAction(generation, identity)) return
+                        const after = await verifyRoster(ticket, true)
+                        if (ticket.live() && failure !== undefined && after?.some(row => row.id === item.id)) {
+                            showAlert('Error', getErrorMessage(failure))
+                        }
                         if (isCurrentAction(generation, identity)) await load()
-                    } catch (e) {
-                        if (isCurrentAction(generation, identity)) showAlert('Error', getErrorMessage(e))
+                    } catch (error) {
+                        if (ticket.live()) showAlert('Error', getErrorMessage(error))
                     } finally {
                         if (isCurrentAction(generation, identity)) setDroppingId(null)
                     }
@@ -591,7 +632,7 @@ export default function RosterScreen() {
             },
             'Drop',
         )
-    }, [ownerIdentity, load, isCurrentAction])
+    }, [ownerIdentity, droppingId, isCurrentAction, dropScope, limits, checked, verifyRoster, load])
 
     const trimBusyId = droppingId ?? togglingId ?? taxiingId
 
@@ -812,7 +853,7 @@ export default function RosterScreen() {
                 tabs={(
                     <div className={styles.summary}>
                         <span className={cx(styles.summaryText, !data && styles.summaryPending)} aria-busy={!data}>
-                            {data ? `${active.length}/${limits?.rosterSize ?? '—'} active · ${ir.length}/${limits?.irSlots ?? '—'} IR · ${taxi.length}/${limits?.taxiSlots ?? '—'} taxi` : ''}
+                            {data && !unresolvedDrop ? `${active.length}/${limits?.rosterSize ?? '—'} active · ${ir.length}/${limits?.irSlots ?? '—'} IR · ${taxi.length}/${limits?.taxiSlots ?? '—'} taxi` : ''}
                         </span>
                         <div className={styles.headerActions}>
                             {roster.length > 0 ? (
@@ -830,18 +871,21 @@ export default function RosterScreen() {
                 )}
             />
 
-            {error ? (
-                <ErrorBanner message="Failed to load roster. Tap to retry." onRetry={refresh} />
+            {error || checked === null ? (
+                <ErrorBanner message="Failed to load roster. Tap to retry." onRetry={() => {
+                    if (checked === null) void verifyRoster(dropScope.latest(), unresolvedDrop)
+                    void refresh()
+                }} />
             ) : null}
 
             <RosterTrimBanner
                 players={active}
-                problems={getRosterProblems(roster, limits?.rosterSize ?? null)}
+                problems={checked ? getRosterProblems(roster, limits?.rosterSize ?? null) : []}
                 onActivate={player => { if (rosterLocation(player) === 'taxi') void handleToggleTaxi(player); else void handleToggleIR(player) }}
-                excess={rosterOverflow}
+                excess={checked ? rosterOverflow : 0}
                 irAvailable={ir.length < irSlots}
                 busyId={trimBusyId}
-                onDrop={handleDropPrompt}
+                onDrop={item => { void handleDropPrompt(item, 'trim') }}
                 dropDisabled={false}
                 onMoveToIR={(player) => { void rosterLegality.modalProps.onMoveToIR(player) }}
             />
@@ -874,7 +918,7 @@ export default function RosterScreen() {
                                     }}
                                 />
                             ) : null}
-                            {listData.map(renderRosterItem)}
+                            {listData.map(item => unresolvedDrop && item._section !== 'picks' ? null : renderRosterItem(item))}
                         </PageScrollView>
                     </div>
                     {twoPane ? (
