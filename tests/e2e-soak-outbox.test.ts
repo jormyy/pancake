@@ -22,31 +22,54 @@ const { assertDraftPushNotification, assertPushNotifications } = await import('.
 
 const client = (event: string, member: string) => {
   const filters: Record<string, unknown> = {}
+  // The insert trigger replaces the requested timestamp. Only the stored hold governs processing.
+  const hold = { id: 'hold', clears_at: '2026-10-15T07:00:00Z' }
+  const claim = { clearsAt: '', processDate: '' }
   const outbox = { member_id: member, event_type: event, category: event === 'draft_auto_picked' ? 'draft' : 'waiver' }
   const from = (table: string) => {
     const result = () => table === 'notification_outbox'
       ? { data: filters.event_type === event && (event !== 'waiver_claim_won' || filters.dedupe_key === `waiver_claim_won:claim:${member}`) ? [outbox] : [], error: null }
       : { data: { id: table === 'waiver_claims' ? 'claim' : 'hold' }, error: null }
+    let update: unknown
+    let id: unknown
     const query = {
-      update: (_value: unknown) => query,
-      insert: (_value: unknown) => query,
+      update: (value: unknown) => { update = value; return query },
+      insert: (row: { process_date: string }) => {
+        if (table === 'waiver_claims') {
+          claim.clearsAt = hold.clears_at
+          claim.processDate = row.process_date
+        }
+        return query
+      },
       select: (_value: string) => query,
-      eq: (key: string, value: unknown) => { if (table === 'notification_outbox') filters[key] = value; return query },
+      eq: (key: string, value: unknown) => {
+        if (key === 'id') id = value
+        if (table === 'notification_outbox') filters[key] = value
+        return query
+      },
       single: async () => {
         const value = result()
         return Array.isArray(value.data) ? { data: value.data[0], error: value.data.length ? null : { message: 'No produced notification' } } : value
       },
-      then: (resolve: (value: unknown) => unknown) => Promise.resolve(result()).then(resolve),
+      then: (resolve: (value: unknown) => unknown) => {
+        if (table === 'waiver_wire_log' && id === hold.id) Object.assign(hold, update)
+        return Promise.resolve(result()).then(resolve)
+      },
     }
     return query
   }
-  return { supabase: { from }, filters }
+  return { supabase: { from }, filters, claim }
 }
 
-it('reads the waiver win written by the claim trigger without relying on its text', async () => {
-  const { supabase, filters } = client('waiver_claim_won', 'member-2')
+it('submits a due waiver claim and reads its win without relying on notification text', async ({ onTestFinished }) => {
+  vi.useFakeTimers({ now: new Date('2026-10-13T18:30:00Z'), toFake: ['Date'] })
+  onTestFinished(() => { vi.useRealTimers() })
+  const { supabase, filters, claim } = client('waiver_claim_won', 'member-2')
   await expect(assertPushNotifications({ supabase, env: {}, state: { runId: 'run', users: fixture.members.map(member => ({ id: member.user_id })) },
     leagueId: 'league', season: 1 })).resolves.toBeUndefined()
+  const leagueMidnight = Date.parse(`${claim.processDate}T00:00:00-07:00`)
+  expect(leagueMidnight).toBeLessThanOrEqual(Date.now())
+  expect(Date.parse(claim.clearsAt)).toBeLessThanOrEqual(leagueMidnight)
   expect(filters).toMatchObject({ dedupe_key: 'waiver_claim_won:claim:member-2', event_type: 'waiver_claim_won' })
 })
 

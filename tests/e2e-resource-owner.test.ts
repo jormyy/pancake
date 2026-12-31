@@ -1,3 +1,4 @@
+import { createClient } from '@supabase/supabase-js'
 import { describe, expect, it, vi } from 'vitest'
 import {
     createScenarioResourceOwner,
@@ -84,32 +85,35 @@ describe('scenario resource ownership', () => {
         expect(calls).toEqual(['close manager'])
     })
 
-    it('deletes draft dependencies before disposing a league', async () => {
+    it('detaches rookie picks before deleting drafts and retries a transient league delete', async ({ onTestFinished }) => {
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout'], now: new Date('2026-10-13T18:30:00Z') })
+        onTestFinished(() => { vi.useRealTimers() })
         const calls: string[] = []
-        const query = (table: string, operation: string) => {
-            const builder = {
-                eq: () => builder,
-                then: (resolve: (value: { error: null }) => void) => {
-                    calls.push(`${table}:${operation}`)
-                    resolve({ error: null })
-                },
-            }
-            return builder
-        }
-        const supabase = {
-            from: (table: string) => ({
-                update: () => query(table, 'update'),
-                delete: () => query(table, 'delete'),
-            }),
-        }
-
-        await disposeDisposableLeague(supabase, 'league-id', 'fixture')
-        expect(calls).toEqual([
-            'trades:update',
-            'draft_picks:update',
-            'roster_transactions:delete',
-            'drafts:delete',
-            'leagues:delete',
-        ])
+        const pick = { rookie_draft_id: 'draft' }
+        let attempts = 0
+        const supabase = createClient('http://127.0.0.1:1', 'fixture', {
+            auth: { persistSession: false },
+            global: { fetch: async (input, init) => {
+                const url = new URL(String(input))
+                const table = url.pathname.split('/').at(-1)
+                const scope = url.searchParams.get(table === 'leagues' ? 'id' : 'league_id')
+                if (scope !== 'eq.league-id') return Response.json({ message: 'Wrong league' }, { status: 400 })
+                calls.push(`${init?.method} ${table}`)
+                if (table === 'draft_picks') Object.assign(pick, JSON.parse(String(init?.body)))
+                if (table === 'drafts' && pick.rookie_draft_id != null) {
+                    return Response.json({ code: '23503', message: 'draft_picks_rookie_draft_id_fkey' }, { status: 409 })
+                }
+                if (table === 'leagues' && ++attempts === 1) {
+                    return Response.json({ message: 'Invalid response from upstream server' }, { status: 502 })
+                }
+                return new Response(null, { status: 204 })
+            } },
+        })
+        const disposal = disposeDisposableLeague(supabase, 'league-id', 'fixture')
+            .catch((error: unknown) => error instanceof AggregateError ? error.errors : error)
+        await vi.runAllTimersAsync()
+        expect(await disposal).toBeUndefined()
+        expect(calls).toEqual(['PATCH trades', 'PATCH draft_picks', 'DELETE roster_transactions',
+            'DELETE drafts', 'DELETE leagues', 'DELETE leagues'])
     })
 })
