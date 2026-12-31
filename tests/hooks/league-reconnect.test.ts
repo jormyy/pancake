@@ -1,11 +1,19 @@
 // @vitest-environment happy-dom
 import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, render, renderHook, type RenderResult } from '@testing-library/react'
 import { settleBackground } from '../helpers/frames'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import type { LeagueTab } from '@/lib/league/tabs'
 import { useLeagueTabResources } from '@/hooks/use-league-tab-resources'
+import { useLeagues } from '@/hooks/use-leagues'
+
+const fetchMemberships = vi.hoisted(() => vi.fn())
+vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: boundary.owner } }) }))
+vi.mock('@/lib/league', () => ({ fetchUserLeagues: fetchMemberships }))
+vi.mock('@/lib/realtime', () => ({
+    subscribeToTableChanges: vi.fn(), unsubscribeFromTableChanges: vi.fn(), reportRealtimeCleanup: vi.fn(),
+}))
 
 let screen: RenderResult | undefined
 let latest: ReturnType<typeof useLeagueTabResources>
@@ -18,6 +26,22 @@ const Probe = ({ league = 'league', member = 'member', authorized = true, tab = 
 const payload = (memberId: string) => ({ standings: [{ memberId }] })
 const mount = async () => { await act(async () => { screen = render(React.createElement(Probe)) }); await settleBackground() }
 afterEach(async () => { await act(async () => screen?.unmount()); screen = undefined; frames.length = 0 })
+
+it('settles offline discovery without cached memberships and waits for a read before claiming no leagues', async () => {
+    vi.useFakeTimers()
+    boundary.online = false
+    fetchMemberships.mockResolvedValueOnce([])
+    const { result, rerender } = renderHook(useLeagues)
+    expect(result.current).toMatchObject({
+        loading: false, membershipStatus: 'unavailable', membershipValidated: false, online: false,
+    })
+    expect(fetchMemberships).not.toHaveBeenCalled()
+    boundary.online = true
+    rerender()
+    await act(async () => { await vi.runOnlyPendingTimersAsync() })
+    expect(fetchMemberships).toHaveBeenCalledExactlyOnceWith(boundary.owner)
+    expect(result.current).toMatchObject({ loading: false, membershipStatus: 'empty', membershipValidated: true })
+})
 
 it('retains visible standings offline and replaces them after the next version check', async () => {
     boundary.read.mockResolvedValue(payload('saved'))

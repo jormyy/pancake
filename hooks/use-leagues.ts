@@ -56,7 +56,7 @@ export function useLeagues() {
     activeUserIdRef.current = userId
     const ownsUser = resource.userId === userId
     const memberships = ownsUser ? resource.memberships : cachedMemberships
-    const loading = ownsUser ? resource.loading : Boolean(userId && cachedMemberships.length === 0)
+    const loading = online && (ownsUser ? resource.loading : Boolean(userId && cachedMemberships.length === 0))
     const error = ownsUser ? resource.error : null
     const membershipValidated = ownsUser && resource.validated
     const membershipsRef = useRef({ userId, memberships })
@@ -245,7 +245,7 @@ export function useLeagues() {
     const membershipStatus = !userId ? 'signed-out'
         : memberships.length > 0 ? 'available'
             : loading ? 'loading'
-                : error ? 'unavailable' : 'empty'
+                : error || !membershipValidated ? 'unavailable' : 'empty'
 
     return { memberships, loading, error, refresh, membershipStatus, membershipValidated, online }
 }
