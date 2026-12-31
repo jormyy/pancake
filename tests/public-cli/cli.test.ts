@@ -26,6 +26,25 @@ describe('public CLI v2',()=>{
     expect(JSON.parse(result.stdout).items).toHaveLength(1)
     expect(result.stderr).toBe('')
   })
+  it('filters a playoff fixture by both weeks of the final and the requested team', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'pancake-bracket-'))
+    temporary.push(dir)
+    const file = path.join(dir, 'bracket.json')
+    const resource = fixture.resources['playoff-bracket']
+    const final = { ...resource.items[0], matchupType: 'playoff_final', weekNumber: 20, endWeekNumber: 21, homeTeamId: league }
+    const single = { ...final, id: 'single', matchupType: 'playoff_semifinal', weekNumber: 19, endWeekNumber: 19 }
+    await writeFile(file, JSON.stringify({ resources: { 'playoff-bracket': { ...resource, items: [single, final] } } }))
+    const read = async (week: number, team = league) => {
+      const result = await invoke(['playoff-bracket', '--fixture', file, '--league', league, '--week', String(week), '--team', team])
+      expect(result.code).toBe(0)
+      return JSON.parse(result.stdout).items
+    }
+    expect(await read(19)).toEqual([single])
+    expect(await read(20)).toEqual([final])
+    expect(await read(21)).toEqual([final])
+    expect(await read(22)).toEqual([])
+    expect(await read(21, '22222222-2222-4222-8222-222222222222')).toEqual([])
+  })
   it('describes commands offline and removes the operator command',async()=>{
     const description=JSON.parse((await invoke(['describe'])).stdout)
     expect(description.commands).toContain('leagues')

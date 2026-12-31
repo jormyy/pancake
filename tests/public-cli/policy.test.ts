@@ -39,6 +39,34 @@ it('regenerates only the current private reader when the league projection chang
   await expect(generate(true, root)).rejects.toThrow(`Stale public artifact: ${reader}`)
 })
 
+it('keeps the pick-slot release independent of current public filters and detects reader drift', async ({ onTestFinished }) => {
+  const root = await mkdtemp(join(tmpdir(), 'pancake-public-filter-'))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const policy = 'supabase/functions/api/public/policy.json'
+  const reader = 'supabase/sql/functions/by-name/public/public_read_v2.sql'
+  const rollback = 'supabase/rollbacks/20270112000100_public_pick_slot_fields.sql'
+  for (const input of [policy, 'supabase/sql/functions/by-name/public/get_league_projection_rows.sql',
+    'supabase/migrations/20270101000000_public_read_catch_up.sql']) {
+    await mkdir(dirname(join(root, input)), { recursive: true })
+    await copyFile(input, join(root, input))
+  }
+  const changed = JSON.parse(await readFile(policy, 'utf8'))
+  changed.resources['playoff-bracket'].filters.team = ['homeTeamId']
+  await writeFile(join(root, policy), JSON.stringify(changed))
+  const differences = []
+  for (const file of await generate(false, root)) {
+    if (!(await readFile(join(root, file))).equals(await readFile(file))) differences.push(file)
+  }
+  expect(differences.sort()).toEqual(['packages/pancake-cli/schemas/options-v2.json', reader])
+  for (const file of [migration, rollback, reader]) {
+    const original = await readFile(join(root, file), 'utf8')
+    await writeFile(join(root, file), original.replace('m.end_week_number,', 'm.week_number,'))
+    await expect(generate(true, root)).rejects.toThrow(`Stale public artifact: ${file}`)
+    await writeFile(join(root, file), original)
+  }
+  await expect(generate(true, root)).resolves.toContain(reader)
+})
+
 it('runs the installed executable for every resource',async()=>{await verifyInstalled()},15000)
 it('requires explicit live-read authorization outside loopback',async()=>{
   await expect(verifyLive('https://example.invalid','11111111-1111-4111-8111-111111111111')).rejects.toThrow()

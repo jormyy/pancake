@@ -64,7 +64,12 @@ function publicReadSql(policy) {
     const fields = Object.entries(definition.fields).flatMap(([key, field]) => [quote(key), boundedSql(field.sql,field.schema)]).join(',\n          ')
     const filters = Object.entries(definition.filters).filter(([, fields]) => fields.length).map(([key, fields]) => {
       if (key === 'query') return `(params->>'query' IS NULL OR ${fields.map(field => `position(lower(params->>'query') IN lower(data->>${quote(field)}))>0`).join(' OR ')})`
-      if (key === 'week') return `(params->>'week' IS NULL OR (params->>'week')::integer BETWEEN (data->>${quote(fields[0])})::integer AND (data->>${quote(fields[1])})::integer)`
+      if (key === 'week') {
+        const [start, end] = fields.map(field => `(data->>${quote(field)})::integer`)
+        // A null end denotes a legacy one-week game. Keep the null in the response and in sort keys.
+        const upper = definition.fields[fields[1]].schema.type.includes('null') ? `coalesce(${end},${start})` : end
+        return `(params->>'week' IS NULL OR (params->>'week')::integer BETWEEN ${start} AND ${upper})`
+      }
       return `(params->>${quote(key)} IS NULL OR ${fields.map(field => definition.fields[field].schema.type === 'array' ? `(data->${quote(field)}) ? (params->>${quote(key)})` : `data->>${quote(field)}=params->>${quote(key)}`).join(' OR ')})`
     })
     const visibility = definition.visibility.map(rule => {
@@ -160,16 +165,30 @@ $$;
 `
 }
 
-function pickSlotRelease(baseline, read) {
+function pickSlotRelease(baseline) {
   const projectionStart = baseline.indexOf('CREATE OR REPLACE FUNCTION private.public_projection_rows(')
   const readStart = baseline.indexOf('CREATE OR REPLACE FUNCTION public.public_read_v2(')
   const grantsStart = baseline.indexOf('REVOKE ALL ON FUNCTION public.public_read_v2(')
   if (projectionStart < 0 || readStart <= projectionStart || grantsStart <= readStart) {
     throw new Error('Unexpected public read catch-up migration')
   }
-  // Only public_read_v2 changed in the pick-slot release. Its migration repeated the catch-up projection and grants verbatim.
   const projection = baseline.slice(projectionStart, readStart)
   const oldRead = baseline.slice(readStart, grantsStart)
+  // Replay only the pick-slot release's two additions to the catch-up reader, never today's policy.
+  const sortTail = '"predictionVersion"]'
+  const fieldTail = 'pk.prediction_version) AS data'
+  if (!oldRead.includes(sortTail) || !oldRead.includes(fieldTail)) throw new Error('Unexpected catch-up pick fields')
+  const read = oldRead
+    .replace(sortTail, '"predictionVersion","projectedSlot","slotProjectionVersion","slotProjectedAt"]')
+    .replace(fieldTail, `pk.prediction_version,
+          'projectedSlot',
+          pk.projected_slot,
+          'projectedSlotOdds',
+          CASE WHEN to_jsonb(pk.projected_slot_odds) IS NULL OR to_jsonb(pk.projected_slot_odds)='null'::jsonb THEN NULL ELSE (SELECT coalesce(jsonb_agg(element.value ORDER BY element.ordinality),'[]'::jsonb) FROM jsonb_array_elements(to_jsonb(pk.projected_slot_odds)) WITH ORDINALITY element(value,ordinality) WHERE element.ordinality<=64) END,
+          'slotProjectionVersion',
+          pk.slot_projection_version,
+          'slotProjectedAt',
+          pk.slot_projected_at) AS data`)
   const begin = `BEGIN;
 SET LOCAL lock_timeout='3s';
 SET LOCAL statement_timeout='30s';
@@ -188,7 +207,7 @@ export async function generate(check = false, root = projectRoot) {
   const projection = projectionSql(policy, await readFile(path.join(root, 'supabase/sql/functions/by-name', ...policy.projectionSource.function.split('.'))+'.sql', 'utf8'))
   const read = publicReadSql(policy)
   const baseline = await readFile(path.join(root, 'supabase/migrations/20270101000000_public_read_catch_up.sql'), 'utf8')
-  const { migration, rollback } = pickSlotRelease(baseline, read)
+  const { migration, rollback } = pickSlotRelease(baseline)
   const outputs = {
     'supabase/sql/functions/by-name/private/public_projection_rows.sql': projection,
     [migrationPath]: migration,
