@@ -83,6 +83,7 @@ ${themeVariablesCss()}
 .pbs-navitem{display:flex;align-items:center;gap:${spacing.lg}px;height:44px;flex-shrink:0;
   padding:0 ${spacing.lg}px;border-radius:${radii.lg}px;color:${brand.onStrong};
   font-size:${typeScale.row.fontSize}px;line-height:${typeScale.row.lineHeight}px;font-weight:600;}
+.pbs-navitem[hidden]{display:none;}
 .pbs-navitem svg{width:${controlSize.icon.md}px;height:${controlSize.icon.md}px;flex-shrink:0;fill:${brand.onStrong};}
 .pbs-navitem[aria-current="page"]{background:${palette.maple500};color:${brand.on};}
 .pbs-navitem[aria-current="page"] svg{fill:${palette.white};}
@@ -241,7 +242,7 @@ export const BOOT_SHELL_SCRIPT = `
   var session = JSON.parse(store.getItem(authKey) || 'null');
   var checked = (${inspectSession.toString()})(session, projectUrl);
   if (checked.status !== 'valid' && checked.status !== 'expired') return;
-  var userId = session.user.id;
+  var userId = checked.session && checked.session.user.id;
 
   var MAX_IDENTITY_AGE_MS = 30 * 24 * 60 * 60 * 1000;
   var envelope = function (hit, maxAge) {
@@ -253,8 +254,8 @@ export const BOOT_SHELL_SCRIPT = `
       return parsed.value;
     } catch (e) { return null }
   };
-  var memberships = envelope(read(function (k) { return k === 'pancake:league-memberships:v1:' + userId }), MAX_IDENTITY_AGE_MS) || [];
-  var selectedId = envelope(read(function (k) { return k === 'pancake:selected-league:v1:' + userId }), Infinity);
+  var memberships = userId ? envelope(read(function (k) { return k === 'pancake:league-memberships:v1:' + userId }), MAX_IDENTITY_AGE_MS) || [] : [];
+  var selectedId = userId ? envelope(read(function (k) { return k === 'pancake:selected-league:v1:' + userId }), Infinity) : null;
   if (typeof selectedId !== 'string') selectedId = null;
 
   var current = null;
