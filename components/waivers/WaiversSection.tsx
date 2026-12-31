@@ -65,9 +65,12 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
     const refreshView = view.refresh
     const [busyId, setBusyId] = useState<string | null>(null)
     const busy = useRef(false)
-    const [mutationError, setMutationError] = useState<string | null>(null)
-    const error = mutationError ?? view.error?.message ?? null
-    const setError = setMutationError
+    const [mutationError, setMutationError] = useState<{ scope: string; message: string } | null>(null)
+    if (mutationError && mutationError.scope !== scope) setMutationError(null)
+    const error = mutationError?.message ?? view.error?.message ?? null
+    const setError = (message: string | null) => {
+        if (currentScope.current === scope) setMutationError(message === null ? null : { scope, message })
+    }
     const loading = view.loading
     const refresh = useCallback(async () => { await refreshView(true) }, [refreshView])
     const data = view.data ? { scope, claims: view.data.claims, state: view.data.transactionState, priority: view.data.waiverPriority } : null
@@ -77,10 +80,11 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
         setBusyId(id)
         try {
             await operation()
+            setError(null)
             if (currentScope.current === scope) await refresh()
             return currentScope.current === scope
         } catch (cause) {
-            if (currentScope.current === scope) setError(cause instanceof Error ? cause.message : 'Could not update this claim. Try again.')
+            setError(cause instanceof Error ? cause.message : 'Could not update this claim. Try again.')
         } finally {
             busy.current = false
             setBusyId(null)

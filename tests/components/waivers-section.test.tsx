@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createContext, useContext } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, it, vi } from 'vitest'
@@ -7,14 +7,21 @@ import { WaiversSection } from '@/components/waivers/WaiversSection'
 import type { RosterView } from '@/lib/cache/view-types'
 import { memberTransactionState } from '@/tests/helpers/fixtures'
 
+const post = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/shared/api', () => ({ apiPost: post }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'manager' } }) }))
 vi.mock('@/contexts/league-context', () => ({
-    useLeagueContext: () => ({ current: { id: 'member' }, currentLeague: { id: 'league', waiver_mode: 'faab' } }),
+    useLeagueContext: () => ({
+        current: { id: useContext(Waivers).memberId ?? 'member' },
+        currentLeague: { id: 'league', waiver_mode: 'faab' },
+    }),
 }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => useContext(Waivers) }))
 
 type Reading = {
+    memberId?: string
+    refresh?: (force: boolean) => Promise<boolean>
     data?: Pick<RosterView, 'claims' | 'transactionState' | 'waiverPriority'>
     loading?: boolean
     refreshing?: boolean
@@ -66,4 +73,54 @@ it('keeps a known zero and the finished player link when a refresh fails', () =>
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
     expect(player()).toBe(target)
     expect(document.activeElement).toBe(target)
+})
+
+const pending = {
+    id: 'claim', playerId: 'player', playerName: 'Sky Harper', playerNbaId: null,
+    dropPlayerId: null, dropPlayerName: null, dropPlayerNbaId: null, status: 'pending',
+    submittedAt: '2026-12-23T12:00:00Z', processDate: '2099-01-02', priorityAtSubmission: 1,
+    bidAmount: 10, claimOrder: 1, failureReason: null,
+}
+const changeBid = (value: string) => fireEvent.change(screen.getByLabelText('Bid for Sky Harper'), { target: { value } })
+const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+
+async function rejectBid() {
+    const data = { ...summary, claims: [pending] }
+    const refresh = vi.fn<NonNullable<Reading['refresh']>>().mockResolvedValue(true)
+    const tree = render(show({ data, refresh }))
+    const message = 'FAAB bid exceeds your available balance'
+    post.mockReset().mockRejectedValueOnce(new Error(message))
+    changeBid('101')
+    await press('Save bid for Sky Harper')
+    expect(screen.getByRole('alert').textContent).toBe(message)
+    expect(refresh).not.toHaveBeenCalled()
+    return { tree, data, refresh }
+}
+
+it.each(['succeeds', 'fails'])('clears the rejected bid when a valid bid saves and the read %s', async result => {
+    const { tree, data, refresh } = await rejectBid()
+    await press('Retry')
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(true)
+    changeBid('27')
+    post.mockResolvedValueOnce({})
+    refresh.mockResolvedValueOnce(result === 'succeeds')
+    await press('Save bid for Sky Harper')
+    expect(post.mock.calls.map(([, body]) => body.bidAmount)).toEqual([101, 27])
+    expect(refresh.mock.calls).toEqual([[true], [true]])
+    if (result === 'fails') {
+        tree.rerender(show({ data, refresh, error: new Error('Claims unavailable') }))
+        expect(screen.getByRole('alert').textContent).toBe('Claims unavailable')
+    } else {
+        tree.rerender(show({ data: { ...summary, claims: [{ ...pending, bidAmount: 27 }] }, refresh }))
+        expect(screen.getByText('Bid $27')).toBeTruthy()
+        expect(screen.queryByRole('alert')).toBeNull()
+    }
+})
+
+it('does not show a rejected bid to the next member', async () => {
+    const { tree, data, refresh } = await rejectBid()
+    tree.rerender(show({ data, refresh, memberId: 'other' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    tree.rerender(show({ data, refresh }))
+    expect(screen.queryByRole('alert')).toBeNull()
 })
