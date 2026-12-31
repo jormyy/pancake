@@ -7,7 +7,8 @@ import { WebPushSettings } from '@/components/WebPushSettings'
 import { ErrorBanner, usePageMetrics } from '@/components/ui'
 import { ModalScreen } from '@/components/ui/ModalScreen'
 import { useGoBack } from '@/components/ui/useGoBack'
-import { createNotificationPreferenceWriter, notificationPreferenceChanges, updateNotificationPreferences, type NotificationPreferences } from '@/lib/notification-preferences'
+import { createNotificationPreferenceWriter, notificationPreferenceChanges, storeOfflineNotificationPreferences, updateNotificationPreferences, type NotificationPreferences } from '@/lib/notification-preferences'
+import { isOnline } from '@/lib/lifecycle'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { showAlert } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
@@ -35,15 +36,21 @@ export default function NotificationSettingsScreen() {
         const session = state.current
         const previous = session.preferences
         const next = update(previous)
-        session.preferences = next
-        const saved = session.writer.enqueue(notificationPreferenceChanges(previous, next), next).then(() => true, error => {
+        const changes = notificationPreferenceChanges(previous, next)
+        const { admitted, completion } = isOnline()
+            ? { admitted: true, completion: session.writer.enqueue(changes, next) }
+            : storeOfflineNotificationPreferences(user.id, changes)
+        const saved = completion.then(() => true, error => {
             if (activeOwner.current !== session.owner) return false
-            if (state.current.preferences === next) void retryProfile()
+            if (admitted && state.current.preferences === next) void retryProfile()
             const message = getErrorMessage(error)
             if (message === 'Unknown settings kind.') showAlert('Notification change not saved', 'Please try again in a few minutes.')
             else showAlert('Error', message)
             return false
         })
+        // A denied device write must never become part of the next edit or its cached success.
+        if (!admitted) return
+        session.preferences = next
         setPreferences(next, saved)
     }
     return (

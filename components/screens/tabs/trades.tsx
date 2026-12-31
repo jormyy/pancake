@@ -198,6 +198,7 @@ function TradesScreen() {
         error: blockError,
         actionError: blockActionError,
         busyId: blockBusyId,
+        pending: blockPending,
         refresh: loadBlock,
         addPlayer: handleListPlayer,
         addPick: handleListPick,
@@ -293,16 +294,16 @@ function TradesScreen() {
                 return <TradeEmptyRow item={item} />
             case 'blockItem':
                 return <TradeBlockListingRow item={item} myMemberId={myMemberId}
-                    blockBusyId={blockBusyId} disabled={false} tile={gridColumns > 1} onRemove={handleRemoveBlockItem} onSaveNote={handleSaveBlockNote} />
+                    blockBusyId={blockBusyId} disabled={blockPending(item.item)} tile={gridColumns > 1} onRemove={handleRemoveBlockItem} onSaveNote={handleSaveBlockNote} />
             case 'blockPlayer': {
                 const playerId = item.player.players.id
                 return <TradeBlockPlayerRow item={item} listed={listedPlayerIds.has(playerId)}
-                    busy={blockBusyId === playerId} blockAvgMap={blockAvgMap} tile={gridColumns > 1}
+                    busy={blockBusyId === playerId || blockPending(playerId)} blockAvgMap={blockAvgMap} tile={gridColumns > 1}
                     blockAvgStatsMap={blockAvgStatsMap} onList={handleListPlayer} />
             }
             case 'blockPick':
                 return <TradeBlockPickRow item={item} listed={listedPickIds.has(item.pick.pickId)}
-                    busy={blockBusyId === item.pick.pickId} tile={gridColumns > 1} myTeamName={myTeamName}
+                    busy={blockBusyId === item.pick.pickId || blockPending(item.pick.pickId)} tile={gridColumns > 1} myTeamName={myTeamName}
                     onList={handleListPick} />
             case 'trade':
                 return <TradeOfferRow item={item} myMemberId={myMemberId} tab={tab}
@@ -318,7 +319,7 @@ function TradesScreen() {
                     embedded={gridColumns === 1}
                     onOpen={openTradeDetails} />
         }
-    }, [blockAvgMap, blockAvgStatsMap, blockBusyId, decisionsDisabled, tradeVetoMode, gridColumns, handleListPick, handleListPlayer,
+    }, [blockAvgMap, blockAvgStatsMap, blockBusyId, blockPending, decisionsDisabled, tradeVetoMode, gridColumns, handleListPick, handleListPlayer,
         handleRemoveBlockItem, handleSaveBlockNote, commissioner, confirmed, listedPickIds, listedPlayerIds, myMemberId, myTeamName,
         managers, openAnalyzer, openTradeDetails, tab, tradeActions.busyTradeId, tradeActions.reject,
         holdReady, tradeActions.undoAcceptance, tradeActions.veto, tradeActions.withdraw])

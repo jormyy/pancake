@@ -1,4 +1,6 @@
 import { notificationEvents, notificationCategories, notificationEnabled, type NotificationCategory, type NotificationEvent } from '@/supabase/functions/_shared/notificationsPreferences'
+import { requestId } from '@/lib/api-client'
+import { mutationBadgeSnapshot, mutationRowIds, queueMutation } from '@/lib/cache/mutation-queue'
 import { withPwaMutation } from '@/lib/shared/pwa-mutation'
 import { supabase } from '@/lib/supabase'
 
@@ -87,14 +89,30 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
     events: {},
 }
 
+function notificationPatch(userId: string, changes: PreferenceChanges) {
+    return { p_kind: 'notification_patch', p_settings: { userId, ...changes } }
+}
+
+export function storeOfflineNotificationPreferences(userId: string, changes: PreferenceChanges) {
+    // The SDK can wait for a token across a reload or account switch. Use the existing
+    // RPC replay envelope before that lookup, while the tap still owns the session.
+    const id = requestId()
+    const body = notificationPatch(userId, changes)
+    const completion = queueMutation<unknown>({
+        accountId: userId, leagueId: null, transport: 'rpc', rowIds: mutationRowIds(body),
+        path: '/rest/v1/rpc/save_client_settings_atomic', body: JSON.stringify(body),
+    }, id)
+    // The queue publishes synchronously only after saving the entry; its Promise waits for the server.
+    const admitted = mutationBadgeSnapshot().some(job => job.accountId === userId && job.id === id)
+    return { admitted, completion }
+}
+
 export async function updateNotificationPreferences(
     userId: string,
     changes: PreferenceChanges,
 ): Promise<void> {
     return withPwaMutation('updateNotificationPreferences', async () => {
-        const { error } = await supabase.rpc('save_client_settings_atomic', {
-            p_kind: 'notification_patch', p_settings: { userId, ...changes },
-        })
+        const { error } = await supabase.rpc('save_client_settings_atomic', notificationPatch(userId, changes))
         if (error) throw error
     })
 }

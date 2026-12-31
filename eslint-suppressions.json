@@ -224,11 +224,6 @@
       "count": 3
     }
   },
-  "hooks/use-trade-block.ts": {
-    "pancake/scoped-resource": {
-      "count": 3
-    }
-  },
   "hooks/useAuctionDraftRoomController.ts": {
     "pancake/scoped-resource": {
       "count": 22

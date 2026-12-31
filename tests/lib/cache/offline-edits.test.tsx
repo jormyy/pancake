@@ -1,0 +1,234 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { createClient } from '@supabase/supabase-js'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { storedDraftYear } from '@/lib/picks'
+import { fixtureProject } from '../../helpers/auth-session'
+
+const device = vi.hoisted(() => ({ owner: 'manager', onLine: false, rpc: vi.fn(), rejectNote: false }))
+vi.mock('@/lib/supabase', () => ({ supabase: {
+    rpc: device.rpc,
+    auth: { getSession: async () => ({ data: { session: { user: { id: device.owner }, access_token: 'fixture' } } }) },
+} }))
+vi.mock('@/lib/cache/screen-cache', async original => ({
+    ...await original<typeof import('@/lib/cache/screen-cache')>(), refreshScreenVersions: async () => {}, invalidateScreenViews() {},
+}))
+vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: device.owner } }) }))
+vi.mock('@/components/WebPushSettings', () => ({ WebPushSettings: () => null }))
+vi.mock('@/hooks/use-roster-hold-ready', () => ({ useRosterHoldReady: () => true }))
+vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
+    current: member, currentLeague: { id: 'league', status: 'active' }, memberships: [member], online: device.onLine,
+}) }))
+vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: (scope: { screen: string } | null) => ({
+    loaded: true, refresh: async () => true,
+    data: scope?.screen === 'profile' ? profile : scope?.screen === 'trade-block' ? block : undefined,
+}) }))
+
+const member = { id: 'member', team_name: 'Owls', role: 'manager' }
+const pick = (pickId: string, round: number) => ({ kind: 'pick' as const, pickId, seasonYear: storedDraftYear(2027), round, originalTeamName: 'Owls' })
+const listing = { id: 'listing', memberId: 'member', teamName: 'Owls', updatedAt: '', note: 'Looking for guards', asset: pick('listed', 1) }
+const block = { context: { seasonId: 'season' }, items: [listing], picks: [pick('own', 2), pick('acquired', 3)], roster: [], avgMap: {}, avgStatsMap: {} }
+let profile: { profile: { id: string }; preferences: import('@/lib/notification-preferences').NotificationPreferences }
+const sent: { path: string; body: Record<string, unknown>; id: string | null }[] = []
+const send: typeof fetch = async (input, init) => {
+    const path = new URL(input instanceof Request ? input.url : input.toString(), fixtureProject).pathname
+    const body = JSON.parse(String(init?.body))
+    sent.push({ path, body, id: new Headers(init?.headers).get('x-request-id') })
+    if (device.rejectNote && body.note) return Response.json({ message: 'Retry later' }, { status: 429 })
+    return Response.json({ ok: true, tradeBlockItemId: 'listing' })
+}
+
+async function start(owner = 'manager', token = Promise.resolve('fixture')) {
+    vi.resetModules()
+    device.owner = owner
+    const session = await import('@/lib/session-cache-registry')
+    session.setSessionOwner(owner)
+    const { queuedRpcFetch } = await import('@/lib/cache/rpc-queue')
+    const db = createClient(fixtureProject, 'public', {
+        accessToken: () => token, global: { fetch: queuedRpcFetch(send, fixtureProject, 'public') },
+    })
+    device.rpc.mockImplementation(db.rpc.bind(db))
+    await import('@/lib/shared/api')
+    const { DEFAULT_NOTIFICATION_PREFERENCES } = await import('@/lib/notification-preferences')
+    profile = { profile: { id: owner }, preferences: DEFAULT_NOTIFICATION_PREFERENCES }
+    return import('@/lib/cache/mutation-queue')
+}
+
+async function open(view: 'alerts' | 'block') {
+    const { createMemoryRouter, RouterProvider } = await import('react-router')
+    const { FeedbackProvider } = await import('@/components/ui/feedback')
+    const { default: Screen } = view === 'alerts' ? await import('@/app/(modals)/notification-settings') : await import('@/components/screens/tabs/trades')
+    const router = createMemoryRouter([{ path: '*', element: <Screen /> }], { initialEntries: [view === 'alerts' ? '/notifications' : '/trades?tab=block'] })
+    return render(<FeedbackProvider><RouterProvider router={router} useTransitions={false} /></FeedbackProvider>)
+}
+
+function refuseWrite(field: string) {
+    const setItem = (name: string, value: string) => {
+        if (name.startsWith('pancake:offline-mutation:v1:') && JSON.parse(value).body.includes(field)) {
+            throw new DOMException('Storage is full', 'QuotaExceededError')
+        }
+        storage.setItem(name, value)
+    }
+    const storage = window.localStorage
+    vi.stubGlobal('localStorage', new Proxy(storage, {
+        get: (target, key) => key === 'setItem' ? setItem : Reflect.get(target, key),
+    }))
+}
+
+beforeEach(() => {
+    device.onLine = device.rejectNote = false
+    vi.stubGlobal('navigator', device)
+    vi.stubGlobal('fetch', send)
+})
+afterEach(() => {
+    cleanup()
+    device.rpc.mockReset()
+    sent.length = 0
+    vi.unstubAllGlobals()
+    localStorage.clear()
+})
+
+const offer = 'Trades: New offer', counter = 'Trades: Counteroffer'
+const tap = (label: string) => fireEvent.click(screen.getByLabelText(label))
+const checked = (label: string) => screen.getByLabelText(label).getAttribute('aria-checked')
+const list = (round: number) => `List 2027 Round ${round} pick on trade block`
+
+// A reload discards the SDK lookup and the writer's Promise chain. Neither can own an offline edit.
+it.each(['after restart', 'without restart'])('keeps both offline alert opt-outs in order %s', async mode => {
+    const token = Promise.withResolvers<string>()
+    let queue = await start('manager', token.promise)
+    const view = await open('alerts')
+    tap(offer)
+    tap('All notifications')
+    expect(checked('All notifications')).toBe('false')
+    const requests = queue.pendingMutations().map(job => job.id)
+    expect.soft(requests).toHaveLength(2)
+    expect(sent).toEqual([])
+    const { isPwaUpdateHeld } = await import('@/lib/pwa-update-guard')
+    expect.soft(isPwaUpdateHeld()).toBe(false)
+    if (mode === 'after restart') {
+        view.unmount()
+        const other = await start('other')
+        device.onLine = true
+        await other.replayMutations()
+        expect(sent).toEqual([])
+        device.onLine = false
+        queue = await start()
+    } else token.resolve('fixture')
+    device.onLine = true
+    await act(async () => queue.replayMutations())
+    expect(sent.map(({ path, body }) => [path, body])).toEqual([
+        ['/rest/v1/rpc/save_client_settings_atomic', { p_kind: 'notification_patch', p_settings: { userId: 'manager', events: { trade_offered: false } } }],
+        ['/rest/v1/rpc/save_client_settings_atomic', { p_kind: 'notification_patch', p_settings: { userId: 'manager', masterEnabled: false } }],
+    ])
+    expect(sent.map(request => request.id)).toEqual(requests)
+    expect(queue.pendingMutations()).toEqual([])
+})
+
+it('never hands an alert edit to the account that finishes a delayed token lookup', async () => {
+    const token = Promise.withResolvers<string>()
+    const queue = await start('manager', token.promise)
+    const session = await import('@/lib/session-cache-registry')
+    const view = await open('alerts')
+    await act(async () => { tap(offer) })
+    view.unmount()
+    device.owner = 'other'
+    session.setSessionOwner(device.owner)
+    await act(async () => token.resolve('other-token'))
+    expect(queue.pendingMutations()).toEqual([])
+    device.onLine = true
+    await queue.replayMutations()
+    expect(sent).toEqual([])
+    expect(queue.pendingMutations('manager')).toHaveLength(1)
+})
+
+it.each(['trade_offered', 'trade_countered'])('does not show or cache a refused %s alongside the other saved opt-out', async refused => {
+    const queue = await start()
+    const view = await open('alerts')
+    refuseWrite(refused)
+    const wanted = refused === 'trade_offered' ? 'trade_countered' : 'trade_offered'
+    const positions = () => [checked(offer), checked(counter)]
+    const expected = refused === 'trade_offered' ? ['true', 'false'] : ['false', 'true']
+    await act(async () => { tap(offer); tap(counter) })
+    expect.soft(queue.pendingMutations()).toHaveLength(1)
+    expect.soft(positions()).toEqual(expected)
+    expect.soft(screen.queryByText(/Could not save your pending action/)).not.toBeNull()
+    device.onLine = true
+    await act(async () => queue.replayMutations())
+    expect(sent.map(request => request.body.p_settings)).toEqual([{ userId: 'manager', events: { [wanted]: false } }])
+    view.unmount()
+    await open('alerts')
+    expect(positions()).toEqual(expected)
+})
+
+it('shows a refused second listing immediately and keeps both original rows in place', async () => {
+    const queue = await start()
+    await open('block')
+    const first = screen.getByLabelText<HTMLButtonElement>(list(2)), second = screen.getByLabelText<HTMLButtonElement>(list(3))
+    refuseWrite('acquired')
+    await act(async () => { tap(list(2)); tap(list(3)) })
+    expect(queue.pendingMutations()).toHaveLength(1)
+    expect(first.disabled).toBe(true)
+    expect(second.disabled).toBe(false)
+    expect(screen.getByText(/Trade Block change not saved/i)).toBeTruthy()
+    expect(screen.getByLabelText(list(2))).toBe(first)
+    expect(screen.getByLabelText(list(3))).toBe(second)
+    expect(sent).toEqual([])
+})
+
+it('disables each pending pick and replays only the two distinct submissions with their original IDs', async () => {
+    let queue = await start()
+    const view = await open('block')
+    await act(async () => { tap(list(2)); tap(list(3)) })
+    const requests = queue.pendingMutations().map(job => job.id)
+    expect.soft(screen.getByLabelText<HTMLButtonElement>(list(3)).disabled).toBe(true)
+    tap(list(3))
+    view.unmount()
+    const other = await start('other')
+    device.onLine = true
+    await other.replayMutations()
+    expect(sent).toEqual([])
+    device.onLine = false
+    queue = await start()
+    device.onLine = true
+    await queue.replayMutations()
+    expect(sent.map(({ path, body }) => [path.split('/').slice(-2).join('/'), body.pickId])).toEqual([
+        ['trades/block', 'own'], ['trades/block', 'acquired'],
+    ])
+    expect(sent.map(request => request.id)).toEqual(requests)
+    expect(queue.pendingMutations()).toEqual([])
+})
+
+// A note is an upsert, so retrying it after a successful Remove would recreate the listing.
+it.each(['behind another pick', 'alone'])('blocks removal during a pending or retryable note save %s', async mode => {
+    let queue = await start()
+    const { useTradeBlock } = await import('@/hooks/use-trade-block')
+    const { result, unmount } = renderHook(() => useTradeBlock('member', 'league'))
+    await act(async () => {
+        const actions = result.current
+        if (mode === 'behind another pick') void actions.addPick(pick('own', 2))
+        void actions.setNote(listing, 'Looking for a center')
+        if (mode === 'behind another pick') void actions.removeItem(listing)
+    })
+    unmount()
+    queue = await start()
+    queue.pendingMutations()
+    await open('block')
+    const remove = 'Remove 2027 Round 1 pick from trade block'
+    const button = () => screen.getByLabelText<HTMLButtonElement>(remove)
+    expect.soft(button().disabled).toBe(true)
+    device.onLine = device.rejectNote = true
+    await act(async () => queue.replayMutations())
+    const [failed] = queue.pendingMutations()
+    expect(failed).toMatchObject({ status: 'failed', path: '/trades/block' })
+    expect.soft(button().disabled).toBe(true)
+    await act(async () => { tap(remove) })
+    device.rejectNote = false
+    await act(async () => { queue.retryMutation(failed.id); await queue.replayMutations() })
+    expect(button().disabled).toBe(false)
+    await act(async () => { tap(remove) })
+    expect(sent.map(request => request.body.note ?? request.body.pickId ?? request.path.split('/').at(-1))).toEqual([
+        ...mode === 'behind another pick' ? ['own'] : [], 'Looking for a center', 'Looking for a center', 'remove',
+    ])
+    expect(queue.pendingMutations()).toEqual([])
+})

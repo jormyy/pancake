@@ -160,7 +160,7 @@ export const TradeBlockPlayerRow = memo(function TradeBlockPlayerRow({
             <TradePlayerLink compact playerId={player.id} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={positions}
                 birthdate={player.birthdate} yearsExp={player.years_exp} careerGames={player.career_regular_season_games} injuryStatus={player.injury_status} onTaxi={location === 'taxi'}
                 metadata={<span className={styles.blockMeta}>{location === 'ir' ? 'IR' : location === 'taxi' ? 'TAXI' : 'Active'}</span>} stats={context} />
-            <button type="button" className={cx(styles.blockAction, styles.listAction, listed && styles.blockActionDisabled)}
+            <button type="button" className={cx(styles.blockAction, styles.listAction, (listed || busy) && styles.blockActionDisabled)}
                 onClick={() => onList(item.player)} disabled={listed || busy}
                 aria-label={`${listed ? 'Listed' : 'List'} ${player.display_name} on trade block`}>
                 <span className={styles.blockActionText}>{listed ? 'Listed' : 'List'}</span>
@@ -193,7 +193,7 @@ export const TradeBlockPickRow = memo(function TradeBlockPickRow({
                     {item.pick.originalTeamName === myTeamName ? 'Own pick' : `via ${item.pick.originalTeamName}`}
                 </span>
             </div>
-            <button type="button" className={cx(styles.blockAction, styles.listAction, listed && styles.blockActionDisabled)}
+            <button type="button" className={cx(styles.blockAction, styles.listAction, (listed || busy) && styles.blockActionDisabled)}
                 onClick={() => onList(item.pick)} disabled={listed || busy}
                 aria-label={`${listed ? 'Listed' : 'List'} ${pickSpokenLabel(item.pick)} pick on trade block`}>
                 <span className={styles.blockActionText}>{listed ? 'Listed' : 'List'}</span>
