@@ -234,6 +234,114 @@ Deno.test('the nightly run moves Out players to IR and completes waiting trades 
   } finally { globalThis.fetch = nativeFetch }
 })
 
+async function nightlyTrades(
+  settle: (limit: number) => Response,
+  due: (params: URLSearchParams) => string[],
+) {
+  const nativeFetch = globalThis.fetch
+  const events: string[] = []
+  let batches = 0
+  globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init)
+    const { pathname, searchParams } = new URL(request.url)
+    if (pathname.endsWith('/process_waiver_batch')) {
+      if (batches++ === 0) return Response.json([{ prepare_timezone: 'America/Tijuana', prepare_day: '2026-12-14' }])
+      if (batches === 2) { events.push('claims'); return Response.json([{ processed: true }]) }
+    }
+    if (pathname.endsWith('/process_due_accepted_trades_atomic')) {
+      events.push('settle')
+      return settle((await request.json()).p_limit)
+    }
+    if (pathname.endsWith('/trades')) {
+      if (searchParams.get('status') === 'eq.completed') {
+        events.push('activate ' + searchParams.get('id'))
+        return Response.json(null)
+      }
+      return Response.json(due(searchParams).map(id => ({ id })))
+    }
+    if (pathname.endsWith('/count_due_waiver_claims')) return Response.json(0)
+    return Response.json([])
+  }
+  try {
+    const response = await handler(new Request('http://localhost', {
+      headers: { 'x-internal-function-token': 'waiver-internal-test' },
+    }))
+    return { status: response.status, events }
+  } finally { globalThis.fetch = nativeFetch }
+}
+
+Deno.test('nightly trades reach the deal beyond a full page of holds without cycling the holds', async () => {
+  const holds = Array.from({ length: 1000 }, (_, index) => String(index).padStart(4, '0'))
+  const queue = [...holds, 'target']
+  const result = await nightlyTrades(limit => Response.json(queue.splice(0, limit).map(trade_id => ({
+    trade_id, status: trade_id === 'target' ? 'completed' : 'deferred',
+  }))), params => {
+    const after = params.get('id')?.slice(3) ?? ''
+    const accepted = queue.length ? [...holds, 'target'] : holds
+    return accepted.filter(id => id > after).slice(0, Math.min(Number(params.get('limit') ?? 1000), 1000))
+  })
+  assert.equal(result.status, 200)
+  assert.deepEqual(result.events, [...Array(21).fill('settle'), 'activate eq.target', 'claims'])
+})
+
+Deno.test('nightly trades activate committed results before retrying contention, not deliberate holds', async () => {
+  let turn = 0
+  const result = await nightlyTrades(() => {
+    if (++turn === 1) return Response.json([
+      { trade_id: 'held', status: 'deferred' }, { trade_id: 'one', status: 'completed' },
+      { trade_id: 'two', status: 'failed_retryable', error_code: '55P03' },
+    ])
+    if (turn === 2) return Response.json({ code: '40P01', message: 'deadlock detected' }, { status: 409 })
+    return Response.json([{ trade_id: 'two', status: 'completed' }])
+  }, () => turn < 3 ? ['held', 'two'] : ['held'])
+  assert.deepEqual(result, { status: 200, events: ['settle', 'activate eq.one', 'settle', 'settle', 'activate eq.two', 'claims'] })
+})
+
+Deno.test('nightly trades give a retryable result another turn even if it rotated behind the holds', async () => {
+  const held = Array.from({ length: 50 }, (_, i) => `hold-${i}`)
+  const queue = [...held, 'busy']
+  let busy = true
+  const result = await nightlyTrades(limit => {
+    const rows = queue.splice(0, limit).map(trade_id => {
+      if (trade_id !== 'busy') return { trade_id, status: 'deferred' }
+      const status = busy ? 'failed_retryable' : 'completed'
+      busy = false
+      return { trade_id, status }
+    })
+    for (const row of rows) if (row.status !== 'completed') queue.push(row.trade_id)
+    return Response.json(rows)
+  }, () => queue)
+  assert.equal(result.status, 200)
+  assert.deepEqual(result.events.slice(-2), ['activate eq.busy', 'claims'])
+})
+
+Deno.test('nightly trades leave claims pending after bounded retries when the only trade stays locked', async () => {
+  const nativeError = console.error
+  console.error = () => {}
+  try {
+    const result = await nightlyTrades(() => Response.json([]), () => ['locked'])
+    assert.equal(result.status, 500)
+    assert.ok(result.events.length > 1 && result.events.length <= 5)
+    assert.ok(result.events.every(event => event === 'settle'))
+  } finally { console.error = nativeError }
+})
+
+Deno.test('nightly trades stop before the next turn and claims if the lease is lost', async () => {
+  const { withWorkContext } = await import('../_shared/workContext.ts')
+  const nativeError = console.error
+  console.error = () => {}
+  let batchCommitted = false
+  try {
+    const result = await withWorkContext({ signal: new AbortController().signal, renewLease: async () => {
+      if (batchCommitted) throw new Error('Work lease lost')
+    } }, () => nightlyTrades(() => {
+      batchCommitted = true
+      return Response.json([{ trade_id: 'held', status: 'deferred' }])
+    }, () => ['held', 'more']))
+    assert.deepEqual(result, { status: 500, events: ['settle'] })
+  } finally { console.error = nativeError }
+})
+
 Deno.test('claims still run when nightly Auto IR and trades fail', async () => {
   const nativeFetch = globalThis.fetch
   const nativeError = console.error
