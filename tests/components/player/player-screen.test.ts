@@ -9,6 +9,7 @@ import { headerPlayer, memberTransactionState } from '@/tests/helpers/fixtures'
 import { usePlayerScreenData } from '@/hooks/use-player-screen-data'
 import { confirmAction, showAlert } from '@/lib/alert'
 import { dropPlayer } from '@/lib/roster'
+import { getPlayerTransactionHistory } from '@/lib/players'
 import { notifyMemberClaimsChanged } from '@/lib/claim-updates'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
@@ -50,7 +51,7 @@ vi.mock('@/components/ScreenErrorFallback', () => ({ ScreenErrorFallback: () => 
 vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
 vi.mock('@/components/PosTag', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PosTag: mockHost('PosTag') }) })
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => null }))
-vi.mock('@/lib/players', () => ({ getEligiblePositions: () => ['PG'] }))
+vi.mock('@/lib/players', () => ({ getEligiblePositions: () => ['PG'], getPlayerTransactionHistory: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 let screen: RenderResult | undefined
 const button = () => findByLabel(screen!.baseElement, 'Claim Player A')
@@ -377,6 +378,24 @@ it('passes the current player reservation into the header without source text', 
     await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
     expect(findAllByLabel(screen!.baseElement, 'Locked by a pending trade')).toHaveLength(1)
     expect(screen!.baseElement.textContent).not.toContain('hidden-id')
+})
+
+it('keeps loaded League history through a profile refresh without hiding updated team names', async () => {
+    const transactions = Array.from({ length: 22 }, (_, index) => ({
+        id: `event-${index}`, label: index % 2 ? 'Added' : 'Dropped', transactionType: index % 2 ? 'fa_add' : 'fa_drop',
+        teamName: 'Harbor', occurredAt: new Date(Date.UTC(2026, 11, 30 - index * 2)).toISOString(),
+    }))
+    const first = transactions.slice(0, 20)
+    state.data = { ...state.data, opened: { history: true }, transactions: first }
+    vi.mocked(getPlayerTransactionHistory).mockResolvedValueOnce(transactions.slice(20))
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    await act(async () => press(screen!.getByRole('button', { name: 'Load More' })))
+    expect(screen!.getAllByText('Harbor')).toHaveLength(22)
+    state.data.transactions = first.map((entry, index) => index === 0 ? { ...entry, teamName: 'North Pier' } : { ...entry })
+    screen!.rerender(React.createElement(PlayerDetailScreen))
+    expect(screen!.getByText('North Pier')).toBeDefined()
+    expect(screen!.getAllByText('Harbor')).toHaveLength(21)
+    expect(screen!.queryByRole('button', { name: 'Load More' })).toBeNull()
 })
 
 it('shows the publish date beside each player news item', async () => {

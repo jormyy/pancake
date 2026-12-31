@@ -16,26 +16,21 @@ type Props = {
 
 export function TransactionHistory({ playerId, leagueId, transactions: initial, showHeading = true }: Props) {
     const timezone = useLeagueTimezone()
-    const resourceKey = `${leagueId}:${playerId}`
-    const [resource, setResource] = useState({
+    // A refresh replaces the first array even when the same events still precede the next page.
+    const resourceKey = JSON.stringify([leagueId, playerId, initial.map(entry => entry.id)])
+    const firstPage = {
         key: resourceKey,
-        source: initial,
-        transactions: initial,
-        hasMore: initial.length === PAGE_SIZE,
-        loading: false,
-        failed: false,
-    })
-    const activeKey = useRef(resourceKey)
-    const requestToken = useRef<{ key: string; token: symbol } | null>(null)
-    activeKey.current = resourceKey
-    const current = resource.key === resourceKey && resource.source === initial ? resource : {
-        key: resourceKey,
-        source: initial,
-        transactions: initial,
+        extra: [] as TransactionHistoryEntry[],
         hasMore: initial.length === PAGE_SIZE,
         loading: false,
         failed: false,
     }
+    const [resource, setResource] = useState(firstPage)
+    const activeKey = useRef(resourceKey)
+    const requestToken = useRef<{ key: string; token: symbol } | null>(null)
+    activeKey.current = resourceKey
+    const current = resource.key === resourceKey ? resource : firstPage
+    const transactions = [...initial, ...current.extra]
 
     async function loadMore() {
         if (current.loading || requestToken.current?.key === resourceKey) return
@@ -49,12 +44,12 @@ export function TransactionHistory({ playerId, leagueId, transactions: initial, 
                 playerId,
                 leagueId,
                 PAGE_SIZE,
-                current.transactions.length,
+                transactions.length,
             )
             if (activeKey.current !== requestKey) return
             setResource((latest) => latest.key === requestKey ? {
                 ...latest,
-                transactions: [...latest.transactions, ...next],
+                extra: [...latest.extra, ...next],
                 hasMore: next.length === PAGE_SIZE,
                 loading: false,
             } : latest)
@@ -68,7 +63,7 @@ export function TransactionHistory({ playerId, leagueId, transactions: initial, 
         }
     }
 
-    if (current.transactions.length === 0) {
+    if (transactions.length === 0) {
         return (
             <div className={styles.section}>
                 {showHeading ? <span className={styles.heading} role="heading" aria-level={2}>League History</span> : null}
@@ -80,7 +75,7 @@ export function TransactionHistory({ playerId, leagueId, transactions: initial, 
     return (
         <div className={styles.section}>
             {showHeading ? <span className={styles.heading} role="heading" aria-level={2}>League History</span> : null}
-            {current.transactions.map((tx) => (
+            {transactions.map((tx) => (
                 <div key={tx.id} className={styles.row}>
                     <div className={styles.left}>
                         <span className={styles.label}>{tx.label}</span>
