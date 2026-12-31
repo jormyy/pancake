@@ -206,12 +206,14 @@ export default function PlayerDetailScreen() {
         )
     }
 
-    // Season reads have separate cache entries. Carry the identity and choices, never the old stats.
+    // The overview can finish before the games. Carry the measured space across both reads, never the old stats.
+    const gameGrid = useRef<HTMLDivElement>(null)
     const [switching, setSwitching] = useState<{
         owner: string | null; year: number; profile: typeof loadedPlayer; seasons: number[]
+        gridHeight?: number; empty: boolean; toggle: boolean
     } | null>(null)
-    const pending = !loadedPlayer && (loading || playerError) && membershipValidated && ownerIdentity
-        && switching?.owner === ownerIdentity && switching.year === selectedSeason ? switching : null
+    const transition = membershipValidated && ownerIdentity && switching?.owner === ownerIdentity && switching.year === selectedSeason ? switching : null
+    const pending = !loadedPlayer && (loading || playerError) ? transition : null
     const profile = loadedPlayer ?? pending?.profile ?? null
     const seasons = pending?.seasons ?? availableSeasons
     const player = profile ?? tappedPlayer ?? {
@@ -251,13 +253,20 @@ export default function PlayerDetailScreen() {
     const infoLine = taxiGamesLabel(player.years_exp, player.career_regular_season_games, onTaxi, taxiSlots)
     const previewCount = compact ? 10 : 12
     const loadingGames = gameLogLoading || (loading && !gameLog.length)
-    const showGameToggle = gameLog.length > previewCount
+    const loadingGrid = loadingGames && !gameLog.length ? transition : null
+    const showGameToggle = gameLog.length > previewCount || loadingGrid?.toggle === true
+    const gameLogEmpty = !loadingGames && !gameLogError && gameLog.length === 0
+    const loadingFromEmpty = loadingGrid?.empty === true
     const seasonControl = seasons.length > 1 ? (
         <SeasonSelector
             seasons={seasons}
             selectedSeason={selectedSeason}
             onSelect={year => {
-                setSwitching({ owner: ownerIdentity, year, profile, seasons })
+                setSwitching({
+                    owner: ownerIdentity, year, profile, seasons,
+                    gridHeight: gameGrid.current?.getBoundingClientRect().height,
+                    empty: gameLogEmpty || loadingFromEmpty, toggle: showGameToggle,
+                })
                 handleSeasonSelect(year)
             }}
         />
@@ -266,12 +275,12 @@ export default function PlayerDetailScreen() {
     ) : null
     const bandToggle = (label: string, section: 'games' | 'news' | 'history') => (
         <button type="button" aria-label={label} aria-expanded={opened[section] === true}
+            disabled={section === 'games' && !!loadingGrid}
             onClick={() => toggleSection(section)} className={section === 'games' ? styles.bandAction : styles.fold}>
             {section !== 'games' && <span aria-hidden className={styles.foldLabel}>{label}</span>}
             <span className={styles.bandLink}>{section === 'games' ? (opened.games === true ? 'Show fewer' : 'Show all') : opened[section] === true ? 'Hide' : 'Show'}</span>
         </button>
     )
-    const gameLogEmpty = !loadingGames && !gameLogError && gameLog.length === 0
     const availability = playerAvailability(rosterStatus, current?.team_name)
     const hasSummary = player.birthdate || player.years_exp != null || player.dynasty_rank != null
     const infoCard = availability.label || hasSummary || infoLine || bioLine || wingspan || injuryDetails || loading ? (
@@ -309,9 +318,15 @@ export default function PlayerDetailScreen() {
         <Card padding="none" elevated="none" style={CARD}>
             <SectionBand label="Game log" decorative style={BAND} labelStyle={LABEL}
                 detail={showGameToggle ? bandToggle('Game log', 'games') : undefined} />
-            {gameLogEmpty ? <span className={styles.empty}>{seasonError ? 'Recent games unavailable.' : 'No games yet'}</span> : (
+            {gameLogEmpty || loadingFromEmpty ? (
+                <span className={styles.empty} role={loadingFromEmpty ? 'status' : undefined}>
+                    {loadingFromEmpty ? 'Loading recent games…' : seasonError ? 'Recent games unavailable.' : 'No games yet'}
+                </span>
+            ) : (
                 <GameLogTable
                     key={selectedSeason}
+                    ref={gameGrid}
+                    loadingHeight={loadingGrid?.gridHeight}
                     games={gameLog}
                     compact={compact}
                     loading={loadingGames}

@@ -14,8 +14,49 @@ requireLocal(run.url)
 const fixture = await read('fixture.json')
 const state = await read('work/tests/e2e-state.json')
 
-// A player profile unmounts the team roster. Back must return to the same player, not just the same team.
-async function rosterReturn(browser, width, height) {
+// The verification free agent played one game in each season. Neither the read nor the result should move the sections below the grid.
+async function seasonChange(page) {
+  await page.goto(`${run.url}/player/${fixture.freePlayerId}`)
+  const season = page.getByRole('combobox', { name: 'Season' })
+  const rows = page.locator('[data-testid^="game-log-row-"]')
+  const end = page.getByText('All games shown.', { exact: true })
+  await end.waitFor()
+  await page.evaluate(() => document.fonts.ready.then(() => true))
+  assert.equal(await rows.count(), 1)
+  const original = await rows.first().getAttribute('data-testid')
+  const offsets = () => Promise.all(['News', 'League history'].map(name =>
+    page.getByRole('button', { name, exact: true }).evaluate(node => node.getBoundingClientRect().top)))
+  const before = await offsets()
+  // WebKit can bypass Playwright routing once the PWA takes control. Hold the actual read at the page boundary.
+  const release = await page.evaluateHandle(() => {
+    const original = window.fetch
+    const hold = Promise.withResolvers()
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href)
+      if (url.pathname.endsWith('/rpc/view_player')) await hold.promise
+      return original.call(window, input, init)
+    }
+    return () => {
+      window.fetch = original
+      hold.resolve()
+    }
+  })
+  try {
+    await season.selectOption(String(fixture.pastSeasonYear))
+    await page.getByText('Loading recent games…', { exact: true }).waitFor()
+    assert.equal(await rows.count(), 0, 'A pending season must not show the previous scores')
+    assert.deepEqual(await offsets(), before, 'Loading a season displaced News and League history')
+  } finally {
+    await release.evaluate(resume => resume())
+    await release.dispose()
+  }
+  await end.waitFor()
+  assert.equal(await rows.count(), 1)
+  assert.notEqual(await rows.first().getAttribute('data-testid'), original)
+  assert.deepEqual(await offsets(), before, 'Changing between equal-length seasons moved the sections below the grid')
+}
+
+async function checkLists(browser, width, height) {
   const mobile = width < 960
   const page = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile })
   const press = target => mobile ? target.tap() : target.click()
@@ -51,6 +92,7 @@ async function rosterReturn(browser, width, height) {
     console.log(browser.browserType().name(), width, before, after)
     assert.ok(Math.abs(before.top - after.top) <= 1 && Math.abs(before.y - after.y) <= 1, 'Back lost the roster position')
     if (!mobile) assert.ok(after.focused, 'Back lost keyboard focus')
+    await seasonChange(page)
   } finally { await page.close() }
 }
 
@@ -58,7 +100,7 @@ for (const engine of [chromium, webkit]) {
   const browser = await engine.launch()
   try {
     for (const [width, height] of [[390, 844], [375, 812], [1366, 768], [1920, 1080]]) {
-      await rosterReturn(browser, width, height)
+      await checkLists(browser, width, height)
     }
   } finally { await browser.close() }
 }

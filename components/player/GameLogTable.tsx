@@ -2,13 +2,15 @@ import { formatPoints } from '@/lib/format-points'
 import { Sheet } from '@/components/ui/Sheet'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { colors, controlSize } from '@/constants/tokens'
-import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type Ref } from 'react'
 import { cx } from '@/lib/cx'
 import styles from './GameLogTable.module.css'
 import type { GameLogEntry } from '@/lib/players'
 import { dateFormatter } from '@/lib/date-format'
 
 type Props = {
+    ref?: Ref<HTMLDivElement>
+    loadingHeight?: number
     games: GameLogEntry[]
     fantasyPointsMap: Map<string, number> | null
     hasMore: boolean
@@ -57,7 +59,7 @@ function boxScore(game: GameLogEntry, points: Map<string, number> | null) {
 }
 
 export const GameLogTable = memo(function GameLogTable({
-    games, fantasyPointsMap, hasMore, loadingMore, onLoadMore, loading = false, compact = false,
+    ref, loadingHeight, games, fantasyPointsMap, hasMore, loadingMore, onLoadMore, loading = false, compact = false,
     error, onRetry, loadOnScroll = true, showHeading = true, previewCount, onShowAll, embedded = false,
 }: Props) {
     const endRef = useRef<HTMLDivElement>(null)
@@ -105,7 +107,8 @@ export const GameLogTable = memo(function GameLogTable({
     const cold = !rows.length && loading
     const frame = cx(styles.table, embedded && styles.embedded, compact && styles.compact, !fantasyPointsMap && styles.noFantasy)
     return (
-        <div className={styles.section} aria-busy={loading || loadingMore}>
+        <div ref={ref} className={styles.section} aria-busy={loading || loadingMore}
+            style={cold && loadingHeight ? { height: loadingHeight, overflow: 'clip' } : undefined}>
             {showHeading ? <span className={styles.heading} role="heading" aria-level={2}>Recent games</span> : null}
             <div ref={table} className={frame} data-testid="recent-games-table">
                 <div className={styles.labels} aria-hidden="true">
