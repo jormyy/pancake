@@ -59,7 +59,8 @@ const browser = await chromium.launch()
 try {
     const failures = []
     for (const theme of ['light', 'dark']) for (const width of [320, 768]) {
-        const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: true })
+        const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: true, timezoneId: 'America/Los_Angeles', reducedMotion: 'reduce' })
+        await page.clock.setFixedTime(new Date('2026-11-01T23:00:00Z'))
         page.setDefaultTimeout(5000)
         page.on('pageerror', error => failures.push(error.message))
         await page.route('**/*', route => route.request().isNavigationRequest()
@@ -73,16 +74,19 @@ try {
             const ratio = await contrast(text(label))
             if (ratio < 4.5) failures.push(`${theme} ${width} ${label}: ${ratio.toFixed(2)}:1`)
         }
-        for (const name of ['Retry', 'Locked by a pending waiver claim', 'Cancel', 'Left start date', 'Left end date',
+        for (const name of ['Retry', 'Locked by a pending waiver claim', 'Cancel claim for Jordan Smith', 'Left start date', 'Left end date',
             'Right start date', 'Right end date', 'J', 'South Bay Invitational Basketball Club']) {
             const control = name.endsWith('date') ? page.getByLabel(name) : page.getByRole('button', { name, exact: true })
             const problem = await target(control, name === 'Locked by a pending waiver claim')
             if (problem) failures.push(`${theme} ${width} ${name}: ${problem}`)
         }
+        // Interpreting the NBA calendar date as a UTC instant moves this game to Oct 22 in California.
+        const day = await page.getByTestId('game-log-row-stat').locator('span').first().textContent()
+        if (day !== 'Oct 23') failures.push(`${theme} ${width}: game date moved to ${day}`)
         const messages = []
         page.on('dialog', async dialog => { messages.push(dialog.message().trim()); await dialog.dismiss() })
         const lock = page.getByRole('button', { name: 'Locked by a pending waiver claim' })
-        const cancel = page.getByRole('button', { name: 'Cancel', exact: true })
+        const cancel = page.getByRole('button', { name: 'Cancel claim for Jordan Smith', exact: true })
         await lock.scrollIntoViewIfNeeded()
         const box = await lock.boundingBox()
         await page.touchscreen.tap(box.x + box.width - 2, box.y + box.height / 2)
@@ -96,7 +100,7 @@ try {
         await page.close()
     }
     assert.deepEqual(failures, [])
-    console.log('Control layout: 36 touch boxes and 16 contrast pairs passed at 320 and 768 px in both themes')
+    console.log('Control layout: 36 touch boxes and 16 contrast pairs and 4 local game dates passed at 320 and 768 px in both themes')
 } finally {
     await browser.close()
 }
