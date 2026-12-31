@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { type ComponentType, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { themeVariablesCss, webChrome } from '@/constants/tokens'
 import { PlayerPeriodControl } from '@/components/players/PlayerPeriodControl'
@@ -13,8 +13,7 @@ import { createDeferredScreen } from '@/lib/deferred-screen'
 const Failure = createDeferredScreen(async () => { throw new Error('Screen chunk unavailable') })
 const period = { kind: 'custom', from: '2026-11-01', to: '2026-11-30' } as const
 
-createRoot(document.getElementById('root')!).render(<>
-    <style>{themeVariablesCss() + webChrome.rootBackgroundCss}</style>
+const controls = <>
     <Failure />
     <MemoryRouter><PendingClaim /></MemoryRouter>
     <div style={{ display: 'flex' }}>
@@ -24,6 +23,15 @@ createRoot(document.getElementById('root')!).render(<>
     <GameLogTable games={summarizePlayerSeason([seasonLine()], 'LAL', null).games} fantasyPointsMap={null}
         compact hasMore={false} loadingMore={false} onLoadMore={() => {}} />
     <CommissionerSettingsScreen />
+</>
+
+// Mount one surface per document so a sheet or focus trap cannot mask another test's controls.
+const samples = import.meta.glob<ComponentType>('./samples/*.tsx', { eager: true, import: 'default' })
+const Sample = samples[`./samples${location.pathname}.tsx`]
+if (location.pathname !== '/' && !Sample) throw new Error(`No sample for ${location.pathname}`)
+createRoot(document.getElementById('root')!).render(<>
+    <style>{themeVariablesCss() + webChrome.rootBackgroundCss}</style>
+    {Sample ? <Sample /> : controls}
 </>)
 
 function PendingClaim() {

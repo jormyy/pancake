@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import { readdirSync } from 'node:fs'
 import { chromium } from 'playwright'
 import { build } from 'vite'
 import { contrastRatio } from '../../helpers/contrast.mjs'
@@ -55,6 +56,9 @@ async function contrast(locator) {
     return contrastRatio(ink, surface)
 }
 
+const files = readdirSync(fixture('samples'))
+const samples = files.filter(file => file.endsWith('.tsx')).map(file => file.slice(0, -4))
+assert.deepEqual(files.filter(file => file.endsWith('.mjs')).sort(), samples.map(name => `${name}.mjs`).sort(), 'Each layout needs a fixture and a check')
 const browser = await chromium.launch()
 try {
     const failures = []
@@ -64,11 +68,14 @@ try {
         page.setDefaultTimeout(5000)
         page.on('pageerror', error => failures.push(error.message))
         await page.route('**/*', route => route.request().isNavigationRequest()
-            ? route.fulfill({ contentType: 'text/html', body: `<!doctype html><html data-theme="${theme}"><div id="root"></div></html>` })
+            ? route.fulfill({ contentType: 'text/html', body: `<!doctype html><html data-theme="${theme}"><style>body{margin:0}</style><div id="root"></div></html>` })
             : route.abort())
-        await page.goto('http://127.0.0.1/')
-        for (const asset of assets) if (asset.type === 'asset' && asset.fileName.endsWith('.css')) await page.addStyleTag({ content: String(asset.source) })
-        for (const asset of assets) if (asset.type === 'chunk' && asset.isEntry) await page.addScriptTag({ content: asset.code })
+        async function show(name) {
+            await page.goto(`http://127.0.0.1/${name}`)
+            for (const asset of assets) if (asset.type === 'asset' && asset.fileName.endsWith('.css')) await page.addStyleTag({ content: String(asset.source) })
+            for (const asset of assets) if (asset.type === 'chunk' && asset.isEntry) await page.addScriptTag({ content: asset.code })
+        }
+        await show('')
         const text = label => page.getByText(label, { exact: true })
         for (const label of ['This screen could not load.', 'Retry', 'On', 'Skipped']) {
             const ratio = await contrast(text(label))
@@ -97,10 +104,16 @@ try {
             if (await cancel.isVisible()) failures.push(`${theme} ${width}: Cancel did not receive its edge tap`)
         }
         if (messages.join() !== 'Locked by a pending waiver claim') failures.push(`${theme} ${width}: expected just one lock explanation`)
+        for (const name of samples) {
+            const { default: check } = await import(`./samples/${name}.mjs`)
+            await page.setViewportSize({ width, height: 844 })
+            await show(name)
+            await check({ page, width, theme, target, contrast, failures })
+        }
         await page.close()
     }
     assert.deepEqual(failures, [])
-    console.log('Control layout: 36 touch boxes and 16 contrast pairs and 4 local game dates passed at 320 and 768 px in both themes')
+    console.log(`Control layout: touch, contrast, local game dates and ${samples.join(', ')} passed at 320 and 768 px in both themes`)
 } finally {
     await browser.close()
 }
