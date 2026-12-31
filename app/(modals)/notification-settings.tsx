@@ -37,7 +37,8 @@ export default function NotificationSettingsScreen() {
         const previous = session.preferences
         const next = update(previous)
         const changes = notificationPreferenceChanges(previous, next)
-        const { admitted, completion } = isOnline()
+        const online = isOnline()
+        const { admitted, completion } = online
             ? { admitted: true, completion: session.writer.enqueue(changes, next) }
             : storeOfflineNotificationPreferences(user.id, changes)
         const saved = completion.catch(error => {
@@ -51,7 +52,7 @@ export default function NotificationSettingsScreen() {
         // A denied device write must never become part of the next edit or its cached success.
         if (!admitted) return
         session.preferences = next
-        setPreferences(next, { changes, saved })
+        setPreferences(next, { changes, saved, offline: !online })
     }
     return (
         <>

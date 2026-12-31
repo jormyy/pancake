@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-import { Activity } from 'react'
+import { Activity, createContext, useContext } from 'react'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { createClient } from '@supabase/supabase-js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { storedDraftYear } from '@/lib/picks'
 import { fixtureProject } from '../../helpers/auth-session'
 
-const device = vi.hoisted(() => ({ owner: 'manager', onLine: false, rpc: vi.fn(), rejectNote: false, rejectOffer: false }))
+const device = vi.hoisted(() => ({ owner: 'manager', onLine: false, rpc: vi.fn(), reply: vi.fn(), rejectNote: false, rejectOffer: false }))
 vi.mock('@/lib/supabase', () => ({ supabase: {
     rpc: device.rpc,
     auth: { getSession: async () => ({ data: { session: { user: { id: device.owner }, access_token: 'fixture' } } }) },
@@ -20,16 +20,18 @@ vi.mock('@/hooks/use-roster-hold-ready', () => ({ useRosterHoldReady: () => true
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
     current: member, currentLeague: { id: 'league', status: 'active' }, memberships: [member], online: device.onLine,
 }) }))
-vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: (scope: { screen: string } | null) => ({
-    loaded: true, refresh: async () => true,
-    data: scope?.screen === 'profile' ? profile : scope?.screen === 'trade-block' ? block : undefined,
-}) }))
+vi.mock('@/hooks/use-screen-view', () => ({ useScreenView(scope: { screen: string } | null) {
+    const current = useContext(Replacement) ?? profile
+    return { loaded: true, refresh: async () => true,
+        data: scope?.screen === 'profile' ? current : scope?.screen === 'trade-block' ? block : undefined }
+} }))
 
 const member = { id: 'member', team_name: 'Owls', role: 'manager' }
 const pick = (pickId: string, round: number) => ({ kind: 'pick' as const, pickId, seasonYear: storedDraftYear(2027), round, originalTeamName: 'Owls' })
 const listing = { id: 'listing', memberId: 'member', teamName: 'Owls', updatedAt: '', note: 'Looking for guards', asset: pick('listed', 1) }
 const block = { context: { seasonId: 'season' }, items: [listing], picks: [pick('own', 2), pick('acquired', 3)], roster: [], avgMap: {}, avgStatsMap: {} }
 let profile: { profile: { id: string }; preferences: import('@/lib/notification-preferences').NotificationPreferences }
+const Replacement = createContext<typeof profile | null>(null)
 const sent: { path: string; body: Record<string, unknown>; id: string | null }[] = []
 const send: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input.toString(), fixtureProject).pathname
@@ -37,7 +39,7 @@ const send: typeof fetch = async (input, init) => {
     sent.push({ path, body, id: new Headers(init?.headers).get('x-request-id') })
     if (device.rejectOffer && body.p_settings?.events?.trade_offered === false) return Response.json({ message: 'Refused' }, { status: 409 })
     if (device.rejectNote && body.note) return Response.json({ message: 'Retry later' }, { status: 429 })
-    return Response.json({ ok: true, tradeBlockItemId: 'listing' })
+    return device.reply() ?? Response.json({ ok: true, tradeBlockItemId: 'listing' })
 }
 
 async function start(owner = 'manager', token = Promise.resolve('fixture')) {
@@ -61,7 +63,11 @@ async function open(view: 'alerts' | 'block') {
     const { FeedbackProvider } = await import('@/components/ui/feedback')
     const { default: Screen } = view === 'alerts' ? await import('@/app/(modals)/notification-settings') : await import('@/components/screens/tabs/trades')
     const router = createMemoryRouter([{ path: '*', element: <Screen /> }], { initialEntries: [view === 'alerts' ? '/notifications' : '/trades?tab=block'] })
-    return render(<FeedbackProvider><RouterProvider router={router} useTransitions={false} /></FeedbackProvider>)
+    const tree = (value: typeof profile | null) => <Replacement value={value}>
+        <FeedbackProvider><RouterProvider router={router} useTransitions={false} /></FeedbackProvider>
+    </Replacement>
+    const mounted = render(tree(null))
+    return { ...mounted, replaceProfile: (next: typeof profile) => mounted.rerender(tree(next)) }
 }
 
 function refuseWrite(field: string) {
@@ -81,9 +87,18 @@ beforeEach(() => {
     device.onLine = device.rejectNote = device.rejectOffer = false
     vi.stubGlobal('navigator', device)
     vi.stubGlobal('fetch', send)
+    // resetModules starts a new queue, but the old window would still replay on every online event.
+    const listen = vi.spyOn(window, 'addEventListener')
+    return () => {
+        for (const [event, handler, options] of listen.mock.calls) {
+            if (event === 'online') window.removeEventListener(event, handler, options)
+        }
+        listen.mockRestore()
+    }
 })
 afterEach(() => {
     cleanup()
+    device.reply.mockReset()
     device.rpc.mockReset()
     sent.length = 0
     vi.unstubAllGlobals()
@@ -94,6 +109,47 @@ const offer = 'Trades: New offer', counter = 'Trades: Counteroffer'
 const tap = (label: string) => fireEvent.click(screen.getByLabelText(label))
 const checked = (label: string) => screen.getByLabelText(label).getAttribute('aria-checked')
 const list = (round: number) => `List 2027 Round ${round} pick on trade block`
+
+// The reconnect read can start before either receipt and finish in between them.
+it.each(['saved', 'refused', 'account changed'])('keeps only the waiting manager’s edits across an online event: %s', async result => {
+    const queue = await start()
+    const view = await open('alerts')
+    const first = Promise.withResolvers<Response>(), second = Promise.withResolvers<Response>()
+    device.reply.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const switches = () => [checked(offer), checked(counter), checked('Trades: Accepted')]
+    tap(offer)
+    tap(counter)
+    await act(async () => {
+        device.onLine = true
+        window.dispatchEvent(new Event('online'))
+    })
+    expect(sent).toHaveLength(1)
+    expect.soft(switches()).toEqual(['false', 'false', 'true'])
+    await act(async () => first.resolve(Response.json({ ok: true })))
+    expect(sent).toHaveLength(2)
+    // A different device also turned off Accepted. No local write touched it.
+    const older = { ...profile, preferences: { ...profile.preferences, events: { trade_accepted: false } } }
+    view.replaceProfile(older)
+    expect.soft(switches()).toEqual(['false', 'false', 'false'])
+    if (result === 'account changed') {
+        device.owner = 'other'
+        view.replaceProfile({ ...profile, profile: { id: 'other' } })
+        expect.soft(switches()).toEqual(['true', 'true', 'true'])
+    }
+    await act(async () => {
+        second.resolve(result === 'refused' ? Response.json({ message: 'Not saved' }, { status: 409 }) : Response.json({ ok: true }))
+        await queue.replayMutations()
+    })
+    if (result === 'account changed') expect(switches()).toEqual(['true', 'true', 'true'])
+    else {
+        expect(switches()).toEqual(['false', String(result === 'refused'), 'false'])
+        await act(async () => { device.onLine = false; window.dispatchEvent(new Event('offline')) })
+        expect(switches()).toEqual(['false', String(result === 'refused'), 'false'])
+        await act(async () => { device.onLine = true; window.dispatchEvent(new Event('online')) })
+        view.replaceProfile({ ...profile, preferences: { ...profile.preferences, events: { trade_countered: false } } })
+        expect(switches()).toEqual(['true', 'false', 'true'])
+    }
+})
 
 // A reload discards the SDK lookup and the writer's Promise chain. Neither can own an offline edit.
 it.each(['after restart', 'without restart'])('keeps both offline alert opt-outs in order %s', async mode => {
