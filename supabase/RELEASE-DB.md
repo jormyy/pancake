@@ -247,11 +247,11 @@ Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average
 
 ### Trade settlement and waiver release
 
-**Database → `api` → web merge → remaining workers.** Merging publishes the web app automatically. The old `api` cannot handle `POST /waivers/claims/:id/bid`; the new one needs `edit_waiver_bid_atomic` even for queued inline edits from the previous app. Do not defer these migrations to `afterMerge`, deploy Edge first or use the [single-migration runner](#single-migration-after-merge).
+**Database → `api` → `process-trades` → web merge and service worker → remaining workers.** Merging publishes the web app automatically. The old `api` cannot handle `POST /waivers/claims/:id/bid`; the new one needs `edit_waiver_bid_atomic` even for queued inline edits from the previous app. Do not defer these migrations to `afterMerge`, deploy Edge first or use the [single-migration runner](#single-migration-after-merge).
 
-1. Wait for required review, passing checks and [isolated release verification](../docs/verification.md#trade-settlement-and-waiver-release) on the exact candidate. Obtain explicit **pre-merge** authorization for every listed migration (including the saved playoff plan repair) and `api`, and authorization for each remaining deploy. Keep the switch and any rollback clear of waiver runs, score finalization and season transitions. The previous workers can still award before Auto IR or consume an inconsistent final.
+1. Wait for required review, passing checks and [isolated release verification](../docs/verification.md#trade-settlement-and-waiver-release) on the exact candidate. Obtain explicit **pre-merge** authorization for every listed migration (including the saved playoff plan repair), `api` and `process-trades`, and authorization for each remaining deploy. Keep the switch and any rollback clear of waiver runs, score finalization and season transitions. The previous workers can still award before Auto IR or consume an inconsistent final.
 2. Confirm the full **864-migration** prefix through `20270115094000` read-only, including [the worker and natural forecast check](#forecast-scoring-history-retired). If that prerequisite is missing, stop; never push through forecast retirement in this batch. Compare definitions, owners, effective grants and deployed bundles with the expected base. Save the previous definitions, grants, web artifact and each worker's source and settings. Check for [early brackets](#playoff-entry) before proceeding.
-3. With exclusive migration access, repeat preflight and use the [database steps](#how-a-database-release-runs) from the reviewed revision. The dry run must list only the files below in order. Push with `--skip-vault`. Verify the exact ledger delta, **881 migrations** through `20270115101700`, an empty dry run and the reviewed definitions, owners, grants and data below. Stop on drift or partial application; do not merge.
+3. With exclusive migration access, repeat preflight and use the [database steps](#how-a-database-release-runs) from the reviewed revision. The dry run must list only the files below in order. Push with `--skip-vault`. Verify the exact ledger delta, **883 migrations** through `20270115101900`, an empty dry run and the reviewed definitions, owners, grants and data below. Stop on drift or partial application; do not merge.
 
     | Count | Migration                                          |
     | ----: | -------------------------------------------------- |
@@ -272,9 +272,12 @@ Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average
     |   879 | `20270115101500_all_regular_weeks_skipped.sql`     |
     |   880 | `20270115101600_legacy_setup_previews.sql`         |
     |   881 | `20270115101700_isolate_forecast_availability.sql` |
+    |   882 | `20270115101800_auction_nomination_candidates.sql` |
+    |   883 | `20270115101900_notification_preference_patch.sql` |
 
-4. Deploy and verify `api` from that same revision **before merge**. Test both bid request shapes in the isolated rehearsal, not by changing a live claim. Stop if the reviewed code or base changes. Only after verification and merge approval, merge the frontend and verify the published artifact, including the generated `api/live/[date].js` route. Check the served score and clock against the newest saved reading.
-5. From the matching merged revision, deploy `process-waivers`, then `live-poll`, `sync-stats`, `sync-scores`, `backfill` and `season-boundary`. All five scoring bundles import the final box-score check in `syncStats.ts`. `season-boundary` reaches it through `syncScores.ts` and also contains the playoff guard. Deploy it once. Then deploy `matchup-forecast` for locked ownership and dated lineup pins. No cron change or deployment of `process-trades` or `lineup-optimizer` is needed.
+4. Deploy and verify `api`, then `process-trades`, from that same revision **before merge**. Both import the changed push delivery code. Test both bid request shapes and device targeting in the isolated rehearsal, not by changing a live claim or sending a live alert. Stop if the reviewed code or base changes.
+5. Only after verification and merge approval, merge the frontend and verify the published app, `public/sw.js` and the generated `api/live/[date].js` route. Check the served score and clock against the newest saved reading.
+6. From the matching merged revision, deploy `process-waivers`, then `live-poll`, `sync-stats`, `sync-scores`, `backfill` and `season-boundary`. All five scoring bundles import the final box-score check in `syncStats.ts`. `season-boundary` reaches it through `syncScores.ts` and also contains the playoff guard. Deploy it once. Then deploy `matchup-forecast` for locked ownership and dated lineup pins. No cron change or deployment of `lineup-optimizer` is needed.
 
 For **each** Edge function, recheck the deployed version before writing. Stop on an unexpected change. After deployment verify the active version, downloaded source and `verify_jwt = false` against the release. Require no invocation errors in the last 15 minutes of `edge_invocations` before continuing. Observe the next natural runs and `public.work_dashboard()` for retries, stalls and failures. Do not force a live run.
 
@@ -330,7 +333,7 @@ To recover, in one forward migration restore `public.prepare_matchup_forecast_in
 
 #### Locked playoff recovery
 
-`20270115100800` runs **one data repair** on current, nondeleted, locked active or playoff seasons. A round starting on a saved break cannot score. From the first such start, reserve the earliest later, future Eastern calendar windows of the same lengths without breaks. Record those dates in `private.playoff_round_moves` and move only untouched affected games in place. Verify the same matchup IDs, seeds, regular cutoff, saved breaks, played rounds and results. Schedule must reach the actual or reserved finish without showing eliminated teams another manager’s games. Verify owner-only access to the reservations and `private.playoff_round_start(uuid, integer, integer)`.
+`20270115100800` runs **one data repair** on current, nondeleted, locked active or playoff seasons. A round starting on a saved break cannot score. From the first such start, reserve the earliest later, future Eastern calendar windows of the same lengths without breaks. Record those dates in `private.playoff_round_moves` and move only untouched affected games in place. Each reservation stays with its season and is deleted with it. Check both the retention rule and its status row. Verify the same matchup IDs, seeds, regular cutoff, saved breaks, played rounds and results. Schedule must reach the actual or reserved finish without showing eliminated teams another manager’s games. Verify owner-only access to the reservations and `private.playoff_round_start(uuid, integer, integer)`.
 
 A used or ambiguous round, unsafe calendar or exhausted window aborts the repair. Stop for a separate decision rather than dropping a break, erasing a result or forcing a date. The [locked-start rollback](rollbacks/20270115100800_repair_locked_playoff_starts.sql) refuses if any dates were reserved. In that case only a separately reviewed forward migration preserving the reservations may replace the definitions.
 
@@ -351,13 +354,25 @@ A used or ambiguous round, unsafe calendar or exhausted window aborts the repair
 
 `20270115101700` isolates injury notifications from live scoring. Verify a live stat save can commit while the injury write is open and that a pending availability update makes the forecast stale until processed. The [availability rollback](rollbacks/20270115101700_isolate_forecast_availability.sql) must retain pending work. Restore the prior forecast worker before the [pin rollback](rollbacks/20270115101400_forecast_lineup_pins.sql) and [locked-start input rollback](rollbacks/20270115101300_forecast_locked_starters.sql), in that order. Preserve the previous overnight forecast definitions until their own dependencies are removed.
 
+#### Auction nominations
+
+`20270115101800` replaces `public.view_draft_room` in place. Verify both search orders exclude players already rostered in the same league and season **before** limiting a real auction to 20 choices. Membership checks, mock and rookie drafts, grants and response shape are unchanged. The picker also opens on the previous database, but the [auction rollback](rollbacks/20270115101800_auction_nomination_candidates.sql) can again offer players the nomination write refuses.
+
+#### Notification preferences and delivery
+
+`20270115101900` adds `notification_patch` to `public.save_client_settings_atomic`. It merges only the changed switches into the current row, with the same receipt checks and authenticated-only execution among API roles. It does not rewrite existing choices. Install it **before** publishing a client that sends patches. Without it every patch is refused, including opt-outs. A rejected queued change needs another tap. An older app or an unapplied full save it queued offline can still overwrite a more recent opt-out.
+
+Check that a test alert targets only the current subscription. The new `api` refuses untargeted requests from older clients with update guidance. An older API may send a test to more than one browser. Verify normal delivery separately from tests, and confirm an announcement opens the named league’s Activity view after sign-in.
+
+Before the [preference rollback](rollbacks/20270115101900_notification_preference_patch.sql), withdraw the patch-writing app and service worker and **drain all pending patches**. If old windows or offline queues might still send them, retain the compatible function and fix forward. Restoring the old function does not undo saved choices or receipts.
+
 #### Combined recovery
 
-Stop promotion and identify the applied prefix and active versions. If the web app was published, restore the previous frontend first. Keep the compatible `api` and bid RPC while any newer client or offline queue can still send `/bid`; if in doubt, keep both and fix forward. Only after those requests have drained may the previous `api` return.
+Stop promotion and identify the applied prefix and active versions. If the web app was published, restore the previous frontend and service worker first. Retain the compatible settings function until pending patches drain. Restore `process-trades` before reverting `api`. Keep the compatible `api` and bid RPC while any newer client or offline queue can still send `/bid`; if in doubt, keep both and fix forward. Only after those requests have drained may the previous `api` return.
 
 Restore and verify the previous `process-waivers` before removing either batch dependency. Restore the affected scoring workers together, including `season-boundary` before reverting playoff entry. Wait for in-flight calls to finish before database recovery. Older workers can accept inconsistent finals again. Rollback does not reopen settled results or undo awards.
 
-Recover only applied changes that need reversal, in reverse order from `20270115101700` through `20270115100000`, with **new reviewed forward migrations** using the definitions and rollback files above. Keep the bid function while its API is active. Recover waiver preparation before trade settlement. Preserve later independent changes and verify the new ledger, definitions, grants and retained data after each step. Never delete ledger entries.
+Recover only applied changes that need reversal, in reverse order from `20270115101900` through `20270115100000`, with **new reviewed forward migrations** using the definitions and rollback files above. Keep the bid function while its API is active. Recover waiver preparation before trade settlement. Preserve later independent changes and verify the new ledger, definitions, grants and retained data after each step. Never delete ledger entries.
 
 ### Earlier league roster policy release
 

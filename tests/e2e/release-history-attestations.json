@@ -4261,9 +4261,9 @@
     {
       "name": "repair_locked_playoff_starts",
       "version": "20270115100800",
-      "statementCount": 13,
-      "statementsSha256": "42c60113c03e9f7b9d1f89717b9fc117eb2443b06a2c14df69c4d6d568de1201",
-      "sha256": "97dd8d6b844034ffe193cf91cccf431aaaa2aa8453ef6df579b9f8ddce0c46e8"
+      "statementCount": 15,
+      "statementsSha256": "8016f86ac780f5109d7126f4536c94f1cbc16b9aa28960910b056e7e5e81a17f",
+      "sha256": "f46f3e23786de6e92355504924723352cb82020da8ee470d7f36a8594bcba7dc"
     },
     {
       "name": "mock_room_delete",
@@ -4320,6 +4320,20 @@
       "statementCount": 8,
       "statementsSha256": "201c8f66b6470f65a55a4e174b002db1a3b2f88a3a5deb997dfc62dd5ac339a0",
       "sha256": "df83825e795e46cc0b23f23d69c3d96113fb85dbcfa82c93df0f500d41666d38"
+    },
+    {
+      "name": "auction_nomination_candidates",
+      "version": "20270115101800",
+      "statementCount": 5,
+      "statementsSha256": "a1846bdc8220b71c3be05fdfc3e6a971e9daad604b990d726e476d2b8d8547e3",
+      "sha256": "0750458cf016fc87f2237e6919d8f2ecc4d07e4ab57470f55eaa92797f3e2988"
+    },
+    {
+      "name": "notification_preference_patch",
+      "version": "20270115101900",
+      "statementCount": 5,
+      "statementsSha256": "f7d08bb150855d6d7a5bc15529272a7c46161a9ced9b50caf52320a524e33950",
+      "sha256": "7c024594ddebde95174ac86c0ab558caf1742b40402ac1c0008cddc5ef0a8ffd"
     }
   ]
 }

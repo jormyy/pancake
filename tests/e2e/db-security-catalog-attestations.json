@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115101700",
+  "candidateVersion": "20270115101900",
   "common": {
     "functions": [
       {
@@ -3107,7 +3107,7 @@
     },
     {
       "filename": "20270115100800_repair_locked_playoff_starts.sql",
-      "sha256": "97dd8d6b844034ffe193cf91cccf431aaaa2aa8453ef6df579b9f8ddce0c46e8"
+      "sha256": "f46f3e23786de6e92355504924723352cb82020da8ee470d7f36a8594bcba7dc"
     },
     {
       "filename": "20270115100900_mock_room_delete.sql",
@@ -3140,6 +3140,14 @@
     {
       "filename": "20270115101700_isolate_forecast_availability.sql",
       "sha256": "df83825e795e46cc0b23f23d69c3d96113fb85dbcfa82c93df0f500d41666d38"
+    },
+    {
+      "filename": "20270115101800_auction_nomination_candidates.sql",
+      "sha256": "0750458cf016fc87f2237e6919d8f2ecc4d07e4ab57470f55eaa92797f3e2988"
+    },
+    {
+      "filename": "20270115101900_notification_preference_patch.sql",
+      "sha256": "7c024594ddebde95174ac86c0ab558caf1742b40402ac1c0008cddc5ef0a8ffd"
     }
   ],
   "preMigration": {
