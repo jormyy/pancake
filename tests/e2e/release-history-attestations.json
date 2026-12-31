@@ -4301,6 +4301,20 @@
       "sha256": "0f3f421736de6a52343ce6faba8c86d138658d5512bdaa1a1498a2ed8e951099"
     },
     {
+      "name": "all_regular_weeks_skipped",
+      "version": "20270115101500",
+      "statementCount": 5,
+      "statementsSha256": "f101227e86cfb90859a1d1deb77644f0e4feb94aeeb6755868d71cf45f281f14",
+      "sha256": "7a85c3e923dccdc93509ce15ec1118d3d413540607a106a1d16620f62e8875a7"
+    },
+    {
+      "name": "legacy_setup_previews",
+      "version": "20270115101600",
+      "statementCount": 5,
+      "statementsSha256": "092117e1164cd128942e1f46278b98be87c01be98d0b671500579cc33d6ba9a8",
+      "sha256": "2c86d66d5288f6ed794c66383f182548d078a0a22220fe21dbc5fbc955fa894b"
+    },
+    {
       "name": "isolate_forecast_availability",
       "version": "20270115101700",
       "statementCount": 8,

@@ -3130,6 +3130,14 @@
       "sha256": "0f3f421736de6a52343ce6faba8c86d138658d5512bdaa1a1498a2ed8e951099"
     },
     {
+      "filename": "20270115101500_all_regular_weeks_skipped.sql",
+      "sha256": "7a85c3e923dccdc93509ce15ec1118d3d413540607a106a1d16620f62e8875a7"
+    },
+    {
+      "filename": "20270115101600_legacy_setup_previews.sql",
+      "sha256": "2c86d66d5288f6ed794c66383f182548d078a0a22220fe21dbc5fbc955fa894b"
+    },
+    {
       "filename": "20270115101700_isolate_forecast_availability.sql",
       "sha256": "df83825e795e46cc0b23f23d69c3d96113fb85dbcfa82c93df0f500d41666d38"
     }

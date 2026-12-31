@@ -59,7 +59,7 @@ Use a new output directory each time. On failure, stop and inspect the ledger an
 
 ## Release order for this release
 
-For the fifteen migrations after `20270115094000`, follow [Trade settlement and waiver release](#trade-settlement-and-waiver-release). **The database and `api` must be live before the web merge.** The earlier groups below describe their own releases, not intermediate merges of this frontend.
+For migrations after `20270115094000`, follow [Trade settlement and waiver release](#trade-settlement-and-waiver-release). **The database and `api` must be live before the web merge.** The earlier groups below describe their own releases, not intermediate merges of this frontend.
 
 ### Earlier migrations through forecast retirement
 
@@ -249,9 +249,9 @@ Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average
 
 **Database → `api` → web merge → remaining workers.** Merging publishes the web app automatically. The old `api` cannot handle `POST /waivers/claims/:id/bid`; the new one needs `edit_waiver_bid_atomic` even for queued inline edits from the previous app. Do not defer these migrations to `afterMerge`, deploy Edge first or use the [single-migration runner](#single-migration-after-merge).
 
-1. Wait for required review, passing checks and [isolated release verification](../docs/verification.md#trade-settlement-and-waiver-release) on the exact candidate. Obtain explicit **pre-merge** authorization for all fifteen migrations (including the saved playoff plan repair) and `api`, and authorization for each remaining deploy. Keep the switch and any rollback clear of waiver runs, score finalization and season transitions. The previous workers can still award before Auto IR or consume an inconsistent final.
+1. Wait for required review, passing checks and [isolated release verification](../docs/verification.md#trade-settlement-and-waiver-release) on the exact candidate. Obtain explicit **pre-merge** authorization for every listed migration (including the saved playoff plan repair) and `api`, and authorization for each remaining deploy. Keep the switch and any rollback clear of waiver runs, score finalization and season transitions. The previous workers can still award before Auto IR or consume an inconsistent final.
 2. Confirm the full **864-migration** prefix through `20270115094000` read-only, including [the worker and natural forecast check](#forecast-scoring-history-retired). If that prerequisite is missing, stop; never push through forecast retirement in this batch. Compare definitions, owners, effective grants and deployed bundles with the expected base. Save the previous definitions, grants, web artifact and each worker's source and settings. Check for [early brackets](#playoff-entry) before proceeding.
-3. With exclusive migration access, repeat preflight and use the [database steps](#how-a-database-release-runs) from the reviewed revision. The dry run must list only these fifteen files in order. Push with `--skip-vault`. Verify the exact ledger delta, **879 migrations** through `20270115101700`, an empty dry run and the reviewed definitions, owners, grants and data below. Stop on drift or partial application; do not merge.
+3. With exclusive migration access, repeat preflight and use the [database steps](#how-a-database-release-runs) from the reviewed revision. The dry run must list only the files below in order. Push with `--skip-vault`. Verify the exact ledger delta, **881 migrations** through `20270115101700`, an empty dry run and the reviewed definitions, owners, grants and data below. Stop on drift or partial application; do not merge.
 
     | Count | Migration                                          |
     | ----: | -------------------------------------------------- |
@@ -269,7 +269,9 @@ Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average
     |   876 | `20270115101100_setup_playoff_previews.sql`        |
     |   877 | `20270115101300_forecast_locked_starters.sql`      |
     |   878 | `20270115101400_forecast_lineup_pins.sql`          |
-    |   879 | `20270115101700_isolate_forecast_availability.sql` |
+    |   879 | `20270115101500_all_regular_weeks_skipped.sql`     |
+    |   880 | `20270115101600_legacy_setup_previews.sql`         |
+    |   881 | `20270115101700_isolate_forecast_availability.sql` |
 
 4. Deploy and verify `api` from that same revision **before merge**. Test both bid request shapes in the isolated rehearsal, not by changing a live claim. Stop if the reviewed code or base changes. Only after verification and merge approval, merge the frontend and verify the published artifact, including the generated `api/live/[date].js` route. Check the served score and clock against the newest saved reading.
 5. From the matching merged revision, deploy `process-waivers`, then `live-poll`, `sync-stats`, `sync-scores`, `backfill` and `season-boundary`. All five scoring bundles import the final box-score check in `syncStats.ts`. `season-boundary` reaches it through `syncScores.ts` and also contains the playoff guard. Deploy it once. Then deploy `matchup-forecast` for locked ownership and dated lineup pins. No cron change or deployment of `process-trades` or `lineup-optimizer` is needed.
@@ -337,6 +339,11 @@ A used or ambiguous round, unsafe calendar or exhausted window aborts the repair
 - `20270115100900` refuses deletion of a live or paused mock room after locking it. Check the room, managers, bids and nominations survive a delayed request. The [mock-room rollback](rollbacks/20270115100900_mock_room_delete.sql) removes this server protection; older clients can replay deletes.
 - `20270115101000` checks the submitted calendar year under the league lock, after receipt replay. Previous clients may still omit it. Verify a stale non-replay cannot change the next season. The [calendar rollback](rollbacks/20270115101000_commissioner_calendar_year.sql) removes that guard.
 - `20270115101100` lets an expired, untouched week-one playoff setup roll before an auction, preserving the original snapshot. It does not change existing data on installation. The [setup rollback](rollbacks/20270115101100_setup_playoff_previews.sql) restores the prior refusal, not the previous season.
+
+#### Empty regular seasons
+
+- `20270115101500` aligns `season-boundary` and `public.apply_season_boundary_after_grace` with manual seeding. If every regular week is explicitly skipped, verify one automatic bracket **after** the correction window. An empty or void schedule alone is insufficient. Restore the previous worker before the [automatic seeding rollback](rollbacks/20270115101500_all_regular_weeks_skipped.sql). Existing brackets stay in place.
+- `20270115101600` extends `private.roll_setup_league_season` to an undrafted schedule from before certificates. Require explicit zero totals for finalized games, exactly matching tie standings and no evidence of play or used assets. Incomplete or ambiguous history stays locked. The [legacy preview rollback](rollbacks/20270115101600_legacy_setup_previews.sql) restores the week-one preview logic from `20270115101100`. Neither installation nor rollback rewrites results or creates certificates.
 
 #### Forecast ownership and availability
 
