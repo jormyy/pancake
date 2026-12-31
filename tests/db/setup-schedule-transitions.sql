@@ -10,7 +10,7 @@ CREATE FUNCTION pg_temp.setup_calendar(p_offset int) RETURNS void LANGUAGE sql A
     CROSS JOIN LATERAL (SELECT (now() AT TIME ZONE 'America/New_York')::date + p_offset + 7*(w-1) AS first_day) dates
   ON CONFLICT (season_year,week_number) DO UPDATE SET week_start=excluded.week_start,week_end=excluded.week_end;
   UPDATE public.season_weeks SET week_start=week_start-365,week_end=week_end-365
-   WHERE season_year=public.current_season_year_et() AND week_number>24 AND p_offset < -168;
+   WHERE season_year=public.current_season_year_et() AND week_number>24 AND p_offset <= -168;
 $$;
 
 CREATE FUNCTION pg_temp.setup_manager() RETURNS uuid LANGUAGE plpgsql AS $$
@@ -21,7 +21,8 @@ BEGIN
   RETURN u;
 END $$;
 
-CREATE FUNCTION pg_temp.setup_league(OUT league uuid, OUT season uuid, OUT owner_id uuid, OUT invite text)
+CREATE FUNCTION pg_temp.setup_league(p_teams int DEFAULT 4, p_playoff_plan jsonb DEFAULT NULL,
+  OUT league uuid, OUT season uuid, OUT owner_id uuid, OUT invite text)
 LANGUAGE plpgsql AS $$
 DECLARE created jsonb;
 BEGIN
@@ -32,13 +33,22 @@ BEGIN
   league:=(created->>'id')::uuid;
   invite:=created->>'invite_code';
   SELECT id INTO season FROM public.league_seasons WHERE league_id=league AND is_current;
-  FOR i IN 2..4 LOOP
+  FOR i IN 2..p_teams LOOP
     PERFORM pg_temp.setup_manager();
     SET LOCAL ROLE authenticated;
     PERFORM public.join_league_by_invite_code(invite,'Team '||i);
     RESET ROLE;
   END LOOP;
   PERFORM set_config('request.jwt.claim.sub',owner_id::text,true);
+  IF p_playoff_plan IS NOT NULL THEN
+    SET LOCAL ROLE authenticated;
+    PERFORM public.update_league_configuration_atomic(league,p_playoff_plan);
+    PERFORM set_config('request.jwt.claim.sub','',true);
+    SET LOCAL ROLE service_role;
+    PERFORM public.generate_playoff_bracket_atomic(league);
+    RESET ROLE;
+    RETURN;
+  END IF;
   PERFORM public.update_league_settings_atomic(league,'{"trade_deadline":"02-11","skipped_weeks":[3]}');
   PERFORM set_config('request.jwt.claim.sub','',true);
   SET LOCAL ROLE service_role;
@@ -238,6 +248,101 @@ BEGIN
   PERFORM public.start_auction_draft_atomic(f.league);
   result:=public.replace_regular_season_matchups_atomic(f.league,f.season);
   PERFORM pg_temp.check_rules((result->>'inserted')::int=75,'after the repair the ten teams can draft and generate a full schedule');
+END $$;
+
+CREATE FUNCTION pg_temp.check_playoff_setup(route text, teams int, plan jsonb) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+  f record; frozen public.league_seasons; games jsonb; members uuid[]; d public.drafts;
+  target int; expected int := teams;
+BEGIN
+  PERFORM pg_temp.setup_calendar(CASE WHEN route='auction' THEN -167 ELSE 7 END);
+  SELECT * INTO f FROM pg_temp.setup_league(teams,plan);
+  SELECT * INTO STRICT frozen FROM league_seasons WHERE id=f.season;
+  SELECT jsonb_agg(m ORDER BY id) INTO games FROM matchups m WHERE league_season_id=f.season;
+  SELECT array_agg(id) INTO members FROM league_members WHERE league_id=f.league;
+  PERFORM private.roll_setup_league_seasons();
+  PERFORM pg_temp.check_rules((SELECT is_current FROM league_seasons WHERE id=f.season)
+    AND CASE WHEN plan ? 'playoff_entrants' THEN cardinality(frozen.playoff_bracket_seed_ids)=teams
+      ELSE frozen.playoff_bracket_seed_ids IS NULL AND cardinality(frozen.playoff_seed_member_ids)=teams END
+    AND jsonb_array_length(games)=teams/2, route||': seeding alone does not retire an open setup');
+
+  PERFORM pg_temp.setup_calendar(-168);
+  target:=private.setup_season_year_et();
+  IF route='sweep' THEN
+    PERFORM private.roll_setup_league_seasons();
+    PERFORM private.roll_setup_league_seasons();
+  ELSIF route='invite' THEN
+    PERFORM pg_temp.setup_manager();
+    SET LOCAL ROLE authenticated;
+    PERFORM public.join_league_by_invite_code(f.invite,'New season');
+    RESET ROLE;
+    expected:=teams+1;
+  END IF;
+  IF route<>'auction' THEN
+    PERFORM pg_temp.check_rules((SELECT season_year=target AND id<>f.season FROM league_seasons
+      WHERE league_id=f.league AND is_current), route||': setup rolls before auction launch');
+  END IF;
+
+  SET LOCAL ROLE service_role;
+  d:=public.start_auction_draft_atomic(f.league);
+  RESET ROLE;
+  PERFORM pg_temp.check_rules(d.league_id=f.league AND NOT d.is_mock AND d.status='in_progress'
+    AND (SELECT count(*)=expected AND array_agg(member_id) @> members FROM draft_orders WHERE draft_id=d.id)
+    AND (SELECT count(*)=expected AND bool_and(remaining=250) FROM draft_budgets WHERE draft_id=d.id)
+    AND (SELECT min(season_year)=target AND count(*)=expected*9 FROM draft_picks WHERE league_id=f.league),
+    route||': original managers enter a real auction with budgets and no phantom rookie class');
+  PERFORM pg_temp.check_rules((SELECT to_jsonb(s)=to_jsonb(frozen)||'{"is_current":false,"setup_preview":true}'::jsonb
+      FROM league_seasons s WHERE id=f.season)
+    AND (SELECT jsonb_agg(m ORDER BY id)=games FROM matchups m WHERE league_season_id=f.season),
+    route||': original snapshot and matchups stay in the expired year');
+  PERFORM pg_temp.check_rules((SELECT is_current AND NOT setup_preview AND season_year=target AND playoff_start_week=1
+      AND playoff_round_weeks IS NULL AND playoff_seed_member_ids IS NULL AND playoff_bracket_seed_ids IS NULL
+      FROM league_seasons WHERE id=d.league_season_id)
+    AND NOT EXISTS(SELECT FROM matchups WHERE league_season_id=d.league_season_id)
+    AND (SELECT to_jsonb(l) @> plan FROM leagues l WHERE id=f.league),
+    route||': new season keeps the commissioner plan without frozen rounds or seeds');
+
+  PERFORM public.stop_draft_atomic(d.id,f.owner_id);
+  PERFORM public.generate_playoff_bracket_atomic(f.league);
+  PERFORM pg_temp.check_rules((SELECT playoff_round_weeks=frozen.playoff_round_weeks FROM league_seasons WHERE id=d.league_season_id)
+    AND (SELECT count(*)=teams/2 AND bool_and(week_number=1 AND end_week_number=frozen.playoff_round_weeks[1])
+      FROM matchups WHERE league_season_id=d.league_season_id), route||': saved round lengths still generate playable games');
+END $$;
+
+SELECT pg_temp.check_playoff_setup('auction',2,'{"playoff_start_week":1,"playoff_entrants":2,"playoff_round_lengths":[2]}');
+SELECT pg_temp.check_playoff_setup('invite',2,'{"playoff_start_week":1,"playoff_entrants":2,"playoff_round_lengths":[4]}');
+SELECT pg_temp.check_playoff_setup('sweep',4,'{"playoff_start_week":1,"playoff_total_weeks":5,"playoff_round_weeks":[2,3]}');
+
+DO $$
+DECLARE
+  plan jsonb:='{"playoff_start_week":1,"playoff_entrants":2,"playoff_round_lengths":[2]}';
+  f record; fixture text; game public.matchups; payload jsonb;
+BEGIN
+  FOREACH fixture IN ARRAY ARRAY['live','tiebreak','champion'] LOOP
+    PERFORM pg_temp.setup_calendar(-167);
+    SELECT * INTO f FROM pg_temp.setup_league(2,plan);
+    SELECT * INTO STRICT game FROM matchups WHERE league_season_id=f.season;
+    payload:=jsonb_build_array(jsonb_build_object('id',game.id,'input_token',public.capture_score_inputs(f.season,1),
+      'home_points',CASE WHEN fixture='champion' THEN 101 ELSE 0 END,
+      'away_points',CASE WHEN fixture='champion' THEN 83 ELSE 0 END,'winner_member_id',game.home_member_id));
+    IF fixture='live' THEN
+      PERFORM public.update_score_points_atomic(f.league,f.season,1,payload);
+    ELSE
+      PERFORM public.finalize_score_week_atomic(f.league,f.season,1,payload,'[]');
+    END IF;
+    SELECT * INTO STRICT game FROM matchups WHERE league_season_id=f.season;
+    PERFORM pg_temp.setup_calendar(-168);
+    PERFORM private.roll_setup_league_seasons();
+    PERFORM pg_temp.reject_rules(format('SELECT public.start_auction_draft_atomic(%L)',f.league),
+      '%season has ended%',fixture||': a scored playoff cannot be rolled by the auction');
+    PERFORM pg_temp.setup_manager();
+    PERFORM pg_temp.reject_rules(format('SELECT public.join_league_by_invite_code(%L,%L)',f.invite,'Late'),
+      '%schedule is locked%',fixture||': a scored playoff cannot be rolled by an invite');
+    PERFORM pg_temp.check_rules((SELECT is_current AND NOT setup_preview FROM league_seasons WHERE id=f.season)
+      AND game.home_points IS NOT NULL AND game.is_finalized=(fixture<>'live')
+      AND (SELECT m IS NOT DISTINCT FROM game FROM matchups m WHERE id=game.id)
+      AND NOT EXISTS (SELECT FROM drafts WHERE league_id=f.league),fixture||': sweep and failed actions leave scores intact');
+  END LOOP;
 END $$;
 
 SELECT count(*) AS passed_checks FROM rules_checks;

@@ -9,6 +9,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_season public.league_seasons%ROWTYPE;
+  v_seeded boolean;
   v_new_id uuid;
   v_shift int;
 BEGIN
@@ -23,8 +24,8 @@ BEGIN
 
   PERFORM pg_advisory_xact_lock(hashtext('regular-season-matchups'), hashtext(v_season.id::text));
   PERFORM pg_advisory_xact_lock(hashtext('playoff-bracket'), hashtext(v_season.id::text));
-  IF v_season.playoff_seed_member_ids IS NOT NULL OR v_season.playoff_bracket_seed_ids IS NOT NULL
-     OR EXISTS (SELECT FROM public.league_seasons WHERE league_id = p_league_id AND id <> v_season.id AND NOT setup_preview)
+  v_seeded := v_season.playoff_seed_member_ids IS NOT NULL OR v_season.playoff_bracket_seed_ids IS NOT NULL;
+  IF EXISTS (SELECT FROM public.league_seasons WHERE league_id = p_league_id AND id <> v_season.id AND NOT setup_preview)
      OR EXISTS (SELECT FROM public.drafts WHERE league_season_id = v_season.id AND NOT is_mock)
      OR EXISTS (SELECT FROM public.roster_players WHERE league_season_id = v_season.id)
      OR EXISTS (SELECT FROM public.roster_transactions WHERE league_season_id = v_season.id)
@@ -33,16 +34,28 @@ BEGIN
      OR EXISTS (SELECT FROM public.waiver_wire_log WHERE league_season_id = v_season.id AND cleared_at IS NULL)
      OR EXISTS (SELECT FROM public.draft_picks WHERE league_id = p_league_id AND (is_used OR used_at IS NOT NULL OR rookie_draft_id IS NOT NULL))
      OR EXISTS (SELECT FROM public.standings WHERE league_season_id = v_season.id
-                 AND (wins <> 0 OR losses <> 0 OR points_for <> 0 OR points_against <> 0 OR max_possible_points <> 0)) THEN
+                 AND (v_seeded OR wins <> 0 OR losses <> 0 OR points_for <> 0 OR points_against <> 0 OR max_possible_points <> 0)) THEN
     RETURN false;
   END IF;
 
   PERFORM 1 FROM public.matchups WHERE league_season_id = v_season.id FOR UPDATE;
   IF FOUND THEN
-    -- The score worker also finalizes empty setup schedules. Only a certified
-    -- scoreless tie with no possible points can be a setup result. Keep the
-    -- old games, standings and certificates together under their original year.
-    IF EXISTS (
+    -- A week-one bracket can be seeded without any games. Unlike a regular
+    -- tie, even a 0-0 playoff can decide a winner, so require untouched rows.
+    IF v_seeded THEN
+      IF v_season.playoff_start_week IS DISTINCT FROM 1 OR cardinality(v_season.skipped_weeks) <> 0
+         OR EXISTS (SELECT FROM private.score_week_certificates WHERE league_season_id = v_season.id)
+         OR EXISTS (SELECT FROM private.retired_score_inputs WHERE league_season_id = v_season.id)
+         OR EXISTS (
+           SELECT FROM public.matchups m WHERE m.league_season_id = v_season.id AND (
+             m.matchup_type = 'regular_season' OR m.week_number <> 1 OR COALESCE(m.playoff_round, 1) <> 1
+             OR m.is_voided OR m.is_finalized OR m.finalized_at IS NOT NULL OR m.winner_member_id IS NOT NULL
+             OR m.score_read_started_at IS NOT NULL OR m.home_points IS NOT NULL OR m.away_points IS NOT NULL
+             OR m.home_max_possible_points IS NOT NULL OR m.away_max_possible_points IS NOT NULL
+           )
+         ) THEN RETURN false; END IF;
+    -- The worker can certify scoreless ties on an empty regular schedule.
+    ELSIF EXISTS (
       SELECT FROM public.matchups m WHERE m.league_season_id = v_season.id AND (
         m.matchup_type <> 'regular_season' OR m.winner_member_id IS NOT NULL
         OR COALESCE(m.home_points,0) <> 0 OR COALESCE(m.away_points,0) <> 0
@@ -66,6 +79,9 @@ BEGIN
      WHERE fresh.league_season_id = v_new_id AND old.league_season_id = v_season.id
        AND fresh.member_id = old.member_id AND fresh.balance <> old.balance;
     UPDATE public.drafts SET league_season_id = v_new_id WHERE league_season_id = v_season.id AND is_mock;
+  ELSIF v_seeded THEN
+    -- Never relabel a frozen snapshot in place, even if its games are missing.
+    RETURN false;
   ELSE
     UPDATE public.league_seasons SET season_year = p_target_year WHERE id = v_season.id;
   END IF;
