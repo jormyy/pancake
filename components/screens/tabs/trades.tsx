@@ -110,9 +110,12 @@ function TradesScreen() {
     useEffect(() => {
         const next = normalizeTradeTab(params.tab ?? readScreenSection(user?.id, myMemberId, 'trades'))
         saveScreenSection(user?.id, myMemberId, 'trades', next)
-        setAnalyzerTrade(current => current === undefined ? undefined : null)
         if (params.tab && params.tab !== next) setParams({ tab: next })
     }, [params.tab, setParams, user?.id, myMemberId, leagueId])
+    useEffect(() => {
+        // Removing the detail id changes setParams, but stays in this section and must not close Revalue.
+        setAnalyzerTrade(current => current === undefined ? undefined : null)
+    }, [tab, user?.id, myMemberId, leagueId])
     const localAnalyzerTrade = analyzerTrade?.userId === user?.id &&
         analyzerTrade?.memberId === myMemberId && analyzerTrade?.leagueId === leagueId
         ? analyzerTrade.trade : null

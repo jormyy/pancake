@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { createContext, useContext } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, it, vi } from 'vitest'
@@ -81,4 +81,19 @@ it('keeps the focused offer when eleven replies become ten', () => {
     tree.rerender(inbox(10))
     expect(screen.getAllByRole('button', { name: /^Show details of trade with Team / })).toHaveLength(10)
     expect(document.activeElement).toBe(reply)
+})
+
+const incoming = trade({ id: 'received', status: 'pending', completedAt: null, notes: 'Offer for Friday',
+    proposerMemberId: 'manager', proposerTeamName: 'Owls', recipientMemberId: member.id,
+    routedItems: [{ kind: 'faab', amount: 25, fromMemberId: 'manager', toMemberId: member.id }] })
+const inbox = (offer = incoming) => show(view({ ...empty, trades: [offer], offerCounts: { ...empty.offerCounts, incoming: 1 } }))
+
+// Closing the detail URL used to clear the analyzer opened in the same click.
+it('opens Revalue from received details and returns to Offers', () => {
+    render(inbox())
+    fireEvent.click(screen.getByLabelText('Show details of trade with Owls'))
+    fireEvent.click(screen.getByLabelText('Revalue this trade with current inputs'))
+    expect(screen.getByRole('heading', { name: 'Trade value', level: 1 })).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('Back to trades'))
+    expect(screen.getByLabelText('Show details of trade with Owls')).toBeTruthy()
 })
