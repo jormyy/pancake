@@ -1,3 +1,4 @@
+import { useScope, type ScopeTicket } from '@/hooks/use-scope'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { useEffect, useRef, useState } from 'react'
 import { adjustFaabBalance, overrideWeeklyAddCount } from '@/lib/league'
@@ -10,26 +11,16 @@ export function useCommissionerOverrides(
     members: { id: string }[],
 ) {
     const ownerKey = ownerId && leagueId ? `${ownerId}:${leagueId}` : null
-    const activeOwnerKeyRef = useRef(ownerKey)
-    activeOwnerKeyRef.current = ownerKey
+    const owner = useScope(ownerKey)
     const membersRef = useRef(members)
     membersRef.current = members
-    const mutationSequenceRef = useRef(0)
-    const activeMutationRef = useRef<{ ownerKey: string; token: number } | null>(null)
+    const activeMutationRef = useRef<ScopeTicket | null>(null)
     const [fieldsOwnerKey, setFieldsOwnerKey] = useState(ownerKey)
     const [memberId, setMemberId] = useState<string | null>(null)
     const [faab, setFaab] = useState('')
     const [adds, setAdds] = useState('')
-    const [saving, setSaving] = useState<{ ownerKey: string; token: number } | null>(null)
-
-    useEffect(() => {
-        activeOwnerKeyRef.current = ownerKey
-        setSaving(null)
-        return () => {
-            activeOwnerKeyRef.current = null
-            activeMutationRef.current = null
-        }
-    }, [ownerKey])
+    const [saving, setSaving] = useState<ScopeTicket | null>(null)
+    const recipient = useScope(ownerKey, memberId)
 
     useEffect(() => {
         setFieldsOwnerKey(ownerKey)
@@ -48,32 +39,32 @@ export function useCommissionerOverrides(
         update: (numericValue: number) => Promise<unknown>,
         clear: () => void,
     ) => {
-        if (!ownerKey || activeOwnerKeyRef.current !== ownerKey) return
+        if (!ownerKey || activeMutationRef.current?.live()) return
         const normalized = value.trim()
         const numericValue = /^\d+$/.test(normalized) ? Number(normalized) : Number.NaN
         if (!Number.isSafeInteger(numericValue) || numericValue < 0) {
             showAlert('Invalid', `${label} must be 0 or more.`)
             return
         }
-        if (activeMutationRef.current?.ownerKey === ownerKey) return
-        const mutation = { ownerKey, token: ++mutationSequenceRef.current }
+        // The write belongs to the league, but only the submitted team still owns the draft.
+        const mutation = owner.latest()
+        const draft = recipient.latest()
+        if (!mutation.live() || !draft.live()) return
         activeMutationRef.current = mutation
         setSaving(mutation)
         try {
             await update(numericValue)
-            if (activeOwnerKeyRef.current === ownerKey && activeMutationRef.current?.token === mutation.token) {
+            draft.commit(() => {
                 clear()
                 showSuccess('Done', `${label} updated.`)
-            }
+            })
         } catch (error) {
-            if (activeOwnerKeyRef.current === ownerKey && activeMutationRef.current?.token === mutation.token) {
-                showAlert('Error', getErrorMessage(error))
-            }
+            draft.commit(() => showAlert('Error', getErrorMessage(error)))
         } finally {
-            if (activeMutationRef.current?.token === mutation.token) {
+            mutation.commit(() => {
                 activeMutationRef.current = null
-                setSaving((current) => current?.token === mutation.token ? null : current)
-            }
+                setSaving(null)
+            })
         }
     }
 
@@ -84,17 +75,17 @@ export function useCommissionerOverrides(
         overrideAdds: ownsFields ? adds : '',
         overrideFaab: ownsFields ? faab : '',
         overrideMemberId: ownsFields ? memberId : null,
-        overrideSaving: saving?.ownerKey === ownerKey,
+        overrideSaving: saving?.live() ?? false,
         setOverrideAdds: setAdds,
         setOverrideFaab: setFaab,
         setOverrideMemberId: setMemberId,
         handleFaabOverride: () => {
             if (!ownerKey || !leagueId || !memberId || !ownsFields) return Promise.resolve()
-            return saveValue(faab, 'FAAB balance', (balance) => adjustFaabBalance(leagueId, memberId, balance), () => setFaab(''))
+            return saveValue(faab, 'FAAB balance', (balance) => adjustFaabBalance(leagueId, memberId, balance), () => setFaab(current => current === faab ? '' : current))
         },
         handleAddCountOverride: () => {
             if (!ownerKey || !leagueId || !memberId || !ownsFields) return Promise.resolve()
-            return saveValue(adds, 'Weekly add count', (count) => overrideWeeklyAddCount(leagueId, memberId, count), () => setAdds(''))
+            return saveValue(adds, 'Weekly add count', (count) => overrideWeeklyAddCount(leagueId, memberId, count), () => setAdds(current => current === adds ? '' : current))
         },
     }
 }

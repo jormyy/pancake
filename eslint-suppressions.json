@@ -149,11 +149,6 @@
       "count": 1
     }
   },
-  "hooks/use-commissioner-overrides.ts": {
-    "pancake/scoped-resource": {
-      "count": 2
-    }
-  },
   "hooks/use-commissioner-settings-resource.ts": {
     "pancake/scoped-resource": {
       "count": 15

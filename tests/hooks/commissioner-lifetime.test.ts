@@ -219,6 +219,28 @@ describe('originating screen lifetime', () => {
         expect(mocks.showAlert).not.toHaveBeenCalled()
     })
 
+    it('keeps the next team’s draft when a previous balance write finishes', async () => {
+        const response = deferred()
+        mocks.adjustFaabBalance.mockReturnValue(response.promise)
+        const members = [{ id: 'member-a' }, { id: 'member-b' }]
+        let latest!: ReturnType<typeof useCommissionerOverrides>
+        const Probe = () => { latest = useCommissionerOverrides('user-a', 'league-a', members); return null }
+        const renderer = renderDetached(React.createElement(Probe))
+        try {
+            await act(async () => latest.setOverrideFaab('12'))
+            let pending!: Promise<void>
+            await act(async () => { pending = latest.handleFaabOverride() })
+            expect(mocks.adjustFaabBalance).toHaveBeenCalledExactlyOnceWith('league-a', 'member-a', 12)
+            await act(async () => { latest.setOverrideMemberId('member-b'); latest.setOverrideFaab('12') })
+            await act(async () => { response.resolve(); await pending })
+            expect(latest.overrideFaab).toBe('12')
+            expect(latest.overrideSaving).toBe(false)
+            await act(async () => latest.handleFaabOverride())
+            expect(mocks.adjustFaabBalance).toHaveBeenLastCalledWith('league-a', 'member-b', 12)
+            expect(latest.overrideFaab).toBe('')
+        } finally { renderer.unmount() }
+    })
+
     it.each(['success', 'error'] as const)('ignores override %s feedback after unmount', async (outcome) => {
         const response = deferred()
         mocks.adjustFaabBalance.mockReturnValue(response.promise)
