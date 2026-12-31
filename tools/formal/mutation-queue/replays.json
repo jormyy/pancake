@@ -1,6 +1,6 @@
 {
   "initial": { "online": false, "tabs": ["A", "A"] },
-  "search": { "depth": 5, "budget": { "actions": 2, "switches": 2, "reloads": 1, "retries": 1, "network": 3, "storage": 2, "proof": 2 } },
+  "search": { "depth": 5, "budget": { "actions": 2, "alerts": 1, "switches": 2, "reloads": 1, "retries": 1, "network": 3, "storage": 2, "proof": 2 } },
   "replays": [
     {
       "name": "PR #172: a save fails, another tab completes the action, the account switches and back, a new action is queued",
@@ -16,6 +16,16 @@
       "name": "4a78d43a: one tab completes an action another tab queued, then the completion record cannot be read",
       "fixedBy": "771ead2e",
       "steps": ["enqueue T2", "online", "wake T1", "succeed X@T1", "proof-unreadable", "wake T2"]
+    },
+    {
+      "name": "an alert save and a roster change queued offline are sent side by side after a reload, and each lane keeps its own order",
+      "fixedBy": "6aa89bf7",
+      "steps": ["alert T1", "enqueue T1", "enqueue T1", "reload T1", "online", "wake T1", "succeed Y@T1", "succeed Z@T1", "succeed X@T1"]
+    },
+    {
+      "name": "a slow roster change does not hold back an alert save",
+      "fixedBy": "6aa89bf7",
+      "steps": ["enqueue T1", "alert T1", "online", "wake T1", "succeed Y@T1", "succeed X@T1"]
     }
   ]
 }

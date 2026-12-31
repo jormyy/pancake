@@ -17,7 +17,7 @@ const fixes = {
     completedFailed: 'When storage shows another tab completed or removed an action, drop this tab\'s unsaved copy of it instead of merging it back.',
     falseFailure: 'A send that fails while offline is a network drop: keep the action pending (the offline early return in replay) and resend once online.',
     lost: 'Persist each queued action as its own record and import older lists before overwriting them, so no tab\'s write erases another tab\'s action.',
-    stalled: 'Resume replay after every outcome and event, and never let a completed, failed-elsewhere or other-account action sit at the head of this account\'s queue.',
+    stalled: 'Resume replay after every outcome and event, and never let a completed, failed-elsewhere or other-account action sit at the head of this account\'s queue. Alert saves and other actions each need their own sender, so neither waits for the other\'s reply.',
 }
 
 const sourceCache = new Map()
@@ -113,7 +113,10 @@ export function enabled(world) {
     const live = world.tabs.filter(tab => tab.live)
     for (const tab of live) {
         const label = `T${tab.index + 1}`
-        if (world.actions.size < world.budget.actions) ops.push(`enqueue ${label}`)
+        if (world.actions.size < world.budget.actions) {
+            ops.push(`enqueue ${label}`)
+            if (world.budget.alerts > 0) ops.push(`alert ${label}`)
+        }
         if (world.online) ops.push(`wake ${label}`)
         if (world.budget.switches > 0) ops.push(`switch ${label}`)
         if (world.budget.reloads > 0) ops.push(`reload ${label}`)
@@ -132,11 +135,14 @@ export async function apply(world, op) {
     const tab = target?.startsWith('T') ? world.tabs[Number(target.slice(1)) - 1] : undefined
     const faulted = world.storage === 'down' || world.proof === 'hidden'
     let woke = null
-    if (verb === 'enqueue') {
+    if (verb === 'enqueue' || verb === 'alert') {
         const [name, id] = actionIds[world.actions.size]
-        const action = { name, account: tab.session.sessionOwner(), state: 'pending', durable: false, completed: false, caller: 'waiting' }
+        const alert = verb === 'alert'
+        if (alert) world.budget.alerts--
+        const action = { name, alert, account: tab.session.sessionOwner(), state: 'pending', durable: false, completed: false, caller: 'waiting' }
         world.actions.set(name, action)
-        tab.queue.queueMutation({ accountId: action.account, leagueId: null, rowIds: [id], path: `/model/${name}`, body: '{}' }, id)
+        const request = alert ? { path: '/rest/v1/rpc/save_client_settings_atomic', body: '{"p_kind":"notification_patch"}' } : { path: `/model/${name}`, body: '{}' }
+        tab.queue.queueMutation({ accountId: action.account, leagueId: null, rowIds: [id], ...request }, id)
             .then(() => { action.caller = 'resolved' }, error => { action.caller = error.message })
         await flush()
         if (action.caller !== 'waiting' && action.caller !== 'resolved' && !tab.queue.mutationSnapshot().some(job => job.id === id)) action.state = 'unsaved'
@@ -213,15 +219,19 @@ function observe(world, tab, opened, faulted) {
     }
     tab.view = diskKey(world)
     if (!world.online || world.storage === 'down' || world.proof === 'hidden') return
-    const head = tab.queue.pendingMutations()[0]
-    const action = head && world.actions.get(actionName[head.id])
-    if (!action) return
-    if (action.completed) world.violate('stalled', `${label} keeps completed ${action.name} at the head of its queue`)
-    else if (action.state === 'pending' && head.status === 'pending' && !world.held.some(held => held.name === action.name || held.tab === tab.index)) world.violate('stalled', `${label} is online and idle with ${action.name} pending at the head of its queue, but nothing is sending it`)
+    const queued = tab.queue.pendingMutations().map(job => ({ job, action: world.actions.get(actionName[job.id]) })).filter(({ action }) => action)
+    for (const lane of [false, true]) {
+        const head = queued.find(({ action }) => action.alert === lane)
+        if (!head) continue
+        const { job, action } = head
+        const sending = world.held.some(held => held.name === action.name || held.tab === tab.index && world.actions.get(held.name).alert === lane)
+        if (action.completed) world.violate('stalled', `${label} keeps completed ${action.name} at the head of its queue`)
+        else if (action.state === 'pending' && job.status === 'pending' && !sending) world.violate('stalled', `${label} is online with ${action.name} pending at the head of its ${lane ? 'alert' : 'action'} queue, but nothing is sending it`)
+    }
 }
 
 export function fingerprint(world) {
-    const actions = [...world.actions.values()].map(action => [action.name, action.account, action.state, action.durable, action.completed])
+    const actions = [...world.actions.values()].map(action => [action.name, action.alert, action.account, action.state, action.durable, action.completed])
     const tabs = world.tabs.map(tab => [tab.session.sessionOwner(), tab.view])
     return JSON.stringify([world.online, world.storage, world.proof, world.budget, actions, world.held.map(held => `${held.name}@${held.tab}`).sort(), tabs, diskKey(world)])
 }
