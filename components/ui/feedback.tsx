@@ -52,6 +52,9 @@ type ComponentIcon = 'info' | 'check-circle' | 'warning' | 'error'
 let toastSeq = 1
 
 const DIALOG_BUTTON = { flex: 1 }
+// A repeat can land a little off the original point. Keep the rest of the button immediately usable.
+const REPEAT_PRESS_RADIUS_PX = 12
+const REPEAT_PRESS_MS = 500
 // Animated.timing's lengths for a toast's fade.
 const TOAST_LEAVE_MS = 140
 
@@ -63,12 +66,24 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     const activeConfirm = useRef<Confirmation | null>(null)
     const confirmQueue = useRef<Confirmation[]>([])
     const confirmSequence = useRef(0)
+    const lastPointerClick = useRef<{ x: number; y: number; time: number } | null>(null)
+    const freshPressFor = useRef<number | null>(null)
     const mounted = useRef(true)
     const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map())
     const dialogId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
     const dialogContainerId = `${dialogId}-confirm-dialog`
     const dialogTitleId = `${dialogId}-confirm-title`
     const dialogMessageId = `${dialogId}-confirm-message`
+
+    useEffect(() => {
+        if (typeof document === 'undefined') return
+        // Capture before an opener in another portal unmounts. WebKit can report both taps as click 1.
+        const rememberClick = (event: MouseEvent) => {
+            lastPointerClick.current = event.detail === 0 ? null : { x: event.clientX, y: event.clientY, time: event.timeStamp }
+        }
+        document.addEventListener('click', rememberClick, true)
+        return () => document.removeEventListener('click', rememberClick, true)
+    }, [])
 
     const dismiss = useCallback((id: number) => {
         setToasts((prev) => prev.map((t) => t.id === id ? { ...t, leaving: true } : t))
@@ -170,6 +185,8 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     const closeConfirm = (result: boolean) => {
         const current = activeConfirm.current
         if (!current || current.result !== undefined) return
+        // A long press can release over a new dialog without a press there. Keyboard clicks have no pointer.
+        if (result && current.destructive && lastPointerClick.current && freshPressFor.current !== current.id) return
         current.result = result
         setConfirmVisible(false)
         setConfirmState(null)
@@ -214,7 +231,15 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
                         {confirmState.message ? (
                             <span id={dialogMessageId} className={styles.dialogMessage}>{confirmState.message}</span>
                         ) : null}
-                        <div className={styles.dialogActions}>
+                        <div className={styles.dialogActions}
+                            onPointerDownCapture={event => {
+                                const last = lastPointerClick.current
+                                const repeat = last && event.timeStamp - last.time < REPEAT_PRESS_MS
+                                    && Math.hypot(event.clientX - last.x, event.clientY - last.y) <= REPEAT_PRESS_RADIUS_PX
+                                freshPressFor.current = repeat ? null : confirmState.id
+                            }}
+                            onPointerCancelCapture={() => { freshPressFor.current = null }}
+                        >
                             <Button
                                 title={confirmState.cancelText ?? 'Cancel'}
                                 variant="secondary"
