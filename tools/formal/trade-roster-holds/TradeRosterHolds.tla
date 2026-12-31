@@ -95,6 +95,12 @@ TradeCompletes(t) ==
   /\ UNCHANGED <<held, claim>>
   /\ TrackRoom
 
+AcceptedTradeEnds(t) ==
+  /\ status[t] = "accepted"
+  /\ status' = [status EXCEPT ![t] = "declined"]
+  /\ UNCHANGED <<active, held, claim>>
+  /\ TrackRoom
+
 TeamEntersClaim ==
   /\ claim # "waiting"
   /\ ClaimEntryFits
@@ -126,6 +132,7 @@ Next ==
        \/ PartnerFinalYes(t)
        \/ PartnerDeclines(t)
        \/ TradeCompletes(t)
+       \/ AcceptedTradeEnds(t)
   \/ TeamEntersClaim
   \/ WaiversRun
   \/ TeamDropsPlayer
