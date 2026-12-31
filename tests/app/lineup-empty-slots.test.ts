@@ -11,9 +11,9 @@ import type { LineupPlayer } from '@/lib/lineup'
 import type { AssetLock } from '@/lib/locked-assets'
 
 const mocks = vi.hoisted(() => ({
-    context: { current: { id: 'member-a' }, currentLeague: { id: 'league-a' } as { id: string; roster_size?: number; ir_slots?: number; taxi_slots?: number }, online: true, membershipValidated: false, membershipError: null as Error | null, refresh: vi.fn() },
+    context: { current: { id: 'member-a' }, currentLeague: { id: 'league-a' } as { id: string; timezone?: string; roster_size?: number; ir_slots?: number; taxi_slots?: number }, online: true, membershipValidated: false, membershipError: null as Error | null, refresh: vi.fn() },
     lineup: { starters: [] as { slotType: string; player: LineupPlayer | null }[], bench: [] as LineupPlayer[], benchSlots: 3 },
-    setPin: vi.fn(), optimizeDate: vi.fn(), readNotices: vi.fn(), snapshot: false,
+    setPin: vi.fn(), optimizeDate: vi.fn(), readNotices: vi.fn(), snapshot: false, today: '2026-10-11',
     readView: vi.fn(), hidden: false, dirty: false, listeners: new Map<() => void, string>(),
     rosterView: null as { lockedAssets: AssetLock[] } | null,
     freshness: 'fresh', games: [] as { home_team: string; away_team: string; status: string }[], startedTeams: new Set<string>(),
@@ -36,7 +36,7 @@ vi.mock('@/lib/cache/screen-cache', () => ({
     readScreenView: async (scope: { leagueId: string; params: { date: string } }) => {
         const lineup = await mocks.readView(scope)
         mocks.dirty = false
-        return { context: { seasonId: `season-${scope.leagueId}`, weekNumber: 1, seasonYear: 2027, today: '2026-10-11' },
+        return { context: { seasonId: `season-${scope.leagueId}`, weekNumber: 1, seasonYear: 2027, today: mocks.today },
             date: scope.params.date, weekDays: [{ date: '2026-10-11', playingTeams: [] }, { date: '2026-10-12', playingTeams: [] }],
             ir: [], taxi: [], ...lineup, optimizer: { enabled: mocks.enabled }, games: mocks.games, startedTeams: [...mocks.startedTeams], teamMatchups: mocks.teamMatchups[scope.params.date] ?? {},
         }
@@ -83,6 +83,7 @@ beforeEach(() => {
     vi.stubGlobal('document', page)
     mocks.snapshot = false; mocks.setPin.mockReset().mockResolvedValue({}); mocks.optimizeDate.mockReset().mockResolvedValue(undefined)
     mocks.readNotices.mockReset().mockResolvedValue({ enabled: true, notices: [] })
+    mocks.today = '2026-10-11'
     mocks.teamMatchups = {}
     mocks.freshness = 'fresh'; mocks.games = []; mocks.startedTeams = new Set()
     mocks.hidden = false; mocks.dirty = false; mocks.listeners.clear()
@@ -313,13 +314,20 @@ it.each(['date', 'owner'] as const)('does not reload an old pin date after the %
     else expect(findMock(screen.baseElement, 'DaySelector').props.selectedDate).toBe('2026-10-12')
 })
 
-it('clears a pin through Auto and ignores an already selected segment', async () => {
+it.each([
+    ['America/Los_Angeles', '2026-10-11'], ['Asia/Tokyo', '2026-10-12'],
+])('reads and optimizes the league day in %s when clearing a pin through Auto', async (timezone, day) => {
+    vi.setSystemTime(new Date('2026-10-12T04:21:00Z'))
+    mocks.context.currentLeague.timezone = timezone
+    mocks.today = day
     mocks.lineup.bench = [pinPlayer('Player', 'bench')]
     await mount()
+    expect(mocks.readView).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ date: day }) }))
     await tapPin('Pin Player to bench')
     expect(mocks.setPin).not.toHaveBeenCalled()
     await tapPin('Set Player to Auto')
-    expect(mocks.setPin).toHaveBeenCalledWith('league-a', 'Player', '2026-10-11', null)
+    expect(mocks.setPin).toHaveBeenCalledWith('league-a', 'Player', day, null)
+    expect(mocks.optimizeDate).toHaveBeenCalledExactlyOnceWith('member-a', 'league-a', 'season-league-a', day)
 })
 
 it('shows Pinned, no slot only on an unlocked Start-pinned bench player', async () => {
