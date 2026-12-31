@@ -1312,4 +1312,6 @@ ORDER BY b.projection_fantasy_points DESC NULLS LAST, bp.display_name ASC, bp.id
 END;
 $$;
 
+-- Prepared inputs can outlive a change to the projection reader.
+UPDATE private.forecast_input_revisions SET revision = revision + 1 WHERE kind = 'projection';
 COMMIT;
