@@ -3,12 +3,14 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import League from '@/components/screens/tabs/league'
+import DraftRoomTab from '@/components/screens/tabs/draft'
 import { FeedbackProvider } from '@/components/ui/feedback'
 import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'
 
 const api = vi.hoisted(() => ({
     view: vi.fn(),
     cached: vi.fn(),
+    lookup: vi.fn(),
     warning: vi.fn(),
     post: vi.fn(),
     status: 'offseason',
@@ -23,6 +25,11 @@ vi.mock('@/lib/cache/screen-cache', () => ({
 }))
 vi.mock('@/lib/shared/api', () => ({ apiReadPost: api.warning, apiPost: api.post }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
+vi.mock('@/lib/draft', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/lib/draft')>()),
+    acquireJoinableDraft: () => ({ promise: api.lookup(), release: vi.fn() }),
+}))
+vi.mock('@/lib/deferred-screens', () => ({ deferredDraftRoom: () => <div>Auction</div> }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'account' } }) }))
 vi.mock('@/contexts/league-context', () => ({
     useLeagueContext: () => ({
@@ -61,6 +68,7 @@ beforeEach(() => {
     api.view.mockResolvedValue(lobby)
     api.warning.mockResolvedValue({ warning: { code: null } })
     api.post.mockResolvedValue({ draft: { id: 'room' } })
+    api.lookup.mockResolvedValue(null)
 })
 afterEach(() => {
     vi.restoreAllMocks()
@@ -70,6 +78,7 @@ async function mount(path = '/league?tab=draft') {
     const router = createMemoryRouter(
         [
             { path: '/league', Component: League },
+            { path: '/draft', Component: DraftRoomTab },
             { path: '/draft-room', element: 'Auction' },
             { path: '/rookie-draft-room', element: 'Rookies' },
         ],
@@ -192,3 +201,20 @@ it.each([
         expect(api.post).toHaveBeenCalledOnce()
     },
 )
+
+it('offers a fresh lookup when an online return to a cached rookie room fails', async () => {
+    api.lookup
+        .mockResolvedValueOnce({ id: 'first', draftType: 'snake' })
+        .mockRejectedValueOnce(new Error('Room unavailable'))
+        .mockResolvedValueOnce({ id: 'next', draftType: 'snake' })
+    const router = await mount('/draft')
+    expect(router.state.location.search).toBe('?draftId=first')
+    await act(() => router.navigate('/draft'))
+    expect(api.lookup).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Room unavailable')).toBeTruthy()
+    await press('Try Again')
+    expect(router.state.location).toMatchObject({
+        pathname: '/rookie-draft-room',
+        search: '?draftId=next',
+    })
+})

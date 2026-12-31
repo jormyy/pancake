@@ -23,9 +23,10 @@ export default function DraftRoomTab() {
         }, [openDraftRoom]),
     )
 
-    const checking = (currentLeague?.id && !draftChecked) || (draftLoading && !draftChecked) || draft?.draftType === 'snake'
+    const checking = (currentLeague?.id || draftLoading) && !draftChecked
+    const rookie = draft?.draftType === 'snake'
 
-    if (draft && !checking) return <>
+    if (draft && !rookie && !checking) return <>
         {draftError ? <ErrorBanner message={draftError} onRetry={() => { void openDraftRoom({ fallbackOnMissing: false }) }} /> : null}
         <DeferredDraftRoom key={draft.id} resolvedDraftId={draft.id} />
     </>
@@ -33,9 +34,9 @@ export default function DraftRoomTab() {
     return (
         <Page title="Draft Room">
             <PageHeader title="Draft Room" onBack={goBack} />
-            {checking ? (
+            {checking || (rookie && draftError === null) ? (
                 <LoadingState />
-            ) : draftError ? (
+            ) : draftError !== null ? (
                 <EmptyState
                     icon="error-outline"
                     message="Could not check draft room"
