@@ -18,7 +18,10 @@ BEGIN
   IF p_display_name IS NULL OR p_display_name !~ '[^[:space:]]' THEN
     RAISE EXCEPTION 'Display name cannot be empty.' USING ERRCODE='22023';
   END IF;
-  -- The team write locks rows that every update in the league shares, so it goes last to hold them briefly.
+  -- The team write locks one league's row here and the display name locks every league's row at commit.
+  -- Taking them all first, in one order, keeps two people who share leagues from waiting on each other.
+  PERFORM 1 FROM private.screen_refresh_queue queued WHERE queued.league_id IN (SELECT member.league_id FROM public.league_members member WHERE member.user_id=actor)
+    ORDER BY queued.league_id,queued.league_season_id FOR NO KEY UPDATE;
   UPDATE public.profiles SET display_name=p_display_name WHERE id=actor;
   IF NOT FOUND THEN RAISE EXCEPTION 'Profile required.' USING ERRCODE='42501'; END IF;
   IF p_member_id IS NOT NULL THEN
