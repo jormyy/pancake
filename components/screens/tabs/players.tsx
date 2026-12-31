@@ -161,6 +161,7 @@ function PlayerSearchSection({
     const transactionState = playerSupportForLeague?.transactionState ?? null
     const refreshPlayerSupport = useCallback(async () => { await refreshSearchView(true) }, [refreshSearchView])
     const scrollRestoration = useScrollRestoration(JSON.stringify([sessionGeneration(), mode, 'players', user?.id, current?.id, leagueId, search.search.query, search.season.value, search.statsWindow.days, search.sort.mode, search.sort.dir, search.availabilityFilter.value, search.position.value, search.teamPicker.selectedTeams, search.playing.value, search.health.value, search.toggles]), search.results.listRef, true)
+    const restoredPadding = Math.max(0, scrollRestoration.restoredSpace - statusScroll.paddingBottom)
     const previousRows = search.results.previousRows
     const preview = search.results.preview
     const windowStats = previousRows ? search.results.previousWindow : search.statsWindow.days !== null
@@ -445,11 +446,15 @@ function PlayerSearchSection({
                     <VirtualList
                         {...scrollRestoration}
                         className={styles.list}
-                        onScroll={event => { statusScroll.onScroll(event); scrollRestoration.onScroll(event) }}
+                        onScroll={event => {
+                            statusScroll.onScroll(event)
+                            scrollRestoration.onScroll({ ...event, trailingSpace: statusScroll.paddingBottom })
+                        }}
                         ref={search.results.listRef}
                         data={hasNoSavedPlayers ? [] : visibleRows}
                         keyExtractor={(p: PlayerRow) => p.id}
-                        contentContainerStyle={statusScroll.contentStyle((hasNoSavedPlayers || visibleRows.length === 0) && !listIsInitialLoading ? EMPTY_CONTENT : undefined)}
+                        contentContainerStyle={statusScroll.contentStyle((hasNoSavedPlayers || visibleRows.length === 0) && !listIsInitialLoading
+                            ? EMPTY_CONTENT : restoredPadding > 0 ? { paddingBottom: restoredPadding } : undefined)}
                         ListHeaderComponent={showStatTable ? (
                             draftAgeBefore == null
                                 ? <PlayerTableHeader activeSort={search.sort.mode} sortDir={search.sort.dir} onColumnSort={handleColumnSort} />
