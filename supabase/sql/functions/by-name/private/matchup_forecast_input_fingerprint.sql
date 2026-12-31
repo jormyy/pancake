@@ -14,7 +14,8 @@ WITH context AS MATERIALIZED (
   JOIN public.season_weeks e ON e.season_year=s.season_year AND e.week_number=COALESCE(m.end_week_number,m.week_number)
   WHERE m.id=p_matchup_id AND NOT m.is_voided
 ), roster AS MATERIALIZED (
-  SELECT r.member_id,r.player_id,r.is_on_ir,r.is_on_taxi,p.nba_team,p.eligible_positions,p.injury_status
+  SELECT r.member_id,r.player_id,r.is_on_ir,r.is_on_taxi,p.nba_team,p.eligible_positions,p.injury_status,
+    CASE WHEN COALESCE(cardinality(p.eligible_positions),0)=0 THEN p.position END AS pin_position
   FROM private.matchup_forecast_players(p_matchup_id) r
   JOIN public.players p ON p.id=r.player_id
 ), overnight AS MATERIALIZED (
@@ -65,6 +66,12 @@ SELECT jsonb_build_object(
       WHERE l.league_season_id=c.league_season_id AND l.member_id IN(c.home_member_id,c.away_member_id)
         AND l.game_date BETWEEN GREATEST(c.week_start,c.today-1) AND c.week_end
         AND (l.game_date>=c.today OR (l.member_id,l.player_id) IN (SELECT member_id,player_id FROM overnight))),
+    'lineupPins',COALESCE((SELECT jsonb_agg(jsonb_build_object('member_id',p.member_id,'player_id',p.player_id,
+      'game_date',p.game_date,'pin',p.pin) ORDER BY p.game_date,p.member_id,p.player_id)
+      FROM public.lineup_player_pins p JOIN public.lineup_optimizer_settings s
+        ON s.league_season_id=p.league_season_id AND s.member_id=p.member_id AND s.enabled
+      WHERE p.league_id=c.league_id AND p.league_season_id=c.league_season_id AND p.member_id IN(c.home_member_id,c.away_member_id)
+        AND p.game_date BETWEEN GREATEST(c.week_start,c.today) AND c.week_end),'[]'::jsonb),
     'templates',(SELECT jsonb_agg(jsonb_build_array(t.slot_type,t.slot_count) ORDER BY t.slot_type)
       FROM public.lineup_slot_templates t WHERE t.league_id=c.league_id AND t.slot_type NOT IN('BE','IR')),
     'automaticMembers',(SELECT jsonb_agg(s.member_id ORDER BY s.member_id) FROM public.lineup_optimizer_settings s

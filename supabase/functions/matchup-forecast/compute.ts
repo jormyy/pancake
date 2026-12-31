@@ -1,4 +1,5 @@
 import { estimateMatchup, type ForecastGame } from '../_shared/matchupForecast.ts'
+import { chooseAutoSetAssignments } from '../_shared/autoSetAssignments.ts'
 import { chooseBestAssignments } from '../_shared/lineupAssignments.ts'
 
 type Game = {
@@ -57,6 +58,8 @@ export type ForecastContext = {
   lineups: { member_id: string; player_id: string; game_date: string; slot_type: string; is_auto_set: boolean }[]
   templates: { slot_type: string; slot_count: number }[]
   automaticMembers: string[]
+  pinPositions?: Record<string, string>
+  lineupPins?: { member_id: string; player_id: string; game_date: string; pin: 'start' | 'bench' }[]
   previous: { games?: ForecastGameDetail[] } | null
 }
 
@@ -140,20 +143,33 @@ export function computeForecast(context: ForecastContext) {
         if (!['BE', 'IR'].includes(row.slot_type)) starterByDate.set(`${row.player_id}:${date}`, team.memberId)
       }
       if (!automatic) continue
-      const occupied = new Set(fixed.map(row => row.player_id))
+      const pins = new Map(context.lineupPins?.filter(pin => pin.member_id === team.memberId && pin.game_date === date)
+        .map(pin => [pin.player_id, pin.pin]))
       const slots = context.templates.flatMap(template => Array.from({ length: Math.max(0,
         template.slot_count - fixed.filter(row => row.slot_type === template.slot_type).length,
       ) }, () => template.slot_type))
       const candidates = roster.flatMap(player => {
         const game = playerGame(player, date)
+        if (game && startedGames.has(game)) return []
         const injury = player.injury_status?.toLowerCase() ?? ''
-        if (!game || occupied.has(player.player_id) || startedGames.has(game) || injury === 'out' || injury.startsWith('ir')) return []
-        const projection = projectionFor(player, game)
-        if (projection?.projection === null || !projection) missing.add(`Lineup projection unavailable: ${player.player_id}`)
-        return [{ playerId: player.player_id, eligiblePositions: player.eligible_positions ?? [],
-          projected: projection?.projection ?? 0, avoidInLineup: false }]
+        // Only the pin solver uses the optimizer's primary-position fallback. Keep unpinned dates unchanged.
+        const fallback = pins.size ? context.pinPositions?.[player.player_id] : undefined
+        return [{ playerId: player.player_id, eligiblePositions: fallback ? [fallback] : player.eligible_positions ?? [],
+          lineupPin: pins.get(player.player_id), hasGame: !!game, gameTime: game?.game_time ?? game?.started_at,
+          projected: game ? projectionFor(player, game).projection ?? 0 : 0,
+          avoidInLineup: injury === 'out' || injury.startsWith('ir') }]
       })
-      for (const assignment of chooseBestAssignments(slots, candidates, () => true, 'projection')) starterByDate.set(`${assignment.playerId}:${date}`, team.memberId)
+      // Bench is a last resort, not an exclusion. Even an idle replacement outranks it,
+      // but an idle or unavailable assignment contributes no projected start.
+      const assignments = pins.size
+        ? chooseAutoSetAssignments(slots, candidates, player => player.hasGame,
+          saved.map(row => ({ playerId: row.player_id, slotType: row.slot_type })))
+        : chooseBestAssignments(slots, candidates, player => player.hasGame, 'projection')
+      for (const { playerId } of assignments) {
+        if (candidates.some(player => player.playerId === playerId && player.hasGame && !player.avoidInLineup)) {
+          starterByDate.set(`${playerId}:${date}`, team.memberId)
+        }
+      }
     }
   }
   for (const player of players.values()) {

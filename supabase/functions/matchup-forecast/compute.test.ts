@@ -290,3 +290,29 @@ Deno.test('a locked starter belongs to the saved team only for that game, even a
     assert.deepEqual(computeForecast(dropped).games, [])
   }
 })
+
+Deno.test('automatic forecasts honor Start and Bench only for that member and date, including legal fallbacks', () => {
+  const context = fixture()
+  context.automaticMembers = ['home']
+  context.projections[0].projection_fantasy_points = 10
+  const high = { member_id: 'home', player_id: 'bench', game_date: context.today, pin: 'bench' as const }
+  const home = () => computeForecast(context).games.filter(game => game.memberId === 'home').map(game => game.playerId)
+  context.roster[0].eligible_positions = []
+  context.lineupPins = [high]
+  context.pinPositions = { guard: 'PG' }
+  assert.deepEqual(home(), ['guard'])
+  context.roster[0].nba_team = null
+  assert.deepEqual(home(), [])
+  context.roster[0].is_on_ir = true
+  assert.deepEqual(home(), ['bench'])
+  context.roster[0].is_on_ir = false
+  context.roster[0].nba_team = 'BOS'
+  context.lineupPins = [{ ...high, member_id: 'away' }, { ...high, game_date: '2025-02-11' }]
+  assert.deepEqual(home(), ['bench'])
+  context.lineupPins = [{ ...high, player_id: 'guard', pin: 'start' }]
+  assert.deepEqual(home(), ['guard'])
+  context.roster[0].injury_status = 'Out'
+  assert.deepEqual(home(), ['bench'])
+  context.automaticMembers = []
+  assert.deepEqual(home(), ['guard'])
+})
