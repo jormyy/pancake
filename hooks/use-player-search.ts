@@ -22,6 +22,19 @@ import type { ScoringSettings } from '@pancake/core'
 export const SORT_OPTIONS = PLAYER_SEARCH_SORT_OPTIONS
 type PlayerTotalsSnapshot = { key: string; rows: Map<string, { row: VisiblePlayerTotals | null; readAt: number }> }
 
+function useSearchQuery(key: string | undefined, query: string) {
+    // Each visit starts at its restored text, even if we return to the same key within 250 ms.
+    const generation = sessionGeneration()
+    const [visit, setVisit] = useState({ key, generation, query })
+    const input = useMemo(() => ({ visit, query }), [visit, query])
+    const settled = useDebouncedValue(input, 250)
+    if (visit.key !== key || visit.generation !== generation) {
+        setVisit({ key, generation, query })
+        return query
+    }
+    return settled.visit === visit ? settled.query : visit.query
+}
+
 function playerScoringSettings(value: unknown): ScoringSettings | null {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null
     return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1])))
@@ -48,7 +61,7 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
     const statsDate = useLeagueDay('America/New_York')
     const [seasonYear, setSeasonYear] = useRememberedState<number | null>(memoryKey, 'seasonYear', null)
     const trimmedQuery = query.trim()
-    const debouncedQuery = useDebouncedValue(trimmedQuery, 250)
+    const debouncedQuery = useSearchQuery(memoryKey, trimmedQuery)
     const typing = trimmedQuery !== debouncedQuery
     const listRef = useRef<VirtualListRef>(null)
     const includePlayerIds = options.includePlayerIds

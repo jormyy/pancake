@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, render, renderHook, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDynastyRankings } from '@/hooks/use-dynasty-rankings'
 
@@ -64,6 +64,23 @@ beforeEach(() => {
 })
 
 describe('dynasty rankings identity', () => {
+    it('restores the rankings view and query on a mounted membership switch', () => {
+        const { result, rerender, unmount } = renderHook((memberId: string) => useDynastyRankings({
+            userId: 'user', memberId, leagueId: 'league', scoringSettings, teamCount: 12, enabled: false,
+        }), { initialProps: 'first' })
+        const selection = () => [result.current.view, result.current.query]
+        act(() => { result.current.setView('three-year'); result.current.setQuery('Alpha') })
+        rerender('second')
+        const initial = selection()
+        act(() => { result.current.setView('rookies-picks'); result.current.setQuery('Beta') })
+        rerender('first')
+        const first = selection()
+        rerender('second')
+        const second = selection()
+        unmount()
+        expect([initial, first, second]).toEqual([['five-year', ''], ['three-year', 'Alpha'], ['rookies-picks', 'Beta']])
+    })
+
     it('values current-year rookie picks with the original curve without stored trade bands', async () => {
         mocks.getCurrentSeason.mockResolvedValue({ seasonYear: 2026 })
         mocks.getDynastyDecisionInputs.mockResolvedValue([])
