@@ -81,6 +81,26 @@ describe('dynasty rankings identity', () => {
         expect([initial, first, second]).toEqual([['five-year', ''], ['three-year', 'Alpha'], ['rookies-picks', 'Beta']])
     })
 
+    it('keeps fallback ranks for a lone pick and a lone unranked rookie after search', async () => {
+        mocks.getCurrentSeason.mockResolvedValue({ seasonYear: 2027 })
+        mocks.getDynastyDecisionInputs.mockResolvedValue([
+            decisionRow('published', { rookie_rank: 1 }), decisionRow('rookie', { years_exp: 0 }),
+        ])
+        const { result, unmount } = renderHook(() => useDynastyRankings({
+            userId: 'user', memberId: 'rookie-search', leagueId: 'league', scoringSettings, teamCount: 12,
+        }))
+        await act(async () => result.current.setView('rookies-picks'))
+        const full = result.current.players
+        expect(full).toHaveLength(14)
+        for (const name of ['2029 Round 4', 'Player rookie']) {
+            const index = full.findIndex(row => row.displayName === name)
+            expect(index).toBeGreaterThan(0)
+            act(() => result.current.setQuery(name))
+            expect.soft(result.current.players.map(row => row.dynastyRank)).toEqual([index + 1])
+        }
+        unmount()
+    })
+
     it('values current-year rookie picks with the original curve without stored trade bands', async () => {
         mocks.getCurrentSeason.mockResolvedValue({ seasonYear: 2026 })
         mocks.getDynastyDecisionInputs.mockResolvedValue([])

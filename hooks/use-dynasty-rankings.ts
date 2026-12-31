@@ -261,7 +261,6 @@ function rankedRows(
     seasonYear: number,
     scoringSettings: Json | null | undefined,
     teamCount: number,
-    query: string,
 ): DynastyRankPlayer[] {
     const context = dynastyEngineContext(leagueId, seasonYear, scoringSettings)
     const playerRows = inputRows.map((row) => {
@@ -275,9 +274,7 @@ function rankedRows(
             ...futurePickRows(leagueId, seasonYear, scoringSettings, teamCount),
         ]
         : playerRows.filter((row) => sourceRankForView(row, view) != null)
-    const normalized = query.trim().toLocaleLowerCase()
     return candidates
-        .filter((row) => !normalized || row.displayName.toLocaleLowerCase().includes(normalized))
         .sort((left, right) => {
             const leftRank = sourceRankForView(left, view)
             const rightRank = sourceRankForView(right, view)
@@ -548,7 +545,7 @@ export function useDynastyRankings({
     }, [active, leagueId, load, scopeReady])
 
     const ownsScope = ownerScope === scopeIdentity
-    const players = useMemo(() => rankedRows(
+    const ranked = useMemo(() => rankedRows(
         inputs,
         unmatchedRookies,
         view,
@@ -556,8 +553,11 @@ export function useDynastyRankings({
         seasonYear,
         scoringSettings,
         teamCount,
-        query,
-    ), [inputs, leagueId, query, scoringSettings, seasonYear, teamCount, unmatchedRookies, view])
+    ), [inputs, leagueId, scoringSettings, seasonYear, teamCount, unmatchedRookies, view])
+    const players = useMemo(() => {
+        const normalized = query.trim().toLocaleLowerCase()
+        return normalized ? ranked.filter(row => row.displayName.toLocaleLowerCase().includes(normalized)) : ranked
+    }, [query, ranked])
     return useMemo(() => ({
         query,
         setQuery,
