@@ -176,6 +176,12 @@ export default function RookieDraftRoomScreen() {
         draft.status === 'in_progress' && !!nextPick?.timerExpiresAt && secondsLeft === 0
     const draftTitle = `${draft.seasonYear == null ? '' : `${draftYearForSeason(leagueSeasonYear(draft.seasonYear))} `}${draft.isMock ? 'Mock Rookie Draft' : 'Rookie Draft'}`
 
+    // On short screens the footer would consume the last visible result, sometimes even Search.
+    const shortRoom = height < 640
+    const checking = shortRoom ? 'Checking. Last known availability.' : 'Checking the draft. Showing last known availability.'
+    const availability = shortlist && !actionsReady && !loadError && !prospectsLoadError
+        ? isOnline() ? checking : 'Offline. Showing last known availability.'
+        : null
     const isPending = draft.status === 'pending'
     const totalPicks = picks.length
     const madePicks = picks.filter((p) => p.player || p.skippedAt).length
@@ -255,6 +261,9 @@ export default function RookieDraftRoomScreen() {
 
             <ScreenFrame className={styles.container}>
                 <DraftScreenHeader title={draftTitle} onBack={() => navigateBackToDraftList()}>
+                    {shortRoom && availability && <span role="status" className={cx(styles.headerNotice, width < breakpoints.phone && styles.phoneNotice)}>
+                        {availability}
+                    </span>}
                     {needsTrim && trimAfterPick === 'dismissed' ? (
                         <Button title="Trim" aria-label="Trim Your Roster" size="sm" onClick={() => setTrimAfterPick(null)} />
                     ) : isCommissioner && !isDone && isDesktop ? (
@@ -272,9 +281,8 @@ export default function RookieDraftRoomScreen() {
                     ) : null}
                 </DraftScreenHeader>
                 {loadError || (shortlist && prospectsLoadError) ? <ErrorBanner message="Draft updates unavailable. Showing last known availability. Retry." onRetry={() => { void refresh() }} />
-                    : shortlist && !actionsReady ? <RookieAvailabilityNotice>
-                        <span className={styles.stale}>{isOnline()
-                            ? 'Checking the draft. Showing last known availability.' : 'Offline. Showing last known availability.'}</span>
+                    : availability && !shortRoom ? <RookieAvailabilityNotice>
+                        <span className={styles.stale}>{availability}</span>
                     </RookieAvailabilityNotice> : null}
                 {!draft.isMock && !isDone && canCommissionerPick ? (
                     <SettingsRow

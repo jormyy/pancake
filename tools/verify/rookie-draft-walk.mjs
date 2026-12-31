@@ -6,7 +6,7 @@ import path from 'node:path'
 import { webkit } from 'playwright'
 import { requireLocal } from './run.mjs'
 import { openLeagueTool } from './league-tools.mjs'
-import { checkOfflineNotice, checkPickConfirmation } from './offline-notice.mjs'
+import { checkOfflineNotice, checkPickConfirmation, checkShortRoom } from './offline-notice.mjs'
 
 const dir = path.resolve(process.argv[2] ?? '')
 const run = JSON.parse(await readFile(path.join(dir, 'run.json'), 'utf8'))
@@ -137,7 +137,10 @@ for (const s of [alpha, alphaDesk, beta, betaDesk]) {
   if (s === alpha || s === alphaDesk) {
     await search.fill('Player001')
     await control(s, 'Add E2E Player002 to shortlist').waitFor({ state: 'hidden' })
+    const size = s.page.viewportSize()
+    if (s === alpha) await s.page.setViewportSize({ width: 320, height: 568 })
     await checkOfflineNotice(s.page, s.page.getByText('Rookie draft setup', { exact: true }), 'Offline. Reconnect to check availability.')
+    if (s === alpha) await s.page.setViewportSize(size)
     await ready.waitFor()
   }
   await press(s, 'Rookie shortlist')
@@ -173,6 +176,7 @@ for (const s of [alpha, alphaDesk, beta, betaDesk]) {
   await showProspects(s)
   await checkOfflineNotice(s.page, s.page.getByLabel('Search prospects'), 'Offline. Showing last known availability.')
   await control(s, 'Add E2E Player001 to shortlist').and(s.page.locator(':enabled')).waitFor()
+  if (s === alpha) await checkShortRoom(s.page)
 }
 for (const s of [alpha, alphaDesk, beta, betaDesk]) {
   await showBoard(s)

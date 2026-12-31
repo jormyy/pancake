@@ -74,6 +74,8 @@ function LeaguePage({ owner, screen, locks }: {
     const activePanelId = `league-panel-${screen.tab}`
     const activeTabId = `league-tab-${screen.tab}`
     const activeTabLabel = LEAGUE_TAB_LABELS[screen.tab]
+    const offline = screen.isTabLoaded && !screen.isOnline
+    const offlineLabel = `Offline. Showing saved ${activeTabLabel} data.`
     // Back can interrupt the live announcement. Orca also suppresses descriptions too similar to “League sections”.
     const announcementId = phone ? 'league-section-announcement' : undefined
 
@@ -230,6 +232,8 @@ function LeaguePage({ owner, screen, locks }: {
                 backRef={back}
                 backDescribedBy={announcementId}
                 backLabel="League sections"
+                actions={phone && screen.tab === 'draft' && offline
+                    ? <span className={styles.draftStatus} role="status">{offlineLabel}</span> : null}
                 tabs={primary ? (
                     <SegmentedControl
                         variant="tabs"
@@ -264,9 +268,9 @@ function LeaguePage({ owner, screen, locks }: {
                 {screen.tab === 'bracket' ? null : renderPanel(renderTabContent())}
             </div>
             <ScreenStatusOverlay>
-                {(phone || screen.tab !== 'draft') && screen.isTabLoaded && !screen.isOnline ? (
+                {screen.tab !== 'draft' && offline ? (
                     <span className={styles.freshness} aria-live="polite">
-                        {`Offline. Showing saved ${activeTabLabel} data.`}
+                        {offlineLabel}
                     </span>
                 ) : screen.tabErr && !screen.isTabLoading ? (
                     <ErrorBanner

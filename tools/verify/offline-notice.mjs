@@ -5,10 +5,21 @@ const position = control => control.evaluate(node => {
   return { x, y, reachable: node.contains(document.elementFromPoint(x + width / 2, y + height / 2)) }
 })
 
+// A center hit alone misses inputs clipped at the bottom of a short room.
+const fullyVisible = control => control.evaluate(node => new Promise(resolve => {
+  const observer = new IntersectionObserver(([entry]) => {
+    observer.disconnect()
+    resolve(entry.intersectionRatio > 0.99)
+  })
+  observer.observe(node)
+}))
+
 // Losing the connection must not push a visible control away or put a notice over it.
-export async function checkOfflineNotice(page, control, warning) {
+export async function checkOfflineNotice(page, control, warning, result) {
   await control.waitFor()
   await page.evaluate(() => document.fonts.ready.then(() => true))
+  // A viewport change can resolve before the visual viewport's resize event updates the room.
+  assert.ok(await fullyVisible(control), 'Start with an unclipped control')
   const before = await position(control)
   assert.ok(before.reachable, 'Start with the control in view')
   const notice = page.getByText(warning, { exact: false })
@@ -16,19 +27,42 @@ export async function checkOfflineNotice(page, control, warning) {
     await page.context().setOffline(true)
     await notice.waitFor()
     assert.deepEqual(await position(control), before, `Offline: ${warning}`)
-    const visible = await notice.evaluate(node => new Promise(resolve => {
-      const observer = new IntersectionObserver(([entry]) => {
-        observer.disconnect()
-        resolve(entry.intersectionRatio)
-      })
-      observer.observe(node)
-    }))
-    assert.ok(visible > 0.99, 'The offline warning must be readable')
+    assert.ok(await fullyVisible(notice), 'The offline warning must be readable')
+    if (result) {
+      assert.ok(await fullyVisible(control), 'Offline Search is clipped')
+      assert.ok(await fullyVisible(result.name) && (await position(result.name)).reachable, 'Offline prospect is not readable')
+      assert.ok(await fullyVisible(result.action), 'The results viewport clips the prospect action')
+      const title = page.getByText(/^\d{4} Rookie Draft$/, { exact: true })
+      assert.ok(await title.evaluate(node => node.scrollWidth <= node.clientWidth), 'The warning clips the draft title')
+    }
   } finally {
     await page.context().setOffline(false)
   }
   await notice.waitFor({ state: 'hidden' })
   assert.deepEqual(await position(control), before, `Reconnected: ${warning}`)
+}
+
+// A single match cannot scroll past a warning that consumes its entire viewport.
+export async function checkShortRoom(page) {
+  const size = page.viewportSize()
+  const search = page.getByLabel('Search prospects')
+  const action = page.getByRole('button', { name: 'Add E2E Player001 to shortlist' })
+  const result = { name: page.getByText('E2E Player001', { exact: true }), action }
+  const add = action.and(page.locator(':enabled'))
+  await search.fill('Player001')
+  await page.getByRole('button', { name: 'Add E2E Player002 to shortlist' }).waitFor({ state: 'hidden' })
+  try {
+    for (const [width, height] of [[320, 568], [844, 390], [1366, 450]]) {
+      await page.setViewportSize({ width, height })
+      await add.waitFor()
+      await checkOfflineNotice(page, search, 'Offline. Showing last known availability.', result)
+      await add.waitFor()
+      assert.equal(await search.inputValue(), 'Player001')
+    }
+  } finally {
+    await page.setViewportSize(size)
+    await search.clear()
+  }
 }
 
 // The first pick remains selected, but cannot be submitted until its turn has been checked again.

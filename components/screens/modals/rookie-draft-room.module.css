@@ -281,4 +281,6 @@
 
 .destinations { margin: 0; padding: 0; border: 0; min-width: 0; }
 .destinations:disabled { opacity: 0.6; }
+.headerNotice { composes: meta from '../../ui/text.module.css'; text-align: right; max-width: 18em; }
+.phoneNotice { font-size: var(--pancake-type-caption-size); max-width: 7.5em; }
 .stale { composes: meta from '../../ui/text.module.css'; text-align: center; padding: var(--pancake-space-xs); }
