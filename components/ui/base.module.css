@@ -39,7 +39,7 @@ body:has(> [id="pancake-update-notice"]) .noticeScroll:not([aria-modal="true"] *
 
 :where(.text) {
     display: inline;
-    color: black;
+    color: var(--pancake-text-primary);
     position: relative;
     box-sizing: border-box;
     flex-shrink: 0;
