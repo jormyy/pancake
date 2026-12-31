@@ -58,7 +58,10 @@
     text-align: center;
 }
 .pill { border-radius: var(--pancake-touch); }
-.pill[aria-pressed] { flex-shrink: 0; }
+.pill[aria-pressed] {
+    flex-shrink: 0;
+    min-width: var(--pancake-touch);
+}
 .pill[aria-expanded], .pill[aria-pressed='true'], .option[aria-pressed='true'] {
     background-color: var(--pancake-primary-light);
     border-color: var(--pancake-primary-border);
