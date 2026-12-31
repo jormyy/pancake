@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { buildSlotSnapshot } from '../_shared/pickSlotProjectionWork.ts'
 
 // A real league's get_pick_slot_inputs reading with ids replaced; tests/pick-slot-projection-work.test.ts owns its mapping.
 const source = JSON.parse(Deno.readTextFileSync(new URL('../../../tests/fixtures/pick-slot-input.json', import.meta.url)))
@@ -52,6 +53,18 @@ const handleApiRoute = (request: Request) => handlePickSlotProjectionWork(reques
 const request = (body: Record<string, unknown>, authorized = true) => new Request('http://localhost/functions/v1/api/picks/slot-projections-work', {
   method: 'POST', headers: { 'content-type': 'application/json', 'x-pancake-work-id': '41', ...(authorized ? { 'x-internal-function-token': 'test' } : {}) },
   body: JSON.stringify(body),
+})
+
+Deno.test('pick odds keep earned points on opening day even without a projected final', () => {
+  const matchup = { ...source.matchups[0], weekStart: '2026-12-14', homePoints: 200, awayPoints: 10, homeFinal: null, awayFinal: null }
+  const scores = (today: string) => {
+    const snapshot = buildSlotSnapshot({ ...source, today, matchups: [matchup], games: [] })
+    const points = snapshot.weeks[0].scored
+    return [matchup.home, matchup.away].map(id => points?.[source.teams.findIndex((team: { id: string }) => team.id === id)])
+  }
+  assert.deepEqual(scores('2026-12-14'), [200, 10])
+  assert.deepEqual(scores('2026-12-15'), [200, 10])
+  assert.deepEqual(scores('2026-12-13'), [0, 0])
 })
 
 Deno.test('pick slot route rejects public requests before reading league data', async () => {
