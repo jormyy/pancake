@@ -20,7 +20,7 @@ Live bids, commissioner picks and auction nominations require an online manager.
 
 ## League rules
 
-- A trade settlement that fails legality keeps the trade accepted and marks it **Needs attention**.
+- A trade that fails a legality check stays accepted and shows **Needs attention**. The first roster problem found after review starts a 48-hour clock. Once 48 hours have passed, the next settlement check expires the trade and releases its assets only if the roster still breaks a rule. A repaired roster clears the clock. A live game, a service delay or a budget shortfall alone never starts it.
 - Errors and the lock badge name the trade or claim that holds an asset.
 
 ## Interface rules
