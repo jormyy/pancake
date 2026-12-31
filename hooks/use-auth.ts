@@ -15,6 +15,7 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 const subscribeToHydration = () => () => {}
+const online = () => typeof navigator === 'undefined' || navigator.onLine !== false
 const serverAuth: AuthContextValue = { session: null, user: null, loading: true, restorationStatus: 'missing' }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -23,7 +24,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const initial = useRef(restored)
     const [loading, setLoading] = useState(restored.session === null)
 
-    useLayoutEffect(() => { setSessionOwner(initial.current.session?.user.id ?? null) }, [])
+    // A pending online renewal owns its saved screens, but cannot publish a signed-in user.
+    useLayoutEffect(() => {
+        const { session, refreshIdentity } = initial.current
+        setSessionOwner(session?.user.id ?? (online() ? refreshIdentity?.userId : null) ?? null)
+    }, [])
 
     useEffect(() => {
         let active = true
@@ -33,7 +38,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         let cacheOwnerId = current.session?.user.id ?? current.refreshIdentity?.userId ?? null
         let expiryTimer: ReturnType<typeof setTimeout> | undefined
         let restoring = false
-        const online = () => typeof navigator === 'undefined' || navigator.onLine !== false
         const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
 
         const commit = (next: StoredAuthState, forceClear = false, settled = false) => {
@@ -60,7 +64,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             current = next
             if (!keepPublished) {
                 publishedUserId = next.session?.user.id ?? null
-                setSessionOwner(publishedUserId, renewing ? 'renewal' : 'reset')
+                const restoringOwner = pending && renewing && refreshOwner === initial.current.refreshIdentity?.userId
+                setSessionOwner(restoringOwner ? refreshOwner : publishedUserId, renewing ? 'renewal' : 'reset')
                 setRestored(previous => previous.status === next.status
                     && previous.session?.access_token === next.session?.access_token
                     && previous.refreshIdentity?.userId === next.refreshIdentity?.userId ? previous : next)

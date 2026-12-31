@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
-import { authSession, inspectFixtureSession } from '../helpers/auth-session'
+import { authSession, fixtureProject, inspectFixtureSession } from '../helpers/auth-session'
+import { readStoredAuth } from '@/lib/auth-session'
+import { cachedScreenView, saveScreenView } from '@/lib/cache/screen-cache'
 import React from 'react'
 import { act, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '../helpers/detached-render'
@@ -19,7 +21,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/supabase', () => ({
     readStoredAuthState: () => mocks.storageAvailable
-        ? inspectFixtureSession(mocks.readStoredSessionSync())
+        ? readStoredAuth({ getItem: () => JSON.stringify(mocks.readStoredSessionSync()) }, fixtureProject)
         : { session: null, status: 'unavailable' },
     inspectAuthSession: (value: unknown) => inspectFixtureSession(value),
     supabaseAuthStorageKey: 'sb-auth-fixture-auth-token',
@@ -87,6 +89,28 @@ describe('AuthProvider bootstrap ownership', () => {
             expect(admitted).toEqual([true])
         } finally {
             await act(async () => { renderer.unmount() })
+        }
+    })
+
+    it('keeps saved screens on an online reopen after expiry without publishing the user before renewal', async () => {
+        const scope = { screen: 'roster', accountId: 'owner', leagueId: 'league', memberId: 'manager' } as const
+        setSessionOwner('owner')
+        saveScreenView(scope, { teamName: 'Gold' }, '1')
+        mocks.readStoredSessionSync.mockReturnValue(authSession('owner', Math.floor(Date.now() / 1000) - 600))
+        const renewal = deferred<{ data: { session: unknown }; error: null }>()
+        mocks.getSession.mockReturnValue(renewal.promise)
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(AuthProvider, null, React.createElement(Probe))) })
+        try {
+            expect(snapshots.every(value => value.userId === null && value.loading)).toBe(true)
+            const session = authSession('owner')
+            mocks.readStoredSessionSync.mockReturnValue(session)
+            await act(async () => renewal.resolve({ data: { session }, error: null }))
+            expect(snapshots.at(-1)).toEqual({ userId: 'owner', loading: false })
+            expect(cachedScreenView(scope)?.value).toEqual({ teamName: 'Gold' })
+        } finally {
+            await act(async () => { renderer.unmount() })
+            setSessionOwner(null)
         }
     })
 
