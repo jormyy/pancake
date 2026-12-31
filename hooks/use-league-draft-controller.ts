@@ -64,12 +64,12 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         mutationGenerationRef.current += 1
     }
     const [draftLoadingOwner, setDraftLoadingOwner] = useState<string | null>(null)
-    const confirmedStart = useScope(resourceKey)
-    const pendingStartReply = useRef<(() => void) | null>(null)
-    const openingNight = useScope(resourceKey, options.authorized, activity.revision)
-    const [checkingOpeningNight, setCheckingOpeningNight] = useState(false)
-    useEffect(() => { setCheckingOpeningNight(false) }, [openingNight])
-    useStartsOverOnReturn(draftLoadingOwner !== null || checkingOpeningNight)
+    const draftWrite = useScope(resourceKey)
+    const pendingWriteReply = useRef<(() => void) | null>(null)
+    const prerequisite = useScope(resourceKey, options.authorized, activity.revision)
+    const [checkingDraft, setCheckingDraft] = useState(false)
+    useEffect(() => { setCheckingDraft(false) }, [prerequisite])
+    useStartsOverOnReturn(draftLoadingOwner !== null || checkingDraft)
     const [nominationMode, setNominationMode] = useState<NominationOrderMode>('user_nominated')
     const [draftTimerSeconds, setDraftTimerSecondsState] = useState<DraftTimerOption>(60)
     const [rookieRounds, setRookieRounds] = useState<RookieRoundOption>(3)
@@ -94,7 +94,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         releasePendingReads()
         inFlightRequest.current = null
         refreshQueued.current = false
-        pendingStartReply.current = null
+        pendingWriteReply.current = null
         setDraftOwnerKey(resourceKey)
         const cached = leagueId ? readActiveDraftCache(resourceKey) : undefined
         setActiveDraft(cached?.draft ?? null)
@@ -171,8 +171,8 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
     useEffect(() => {
         if (!admissionRef.current()) suspend()
         else {
-            const resume = pendingStartReply.current
-            pendingStartReply.current = null
+            const resume = pendingWriteReply.current
+            pendingWriteReply.current = null
             resume?.()
             if (leagueId && refreshQueued.current) void fetchActiveDraft(leagueId)
         }
@@ -188,11 +188,11 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         })
     }, [leagueId, push, visit])
 
-    async function submitStart<T>(start: () => Promise<T>, onStarted: (draft: T) => void, failureTitle: string) {
+    async function submitDraftAction<T>(submit: () => Promise<T>, onSaved: (result: T) => void, failureTitle: string) {
         if (!leagueId || !ownsAction(leagueId, visit)) return
-        const write = confirmedStart.latest()
+        const write = draftWrite.latest()
         setDraftLoadingOwner(leagueId)
-        // A confirmed write survives an interruption. Keep Start locked until this visit
+        // A submitted write survives an interruption. Keep actions locked until this visit
         // can show its outcome, without sending the write a second time.
         const settle = (show: () => void) => {
             if (!write.live()) return
@@ -201,11 +201,11 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
                 show()
             })
             if (admissionRef.current()) finish()
-            else pendingStartReply.current = finish
+            else pendingWriteReply.current = finish
         }
         try {
-            const saved = await start()
-            settle(() => onStarted(saved))
+            const saved = await submit()
+            settle(() => onSaved(saved))
         } catch (error) {
             settle(() => showAlert(failureTitle, error instanceof Error ? error.message : undefined))
         }
@@ -216,7 +216,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         confirmAction(
             'Start Auction Draft?',
             `This will begin the auction draft for all teams with a ${draftTimerSeconds}-second timer and ${NOMINATION_ORDER_MODE_LABELS[nominationMode].toLowerCase()} nomination order. This cannot be undone.`,
-            () => submitStart(
+            () => submitDraftAction(
                 () => startDraft(leagueId, nominationMode, { isMock: false, timerSeconds: draftTimerSeconds }),
                 draft => {
                     setActiveDraft(draft)
@@ -265,8 +265,8 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
     const handleStartRookieDraft = async () => {
         if (!leagueId || !admissionRef.current()) return
         const selectedOptions = { isMock: false, timerSeconds: draftTimerSeconds, rounds: rookieRounds, timerExpiryBehavior: rookieTimerExpiryBehavior }
-        const check = openingNight.latest(admissionRef.current)
-        setCheckingOpeningNight(true)
+        const check = prerequisite.latest(admissionRef.current)
+        setCheckingDraft(true)
         try {
             const warning = await getRookieStartWarning(leagueId, selectedOptions)
             if (!check.live()) return
@@ -278,7 +278,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
             confirmAction(
                 'Start Rookie Draft?',
                 `${rookieRounds} rounds · ${formatDraftDuration(draftTimerSeconds)} per pick · ${ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS[rookieTimerExpiryBehavior]}. ${warningText}`,
-                () => submitStart(
+                () => submitDraftAction(
                     () => startRookieDraft(leagueId, selectedOptions),
                     ({ draft }) => {
                         setDraftTimerSecondsState(60)
@@ -293,32 +293,30 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         } catch (error) {
             if (check.live()) showAlert('Could not check opening night', error instanceof Error ? error.message : undefined)
         } finally {
-            check.commit(() => setCheckingOpeningNight(false))
+            check.commit(() => setCheckingDraft(false))
         }
     }
 
     const handleReseedRookiePicks = async () => {
         if (!leagueId || !admissionRef.current()) return
-        const capturedLeagueId = leagueId
-        const generation = mutationGenerationRef.current
-        setDraftLoadingOwner(capturedLeagueId)
+        const check = prerequisite.latest(admissionRef.current)
+        setCheckingDraft(true)
         try {
-            const draft = await getActiveRookieDraft(capturedLeagueId)
-            if (!ownsAction(capturedLeagueId, generation)) return
+            const draft = await getActiveRookieDraft(leagueId)
+            if (!check.live()) return
             if (!draft) {
                 showAlert('No active rookie draft found')
                 return
             }
-            await reseedRookieDraftPicks(draft.id)
-            if (ownsAction(capturedLeagueId, generation)) {
-                showSuccess('Done', 'Pick slots updated to reflect traded picks.')
-            }
+            return submitDraftAction(
+                () => reseedRookieDraftPicks(draft.id),
+                () => showSuccess('Done', 'Pick slots updated to reflect traded picks.'),
+                'Error',
+            )
         } catch (error) {
-            if (ownsAction(capturedLeagueId, generation)) {
-                showAlert('Error', error instanceof Error ? error.message : undefined)
-            }
+            if (check.live()) showAlert('Error', error instanceof Error ? error.message : undefined)
         } finally {
-            if (ownsAction(capturedLeagueId, generation)) setDraftLoadingOwner(null)
+            check.commit(() => setCheckingDraft(false))
         }
     }
 
@@ -328,7 +326,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         activeDraftError: options.view ? options.view.error : ownsState ? activeDraftError : null,
         activeDraftLoading: ownsState ? activeDraftLoading : Boolean(leagueId),
         activeDraftLoaded: options.view ? options.view.loaded : ownsState && activeDraftLoaded,
-        draftLoading: draftLoadingOwner === leagueId || checkingOpeningNight,
+        draftLoading: draftLoadingOwner === leagueId || checkingDraft,
         draftTimerSeconds,
         fetchActiveDraft,
         handleJoinDraftRoom,
