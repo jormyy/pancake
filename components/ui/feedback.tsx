@@ -22,8 +22,10 @@ type ConfirmInput = {
     cancelText?: string
     destructive?: boolean
 }
+type PointerClick = { x: number; y: number; time: number }
 type Confirmation = ConfirmInput & {
     id: number
+    openingClick?: PointerClick | null
     resolve: (value: boolean) => void
     result?: boolean
     opener: HTMLElement | null
@@ -66,7 +68,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     const activeConfirm = useRef<Confirmation | null>(null)
     const confirmQueue = useRef<Confirmation[]>([])
     const confirmSequence = useRef(0)
-    const lastPointerClick = useRef<{ x: number; y: number; time: number } | null>(null)
+    const lastPointerClick = useRef<PointerClick | null>(null)
     const freshPressFor = useRef<number | null>(null)
     const mounted = useRef(true)
     const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map())
@@ -109,6 +111,8 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         if (!mounted.current || activeConfirm.current) return
         const next = confirmQueue.current.shift()
         if (!next) return
+        // For a queued question the previous answer is the opener. A held finger's later release isn't.
+        next.openingClick = lastPointerClick.current
         activeConfirm.current = next
         setConfirmState(next)
         setConfirmVisible(true)
@@ -233,9 +237,9 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
                         ) : null}
                         <div className={styles.dialogActions}
                             onPointerDownCapture={event => {
-                                const last = lastPointerClick.current
-                                const repeat = last && event.timeStamp - last.time < REPEAT_PRESS_MS
-                                    && Math.hypot(event.clientX - last.x, event.clientY - last.y) <= REPEAT_PRESS_RADIUS_PX
+                                const origin = confirmState.openingClick
+                                const repeat = origin && event.timeStamp - origin.time < REPEAT_PRESS_MS
+                                    && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) <= REPEAT_PRESS_RADIUS_PX
                                 freshPressFor.current = repeat ? null : confirmState.id
                             }}
                             onPointerCancelCapture={() => { freshPressFor.current = null }}
