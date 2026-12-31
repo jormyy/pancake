@@ -391,6 +391,7 @@ it.each(['trade', 'claim'] as const)('allows starter and bench placement with a 
         const row = findByLabel(screen.baseElement, label)
         expect((row as HTMLButtonElement).disabled).toBe(false)
         expect(a11yState(row).disabled).toBe(false)
+        expect(row.querySelector('button')).toBeNull()
         await act(async () => await press(row))
         expect(mocks.handleTap).toHaveBeenLastCalledWith(selection)
         mocks.selection = selection

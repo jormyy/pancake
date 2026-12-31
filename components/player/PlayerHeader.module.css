@@ -15,6 +15,11 @@
     min-height: var(--pancake-field-height);
 }
 
+.identity:has([data-asset-lock]) { flex-wrap: wrap; }
+.identity:has([data-asset-lock]) .identityCopy { flex-basis: calc(4 * var(--pancake-touch)); }
+.metaRow:has([data-asset-lock]) > span { white-space: normal; }
+.identity:has([data-asset-lock]) .actionWrap { margin-left: auto; }
+
 .avatarWrap { composes: view from '../ui/base.module.css'; flex-shrink: 0; }
 .identityCopy { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
 .name { composes: pageTitle from '../ui/text.module.css'; flex-shrink: 1; }

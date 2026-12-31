@@ -53,7 +53,7 @@ function PlayerStats({ avgFpts, avgMinutes }: { avgFpts?: number; avgMinutes?: n
 
 function RosterPlayerContent({ item, avgFpts, avgMinutes, metadata }: { item: RosterPlayer; avgFpts?: number; avgMinutes?: number | null; metadata?: ReactNode }) {
     const player = item.players
-    return <PlayerRowContent showTags lineupPin={item.lineupPin} locks={readAssetLocks(item)} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={getEligiblePositions(player)}
+    return <PlayerRowContent showTags lineupPin={item.lineupPin} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={getEligiblePositions(player)}
         birthdate={player.birthdate} yearsExp={player.years_exp} careerGames={player.career_regular_season_games}
         injuryStatus={player.injury_status} onTaxi={rosterLocation(item) === 'taxi'} metadata={metadata}
         stats={<PlayerStats avgFpts={avgFpts} avgMinutes={avgMinutes} />} />
@@ -79,6 +79,7 @@ export function RosterPlayerRow({ item, avgFpts, avgMinutes, leading, metadata, 
         {onClick ? <PressButton className={styles.rowMain} onClick={onClick} onLongPress={onLongPress}
             delayLongPress={400} role="button" aria-label={`Open ${player.display_name}`}>{content}</PressButton>
             : <div className={cx(styles.rowMain, stackedActions && styles.fullWidth)}>{content}</div>}
+        <LockedAssetNotice locks={readAssetLocks(item)} />
         {actions}
     </div>
 }
@@ -328,19 +329,14 @@ export const ReadOnlyRosterPlayerItem = memo(function ReadOnlyRosterPlayerItem({
     onClick: () => void
 }) {
     const player = item.players
-
-    return (
-        <PressButton
-            className={styles.row}
-            onClick={onClick}
-            role="button"
-            aria-label={`Open ${player.display_name}`}
-        >
-            <PendingMutationBadge rowId={player.id} />
-                <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} />
-            <span className={styles.chevron} aria-hidden>›</span>
-        </PressButton>
-    )
+    const locks = readAssetLocks(item)
+    const open = <PressButton className={locks.length ? styles.rowMain : styles.row} onClick={onClick}
+        role="button" aria-label={`Open ${player.display_name}`}>
+        <PendingMutationBadge rowId={player.id} />
+        <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} />
+        <span className={styles.chevron} aria-hidden>›</span>
+    </PressButton>
+    return locks.length ? <div className={styles.row}>{open}<LockedAssetNotice locks={locks} /></div> : open
 })
 
 export const TaxiPlayerItem = memo(function TaxiPlayerItem({
@@ -373,6 +369,7 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
                 <PendingMutationBadge rowId={player.id} />
                 <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} />
             </PressButton>
+            <LockedAssetNotice locks={locks} />
 
             <PressButton
                 className={styles.rosterActionTarget}

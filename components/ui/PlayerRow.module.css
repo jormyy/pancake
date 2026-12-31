@@ -73,6 +73,13 @@
     margin-top: var(--pancake-space-xxs);
 }
 
+/* A separate lock column leaves less room for the player's name, positions and age. */
+:is(button, .row):has(+ [data-asset-lock]) :is(.nameLine, .statsWithTags) { flex-wrap: wrap; }
+:is(button, .row):has(+ [data-asset-lock]) :is(.name, .metadata > span) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .stats {
     composes: view from './base.module.css';
     min-height: var(--pancake-type-small-line);

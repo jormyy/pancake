@@ -6,3 +6,10 @@
 .meta { composes: meta from './ui/text.module.css'; }
 .group { composes: view from './ui/base.module.css'; margin-top: var(--pancake-space-md); gap: var(--pancake-space-xs); }
 .groupLabel { composes: sectionLabel from './ui/text.module.css'; }
+
+.lockedDropRow {
+    composes: row from './ui/sheetList.module.css';
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+.lockedDropRow > :first-child { flex-basis: calc(3 * var(--pancake-touch)); }

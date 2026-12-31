@@ -44,6 +44,12 @@
     color: var(--pancake-text-secondary);
 }
 
+.roundCompact:has([data-asset-lock]) { gap: var(--pancake-space-xxs); }
+.pickLabel:has(> [data-asset-lock]) .round {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .fromWrap { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; margin-left: var(--pancake-space-lg); flex-direction: row; align-items: center; gap: var(--pancake-space-sm); }
 
 .from {

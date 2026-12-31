@@ -206,7 +206,8 @@ it('shows one lock in roster table player metadata', async () => {
     mocks.width = 1600
     mocks.view.data!.roster = [rosterPlayer({ assetLocks: [{ assetKind: 'player', assetId: 'player-a', sourceKind: 'trade', sourceId: 'hidden-id', reason: 'Locked by trade hidden-id. Resolve the trade.' }] })]
     await act(async () => { screen = render(React.createElement(RosterScreen)) })
-    expect(findAllByLabel(screen.baseElement, 'Locked by a pending trade')).toHaveLength(1)
+    const lock = findByLabel(screen.baseElement, 'Locked by a pending trade')
+    expect(lock.parentElement!.closest('button')).toBeNull()
     expect(textHosts(screen.baseElement).map(node => typeof node.textContent === 'string' ? node.textContent : '').join(' ')).not.toContain('hidden-id')
 })
 

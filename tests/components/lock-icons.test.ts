@@ -6,7 +6,7 @@ import { findByTestId, findAllByLabel, findByLabel, textHosts, pressables, press
 import { afterEach, expect, it, vi } from 'vitest'
 import { PlayerRow } from '@/components/ui/PlayerRow'
 import { RosterPlayerSheet } from '@/components/roster/RosterPlayerSheet'
-import { RosterPickItem, RosterPlayerItem, TaxiPlayerItem } from '@/components/roster/RosterItems'
+import { ReadOnlyRosterPlayerItem, RosterPickItem, RosterPlayerItem, TaxiPlayerItem } from '@/components/roster/RosterItems'
 import { TradeAssetColumn } from '@/components/trades/TradeAssetColumn'
 import { TradeRosterPlanEditor } from '@/components/trades/TradeRosterPlanEditor'
 import { PicksBankList } from '@/components/league/LeaguePicksBank'
@@ -35,7 +35,9 @@ const noop = vi.fn()
 let screen: RenderResult
 const render = async (node: React.ReactElement) => { await act(async () => { screen = mount(node) }) }
 const check = (count = 1) => {
-    expect(findAllByLabel(screen.baseElement, 'Locked by a pending trade')).toHaveLength(count)
+    const icons = findAllByLabel(screen.baseElement, 'Locked by a pending trade')
+    expect(icons).toHaveLength(count)
+    for (const icon of icons) expect(icon.parentElement!.closest('button')).toBeNull()
     expect(screen.baseElement.textContent).not.toContain('private-id')
     expect(textHosts(screen.baseElement).some(node => node.textContent === 'Locked')).toBe(false)
 }
@@ -51,9 +53,10 @@ it('keeps one muted lock on the second line after the player details', async () 
     check()
 })
 
-it.each(['roster', 'taxi', 'roster pick', 'drop picker', 'review', 'player page', 'sheet'] as const)('renders one icon in the %s', async surface => {
+it.each(['roster', 'team roster', 'taxi', 'roster pick', 'drop picker', 'review', 'player page', 'sheet'] as const)('renders one independent icon in the %s', async surface => {
     const nodes = {
         roster: React.createElement(RosterPlayerItem, { item: locked, slotType: 'BE', togglingId: null, taxiingId: null, droppingId: null, onClick: noop, onLongPress: noop, onToggleIR: noop }),
+        'team roster': React.createElement(ReadOnlyRosterPlayerItem, { item: locked, onClick: noop }),
         taxi: React.createElement(TaxiPlayerItem, { item: locked, taxiingId: null, onClick: noop, onToggleTaxi: noop }),
         'roster pick': React.createElement(RosterPickItem, { pick, myTeamName: 'Team' }),
         'drop picker': React.createElement(DropPlayerPickerModal, { visible: true, title: 'Pick a drop', roster: [locked], dropping: null, onDrop: noop, onCancel: noop }),
@@ -72,9 +75,6 @@ it('preserves trade player and pick disabled states with independently pressable
     for (const row of pressables(screen.baseElement).filter(row => /(?:for|to) trade$/.test(row.getAttribute('aria-label') ?? ''))) expect((row as HTMLButtonElement).disabled).toBe(true)
     const icon = findAllByLabel(screen.baseElement, 'Locked by a pending trade')[0]
     expect(a11yState(icon)?.disabled).toBe(false)
-    for (let parent = icon.parentElement; parent; parent = parent.parentElement) {
-        if (parent.tagName === 'BUTTON') expect((parent as HTMLButtonElement).disabled).not.toBe(true)
-    }
     await act(async () => await press(icon))
     expect(showAlert).toHaveBeenLastCalledWith('', 'Locked by a pending trade', 'info')
 })

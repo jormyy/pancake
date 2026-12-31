@@ -65,10 +65,11 @@ export function DropPlayerPickerModal({ visible, title, roster, dropping, onDrop
                 {group.players.map((rp) => {
                     const p = rp.players
                     const available = destinations?.(rp)
+                    const locks = readAssetLocks(rp)
 
                     return (
-                        <div key={rp.id} className={sheetList.row}>
-                            <PlayerRowContent locks={readAssetLocks(rp)} name={p.display_name} nbaId={p.nba_id} team={p.nba_team}
+                        <div key={rp.id} className={locks.length ? styles.lockedDropRow : sheetList.row}>
+                            <PlayerRowContent locks={locks} name={p.display_name} nbaId={p.nba_id} team={p.nba_team}
                                 positions={p.eligible_positions?.length ? p.eligible_positions : p.position ? [p.position] : []}
                                 birthdate={p.birthdate} yearsExp={p.years_exp} careerGames={p.career_regular_season_games} injuryStatus={p.injury_status} metadata={<span className={styles.meta}>{rosterSlotLabel(rp)}</span>} />
                             <Button

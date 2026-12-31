@@ -1,4 +1,4 @@
-import { AssetSelectionRow } from '@/components/roster/LockedAssetNotice'
+import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { readAssetLocks, type AssetLock } from '@/lib/locked-assets'
 import { cachedScreenView, readScreenView, subscribeScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
@@ -101,26 +101,27 @@ const StarterRow = memo(function StarterRow({
             isSelected && styles.selectedRow,
             targetState === 'valid' && styles.validTargetRow,
             targetState === 'invalid' && styles.invalidTargetRow,
-        )}><AssetSelectionRow locks={locks} component={PressButton}
+        )}><PressButton
             className={styles.slotRow}
             onClick={onClick}
             disabled={disabled || isLocked || targetState === 'invalid'}
             disabledOpacity={readOnly ? 1 : undefined}
-            label={p ? `${slot.slotType} ${p.displayName}` : `Empty ${slot.slotType} slot`}
+            aria-label={p ? `${slot.slotType} ${p.displayName}` : `Empty ${slot.slotType} slot`}
             aria-description={targetState === 'valid' ? `Move here to use the ${slot.slotType} slot` : undefined}
             aria-selected={isSelected} aria-disabled={disabled || isLocked || targetState === 'invalid'}
         >
             <span className={cx(styles.slotLabel, styles.oneLine)}>{slot.slotType}</span>
             {p ? (
                 <>
-<PlayerRowContent locks={locks} name={p.displayName} nbaId={p.nbaId} team={p.nbaTeam} positions={p.eligiblePositions}
+                    <PlayerRowContent name={p.displayName} nbaId={p.nbaId} team={p.nbaTeam} positions={p.eligiblePositions}
                         playerId={p.playerId} yearsExp={p.yearsExp} careerGames={p.careerGames} injuryStatus={p.injuryStatus} stats={starterMatchupLabel ?? undefined} />
                     {pinCompact ? null : <span className={isLocked ? styles.lockedStatus : styles.moveStatus}>{status}</span>}
                 </>
             ) : (
                 <span className={styles.emptySlot}>Empty</span>
             )}
-        </AssetSelectionRow>
+        </PressButton>
+            <LockedAssetNotice locks={locks} />
             {p && pinCompact && status ? <span className={isLocked ? styles.lockedStatus : styles.moveStatus}>{status}</span>
                 : p ? <LineupPinControl compact={pinCompact} name={p.displayName} pin={pin} disabled={pinDisabled || isLocked}
                 onChange={pin => onPinChange(p, pin)} /> : null}
@@ -164,19 +165,20 @@ const BenchRow = memo(function BenchRow({
             isSelected && styles.selectedRow,
             targetState === 'valid' && styles.validTargetRow,
             targetState === 'invalid' && styles.invalidTargetRow,
-        )}><div className={styles.rowLine}><AssetSelectionRow locks={locks} component={PressButton}
+        )}><div className={styles.rowLine}><PressButton
             className={styles.benchRow}
             onClick={onClick}
             disabled={disabled || isLocked || targetState === 'invalid'}
             disabledOpacity={readOnly ? 1 : undefined}
-            label={`Bench ${player.displayName}`}
+            aria-label={`Bench ${player.displayName}`}
             aria-description={targetState === 'valid' ? 'Move here to place the selected player on the bench' : undefined}
             aria-selected={isSelected} aria-disabled={disabled || isLocked || targetState === 'invalid'}
         >
-<PlayerRowContent locks={locks} name={player.displayName} nbaId={player.nbaId} team={player.nbaTeam} positions={player.eligiblePositions}
-                        playerId={player.playerId} yearsExp={player.yearsExp} careerGames={player.careerGames} injuryStatus={player.injuryStatus} stats={benchMatchupLabel ?? undefined} />
-                    {pinCompact ? null : <span className={isLocked ? styles.lockedStatus : styles.moveStatus}>{status}</span>}
-        </AssetSelectionRow>
+            <PlayerRowContent name={player.displayName} nbaId={player.nbaId} team={player.nbaTeam} positions={player.eligiblePositions}
+                playerId={player.playerId} yearsExp={player.yearsExp} careerGames={player.careerGames} injuryStatus={player.injuryStatus} stats={benchMatchupLabel ?? undefined} />
+            {pinCompact ? null : <span className={isLocked ? styles.lockedStatus : styles.moveStatus}>{status}</span>}
+        </PressButton>
+            <LockedAssetNotice locks={locks} />
             {pinCompact && status ? <span className={isLocked ? styles.lockedStatus : styles.moveStatus}>{status}</span>
                 : <LineupPinControl compact={pinCompact} name={player.displayName} pin={pin} disabled={pinDisabled || isLocked}
                 onChange={pin => onPinChange(player, pin)} />}

@@ -1,3 +1,4 @@
+import { AssetSelectionRow, LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { assetLockReason, readAssetLocks } from '@/lib/locked-assets'
 import { useScope } from '@/hooks/use-scope'
 import { useScreenView } from '@/hooks/use-screen-view'
@@ -153,20 +154,21 @@ function RosterTablePlayerItem({
 
     return (
         <div className={styles.view}><div className={styles.rosterTableRow}>
-            <PressButton
+            <AssetSelectionRow component={PressButton} locks={locks}
                 className={styles.rosterTableOpen}
                 onClick={() => onClick(item)}
                 onLongPress={onLongPress && !locks.length ? () => onLongPress(item) : undefined}
                 disabled={isBusy}
                 disabledOpacity={1}
-                aria-label={`Open ${item.players.display_name}`}
+                label={`Open ${item.players.display_name}`}
                 aria-disabled={isBusy}
             >
                 <div className={styles.rosterTableSlot}><RosterSlotTag slotType={slotType} /></div>
                 <div className={styles.rosterTablePlayerCell}>
-                    <PlayerRowContent showTags lineupPin={item.lineupPin} locks={locks} name={item.players.display_name} nbaId={item.players.nba_id} team={item.players.nba_team} positions={positions}
+                    <PlayerRowContent showTags lineupPin={item.lineupPin} name={item.players.display_name} nbaId={item.players.nba_id} team={item.players.nba_team} positions={positions}
                         birthdate={item.players.birthdate} yearsExp={item.players.years_exp} careerGames={item.players.career_regular_season_games} injuryStatus={item.players.injury_status}
                         stats={`${formatAvgPoints(avgFpts)} FP · ${fmtStat(stats?.avg_minutes_played)} MIN`} />
+                    <LockedAssetNotice locks={locks} />
                 </div>
                 <StatCell style={TABLE_STAT} value={avgFpts} highlight />
                 <StatCell style={TABLE_STAT} value={stats?.avg_minutes_played} />
@@ -178,7 +180,7 @@ function RosterTablePlayerItem({
                 <StatCell style={TABLE_STAT} value={stats?.avg_three_pointers_made} />
                 <StatCell style={TABLE_STAT} value={stats?.avg_turnovers} />
                 <StatCell style={TABLE_STAT} value={stats?.games_played} integer />
-            </PressButton>
+            </AssetSelectionRow>
             <div className={styles.rosterTableActions}>
                 {section === 'taxi' ? (
                     <button type="button" className={styles.tableActionButton} onClick={() => onToggleTaxi(item)} disabled={actionDisabled}
