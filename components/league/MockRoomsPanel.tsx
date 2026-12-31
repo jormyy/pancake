@@ -1,7 +1,7 @@
 import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { formatLeagueDateTime, leagueTimezoneLabel } from '@/lib/timezone'
 import { Badge } from '@/components/ui/Badge'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { getMockDraftRoomStatus } from '@/lib/mockDraftRooms'
@@ -225,6 +225,25 @@ function MockRoomsEmptyState({ compact }: { compact: boolean }) {
     )
 }
 
+function MockTimer({ selectedValue, onSelect, ...props }: ComponentProps<typeof DraftTimerControl>) {
+    const [editingFrom, setEditingFrom] = useState<number | null>(null)
+    const displayed = editingFrom ?? selectedValue
+    // Text changes bubble after onSelect. Keep the field's starting value until blur or a
+    // preset click, so echoing a prefix like 30 doesn't clear the rest of a custom entry.
+    return (
+        <div onChange={() => setEditingFrom(displayed)}>
+            <DraftTimerControl
+                {...props}
+                selectedValue={displayed}
+                onSelect={seconds => {
+                    setEditingFrom(null)
+                    onSelect(seconds)
+                }}
+            />
+        </div>
+    )
+}
+
 export function MockRoomsPanel({
     embedded = false,
     roomName,
@@ -273,6 +292,7 @@ export function MockRoomsPanel({
     const { padX } = usePageMetrics()
     const compactComposer = viewportHeight < 500
     const [creating, setCreating] = useState(false)
+    const [timerValid, setTimerValid] = useState(true)
     useStartsOverOnReturn(creating)
     const [initialInput, setInitialInput] = useState('')
     const input = JSON.stringify([roomName, roomDraftType, roomScheduledAt, nominationMode, draftTimerSeconds, rookieRounds, rookieTimerExpiryBehavior])
@@ -292,7 +312,7 @@ export function MockRoomsPanel({
     const statuses: MockDraftRoomStatus[] = ['live', 'active', 'scheduled', 'completed']
 
     const createButton = (
-        <PanelButton label="Create mock draft room" onClick={async () => { if (await onCreateRoom()) setCreating(false) }} disabled={roomSubmitting} primary>
+        <PanelButton label="Create mock draft room" onClick={async () => { if (await onCreateRoom()) setCreating(false) }} disabled={roomSubmitting || !timerValid} primary>
             Create Room
         </PanelButton>
     )
@@ -362,11 +382,13 @@ export function MockRoomsPanel({
                     aria-label="Mock room start time"
                 />
                 <span className={panelStyles.nominationModeLabel}>Timer</span>
-                <DraftTimerControl
+                <MockTimer
+                    key={roomDraftType}
                     selectedValue={draftTimerSeconds}
                     onSelect={onDraftTimerSecondsChange}
                     groupLabel="Mock draft timer"
                     rookie={roomDraftType === 'snake'}
+                    onValidityChange={setTimerValid}
                 />
                 <DraftRuleChips auction={roomDraftType === 'auction'} mock
                     nominationMode={nominationMode} onNominationModeChange={onNominationModeChange}

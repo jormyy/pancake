@@ -237,3 +237,51 @@ it('retries the failed cached League draft view from the inline status notice', 
     expect(screen.queryByRole('button', { name })).toBeNull()
     expect(screen.getByRole('button', { name: startRookie })).toHaveProperty('disabled', false)
 })
+
+async function typeTimer(text: string, rookie = false) {
+    if (rookie) api.status = 'drafting'
+    await mount()
+    await press('New mock room')
+    if (rookie) {
+        fireEvent.click(screen.getByRole('radio', { name: 'Rookie room' }))
+        fireEvent.click(screen.getByRole('radio', { name: 'Minutes' }))
+    }
+    const input = screen.getByLabelText<HTMLInputElement>(
+        rookie ? 'Custom pick duration' : 'Custom timer seconds',
+    )
+    fireEvent.change(input, { target: { value: '' } })
+    for (const digit of text) fireEvent.change(input, { target: { value: input.value + digit } })
+    fireEvent.blur(input)
+    return input
+}
+
+it.each([
+    ['305', 'seconds', 305],
+    ['150', 'seconds', 150],
+    ['15', 'minutes', 900],
+] as const)(
+    'saves the complete mock timer when typing %s %s digit by digit',
+    async (text, unit, seconds) => {
+        const input = await typeTimer(text, unit === 'minutes')
+        const shown = input.value
+        await press('Create mock draft room')
+        expect({ shown, sent: api.post.mock.calls[0]?.[1].timerSeconds }).toEqual({
+            shown: text,
+            sent: seconds,
+        })
+    },
+)
+
+it('blocks creation for an invalid custom mock timer until a valid timer is chosen', async () => {
+    const input = await typeTimer('4')
+    expect(input.value).toBe('4')
+    expect(screen.getByRole('alert').textContent).toContain('5 through 3600')
+    await press('Create mock draft room')
+    expect(api.post).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('radio', { name: '30 seconds' }))
+    await press('Create mock draft room')
+    expect(api.post).toHaveBeenCalledExactlyOnceWith(
+        '/draft/mock-room/create',
+        expect.objectContaining({ timerSeconds: 30 }),
+    )
+})
