@@ -1,17 +1,15 @@
 import { retryDatabaseContention } from '../_shared/databaseRetry.ts'
 import { supabase } from '../_shared/supabase.ts'
-import type { Database, Json } from '../_shared/database.ts'
+import type { Json } from '../_shared/database.ts'
 import { serveInternal } from '../_shared/serve.ts'
 import { drainDueClaims, PROCESS_BATCH_LIMIT } from './drain.ts'
 import { runNightlyRosterOrder } from './nightly.ts'
 
-type WaiverProcessRow = Pick<Database['public']['Functions']['process_due_waiver_claims_atomic']['Returns'][number], 'processed'>
 type RosterFloorLeague = { status?: string; reason?: string }
 type RosterFloorResult = { leagues: RosterFloorLeague[] }
 
 serveInternal('process-waivers', async (req) => {
   const body: Record<string, unknown> = req.method === 'POST' ? await req.json().catch(() => ({})) : {}
-  if (typeof body.timezone === 'string' && typeof body.date === 'string') await runNightlyRosterOrder(body.timezone)
   const processed = await processWaiverClaims(body)
   const rosterFloor = await processRosterFloor()
   const failed = rosterFloor.leagues.filter((league) => league.status === 'failed')
@@ -47,13 +45,26 @@ async function processWaiverClaims(body: Record<string, unknown>): Promise<numbe
   const timezone = typeof body.timezone === 'string' ? body.timezone : null
   const date = typeof body.date === 'string' ? body.date : null
 
-  const rows = await drainDueClaims<WaiverProcessRow>(async () => {
-    const { data, error } = await retryDatabaseContention(() => supabase.rpc('process_due_waiver_claims_atomic', {
-      p_process_date: throughDate,
-      p_limit: PROCESS_BATCH_LIMIT,
-    }).select('processed'), { failures: result => result.error ? [result.error] : [] })
-    if (error) throw error
-    return data ?? []
+  // Only this invocation's completed preparation counts. A job's date is for
+  // settlement, not proof that its zone (or any other due zone) is ready.
+  const prepared: Record<string, string> = {}
+  const rows = await drainDueClaims(async () => {
+    while (true) {
+      const { data, error } = await retryDatabaseContention(() => supabase.rpc('process_waiver_batch', {
+        p_process_date: throughDate,
+        p_limit: PROCESS_BATCH_LIMIT,
+        p_prepared: prepared,
+        p_timezone: timezone && date ? timezone : undefined,
+      }).select('processed,prepare_timezone,prepare_day'), { failures: result => result.error ? [result.error] : [] })
+      if (error) throw error
+      const runs = data?.filter(row => row.prepare_timezone) ?? []
+      if (!runs.length) return data ?? []
+      if (runs.some(run => prepared[run.prepare_timezone] === run.prepare_day)) {
+        throw new Error('Waiver preparation made no progress.')
+      }
+      await runNightlyRosterOrder(...runs.map(run => run.prepare_timezone))
+      for (const run of runs) prepared[run.prepare_timezone] = run.prepare_day
+    }
   }, async () => {
     const { data, error } = await retryDatabaseContention(() => supabase.rpc('count_due_waiver_claims', { p_process_date: throughDate }), { failures: result => result.error ? [result.error] : [] })
     if (error) throw error
