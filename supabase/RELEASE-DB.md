@@ -59,6 +59,10 @@ Use a new output directory each time. On failure, stop and inspect the ledger an
 
 ## Release order for this release
 
+For the seven migrations after `20270115094000`, follow [Trade settlement and waiver release](#trade-settlement-and-waiver-release). **The database and `api` must be live before the web merge.** The earlier groups below describe their own releases, not intermediate merges of this frontend.
+
+### Earlier migrations through forecast retirement
+
 The supplied production head is `20261214011300` (`trade_roster_holds`), with 791 migrations.
 This release adds eight migrations, for 799 migrations:
 `20261214011400_league_roster_policies.sql`, `20261214011500_weekly_roster_floor.sql`, `20261214011600_league_auto_ir_schedule.sql`, `20261214011700_enable_official_league_roster_policy.sql`, `20261214011800_tipoff_mode_aware_completion.sql`, `20261214011900_total_add_week.sql`, `20261215080000_immutable_lineup_history.sql`, and `20261215140000_dynasty_rank_owner.sql`.
@@ -225,7 +229,7 @@ Check `tests/db/live-clock-review-corrections.sql`, `tests/db/live-fallback-guar
 
 **Deploy `matchup-forecast` before applying it**, the reverse of the usual order. The new worker accepts input with or without scoring history. The worker before it rejects input without it and saves nothing, so forecasts would stay at their last values until the deploy. No frontend change is needed. The worker alone delivers the new odds; the migration only removes work it no longer uses, so it can wait for a later release.
 
-When it ships in the same release as the eight migrations above, apply it last in that group. Because `supabase db push` applies every pending migration, stage only through `20270115091100` for step 2 and through `20270115094000` for step 5. Keep the [trade and waiver migrations](#trade-settlement-and-waiver-release) out of both steps.
+When it ships in the same release as the eight migrations above, apply it last in that group. Because `supabase db push` applies every pending migration, stage only through `20270115091100` for step 2 and through `20270115094000` for step 5. Keep [all seven later migrations](#trade-settlement-and-waiver-release) out of both steps.
 
 1. Get approval that names the exact revision, all nine migrations and every Edge deployment below. Complete the preflight of [Offers and rookie preparation](#offers-and-rookie-preparation) and the earlier group against the preceding 855 migrations.
 2. Apply the seven, then `20270115091100`. The dry run must list the eight in order and not `20270115094000`. Require 863 migrations, an empty dry run of the staged tree, and the checks of each group.
@@ -243,35 +247,80 @@ Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average
 
 ### Trade settlement and waiver release
 
-Both migrations work with the previous workers and web app. **After merge, apply both migrations before deploying `process-waivers`.** The new worker needs the new batch RPC. No other Edge deployment or activation is needed for this pair.
+**Database → `api` → web merge → remaining workers.** Merging publishes the web app automatically. The old `api` cannot handle `POST /waivers/claims/:id/bid`; the new one needs `edit_waiver_bid_atomic` even for queued inline edits from the previous app. Do not defer these migrations to `afterMerge`, deploy Edge first or use the [single-migration runner](#single-migration-after-merge).
 
-1. With approval for both migrations and the worker, use the [database steps](#how-a-database-release-runs) from the exact merged revision, not the single-migration or Edge-first runner. Require the 864-migration prefix through `20270115094000`, including the forecast verification above. Save the previous definitions, grants and worker source. Stop on drift.
-2. With exclusive migration access, repeat preflight. The dry run must show only `20270115100000_trade_settlement_fairness.sql` then `20270115100100_waiver_batch_preparation.sql`. Apply in that order with `--skip-vault`. Require 866 migrations, an empty dry run and the reviewed definitions, owners and grants below. Stop on partial application and recover forward.
-3. Deploy `process-waivers` from the same revision. Verify the active version, source and `verify_jwt = false` against the release and check invocation errors. Avoid a waiver window during the switch or rollback: the previous worker can still award claims before Auto IR.
+1. Wait for required review, passing checks and [isolated release verification](../docs/verification.md#trade-settlement-and-waiver-release) on the exact candidate. Obtain explicit **pre-merge** authorization for all seven migrations and `api`, and authorization for each remaining deploy. Keep the switch and any rollback clear of waiver runs, score finalization and season transitions. The previous workers can still award before Auto IR or consume an inconsistent final.
+2. Confirm the full **864-migration** prefix through `20270115094000` read-only, including [the worker and natural forecast check](#forecast-scoring-history-retired). If that prerequisite is missing, stop; never push through forecast retirement in this batch. Compare definitions, owners, effective grants and deployed bundles with the expected base. Save the previous definitions, grants, web artifact and each worker's source and settings. Check for [early brackets](#playoff-entry) before proceeding.
+3. With exclusive migration access, repeat preflight and use the [database steps](#how-a-database-release-runs) from the reviewed revision. The dry run must list only these seven files in order. Push with `--skip-vault`. Verify the exact ledger delta, **871 migrations** through `20270115100600`, an empty dry run and the reviewed definitions, owners, grants and data below. Stop on drift or partial application; do not merge.
 
-For a combined rollback, restore and verify the previous `process-waivers` first. Once no new worker can call the batch RPC, recover waiver preparation, then trade settlement, using the forward migrations described below.
+    | Count | Migration                                       |
+    | ----: | ----------------------------------------------- |
+    |   865 | `20270115100000_trade_settlement_fairness.sql`  |
+    |   866 | `20270115100100_waiver_batch_preparation.sql`   |
+    |   867 | `20270115100200_playoff_entry.sql`              |
+    |   868 | `20270115100300_setup_schedule_transitions.sql` |
+    |   869 | `20270115100400_manual_season_advance.sql`      |
+    |   870 | `20270115100500_waiver_bid.sql`                 |
+    |   871 | `20270115100600_overnight_forecast_starts.sql`  |
+
+4. Deploy and verify `api` from that same revision **before merge**. Test both bid request shapes in the isolated rehearsal, not by changing a live claim. Stop if the reviewed code or base changes. Only after verification and merge approval, merge the frontend and verify the published artifact.
+5. From the matching merged revision, deploy `process-waivers`, then `live-poll`, `sync-stats`, `sync-scores`, `backfill` and `season-boundary`. All five scoring bundles import the final box-score check in `syncStats.ts`. `season-boundary` reaches it through `syncScores.ts` and also contains the playoff guard. Deploy it once. These seven migrations need no further activation, cron change or deployment of `process-trades`, `lineup-optimizer` or `matchup-forecast`.
+
+For **each** Edge function, recheck the deployed version before writing. Stop on an unexpected change. After deployment verify the active version, downloaded source and `verify_jwt = false` against the release. Require no invocation errors in the last 15 minutes of `edge_invocations` before continuing. Observe the next natural runs and `public.work_dashboard()` for retries, stalls and failures. Do not force a live run.
 
 #### Fair trade settlement
 
 `20270115100000_trade_settlement_fairness.sql` follows `20270115094000`, for 865 migrations. Verify that `public.process_due_accepted_trades_atomic(integer)` still has service-only execution and that `private.trade_settlement_retries` exists with no grants to `anon`, `authenticated` or `service_role`.
 
-Both the regular and nightly workers keep their 50-trade limit. A trade that stays accepted takes its next place from its last attempt, behind trades already waiting but ahead of later arrivals. This includes unchanged holds, game locks and retryable failures. The worker still settles the selected batch in deadline, proposal and ID order. The private retry row disappears on queue completion or trade deletion. No existing deadline, plan or roster needs a backfill.
+Both the regular and nightly workers request at most 50 trades **per call**, not per night. A trade that stays accepted takes its next place from its last attempt, behind trades already waiting but ahead of later arrivals. This includes unchanged holds, game locks and retryable failures. The worker still settles the selected batch in deadline, proposal and ID order. The private retry row disappears on queue completion or trade deletion. No existing deadline, plan or roster needs a backfill.
 
-Run `tests/db/trade-settlement-fairness.sql` and `tests/db/trade-settlement-batch.sql` on an isolated migrated database. To roll back, use [the previous worker and retry cleanup](rollbacks/20270115100000_trade_settlement_fairness.sql) as a forward migration. It discards only queue positions, not completed transfers or held agreements. The old worker can again stall behind a full batch of holds.
+Run `tests/db/trade-settlement-fairness.sql` and `tests/db/trade-settlement-batch.sql` on an isolated migrated database. To roll back, use [the previous settlement function and retry cleanup](rollbacks/20270115100000_trade_settlement_fairness.sql) as a forward migration. It discards only queue positions, not completed transfers or held agreements. The old worker can again stall behind a full batch of holds.
 
 #### Waiver batch preparation
 
 `20270115100100_waiver_batch_preparation.sql` follows `20270115100000`, for 866 migrations. It changes no stored data. Verify service-only execution of `public.process_waiver_batch(date, integer, jsonb, text)` and `public.count_due_waiver_claims(date)` and owner-only execution of `private.due_waiver_claims(date)`.
 
-The batch requests Auto IR for every due zone before trades and claims, even for a roster-floor or manual drain. The scheduled zone still gets its nightly pass when no claims are due. Run `tests/db/waiver-batch-preparation.sql` and the `process-waivers` Edge tests on a disposable stack. Verify that two leagues with the same local midnight in different zones both award the priority-one team in either worker order.
+`process-waivers` needs the new batch RPC. It prepares every due zone, even for a roster-floor or manual drain. The scheduled zone still gets its nightly pass when no claims are due. It pages Auto IR by league and member in groups of 1,000 across all requested zones before giving due trades their turns, then awards claims. A short or empty trade batch can hide locked rows, so the worker checks remaining due IDs, counts explicit deferrals as turns and activates completed trades before retrying.
+
+Five transient Auto IR failures, a lost lease or exhausted trade retries leave claims pending. The trade pass starts no further batches after 30 seconds or 100 batches. Persistent contention can delay the global drain. The worker still logs and continues on missing Auto IR or settlement RPCs and permanent Auto IR refusals. Check the logs even if the invocation succeeds. Run `tests/db/waiver-batch-preparation.sql` and the `process-waivers` Edge tests on a disposable stack. Verify that two leagues with the same local midnight in different zones both award the priority-one team in either worker order.
 
 After restoring the previous worker, a forward migration can restore `public.count_due_waiver_claims` from `20261121000001_league_midnight_waivers.sql`, then drop `public.process_waiver_batch` and finally `private.due_waiver_claims`. This does not undo completed awards.
 
-### Pending waiver bids
+#### Playoff entry
 
-Apply `20270115100500_waiver_bid.sql` after the preceding league migrations. Verify `public.edit_waiver_bid_atomic(uuid, uuid, uuid, integer, boolean, uuid)` is executable only by `service_role` among the API roles. Deploy `api` with `verify_jwt = false` before shipping the frontend. An old API cannot serve `/waivers/claims/:id/bid`; never fall back to a full edit. If merge deploys the frontend immediately, obtain approval to stage the preceding migrations, this migration and `api` before merge rather than applying the pair above after merge.
+`20270115100200` replaces `public.generate_playoff_bracket_atomic(uuid)` in place. Verify service-only execution. Default two-team leagues play a final across the full window; with three teams the top seed gets a bye. Unless every regular week was skipped, seeding needs regular results. `season-boundary` must not promote an active league just because an early bracket exists.
 
-Run `tests/db/waiver-bid.sql` on the migrated local stack. Check that a queued bid keeps the full editor’s most recent drop or clear. For rollback, restore the previous frontend first and keep the compatible API while newer clients or queued bids remain. Restoring the previous API reintroduces stale drops for older clients. Only after restoring it, a forward migration may run `DROP FUNCTION public.edit_waiver_bid_atomic(uuid, uuid, uuid, integer, boolean, uuid);`. No claims or receipts need rewriting.
+Before rollout, check current seasons in non-deleted leagues with at least one non-skipped regular week. Flag a non-void playoff matchup if no non-void regular game exists or the bracket was created before the first regular matchup was created. Review each case separately: timestamps alone do not prove an error. Do not reset or reseed existing brackets. The [generator rollback](rollbacks/20270115100200_playoff_entry.sql) preserves existing brackets and results but reopens early seeding and small-league failures.
+
+#### Setup schedules
+
+`20270115100300` adds `public.league_seasons.setup_preview boolean NOT NULL DEFAULT false`. An editable schedule can include a new manager; a locked schedule cannot silently omit one. The existing sweep, invite and real auction paths roll eligible expired setup forward. Archived preview games stay in their original year without creating a rookie class. No backfill is required.
+
+Among API roles, verify `public.join_league_by_invite_code(text, text)` allows `authenticated` and `service_role`, `public.start_auction_draft_atomic(uuid, text, boolean, integer, integer, text)` allows only `service_role`, and the private `roll_setup_league_season`, `roll_setup_league_seasons` and `future_pick_window` allow none. The [setup rollback](rollbacks/20270115100300_setup_schedule_transitions.sql) removes the new helper but keeps the marker and pick-window reader if any previews were archived. In that case reuse the column on reintroduction. Never move games, drafts or picks back.
+
+#### Manual season advance
+
+`20270115100400` replaces `public.advance_season_atomic(uuid)` with unchanged service-only execution. During playoffs a started bracket requires a finalized, non-void final with a winner. Manual advance can still skip the automatic grace period; archived and bracketless recovery remains available. The [advance rollback](rollbacks/20270115100400_manual_season_advance.sql) permits premature rollover again. It does not reverse completed seasons.
+
+#### Pending waiver bids
+
+`20270115100500` adds `public.edit_waiver_bid_atomic(uuid, uuid, uuid, integer, boolean, uuid)`. Verify execution only by `service_role` among API roles. `api` routes `/bid` and the old inline `/edit` shape (null order, drop and amount present, neither destination flag) to this function. It reads the current drop after acquiring the season lock and preserves prior request receipts. Full edits and ordered changes stay on the original editor. Never fall back from `/bid` to a full edit.
+
+Run `tests/db/waiver-bid.sql` on the migrated local stack. Check that a queued bid keeps the full editor’s most recent drop or clear. Restoring the previous API reintroduces stale drops for older clients. Only after restoring it, a forward migration may run `DROP FUNCTION public.edit_waiver_bid_atomic(uuid, uuid, uuid, integer, boolean, uuid);`. Leave claims and receipts intact.
+
+#### Overnight forecasts
+
+`20270115100600` keeps yesterday's still-live, playable regular-season starts in the original current-season matchup after Eastern midnight. Verify owner-only execution of `private.overnight_forecast_starts(uuid)`, service-only public preparation and unchanged signatures and grants on the six replacements. This changes forecasts, not official scores. It neither recreates scoring history nor backfills lost projections.
+
+To recover, in one forward migration restore `public.prepare_matchup_forecast_inputs(uuid, date)` and the private `compute_matchup_forecast_context(uuid)`, `read_matchup_forecast_context(uuid)` and `matchup_forecast_inputs_ready(uuid)` from `20270115094000_forecast_history_retired.sql`. Restore `private.matchup_forecast_input_fingerprint(uuid)` and `private.queue_changed_matchup_forecasts()` from `20270115090200_event_driven_forecasts.sql`. Only then drop `private.overnight_forecast_starts(uuid)`. Leave scores, caches and retired history alone.
+
+#### Combined recovery
+
+Stop promotion and identify the applied prefix and active versions. If the web app was published, restore the previous frontend first. Keep the compatible `api` and bid RPC while any newer client or offline queue can still send `/bid`; if in doubt, keep both and fix forward. Only after those requests have drained may the previous `api` return.
+
+Restore and verify the previous `process-waivers` before removing either batch dependency. Restore the affected scoring workers together, including `season-boundary` before reverting playoff entry. Wait for in-flight calls to finish before database recovery. Older workers can accept inconsistent finals again. Rollback does not reopen settled results or undo awards.
+
+Recover only applied changes that need reversal, in reverse order from `20270115100600` through `20270115100000`, with **new reviewed forward migrations** using the definitions and rollback files above. Keep the bid function while its API is active. Recover waiver preparation before trade settlement. Preserve later independent changes and verify the new ledger, definitions, grants and retained data after each step. Never delete ledger entries.
 
 ### Earlier league roster policy release
 

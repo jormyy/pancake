@@ -134,6 +134,23 @@ Outbox rows do not prove push delivery or device display.
 - [Mutation tests](../scripts/mutation/live/README.md) and [post-game mutation tests](../scripts/mutation/post/README.md)
 - [Load tests](../scripts/load/README.md)
 
+## Trade settlement and waiver release
+
+Rehearse [the seven-migration upgrade](../supabase/RELEASE-DB.md#trade-settlement-and-waiver-release) on the isolated stack from the 864-migration baseline and compare it with a fresh 871-migration install. Check the previous workers and web app against the upgraded database, then the previous app against the new `api`, then the new app. Use the same candidate for all release checks. The documentation check alone does not exercise `/bid` or establish which workers import a shared change.
+
+- Compare the reviewed diff with `origin/main` using `changedFunctions` and `configuredFunctions` from `scripts/release/steps/changed-functions.mjs`, with the same source set as `edgePlan` in `scripts/release/steps/rollout.mjs`. Check the runbook against the complete set, including indirect imports, before deploying. Do not run the Edge-first release command to find it.
+- Run `npm run test:db:sweep`. `node scripts/db-tests.mjs --omit-registered --list` should include `trade-settlement-fairness.sql`, `trade-settlement-batch.sql`, `waiver-batch-preparation.sql`, `playoff-entry.sql`, `playoff-branch-order.sql`, `setup-schedule-transitions.sql`, `manual-season-advance.sql`, `waiver-bid.sql` and `forecast-overnight.sql` under `tests/db`.
+- Before seeding, run the separate nightly award check below. Exercise the `process-waivers` Edge tests, including Auto IR past 1,000 members and retry after contention. Check both zone orders, a trade behind 50 holds and a skipped trade lock. Priority one must win in rolling and tied-bid leagues. Replay must not move ownership or charge again.
+- Run `supabase/functions/api/waivers.test.ts` for legacy inline `/edit`, full edits and `/bid` routing. In the seeded app, queue an inline bid offline, replace or clear the drop in another session, then reconnect. Verify the latest choice, amount and award in storage. Retry both old and new inline requests and check that the original receipts prevent a second write.
+- Check a fifth manager joining before and after schedule lock, an expired preview rolling into a real auction, and recovery with and without archived previews. Exercise two- and three-team brackets and refuse premature seeds. With open semifinals, manual advance must leave the same season playable; after a winning final, confirm the champion in History.
+- Run `npm run test:db:cdn-completion`, `npm run test:db:playoff-missing-stats` and the `syncStats.finalScore`, `live-poll` and `seasonBoundaryCalendar` Edge tests. A final with inconsistent team and player points must not replace a good reading or advance a seed. A corrected retry can. Check that direct, prepared and compact forecasts keep a live start across Eastern midnight and remove it at final without changing the official score.
+
+The SQL sweep does not run `tests/db/nightly-trade-awards.mts`. This worker processes claims across leagues, so start with **no leagues** on a disposable migrated [local stack](#local-stack). Export that stack's `SUPABASE_DB_URL` and `SUPABASE_URL` on `127.0.0.1`, its `PANCAKE_SUPABASE_SECRET_KEY` and `PANCAKE_EDGE_INTERNAL_TOKEN`, and the matching test ports and project ID. Repeat the lock cases 3–5 times, not the whole sweep.
+
+```sh
+node scripts/db-local-guard.mjs && deno test --no-lock --allow-env --allow-read --allow-net=127.0.0.1,localhost --allow-run=psql tests/db/nightly-trade-awards.mts
+```
+
 ## Offers decisions
 
 `view_trades` with `tab: "offers"` and `offerDecisions: true` checks the authenticated membership and returns current-season cards, `offerCounts` and an opaque cursor. An alert outside the loaded pages can request its own `offerId` under the same rules. Do not query each trade or walk History. Older requests keep their original shape and cursor. The new client keeps rows usable without `offerCounts` but cannot infer a total or an empty state from one page.
