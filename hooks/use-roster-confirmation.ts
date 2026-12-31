@@ -12,7 +12,7 @@ type Prompt = { title: string; message: string; confirmText: string; cancelText?
 export function useRosterConfirmation(...identity: readonly unknown[]) {
     const scope = useScope(...identity)
     const asking = useRef(false)
-    return async <T extends RosterPlayer | string>(target: T, prompt: Prompt, proceed: (target: Decision<T>) => void) => {
+    return async <T extends RosterPlayer | string>(target: T, prompt: Prompt, proceed: (target: Decision<T>) => void | Promise<void>) => {
         // Feedback queues requests, so a second tap must not enqueue a second decision.
         if (asking.current) return
         asking.current = true
@@ -23,7 +23,8 @@ export function useRosterConfirmation(...identity: readonly unknown[]) {
             const approved = api
                 ? await api.confirm({ ...prompt, destructive: true })
                 : window.confirm(`${prompt.title}\n\n${prompt.message}`)
-            if (approved) ticket.commit(() => proceed(target as Decision<T>))
+            // Activation checks the game lock before its write acquires a separate update hold.
+            if (approved && ticket.live()) await proceed(target as Decision<T>)
         } finally {
             asking.current = false
             release()

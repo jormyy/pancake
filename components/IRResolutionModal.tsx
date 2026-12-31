@@ -91,8 +91,8 @@ export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterS
             message: `The dropped player goes on waivers, where another team can claim them. You can’t undo the drop.${taxi}`,
             confirmText: 'Drop',
         }, confirmed => {
-            if (activatingPlayer) void run(confirmed, () => onDropAndActivate(confirmed, activatingPlayer))
-            else if (onDrop) void run(confirmed, () => onDrop(confirmed))
+            if (activatingPlayer) return run(confirmed, () => onDropAndActivate(confirmed, activatingPlayer))
+            if (onDrop) return run(confirmed, () => onDrop(confirmed))
         })
     }
     function fixes(player: RosterPlayer, reserved: boolean) {
