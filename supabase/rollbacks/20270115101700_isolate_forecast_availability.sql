@@ -36,6 +36,13 @@ BEGIN
     affected:=jsonb_build_array(
       CASE WHEN OLD.enabled THEN jsonb_build_object('season_id',OLD.league_season_id,'member_id',OLD.member_id) END,
       CASE WHEN NEW.enabled THEN jsonb_build_object('season_id',NEW.league_season_id,'member_id',NEW.member_id) END);
+  ELSIF TG_TABLE_NAME='lineup_player_pins' THEN
+    -- Saving a pin need not change a slot. Fence prior claims before the optimizer runs.
+    IF GREATEST(OLD.game_date,NEW.game_date)<today OR (TG_OP='UPDATE' AND OLD IS NOT DISTINCT FROM NEW) THEN RETURN NEW; END IF;
+    target_league:=CASE WHEN TG_OP='DELETE' THEN OLD.league_id WHEN TG_OP='INSERT' OR OLD.league_id=NEW.league_id THEN NEW.league_id END;
+    affected:=jsonb_build_array(
+      CASE WHEN OLD.game_date>=today THEN jsonb_build_object('season_id',OLD.league_season_id,'member_id',OLD.member_id,'date',OLD.game_date) END,
+      CASE WHEN NEW.game_date>=today THEN jsonb_build_object('season_id',NEW.league_season_id,'member_id',NEW.member_id,'date',NEW.game_date) END);
   ELSIF TG_TABLE_NAME='lineup_slot_templates' THEN
     target_league:=CASE WHEN TG_OP='DELETE' THEN OLD.league_id ELSE NEW.league_id END;
   ELSIF TG_TABLE_NAME='players' THEN
