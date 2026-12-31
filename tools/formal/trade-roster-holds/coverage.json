@@ -62,8 +62,8 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20270115100600_overnight_forecast_starts.sql",
-    "sha256": "1895bc2a0b0cc17fda0da88d5241999e625f66dd7a639dde3e05030b5b4d9137"
+    "through": "20270115100700_playoff_skipped_weeks.sql",
+    "sha256": "32ec489289d2d32374933b23a7ca9a6fa6d6a27b94423e4c3675e01d41e1a810"
   },
   "filesSha256": "c5c04b354210fc0f938ea2b3d15c9ec748852a84432225d827e8ce9cf4528a4f"
 }

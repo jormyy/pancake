@@ -59,7 +59,7 @@ Use a new output directory each time. On failure, stop and inspect the ledger an
 
 ## Release order for this release
 
-For the seven migrations after `20270115094000`, follow [Trade settlement and waiver release](#trade-settlement-and-waiver-release). **The database and `api` must be live before the web merge.** The earlier groups below describe their own releases, not intermediate merges of this frontend.
+For the eight migrations after `20270115094000`, follow [Trade settlement and waiver release](#trade-settlement-and-waiver-release). **The database and `api` must be live before the web merge.** The earlier groups below describe their own releases, not intermediate merges of this frontend.
 
 ### Earlier migrations through forecast retirement
 
@@ -249,9 +249,9 @@ Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average
 
 **Database → `api` → web merge → remaining workers.** Merging publishes the web app automatically. The old `api` cannot handle `POST /waivers/claims/:id/bid`; the new one needs `edit_waiver_bid_atomic` even for queued inline edits from the previous app. Do not defer these migrations to `afterMerge`, deploy Edge first or use the [single-migration runner](#single-migration-after-merge).
 
-1. Wait for required review, passing checks and [isolated release verification](../docs/verification.md#trade-settlement-and-waiver-release) on the exact candidate. Obtain explicit **pre-merge** authorization for all seven migrations and `api`, and authorization for each remaining deploy. Keep the switch and any rollback clear of waiver runs, score finalization and season transitions. The previous workers can still award before Auto IR or consume an inconsistent final.
+1. Wait for required review, passing checks and [isolated release verification](../docs/verification.md#trade-settlement-and-waiver-release) on the exact candidate. Obtain explicit **pre-merge** authorization for all eight migrations and `api`, and authorization for each remaining deploy. Keep the switch and any rollback clear of waiver runs, score finalization and season transitions. The previous workers can still award before Auto IR or consume an inconsistent final.
 2. Confirm the full **864-migration** prefix through `20270115094000` read-only, including [the worker and natural forecast check](#forecast-scoring-history-retired). If that prerequisite is missing, stop; never push through forecast retirement in this batch. Compare definitions, owners, effective grants and deployed bundles with the expected base. Save the previous definitions, grants, web artifact and each worker's source and settings. Check for [early brackets](#playoff-entry) before proceeding.
-3. With exclusive migration access, repeat preflight and use the [database steps](#how-a-database-release-runs) from the reviewed revision. The dry run must list only these seven files in order. Push with `--skip-vault`. Verify the exact ledger delta, **871 migrations** through `20270115100600`, an empty dry run and the reviewed definitions, owners, grants and data below. Stop on drift or partial application; do not merge.
+3. With exclusive migration access, repeat preflight and use the [database steps](#how-a-database-release-runs) from the reviewed revision. The dry run must list only these eight files in order. Push with `--skip-vault`. Verify the exact ledger delta, **872 migrations** through `20270115100700`, an empty dry run and the reviewed definitions, owners, grants and data below. Stop on drift or partial application; do not merge.
 
     | Count | Migration                                       |
     | ----: | ----------------------------------------------- |
@@ -262,9 +262,10 @@ Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average
     |   869 | `20270115100400_manual_season_advance.sql`      |
     |   870 | `20270115100500_waiver_bid.sql`                 |
     |   871 | `20270115100600_overnight_forecast_starts.sql`  |
+    |   872 | `20270115100700_playoff_skipped_weeks.sql`      |
 
 4. Deploy and verify `api` from that same revision **before merge**. Test both bid request shapes in the isolated rehearsal, not by changing a live claim. Stop if the reviewed code or base changes. Only after verification and merge approval, merge the frontend and verify the published artifact.
-5. From the matching merged revision, deploy `process-waivers`, then `live-poll`, `sync-stats`, `sync-scores`, `backfill` and `season-boundary`. All five scoring bundles import the final box-score check in `syncStats.ts`. `season-boundary` reaches it through `syncScores.ts` and also contains the playoff guard. Deploy it once. These seven migrations need no further activation, cron change or deployment of `process-trades`, `lineup-optimizer` or `matchup-forecast`.
+5. From the matching merged revision, deploy `process-waivers`, then `live-poll`, `sync-stats`, `sync-scores`, `backfill` and `season-boundary`. All five scoring bundles import the final box-score check in `syncStats.ts`. `season-boundary` reaches it through `syncScores.ts` and also contains the playoff guard. Deploy it once. These eight migrations need no further activation, cron change or deployment of `process-trades`, `lineup-optimizer` or `matchup-forecast`.
 
 For **each** Edge function, recheck the deployed version before writing. Stop on an unexpected change. After deployment verify the active version, downloaded source and `verify_jwt = false` against the release. Require no invocation errors in the last 15 minutes of `edge_invocations` before continuing. Observe the next natural runs and `public.work_dashboard()` for retries, stalls and failures. Do not force a live run.
 
@@ -314,13 +315,17 @@ Run `tests/db/waiver-bid.sql` on the migrated local stack. Check that a queued b
 
 To recover, in one forward migration restore `public.prepare_matchup_forecast_inputs(uuid, date)` and the private `compute_matchup_forecast_context(uuid)`, `read_matchup_forecast_context(uuid)` and `matchup_forecast_inputs_ready(uuid)` from `20270115094000_forecast_history_retired.sql`. Restore `private.matchup_forecast_input_fingerprint(uuid)` and `private.queue_changed_matchup_forecasts()` from `20270115090200_event_driven_forecasts.sql`. Only then drop `private.overnight_forecast_starts(uuid)`. Leave scores, caches and retired history alone.
 
+#### Saved breaks before playoffs
+
+`20270115100700` replaces `public.prevent_playoff_start_week_change_after_bracket()` in place. Verify its owner and grants are unchanged. The trigger checks the current season under lock and rejects a playoff edit that would put a saved break at or after the proposed start. It does not change existing schedules, breaks or results. The [saved-break rollback](rollbacks/20270115100700_playoff_skipped_weeks.sql) restores the previous trigger, which allows an earlier start to put the final in a skipped week.
+
 #### Combined recovery
 
 Stop promotion and identify the applied prefix and active versions. If the web app was published, restore the previous frontend first. Keep the compatible `api` and bid RPC while any newer client or offline queue can still send `/bid`; if in doubt, keep both and fix forward. Only after those requests have drained may the previous `api` return.
 
 Restore and verify the previous `process-waivers` before removing either batch dependency. Restore the affected scoring workers together, including `season-boundary` before reverting playoff entry. Wait for in-flight calls to finish before database recovery. Older workers can accept inconsistent finals again. Rollback does not reopen settled results or undo awards.
 
-Recover only applied changes that need reversal, in reverse order from `20270115100600` through `20270115100000`, with **new reviewed forward migrations** using the definitions and rollback files above. Keep the bid function while its API is active. Recover waiver preparation before trade settlement. Preserve later independent changes and verify the new ledger, definitions, grants and retained data after each step. Never delete ledger entries.
+Recover only applied changes that need reversal, in reverse order from `20270115100700` through `20270115100000`, with **new reviewed forward migrations** using the definitions and rollback files above. Keep the bid function while its API is active. Recover waiver preparation before trade settlement. Preserve later independent changes and verify the new ledger, definitions, grants and retained data after each step. Never delete ledger entries.
 
 ### Earlier league roster policy release
 

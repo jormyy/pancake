@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115100600",
+  "candidateVersion": "20270115100700",
   "common": {
     "functions": [
       {
@@ -3100,6 +3100,10 @@
     {
       "filename": "20270115100600_overnight_forecast_starts.sql",
       "sha256": "0f963a59d06a8af3b1ccfc840aa2d59b76017fad057f280a1ea7aa807a37432c"
+    },
+    {
+      "filename": "20270115100700_playoff_skipped_weeks.sql",
+      "sha256": "5c37af092645a1e8f2a8b23bd470cb71e10705066c8574b1f04fd663d024b46a"
     }
   ],
   "preMigration": {
