@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -12,9 +12,9 @@ const fixture = JSON.parse(await readFile(new URL('../../tests/fixtures/public-c
 const execute = promisify(execFile)
 const league = fixture.resources.leagues.items[0].id
 
-async function publicApi(t, { standingsDown = false, picks = [] } = {}) {
+async function publicApi(t, { standingsDown = false, picks = [], name = 'Blue Moon', searches = [] } = {}) {
   const { resources } = structuredClone(fixture)
-  resources.league.items[0].name = resources.leagues.items[0].name = 'Blue Moon'
+  resources.league.items[0].name = resources.leagues.items[0].name = name
   resources.league.items[0].seasonYear = resources.seasons.items[0].seasonYear = 2027
   resources.leagues.items.push({ id: '22222222-2222-4222-8222-222222222222', name: 'Blue Sky', status: 'active' })
   resources['nba-games'].items[0].gameDate = '2026-12-13'
@@ -30,6 +30,7 @@ async function publicApi(t, { standingsDown = false, picks = [] } = {}) {
   }, () => 0)
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`)
+    if (url.pathname.endsWith('/v2/leagues')) searches.push(url.searchParams.getAll('query'))
     const response = await handler(new Request(url, { headers: req.headers }), url.pathname.slice('/functions/v1/api'.length))
     res.writeHead(response.status, Object.fromEntries(response.headers))
     res.end(await response.text())
@@ -87,3 +88,23 @@ test('the advertised JSON request includes the pick slots shown on the page', as
   const legacy = await (await fetch(url)).json()
   assert.equal('projectedSlot' in legacy.items[0], false)
 })
+
+for (const name of ['Blue Moon', "Moon's $5 Club", 'Blue `Moon`']) {
+  test(`the displayed search command finds ${name} as one argument`, async t => {
+    const searches = []
+    const api = await publicApi(t, { name, searches })
+    const page = await (await fetch(`${api}/public/web/leagues?${new URLSearchParams({ query: name })}`)).text()
+    const example = page.match(/^- Same data from the CLI: (`+)(.+)\1$/m)
+    assert.ok(example)
+    const [, fence, command] = example
+    assert.ok(!command.includes(fence), 'the full command must be inside the Markdown code span')
+    const home = await mkdtemp(path.join(tmpdir(), 'pancake-public-cli-'))
+    t.after(() => rm(home, { recursive: true, force: true }))
+    await symlink(new URL('../../packages/pancake-cli/bin/pancake.mjs', import.meta.url), path.join(home, 'pancake'))
+    const { stdout } = await execute('sh', ['-c', command], {
+      env: { HOME: home, PATH: home + path.delimiter + process.env.PATH, PANCAKE_API_URL: api },
+    })
+    assert.deepEqual(searches, [[name]])
+    assert.deepEqual(JSON.parse(stdout).items.map(item => item.name), [name])
+  })
+}

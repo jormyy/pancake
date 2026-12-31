@@ -47,6 +47,14 @@ function address(base: string, kind: 'web' | 'v2', resource: Resource | null, pa
   return `${base}/public/${kind}${resource ? `/${resource}` : ''}${query ? `?${query}` : ''}`
 }
 
+function cliExample(resource: Resource, params: [string, string][]) {
+  const quote = (value: string) => /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`
+  const command = `pancake ${resource}${params.map(([key, value]) => ` --${key} ${quote(value)}`).join('')} --json`
+  let fence = '`'
+  while (command.includes(fence)) fence += '`'
+  return `${fence}${command}${fence}`
+}
+
 export function renderPage(page: WebPage): string {
   const { base, resource, url, items, nextCursor, readAt, league } = page
   const given = [...url.searchParams]
@@ -70,7 +78,7 @@ export function renderPage(page: WebPage): string {
   const extensions = new Set(Object.values(spec.fields).map(field => field.schema['x-extension']).filter(Boolean))
   const header = extensions.size ? ` (send the \`Pancake-Extensions: ${[...extensions].join(', ')}\` header)` : ''
   lines.push(`- Same data as JSON: ${address(base, 'v2', resource, given)}${header}`)
-  lines.push(`- Same data from the CLI: \`pancake ${resource}${given.map(([key, value]) => ` --${key} ${value}`).join('')} --json\``)
+  lines.push(`- Same data from the CLI: ${cliExample(resource, given)}`)
   lines.push('')
   if (resource === 'leagues') {
     const query = options.query
