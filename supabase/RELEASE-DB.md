@@ -251,7 +251,7 @@ Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average
 
 1. Wait for required review, passing checks and [isolated release verification](../docs/verification.md#trade-settlement-and-waiver-release) on the exact candidate. Obtain explicit **pre-merge** authorization for every listed migration (including the saved playoff plan repair), `api` and `process-trades`, and authorization for each remaining deploy. Keep the switch and any rollback clear of waiver runs, score finalization and season transitions. The previous workers can still award before Auto IR or consume an inconsistent final.
 2. Confirm the full **864-migration** prefix through `20270115094000` read-only, including [the worker and natural forecast check](#forecast-scoring-history-retired). If that prerequisite is missing, stop; never push through forecast retirement in this batch. Compare definitions, owners, effective grants and deployed bundles with the expected base. Save the previous definitions, grants, web artifact and each worker's source and settings. Check for [early brackets](#playoff-entry) before proceeding.
-3. With exclusive migration access, repeat preflight and use the [database steps](#how-a-database-release-runs) from the reviewed revision. The dry run must list only the files below in order. Push with `--skip-vault`. Verify the exact ledger delta, **883 migrations** through `20270115101900`, an empty dry run and the reviewed definitions, owners, grants and data below. Stop on drift or partial application; do not merge.
+3. With exclusive migration access, repeat preflight and use the [database steps](#how-a-database-release-runs) from the reviewed revision. The dry run must list only the files below in order. Push with `--skip-vault`. Verify the exact ledger delta, **884 migrations** through `20270115102000`, an empty dry run and the reviewed definitions, owners, grants and data below. Stop on drift or partial application; do not merge.
 
     | Count | Migration                                          |
     | ----: | -------------------------------------------------- |
@@ -274,6 +274,7 @@ Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average
     |   881 | `20270115101700_isolate_forecast_availability.sql` |
     |   882 | `20270115101800_auction_nomination_candidates.sql` |
     |   883 | `20270115101900_notification_preference_patch.sql` |
+    |   884 | `20270115102000_profile_names.sql`                 |
 
 4. Deploy and verify `api`, then `process-trades`, from that same revision **before merge**. Both import the changed push delivery code. Test both bid request shapes and device targeting in the isolated rehearsal, not by changing a live claim or sending a live alert. Stop if the reviewed code or base changes.
 5. Only after verification and merge approval, merge the frontend and verify the published app, `public/sw.js` and the generated `api/live/[date].js` route. Check the served score and clock against the newest saved reading.
@@ -366,13 +367,19 @@ Check that a test alert targets only the current subscription. The new `api` ref
 
 Before the [preference rollback](rollbacks/20270115101900_notification_preference_patch.sql), withdraw the patch-writing app and service worker and **drain all pending patches**. If old windows or offline queues might still send them, retain the compatible function and fix forward. Restoring the old function does not undo saved choices or receipts.
 
+#### Profile and team names
+
+`20270115102000` adds `public.save_profile_names_atomic(text,uuid,text)` for authenticated users. It changes no existing names on installation. A save updates the caller’s display name and, when specified, their own team name in one transaction. It locks the shared league refresh rows in a consistent order and records a single request receipt. Verify the owner, authenticated-only execution among API roles and the reviewed lock order **before publishing the app**. On an older database the client can fall back to two separate saves and store only one name.
+
+For the [profile rollback](rollbacks/20270115102000_profile_names.sql), withdraw the dependent web app and service worker first and wait for outstanding saves. Removing the function does not reverse saved names. If clients still rely on the combined save, retain the function and fix forward.
+
 #### Combined recovery
 
 Stop promotion and identify the applied prefix and active versions. If the web app was published, restore the previous frontend and service worker first. Retain the compatible settings function until pending patches drain. Restore `process-trades` before reverting `api`. Keep the compatible `api` and bid RPC while any newer client or offline queue can still send `/bid`; if in doubt, keep both and fix forward. Only after those requests have drained may the previous `api` return.
 
 Restore and verify the previous `process-waivers` before removing either batch dependency. Restore the affected scoring workers together, including `season-boundary` before reverting playoff entry. Wait for in-flight calls to finish before database recovery. Older workers can accept inconsistent finals again. Rollback does not reopen settled results or undo awards.
 
-Recover only applied changes that need reversal, in reverse order from `20270115101900` through `20270115100000`, with **new reviewed forward migrations** using the definitions and rollback files above. Keep the bid function while its API is active. Recover waiver preparation before trade settlement. Preserve later independent changes and verify the new ledger, definitions, grants and retained data after each step. Never delete ledger entries.
+Recover only applied changes that need reversal, in reverse order from `20270115102000` through `20270115100000`, with **new reviewed forward migrations** using the definitions and rollback files above. Keep the bid function while its API is active. Recover waiver preparation before trade settlement. Preserve later independent changes and verify the new ledger, definitions, grants and retained data after each step. Never delete ledger entries.
 
 ### Earlier league roster policy release
 

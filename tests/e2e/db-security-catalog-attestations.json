@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115101900",
+  "candidateVersion": "20270115102000",
   "common": {
     "functions": [
       {
@@ -3148,6 +3148,10 @@
     {
       "filename": "20270115101900_notification_preference_patch.sql",
       "sha256": "7c024594ddebde95174ac86c0ab558caf1742b40402ac1c0008cddc5ef0a8ffd"
+    },
+    {
+      "filename": "20270115102000_profile_names.sql",
+      "sha256": "aed8453b52e93cc5a2239e903baa8e17d9e6a0c0462aacf94a60d008a8147864"
     }
   ],
   "preMigration": {
