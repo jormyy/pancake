@@ -61,7 +61,6 @@ import {
 
 
 
-const STATIC_TRADE_LIMIT = 10
 /** The detail scroller's content box, an inline style that ScreenStatusScrollView reads to keep room for the status notice. */
 const TRADE_DETAILS = { padding: spacing.lg, paddingBottom: spacing['2xl'] }
 
@@ -242,7 +241,6 @@ function TradesScreen() {
         () => listData.flatMap((item) => (item._type === 'trade' ? [item.trade] : [])),
         [listData],
     )
-    const staticTradeList = tab === 'offers' && listTrades.length <= STATIC_TRADE_LIMIT && !offersHaveMore
     const pendingLeague = Array.isArray(params.league) ? params.league[0] : params.league
     const listed = openTradeId ? listTrades.find(trade => trade.id === openTradeId) : null
     // A notification can point beyond the cursor or outside the selected statuses. The detail view checks membership and RLS.
@@ -408,6 +406,7 @@ function TradesScreen() {
         <VirtualList ref={restoreList} onScroll={event => { statusScroll.onScroll(event); track(event) }} data={listData} keyExtractor={tradeListKey}
             key={`${tab}:${gridColumns}`}
             numColumns={gridColumns}
+            contentClassName={tab === 'offers' ? styles.offers : undefined}
             ListHeaderComponent={needsHeader ?? undefined}
             fullSpan={item => item._type === 'header' || item._type === 'empty'}
             ItemSeparatorComponent={gridColumns > 1 ? CardGap : undefined}
@@ -467,7 +466,7 @@ function TradesScreen() {
         {activeTabLoading && !initialOffers ? <div className={styles.loading} role="status" aria-busy>
             {tab === 'offers' ? <span className={styles.freshness}>Loading offers…</span> : null}
         </div>
-                    : withBlockNotes(gridColumns === 1 && (staticTradeList || tab === 'block' || listData.every((item) => item._type === 'empty')) ? (
+                    : withBlockNotes(gridColumns === 1 && tab === 'block' ? (
                         <ScrollView ref={initialOffers ? undefined : restore} onScroll={track} contentContainerStyle={{ paddingInline: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] }}>
                             {needsHeader}
                             {listData.map((item, index) => <div key={tradeListKey(item, index)} className={styles.staticRow}>

@@ -4,6 +4,7 @@ import { createContext, useContext } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, it, vi } from 'vitest'
 import Trades from '@/components/screens/tabs/trades'
+import { trade } from '../../helpers/fixtures'
 import type { ScreenScope } from '@/lib/cache/screen-cache'
 
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
@@ -27,7 +28,7 @@ vi.mock('@/hooks/use-screen-view', () => ({
 const member = { id: 'member', role: 'manager', team_name: 'Comets' }
 const empty = {
     context: { leagueId: 'league', memberId: member.id, member },
-    trades: [],
+    trades: [] as ReturnType<typeof trade>[],
     nextCursor: null,
     hasMore: false,
     offerCounts: { incoming: 0, vetoes: 0, fixes: 0, waiting: 0, review: 0, validUntil: null },
@@ -66,4 +67,18 @@ it.each(['cold', 'saved'])('keeps the same heading and action on a %s Offers loa
     expect(status.textContent).toBe('No open offers')
     expect(action.disabled).toBe(false)
     if (source === 'saved') expect(document.activeElement).toBe(action)
+})
+
+// Removing the eleventh reply used to replace the entire scroller and every remaining control.
+it('keeps the focused offer when eleven replies become ten', () => {
+    const trades = Array.from({ length: 11 }, (_, i) => trade({ id: `reply-${i}`, status: 'pending', completedAt: null,
+        proposerMemberId: `manager-${i}`, proposerTeamName: `Team ${i}`, recipientMemberId: member.id,
+        routedItems: [{ kind: 'faab', amount: 25, fromMemberId: `manager-${i}`, toMemberId: member.id }] }))
+    const inbox = (incoming: number) => show(view({ ...empty, trades: trades.slice(0, incoming), offerCounts: { ...empty.offerCounts, incoming } }))
+    const tree = render(inbox(11))
+    const reply = screen.getAllByRole('button', { name: /^Show details of trade with Team / })[0]
+    reply.focus()
+    tree.rerender(inbox(10))
+    expect(screen.getAllByRole('button', { name: /^Show details of trade with Team / })).toHaveLength(10)
+    expect(document.activeElement).toBe(reply)
 })
