@@ -18,10 +18,10 @@ const summary = capture('49.554Z-summary-401909893')
 const player: SavedLivePlayer = { playerId: 'daniels', memberId: 'home', nbaId: '1630700', espnId: '4869342', team: 'ATL',
     gameId: nba.game.gameId, gameDate: date, savedAt: 0, savedPoints: 0, starter: true }
 
-async function replay(box?: typeof nba, board = nba.game): Promise<LiveSnapshot> {
+async function replay(box?: typeof nba, board = nba.game, espn = { event, summary }): Promise<LiveSnapshot> {
     vi.stubGlobal('fetch', async (input: string) => {
         const url = new URL(input)
-        if (url.hostname === 'site.api.espn.com') return Response.json(url.pathname.endsWith('scoreboard') ? { events: [event] } : summary)
+        if (url.hostname === 'site.api.espn.com') return Response.json(url.pathname.endsWith('scoreboard') ? { events: [espn.event] } : espn.summary)
         if (url.hostname !== 'cdn.nba.com' || !box) return new Response(null, { status: 403 })
         return Response.json(url.pathname.includes('scoreboard') ? { scoreboard: { games: [board] } } : box)
     })
@@ -53,6 +53,21 @@ it('uses the later matching ESPN scoreboard clock without retiming the player st
     expect(snapshot.games[0]).toMatchObject({ source: 'espn', period: 2, clock: 'PT2M18S', updatedAt: Date.parse(summary.meta.lastUpdatedAt) })
     expect(view(snapshot).todaysGames[0].game_status_text).toBe('Q2 2:18')
 })
+
+for (const state of ['in', 'post']) {
+    it(state === 'in' ? 'drops ESPN active flags at zero before the final is confirmed' : 'keeps the game when a final ESPN summary omits period and clock', async () => {
+        const feed = structuredClone({ event, summary })
+        const type = { state, completed: state === 'post', detail: state === 'post' ? 'Final' : '0.0 - 4th' }
+        const status = { period: 4, displayClock: '0.0', type }
+        feed.event.status = feed.event.competitions[0].status = status
+        feed.summary.header.competitions[0].status = state === 'post' ? { type } : status
+
+        const [game] = (await replay(undefined, undefined, feed)).games
+        expect(game).toMatchObject({ source: 'espn', status: 'InProgress', period: 4, clock: 'PT0M00.0S' })
+        expect(Boolean(game.completionPending)).toBe(state === 'post')
+        expect(game.onCourt ?? []).toEqual([])
+    })
+}
 
 it('uses an NBA text clock rather than dropping the complete newer box when its clock field is blank', async () => {
     const box = structuredClone(nba)
