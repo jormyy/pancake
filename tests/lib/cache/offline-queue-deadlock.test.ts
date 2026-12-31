@@ -421,6 +421,8 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         { action: 'auction start', path: '/draft/start', notice: /start.*draft/i, body: { leagueId: 'A', nominationOrderMode: 'user_nominated', isMock: false } },
         { action: 'rookie start', path: '/draft/start-rookie', notice: /start.*draft/i, body: { leagueId: 'A', isMock: false } },
         { action: 'mock start', path: '/draft/mock/start-mock-room', notice: /start.*draft/i, body: { memberId: 'member' } },
+        { action: 'commissioner pick', path: '/draft/rookie/commissioner-pick', notice: /board/i, body: { memberId: 'other', playerId: 'prospect', toTaxi: false } },
+        { action: 'nomination', path: '/draft/auction/nominate', notice: /nominat/i, body: { memberId: 'member', playerId: 'player' } },
         { action: 'veto', path: '/trades/offer/veto', notice: /veto.*trade/i, body: { memberId: 'member' } },
     ] as const
     type LiveCommand = typeof liveCommands[number]
@@ -442,6 +444,11 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
                 const { startMockDraftRoom } = await import('@/lib/mockDraftRooms')
                 return () => startMockDraftRoom('mock', row.body.memberId)
             }
+            case 'commissioner pick': {
+                const { commissionerSnakePick } = await import('@/lib/rookieDraft')
+                return () => commissionerSnakePick('rookie', row.body.memberId, row.body.playerId)
+            }
+            case 'nomination': return () => draft.nominatePlayer('auction', row.body.memberId, row.body.playerId)
             case 'veto': {
                 const { vetoTrade } = await import('@/lib/trades')
                 return () => vetoTrade('offer' as Confirmed<'veto'>, row.body.memberId)

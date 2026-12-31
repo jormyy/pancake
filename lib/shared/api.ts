@@ -114,6 +114,12 @@ function liveActionPolicy(path: string) {
                 blocked: 'Resolve the pending action in this league before bidding.',
                 stale: 'Check the live draft before bidding again.',
             }
+        case 'nominate':
+            return {
+                blocked: 'Resolve the pending action before nominating a player.',
+                stale: 'Check the live draft before nominating again.',
+            }
+        case 'commissioner-pick':
         case 'rookie-selection':
             return {
                 blocked: 'Resolve the pending action before drafting.',
@@ -164,12 +170,12 @@ export async function apiPost<T = unknown>(
     const send = () => sendApiPost<T>(path, payload, { ...options, requestId: id, expectedUserId: owner ?? options.expectedUserId }, beforeDispatch)
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false
     const enqueue = (accountId: string) => {
-        if (liveAction) throw new Error(liveAction.blocked)
-        if (options.beforeSend) throw new Error('Check your session and try again.')
-        // An unrelated pending change cannot make a live decision safe to replay after renewal.
+        // During session renewal there may be no pending action for the manager to resolve.
         if (!offline && isMutationReplayHeld() && /^\/draft\/[^/]+\/(nominate|withdraw-nomination|snake-pick|commissioner-pick)$/.test(path)) {
             throw new Error('Check the live draft and try again once your session is restored.')
         }
+        if (liveAction) throw new Error(liveAction.blocked)
+        if (options.beforeSend) throw new Error('Check your session and try again.')
         const rowIds = [...mutationRowIds(body), ...(path.match(/[0-9a-f]{8}-[0-9a-f-]{27}/gi) ?? [])]
         return withPwaMutation(`API ${path}`, send, { requestId: id, queued: { accountId, leagueId, memberId, rowIds, path, body: payload } })
     }
