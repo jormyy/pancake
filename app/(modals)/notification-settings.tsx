@@ -22,10 +22,10 @@ export default function NotificationSettingsScreen() {
     const { preferences, profileLoaded, profileError, retryProfile, setPreferences } = useProfileResource(user?.id, 'preferences')
     const owner = `${user?.id ?? ''}:${sessionGeneration()}`
     const state = useRef({ owner, preferences, writer: createNotificationPreferenceWriter(
-        next => user ? updateNotificationPreferences(user.id, next) : Promise.resolve(undefined),
+        (next, id) => user ? updateNotificationPreferences(user.id, next, id) : Promise.resolve(undefined),
     ) })
     if (state.current.owner !== owner) state.current = { owner, preferences, writer: createNotificationPreferenceWriter(
-        next => user ? updateNotificationPreferences(user.id, next) : Promise.resolve(undefined),
+        (next, id) => user ? updateNotificationPreferences(user.id, next, id) : Promise.resolve(undefined),
     ) }
     state.current.preferences = preferences
     const activeOwner = useRef<string | null>(owner)
@@ -40,7 +40,7 @@ export default function NotificationSettingsScreen() {
         const online = isOnline()
         const { admitted, completion } = online
             ? { admitted: true, completion: session.writer.enqueue(changes, next) }
-            : storeOfflineNotificationPreferences(user.id, changes)
+            : session.writer.enqueueOffline(changes, (patch, id) => storeOfflineNotificationPreferences(user.id, patch, id))
         const saved = completion.catch(error => {
             if (activeOwner.current !== session.owner) return undefined
             if (admitted && state.current.preferences === next) void retryProfile()

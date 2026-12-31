@@ -15,7 +15,10 @@ vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => vi.fn() }))
 vi.mock('@/components/WebPushSettings', () => ({ WebPushSettings: () => null }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => state.owner, sessionGeneration: () => state.generation, onSessionCachesCleared: vi.fn() }))
-vi.mock('@/lib/supabase', () => ({ supabase: { rpc: state.rpc, auth: { getSession: async () => ({ data: { session: { user: { id: state.owner }, access_token: state.owner } } }) } } }))
+vi.mock('@/lib/supabase', () => ({ supabase: {
+    rpc: (...args: unknown[]) => ({ setHeader: () => state.rpc(...args) }),
+    auth: { getSession: async () => ({ data: { session: { user: { id: state.owner }, access_token: state.owner } } }) },
+} }))
 const profile = (id: string) => ({ id, username: id, display_name: id, avatar_url: null, created_at: '' })
 const preferences = { tradeEnabled: false, waiverEnabled: true, draftEnabled: true, activityEnabled: false }
 const payload = (id: string) => ({ profile: profile(id), preferences })

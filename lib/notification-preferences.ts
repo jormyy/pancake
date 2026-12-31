@@ -56,25 +56,48 @@ function retryVisibleChanges(failed: PreferenceChanges, shown: PreferenceChanges
     return patch
 }
 
+type Admission<T> = { admitted: boolean; completion: Promise<T> }
+
 export function createNotificationPreferenceWriter<T>(
-    write: (changes: PreferenceChanges) => Promise<T>,
+    write: (changes: PreferenceChanges, id: string) => Promise<T>,
 ) {
+    const pending = new Map<string, { patch: PreferenceChanges; transfer: (save: Admission<T>) => void }>()
     let queue: Promise<T | void> = Promise.resolve()
     let failed: PreferenceChanges | undefined
     return {
         enqueue(changes: PreferenceChanges, shown: PreferenceChanges = changes): Promise<T> {
             const previous = queue
-            const task: Promise<T> = withPwaMutation('notification preferences', () => previous.catch(() => undefined).then(async () => {
-                const patch = failed ? retryVisibleChanges(failed, shown, changes) : changes
-                failed = undefined
-                try { return await write(patch) }
-                catch (error) {
-                    if (queue !== task) failed = patch
-                    throw error
-                }
-            }))
+            // Hold updates only until the RPC settles or device storage takes over. The
+            // caller still needs the eventual server receipt, not just local admission.
+            const task: Promise<T> = withPwaMutation('notification preferences', id => new Promise<Admission<T>>((resolve, reject) => {
+                const job = { patch: changes, transfer: resolve }
+                pending.set(id, job)
+                void previous.catch(() => undefined).then(async () => {
+                    if (!pending.has(id)) return
+                    try {
+                        job.patch = failed ? retryVisibleChanges(failed, shown, changes) : changes
+                        failed = undefined
+                        const receipt = await write(job.patch, id)
+                        resolve({ admitted: true, completion: Promise.resolve(receipt) })
+                    } catch (error) {
+                        if (pending.has(id) && queue !== task) failed = job.patch
+                        reject(error)
+                    } finally { pending.delete(id) }
+                })
+            })).then(save => save.completion)
             queue = task
             return task
+        },
+        enqueueOffline(changes: PreferenceChanges, store: (patch: PreferenceChanges, id: string) => Admission<T>): Admission<T> {
+            // Even the in-flight RPC can join replay on a lost reply. Reserve its original
+            // receipt and every waiting tap first, or an older choice can land last.
+            for (const [id, job] of pending) {
+                const saved = store(job.patch, id)
+                if (!saved.admitted) return saved
+                pending.delete(id)
+                job.transfer(saved)
+            }
+            return store(changes, requestId())
         },
     }
 }
@@ -93,10 +116,9 @@ function notificationPatch(userId: string, changes: PreferenceChanges) {
     return { p_kind: 'notification_patch', p_settings: { userId, ...changes } }
 }
 
-export function storeOfflineNotificationPreferences(userId: string, changes: PreferenceChanges) {
+export function storeOfflineNotificationPreferences(userId: string, changes: PreferenceChanges, id = requestId()) {
     // The SDK can wait for a token across a reload or account switch. Use the existing
     // RPC replay envelope before that lookup, while the tap still owns the session.
-    const id = requestId()
     const body = notificationPatch(userId, changes)
     const completion = queueMutation<unknown>({
         accountId: userId, leagueId: null, transport: 'rpc', rowIds: mutationRowIds(body),
@@ -110,12 +132,14 @@ export function storeOfflineNotificationPreferences(userId: string, changes: Pre
 export async function updateNotificationPreferences(
     userId: string,
     changes: PreferenceChanges,
+    id = requestId(),
 ): Promise<PreferenceChanges> {
     return withPwaMutation('updateNotificationPreferences', async () => {
         const { error } = await supabase.rpc('save_client_settings_atomic', notificationPatch(userId, changes))
+            .setHeader('x-request-id', id)
         if (error) throw error
         return changes
-    })
+    }, { requestId: id })
 }
 
 export function applyNotificationChanges(base: NotificationPreferences, changes: PreferenceChanges) {

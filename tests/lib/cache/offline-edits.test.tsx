@@ -36,10 +36,11 @@ const sent: { path: string; body: Record<string, unknown>; id: string | null }[]
 const send: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input.toString(), fixtureProject).pathname
     const body = JSON.parse(String(init?.body))
-    sent.push({ path, body, id: new Headers(init?.headers).get('x-request-id') })
+    const id = new Headers(init?.headers).get('x-request-id')
+    sent.push({ path, body, id })
     if (device.rejectOffer && body.p_settings?.events?.trade_offered === false) return Response.json({ message: 'Refused' }, { status: 409 })
     if (device.rejectNote && body.note) return Response.json({ message: 'Retry later' }, { status: 429 })
-    return device.reply() ?? Response.json({ ok: true, tradeBlockItemId: 'listing' })
+    return device.reply(id, body) ?? Response.json({ ok: true, tradeBlockItemId: 'listing' })
 }
 
 async function start(owner = 'manager', token = Promise.resolve('fixture')) {
@@ -48,8 +49,10 @@ async function start(owner = 'manager', token = Promise.resolve('fixture')) {
     const session = await import('@/lib/session-cache-registry')
     session.setSessionOwner(owner)
     const { queuedRpcFetch } = await import('@/lib/cache/rpc-queue')
+    const { createMutationFetch } = await import('@/lib/api-client')
     const db = createClient(fixtureProject, 'public', {
-        accessToken: () => token, global: { fetch: queuedRpcFetch(send, fixtureProject, 'public') },
+        accessToken: () => token, db: { retry: false },
+        global: { fetch: queuedRpcFetch(createMutationFetch(send, session.sessionGeneration), fixtureProject, 'public') },
     })
     device.rpc.mockImplementation(db.rpc.bind(db))
     await import('@/lib/shared/api')
@@ -109,6 +112,51 @@ const offer = 'Trades: New offer', counter = 'Trades: Counteroffer'
 const tap = (label: string) => fireEvent.click(screen.getByLabelText(label))
 const checked = (label: string) => screen.getByLabelText(label).getAttribute('aria-checked')
 const list = (round: number) => `List 2027 Round ${round} pick on trade block`
+
+it.each(['success', 'network', '503', 'inverse', 'online'])('saves All notifications in tap order across a held first response: %s', async outcome => {
+    const queue = await start()
+    device.onLine = true
+    const initial = outcome !== 'inverse'
+    profile = { ...profile, preferences: { ...profile.preferences, masterEnabled: initial } }
+    const view = await open('alerts')
+    const master = 'All notifications'
+    const first = Promise.withResolvers<void>()
+    const receipts = new Map<string, boolean>()
+    device.reply.mockImplementation(async (id, body) => {
+        if (sent.length === 1) {
+            await first.promise
+            if (outcome === 'network') throw new TypeError('Connection lost')
+            if (outcome === '503') return new Response(null, { status: 503 })
+        }
+        // A retry with the same request ID returns the original receipt without another write.
+        if (!receipts.has(id)) receipts.set(id, body.p_settings.masterEnabled)
+        return new Response(null, { status: 204 })
+    })
+    await act(async () => { tap(master) })
+    expect(sent).toHaveLength(1)
+    tap(master)
+    if (outcome !== 'online') {
+        device.onLine = false
+        act(() => { window.dispatchEvent(new Event('offline')) })
+    }
+    tap(master)
+    expect(checked(master)).toBe(String(!initial))
+    if (!device.onLine) expect(queue.pendingMutations().map(job => JSON.parse(job.body).p_settings.masterEnabled).at(-1)).toBe(!initial)
+    await act(async () => first.resolve())
+    await act(async () => {
+        device.onLine = true
+        window.dispatchEvent(new Event('online'))
+        await queue.replayMutations()
+    })
+    expect(queue.pendingMutations()).toEqual([])
+    expect.soft([...receipts.values()]).toEqual([!initial, initial, !initial])
+    expect.soft(checked(master)).toBe(String(!initial))
+    view.unmount()
+    profile = { ...profile, preferences: { ...profile.preferences, masterEnabled: [...receipts.values()].at(-1) } }
+    await open('alerts')
+    expect(checked(master)).toBe(String(!initial))
+    expect(checked(offer)).toBe(String(!initial))
+})
 
 // The reconnect read can start before either receipt and finish in between them.
 it.each(['saved', 'refused', 'account changed'])('keeps only the waiting manager’s edits across an online event: %s', async result => {
