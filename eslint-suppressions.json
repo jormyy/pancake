@@ -54,11 +54,6 @@
       "count": 1
     }
   },
-  "components/WebPushSettings.tsx": {
-    "pancake/scoped-resource": {
-      "count": 8
-    }
-  },
   "components/commissioner/FuturePickYearsSetting.tsx": {
     "pancake/scoped-resource": {
       "count": 9
