@@ -84,7 +84,7 @@ it.each(['create', 'settings'])('%s shares by clipboard when Web Share is unavai
     await mount(flow)
     await act(async () => { await expect(share()).resolves.toBeUndefined() })
     expect(mocks.copy).toHaveBeenCalledOnce()
-    expect(mocks.copy.mock.calls[0][0]).toContain('TEST-INVITE')
+    expect(mocks.copy.mock.calls[0][0]).toMatch(/\bleague\b.*TEST-INVITE/i)
     expect(mocks.success).toHaveBeenCalledOnce()
     expect(mocks.share).not.toHaveBeenCalled()
 })

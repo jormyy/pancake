@@ -50,6 +50,7 @@ it('offers league creation only after a confirmed empty membership read', async 
     await mount()
     expect(findAllMocks(screen.baseElement, 'LoadingState')).toHaveLength(0)
     expect(findAllByText(screen.baseElement, 'Welcome to Pancake')).toHaveLength(1)
+    expect(screen.getByText(/invite code/i).textContent).toMatch(/\bleague\b/i)
     await act(async () => fireEvent.click(buttonsNamed(screen.baseElement, 'Create a League')[0]))
     expect(state.push).toHaveBeenCalledWith('/(modals)/create-league')
 })

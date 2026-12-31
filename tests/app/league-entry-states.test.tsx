@@ -75,7 +75,7 @@ it('offers a mobile invite only when the current league has a usable code', asyn
         fireEvent.click(screen.getByRole('button', { name: 'Invite link' }))
         await vi.dynamicImportSettled()
     })
-    expect(share).toHaveBeenCalledExactlyOnceWith({ text: expect.stringContaining('TEST-INVITE') })
+    expect(share).toHaveBeenCalledExactlyOnceWith({ text: expect.stringMatching(/\bleague\b.*TEST-INVITE/i) })
 })
 
 it('abandons idle League reads on Roster and schedules fresh work on return', async () => {
