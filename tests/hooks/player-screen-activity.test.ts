@@ -3,6 +3,9 @@ import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import { playerHarness, playerPayload } from '../helpers/player-view-fixture'
 import { act } from '@testing-library/react'
 import { beforeEach, expect, it } from 'vitest'
+import { loadPickupState } from '@/lib/roster-add-flow'
+import { invalidateScreenView, saveScreenView } from '@/lib/cache/screen-cache'
+import { screenScope } from '@/lib/cache/screen-scope'
 import { currentSeasonYear } from '@/lib/shared/season'
 
 const h = playerHarness()
@@ -55,6 +58,17 @@ it('waits for one complete view before settling all initial cards', async () => 
     expect(h.latest.initialSettled && h.latest.projectionSettled).toBe(true)
     expect(h.latest.transactionsSettled).toBe(false)
 })
+it('does not reuse an invalidated profile after a claim at the same season version', async () => {
+    const scope = screenScope('player', 'league', 'member', { playerId: 'player', seasonYear: currentSeasonYear(), section: 'overview' })
+    const pickup = { status: { status: 'free_agent' }, transactionState: null, claimPending: false, roster: [] }
+    const view = { ...playerPayload(), pickup }
+    saveScreenView(scope, view, view.context.version)
+    invalidateScreenView(scope)
+    boundary.read.mockResolvedValue({ ...view, pickup: { ...pickup, claimPending: true } })
+    expect((await loadPickupState('player', 'member', 'league')).claimPending).toBe(true)
+    expect(boundary.read).toHaveBeenCalledOnce()
+})
+
 it('keeps the prior numbers through a pending version refresh', async () => {
     await h.render(); const next = held<ReturnType<typeof playerPayload>>()
     boundary.read.mockReturnValueOnce(next.promise)

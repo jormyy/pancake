@@ -89,7 +89,7 @@ export default function PlayerDetailScreen() {
     }
 
     const {
-        player: loadedPlayer, loading, canRead, readEpoch, isCurrentRead, rosterRevision, includesLive,
+        player: loadedPlayer, loading, canRead, readEpoch, isCurrentRead, rosterRevision, includesLive, view: overview,
         playerError,
         availableSeasons, selectedSeason, handleSeasonSelect,
         seasonAverages, seasonLoading, seasonError, gameLogLoading, gameLogError,
@@ -158,11 +158,12 @@ export default function PlayerDetailScreen() {
 
     useEffect(() => {
         if (!canRead()) return
-        const signal = JSON.stringify([ownerIdentity, rosterRevision, claimsRevision])
+        // Several roster changes can share one queued season refresh and therefore one version.
+        const signal = JSON.stringify([ownerIdentity, rosterRevision, claimsRevision, overview?.pickup?.status, overview?.pickup?.claimPending])
         if (rosterStatus && lastStatusSignal.current === signal) return
         lastStatusSignal.current = signal
         void loadRosterStatus()
-    }, [loadRosterStatus, rosterRevision, claimsRevision, canRead, ownerIdentity, rosterStatus])
+    }, [loadRosterStatus, rosterRevision, claimsRevision, overview?.pickup, canRead, ownerIdentity, rosterStatus])
     const actionsReady = membershipValidated && online && rosterStatus !== null && canRead()
     const openClaim = useCallback((_player: unknown, selection?: PickupClaimSelection) => {
         if (selection) push({ pathname: '/(modals)/claim-player', params: { playerId: id, ...selection } })

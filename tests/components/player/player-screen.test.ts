@@ -269,6 +269,20 @@ it('dismisses the player page when viewing an existing claim', async () => {
     expect(state.push).not.toHaveBeenCalled()
 })
 
+it('updates Claim on an ownership change even when the season refresh is already queued', async () => {
+    const pickup = { status: { status: 'free_agent' }, claimPending: false, transactionState: null, roster: [] }
+    state.data.view = { pickup }
+    state.roster.mockResolvedValue(pickup)
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    expect(button()).toBeDefined()
+    const taken = { ...pickup, status: { status: 'taken', ownerTeamName: 'North Stars', isOnTaxi: false } }
+    state.roster.mockResolvedValue(taken)
+    state.data.view = { pickup: taken }
+    await act(async () => screen!.rerender(React.createElement(PlayerDetailScreen)))
+    expect(screen!.getByRole('button', { name: 'Trade Player A' })).toBeDefined()
+    expect(screen!.baseElement.textContent).toContain('North Stars')
+})
+
 it('changes Claim to View claim after this member submits a claim and ignores other members', async () => {
     state.roster.mockResolvedValue({ status: { status: 'on_waivers' }, transactionState: null, claimPending: false })
     await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
