@@ -1,6 +1,46 @@
 import { strict as assert } from 'node:assert'
 
 Deno.test({
+  name: 'Sleeper imports preserve local owners on replay and isolate a same-batch name collision',
+  ignore: Deno.env.get('PANCAKE_DATA_DB_TESTS') !== '1',
+  fn: async () => {
+    const api = new URL(Deno.env.get('SUPABASE_URL')!)
+    assert.ok(['localhost', '127.0.0.1'].includes(api.hostname), 'Use a private local stack')
+    const { supabase } = await import('../_shared/supabase.ts')
+    const { importPlayerChunk } = await import('./imports.ts')
+    const first_name = `Sleeper${crypto.randomUUID().replaceAll('-', '')}`
+    const base = crypto.getRandomValues(new Uint32Array(1))[0]
+    const record = (last_name: string, offset: number) => ({
+      provider_id: String(base + offset), first_name, last_name, metadata: { nba_team: 'BOS' },
+    })
+    const owners = async () => {
+      const { data, error } = await supabase.from('players').select('id, sleeper_id').eq('first_name', first_name).order('last_name')
+      assert.ifError(error)
+      return data!
+    }
+    try {
+      const batch = [record('Forward', 0), record('Guard', 1)]
+      assert.deepEqual((await importPlayerChunk('sleeper', batch, 0)).failures, [])
+      const initial = await owners()
+      assert.deepEqual(initial.map(row => row.sleeper_id), batch.map(row => row.provider_id))
+      assert.deepEqual((await importPlayerChunk('sleeper', batch, 0)).failures, [])
+      assert.deepEqual(await owners(), initial)
+
+      const { data, error } = await supabase.from('players').insert({ first_name, last_name: 'Center' }).select('id').single()
+      assert.ifError(error)
+      const [first, second] = [record('Center', 2), record('Center', 3)]
+      const result = await importPlayerChunk('sleeper', [first, second], 0)
+      assert.equal(result.failures.length, 1)
+      assert.ok(result.failures[0].includes(second.provider_id), result.failures[0])
+      assert.deepEqual(await owners(), [{ id: data!.id, sleeper_id: first.provider_id }, ...initial])
+    } finally {
+      const { error } = await supabase.from('players').delete().eq('first_name', first_name)
+      assert.ifError(error)
+    }
+  },
+})
+
+Deno.test({
   name: 'private database import and schedule receipts',
   ignore: Deno.env.get('PANCAKE_DATA_DB_TESTS') !== '1',
   fn: async () => {
