@@ -240,6 +240,45 @@ it('expires a clock whose last observation aged out but keeps scores and stats',
     expect(view.liveStats.player.points).toBe(14)
 })
 
+it('keeps a newer stored clock and score without blocking independent stat updates or a final', () => {
+    const saved = home()
+    const game = saved.todaysGames[0]
+    const clockAt = now - 2000
+    saved.todaysGames[0] = { ...game, game_status_text: 'Q4 0:07', home_score: 22, away_score: 13,
+        liveFeed: { clockAt, statsAt: clockAt, source: 'nba', players: ['player'], onCourt: [] } }
+    const player = saved.liveBasis![0].players[0]
+    player.savedAt = clockAt
+    player.savedPoints = 22
+    saved.liveStats.player = { points: 22, rebounds: 0, assists: 0, steals: 0, blocks: 0, turnovers: 0,
+        threeMade: 0, fgMade: 0, fgAttempted: 0, ftMade: 0, ftAttempted: 0, fouls: 0,
+        doubleDouble: false, tripleDouble: false, minutesPlayed: 25, didNotPlay: false }
+    const source = snapshot()
+    const row = source.games[0]
+    row.updatedAt = now - 40000
+    row.period = 4
+    row.clock = 'PT00M36S'
+    row.home.score = row.home.players[0][1] = 20
+    const view = () => liveScoreView(saved, source, { points: 1 }, now)
+    const held = view()
+    expect(held.verifiedClocks.has('g')).toBe(true)
+    expect(held.liveStats.player.points).toBe(22)
+    expect.soft(held.todaysGames[0]).toMatchObject({ game_status_text: 'Q4 0:07', home_score: 22, away_score: 13 })
+
+    player.savedAt = now - 60000
+    const corrected = view()
+    expect(corrected.liveStats.player.points).toBe(20)
+    expect.soft(corrected.todaysGames[0].game_status_text).toBe('Q4 0:07')
+    row.status = 'Final'
+    expect(view().todaysGames[0]).toMatchObject({ status: 'Final', home_score: 20 })
+    row.status = 'InProgress'
+    row.updatedAt = now
+    row.observedAt = now - 3000
+    expect.soft(view().todaysGames[0].game_status_text).toBe('Q4 0:07')
+    row.observedAt = now
+    row.clock = 'PT00M03S'
+    expect(view().todaysGames[0]).toMatchObject({ game_status_text: 'Q4 0:03', home_score: 20 })
+})
+
 it('keeps freshly re-observed and final clocks verified', () => {
     const source = snapshot()
     source.games[0].observedAt = now - 5000
