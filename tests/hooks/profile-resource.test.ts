@@ -1,16 +1,20 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, type RenderResult } from '@testing-library/react'
+import { act, fireEvent, type RenderResult } from '@testing-library/react'
+import NotificationSettingsScreen from '@/app/(modals)/notification-settings'
+import { DEFAULT_NOTIFICATION_PREFERENCES, type NotificationPreferences } from '@/lib/notification-preferences'
 import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useProfileResource } from '@/hooks/use-profile-resource'
 import { clearScreenViews, saveScreenView } from '@/lib/cache/screen-cache'
 
-const state = vi.hoisted(() => ({ owner: 'a', generation: 0, read: vi.fn() }))
+const state = vi.hoisted(() => ({ owner: 'a', generation: 0, read: vi.fn(), rpc: vi.fn() }))
+vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: state.owner } }) }))
+vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => vi.fn() }))
+vi.mock('@/components/WebPushSettings', () => ({ WebPushSettings: () => null }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => state.owner, sessionGeneration: () => state.generation, onSessionCachesCleared: vi.fn() }))
-vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: state.owner }, access_token: state.owner } } }) } } }))
-vi.mock('@/lib/notification-preferences', () => ({ DEFAULT_NOTIFICATION_PREFERENCES: { tradeEnabled: false, waiverEnabled: false, draftEnabled: false, activityEnabled: false } }))
+vi.mock('@/lib/supabase', () => ({ supabase: { rpc: state.rpc, auth: { getSession: async () => ({ data: { session: { user: { id: state.owner }, access_token: state.owner } } }) } } }))
 const profile = (id: string) => ({ id, username: id, display_name: id, avatar_url: null, created_at: '' })
 const preferences = { tradeEnabled: false, waiverEnabled: true, draftEnabled: true, activityEnabled: false }
 const payload = (id: string) => ({ profile: profile(id), preferences })
@@ -48,6 +52,43 @@ describe('profile view ownership and readiness', () => {
         })
         if (field === 'profile') expect(latest.preferences).toEqual(fresh.preferences)
         else expect(latest.profile).toEqual(fresh.profile)
+    })
+
+    it.each(['late reply', 'reopen'] as const)('keeps both opt-outs in the next full settings save after a %s', async scenario => {
+        vi.stubGlobal('requestAnimationFrame', undefined)
+        let saved = DEFAULT_NOTIFICATION_PREFERENCES
+        const snapshot = () => ({ profile: profile('a'), preferences: saved })
+        const stale = snapshot()
+        const read = Promise.withResolvers<typeof stale>()
+        state.read.mockImplementation(async () => snapshot())
+        state.rpc.mockReset().mockImplementation(async (_name: string, { p_settings }: { p_settings: NotificationPreferences }) => {
+            saved = p_settings
+            return { error: null }
+        })
+        const open = async () => { await act(async () => { renderer = renderDetached(React.createElement(NotificationSettingsScreen)) }) }
+        const tap = async (label: string) => { await act(async () => { fireEvent.click(renderer!.getByLabelText(label)) }) }
+        saveScreenView({ accountId: 'a', screen: 'profile' }, stale, '0')
+        if (scenario === 'late reply') state.read.mockReturnValueOnce(read.promise)
+        await open()
+        expect(state.read).toHaveBeenCalledOnce()
+        if (scenario === 'late reply') {
+            await tap('Trades: New offer')
+            expect(saved.events?.trade_offered).toBe(false)
+            await act(async () => { read.resolve(stale) })
+            await tap('Trades: Counteroffer')
+            expect(saved.events).toEqual({ trade_offered: false, trade_countered: false })
+        } else {
+            await tap('All notifications')
+            expect(saved.masterEnabled).toBe(false)
+            await act(async () => renderer!.unmount())
+            state.read.mockReturnValueOnce(read.promise)
+            await open()
+            expect(state.read).toHaveBeenCalledTimes(2)
+            await tap('Trades: New offer')
+            expect(saved.masterEnabled).toBe(false)
+            expect(state.rpc).toHaveBeenCalledOnce()
+            await act(async () => { read.resolve(snapshot()) })
+        }
     })
 
     it('hides the previous user immediately and ignores its late completion', async () => {
