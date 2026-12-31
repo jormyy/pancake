@@ -88,7 +88,7 @@ BEGIN
   ), pins AS MATERIALIZED (
     SELECT member_id, player_id, pin FROM public.lineup_player_pins
     WHERE league_id = p_league_id AND league_season_id = v_season_id
-      AND member_id IN (subject, opponent) AND game_date = league_today
+      AND member_id = p_member_id AND game_date = league_today
   ), players AS MATERIALIZED (
     SELECT np.member_id, p.id, r.is_on_ir, r.is_on_taxi, r.id AS roster_id,
       CASE WHEN is_compact THEN
