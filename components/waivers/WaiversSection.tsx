@@ -139,15 +139,19 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
         {!online ? <span className={styles.meta}>Offline. Changes stay pending until you reconnect.</span> : null}
         {error ? <Card><span role="alert" className={styles.error}>{error}</span><Button title="Retry" variant="secondary" onClick={() => { void refresh() }} /></Card> : null}
         {loading && !visible ? <span className={styles.meta}>Loading claims…</span> : null}
-        <Card padding="none" elevated="none" style={SECTION}>
-            <SectionBand label={`Pending claims (${pending.length})`} />
-            {pending.length ? pending.map(renderClaim) : visible ? <span className={styles.empty}>No pending claims.</span> : null}
-        </Card>
-        <Card padding="none" elevated="none" style={SECTION}>
-            <SectionBand label="Recent results" />
-            <BeforeTradePlayer.Provider value={rememberResult}>
-                {results.length ? results.map(renderClaim) : visible ? <span className={styles.empty}>No recent results.</span> : null}
-            </BeforeTradePlayer.Provider>
-        </Card>
+        {!visible ? null : visible.claims.length === 0 ? (
+            <span className={styles.body} style={{ marginTop: spacing.lg, marginInline: spacing.xs }}>No pending claims or recent results.</span>
+        ) : <>
+            <Card padding="none" elevated="none" style={SECTION}>
+                <SectionBand label={`Pending claims (${pending.length})`} />
+                {pending.length ? pending.map(renderClaim) : <span className={styles.empty}>No pending claims.</span>}
+            </Card>
+            <Card padding="none" elevated="none" style={SECTION}>
+                <SectionBand label="Recent results" />
+                <BeforeTradePlayer.Provider value={rememberResult}>
+                    {results.length ? results.map(renderClaim) : <span className={styles.empty}>No recent results.</span>}
+                </BeforeTradePlayer.Provider>
+            </Card>
+        </>}
     </ScrollArea>
 }
