@@ -9,14 +9,16 @@ import { RULE_CODES, errorCode, getErrorMessage } from '@/lib/shared/errors'
 import { showAlert } from '@/lib/alert'
 import { partitionRoster, rosterLocation, sameRosterLimits, staleRosterLimitsNotice, type RosterLimits } from '@/lib/roster-capacity'
 
-export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, onChanged }: {
+export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, day, onChanged }: {
     memberId?: string | null
     leagueId?: string | null
     limits: RosterLimits | null
     allowIR?: boolean
+    /** The league day of the rows on screen. Its end drops the open choices, as a change of team does. */
+    day?: string
     onChanged?: () => unknown
 }) {
-    const requestOwner = useScope(memberId, leagueId)
+    const requestOwner = useScope(memberId, leagueId, day)
     const owner = useRef(requestOwner)
     owner.current = requestOwner
     const limitsRef = useRef(limits)
@@ -30,7 +32,7 @@ export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, 
     const [snapshot, setSnapshot] = useState<{ owner: typeof requestOwner; roster: RosterPlayer[]; message?: string; limits: RosterLimits | null } | null>(null)
     const running = useRef<{ owner: typeof requestOwner; token: symbol } | null>(null)
     const current = useCallback(() => owner.current === requestOwner && requestOwner.ticket().live(), [requestOwner])
-    const reads = useScope(memberId, leagueId, limits)
+    const reads = useScope(memberId, leagueId, limits, day)
     const displayed = useRef(snapshot)
     displayed.current = snapshot
     const check = useCallback(async (knownRoster?: RosterPlayer[], message?: string, needsLimits = true) => {

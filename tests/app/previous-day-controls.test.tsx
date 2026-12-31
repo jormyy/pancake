@@ -28,6 +28,18 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: boundary.owne
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
     current: app.member, memberships: [app.member], currentLeague: app.league, membershipValidated: true, online: boundary.online,
 }) }))
+const roster = vi.hoisted(() => ({
+    rows: [] as import('@/lib/roster').RosterPlayer[], lock: vi.fn<() => Promise<string | null>>(), write: vi.fn<(...change: unknown[]) => Promise<void>>(),
+}))
+vi.mock('@/lib/roster', async original => ({
+    ...await original<typeof import('@/lib/roster')>(),
+    getRoster: async () => roster.rows,
+    toggleIR: (id: string, onIR: boolean) => roster.write(onIR ? 'to IR' : 'from IR', id),
+    toggleTaxi: (id: string) => roster.write('from taxi', id),
+    dropPlayer: (id: string) => roster.write('drop', id),
+    activateRosterPlayerWithOverflow: (id: string, _from: string, freed: string, how: string) => roster.write(`${how} and activate`, freed, id),
+}))
+vi.mock('@/lib/roster-locks', () => ({ getRosterStatusChangeLockMessage: roster.lock }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: app.width, height: 844 }) }))
 vi.mock('@/components/league/prefetchLeagueViews', () => ({ prefetchLeagueViews: () => undefined }))
 
@@ -47,19 +59,22 @@ async function open(path: '/' | '/roster' | '/league', width: number) {
     vi.doUnmock('@/lib/navigation')
     const { KeptTabs } = await import('@/components/navigation/KeptTabs')
     const { LeagueAccessNotice } = await import('@/components/LeagueAccessNotice')
+    const { FeedbackProvider } = await import('@/components/ui/feedback')
     const { default: Page } = path === '/' ? await import('@/app/(tabs)/index')
         : path === '/roster' ? await import('@/components/screens/tabs/roster') : await import('@/components/screens/tabs/league')
     router = createMemoryRouter([
         { element: <KeptTabs />, children: [{ path, element: <Page /> }, { path: '/players', element: <h1>Players</h1> }] },
         { path: '*', element: <h1>Elsewhere</h1> },
     ], { initialEntries: [path] })
-    await act(async () => { render(<Suspense><LeagueAccessNotice /><RouterProvider router={router} useTransitions={false} /></Suspense>) })
+    await act(async () => { render(<FeedbackProvider><Suspense><LeagueAccessNotice /><RouterProvider router={router} useTransitions={false} /></Suspense></FeedbackProvider>) })
 }
 
 beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-10-28T14:00:00Z'))
     boundary.read.mockRejectedValue(new Error('The connection dropped.'))
+    roster.lock.mockReset().mockResolvedValue(null)
+    roster.write.mockReset().mockResolvedValue()
 })
 afterEach(() => { cleanup(); router.dispose() })
 
@@ -160,9 +175,9 @@ const rosterView = (day: string, roster: ReturnType<typeof named>[]) => ({
     context: { ...context, today: day }, roster, picks: [], claims: [], avgMap: {}, avgStatsMap: {}, waiverPriority: 1, faabBalance: 0,
     slotPlan: { slots: [{ slotType: 'PG', slotCount: 1 }], assignments: { White: 'PG' } }, transactionState: memberTransactionState(), taxiExitPlayerIds: [],
 })
-function saveRoster() {
-    saveScreenView({ ...screenScope('roster', 'league', 'member'), params: { date: yesterday } },
-        rosterView(yesterday, [named('White', 'active', 'OUT'), named('Reaves', 'ir', 'OUT'), named('Rookie', 'taxi')]), '3')
+function saveRoster(rows = [named('White', 'active', 'OUT'), named('Reaves', 'ir', 'OUT'), named('Rookie', 'taxi')]) {
+    roster.rows = rows
+    saveScreenView({ ...screenScope('roster', 'league', 'member'), params: { date: yesterday } }, rosterView(yesterday, rows), '3')
 }
 
 it.each([phone, desktop])('lets yesterday’s roster at width %i be retried and left, but not changed', async width => {
@@ -186,7 +201,70 @@ it.each([phone, desktop])('lets yesterday’s roster at width %i be retried and 
     expect(sheet.getByRole('button', { name: 'Activate from IR' })).toBeTruthy()
     expect(sheet.getByRole('button', { name: 'Drop White' })).toBeTruthy()
     expect(button('Activate White').disabled).toBe(false)
-    expect(readsOf('toggle_ir_atomic').concat(readsOf('drop_player_atomic'))).toEqual([])
+    expect(roster.write).not.toHaveBeenCalled()
+})
+
+const white = named('White', 'active', 'OUT'), reaves = named('Reaves', 'ir', 'OUT'), rookie = named('Rookie', 'taxi')
+const full = [white, named('James', 'active'), named('Ayton', 'active')]
+const questions: { change: string; rows: ReturnType<typeof named>[]; taps: (string | RegExp)[]; sent: string[] }[] = [
+    { change: 'move to IR', rows: [white], taps: [/^Move (to IR White|White to IR)$/, 'Confirm'], sent: ['to IR', 'row-White'] },
+    { change: 'IR activation', rows: [white, reaves], taps: ['Activate Reaves', 'Confirm'], sent: ['from IR', 'row-Reaves'] },
+    { change: 'Taxi activation', rows: [white, rookie], taps: ['Activate Rookie', 'Confirm'], sent: ['from taxi', 'row-Rookie'] },
+    { change: 'IR swap', rows: [white, reaves], taps: [/^Move (to IR White|White to IR)$/, 'Swap Reaves with White', 'Move and activate'], sent: ['ir and activate', 'row-White', 'row-Reaves'] },
+    { change: 'drop to activate', rows: [...full, rookie], taps: ['Activate Rookie', 'Drop White', 'Drop and activate'], sent: ['drop and activate', 'row-White', 'row-Rookie'] },
+    { change: 'drop', rows: [white], taps: ['Open White', 'Drop White', 'Drop'], sent: ['drop', 'row-White'] },
+    { change: 'trim', rows: [...full, named('Hayes', 'active')], taps: ['Drop White', 'Drop'], sent: ['drop', 'row-White'] },
+]
+/** The evening before, with its roster on screen. */
+async function openEvening(rows: ReturnType<typeof named>[], width: number) {
+    vi.setSystemTime(new Date('2026-10-28T03:50:00Z'))
+    saveRoster(rows)
+    await open('/roster', width)
+    expect(dated()).toBe(false)
+}
+/** Midnight passes with the screen open. A phone's own timer may be late, so the focus event reports it. */
+const passMidnight = () => act(async () => {
+    vi.setSystemTime(new Date('2026-10-28T14:00:00Z'))
+    window.dispatchEvent(new Event('focus'))
+})
+const refusal = 'Check your roster and try again.'
+
+// A question names a player from the rows it was opened over. By morning that player may have moved or be playing.
+it.each(questions.flatMap(question => [phone, desktop].flatMap(width => ['same day', 'today unread', 'today loaded'].map(then => ({ ...question, width, then })))),
+)('answers the $change question only on the day it was asked: width $width, $then', async ({ rows, taps, sent, width, then }) => {
+    await openEvening(rows, width)
+    for (const name of taps.slice(0, -1)) await press(button(name))
+    const confirm = within(screen.getByRole('dialog', { name: /\?$/ })).getByRole('button', { name: taps.at(-1) })
+    if (then === 'today loaded') boundary.read.mockImplementation(async scope => {
+        if (scope.screen === 'roster') return rosterView(today, rows)
+        throw new Error('The connection dropped.')
+    })
+    if (then !== 'same day') {
+        await passMidnight()
+        expect(dated()).toBe(then === 'today unread')
+    }
+    await press(confirm)
+    expect(roster.write.mock.calls).toEqual(then === 'same day' ? [sent] : [])
+    expect(Boolean(screen.queryByText(refusal))).toBe(then !== 'same day')
+})
+
+it('asks nothing when the lock check returns after midnight, and closes yesterday’s choices', async () => {
+    await openEvening([white, reaves], phone)
+    await press(button('Move White to IR'))
+    expect(screen.queryByRole('button', { name: 'Swap Reaves with White' })).not.toBeNull()
+    const lock = held<string | null>()
+    roster.lock.mockReturnValue(lock.promise)
+    await press(button('Activate Reaves'))
+    boundary.read.mockImplementation(async scope => {
+        if (scope.screen === 'roster') return rosterView(today, [white, reaves])
+        throw new Error('The connection dropped.')
+    })
+    await passMidnight()
+    expect(screen.queryByRole('button', { name: 'Swap Reaves with White' })).toBeNull()
+    await act(async () => lock.resolve(null))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByText(refusal)).not.toBeNull()
+    expect(roster.write).not.toHaveBeenCalled()
 })
 
 it.each([

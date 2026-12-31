@@ -4,6 +4,8 @@ import { useScope, type ScopeTicket } from '@/hooks/use-scope'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { rosterViewData, type RosterView } from '@/lib/cache/view-types'
 import { screenScope } from '@/lib/cache/screen-scope'
+import { useLeagueDay } from '@/hooks/use-league-day'
+import { leagueTimezone } from '@/lib/league-timezones'
 import { resolveLeagueTimezone, todayLeague } from '@/lib/timezone'
 import { readScreenView } from '@/lib/cache/screen-cache'
 import { readsAllowed } from '@/lib/lifecycle'
@@ -263,6 +265,19 @@ export default function RosterScreen() {
         }
     }, [ownerIdentity])
 
+    const timezone = leagueTimezone(leagueId)
+    const day = useLeagueDay(timezone)
+    // A question, or the lock check before it, can outlive midnight. Yesterday's rows must not change today's roster.
+    const dayStillHolds = useCallback(() => {
+        if (todayLeague(timezone) === day) return true
+        showAlert('Roster changed', 'Check your roster and try again.')
+        return false
+    }, [timezone, day])
+    useEffect(() => {
+        setActivationPending(null)
+        setIrSwapPending(null)
+    }, [day])
+
     const rosterView = useScreenView<RosterView>(user?.id && current?.id && leagueId
         ? screenScope('roster', leagueId, current.id, {}, user.id) : null, true, { savedDay: true })
     const refreshRosterView = rosterView.refresh
@@ -318,11 +333,12 @@ export default function RosterScreen() {
     const limitsRef = useRef(limits)
     limitsRef.current = limits
     const limitsStillHold = useCallback((expected: RosterLimits) => {
+        if (!dayStillHolds()) return false
         if (sameRosterLimits(expected, limitsRef.current)) return true
         const notice = staleRosterLimitsNotice(limitsRef.current)
         showAlert(notice.title, notice.message)
         return false
-    }, [])
+    }, [dayStillHolds])
     const activationLimitsStillHold = useCallback((expected: RosterLimits) => {
         if (limitsStillHold(expected)) return true
         setActivationPending(null)
@@ -338,6 +354,7 @@ export default function RosterScreen() {
         leagueId,
         limits,
         allowIR: currentLeague?.status !== 'offseason',
+        day,
         onChanged: refresh,
     })
     const pendingClaimCount = data?.claims?.filter((claim) => claim.status === 'pending').length
@@ -527,7 +544,7 @@ export default function RosterScreen() {
         // The confirmation and the lock read can each outlive the roster that prompted the drop.
         const currentChoice = () => {
             const { pending, partitioned } = latestActivation.current
-            if (!isCurrentAction(generation, identity) || pending !== activationPending) return null
+            if (!isCurrentAction(generation, identity) || !dayStillHolds() || pending !== activationPending) return null
             if (!onlineRef.current) {
                 showAlert('Offline', 'Check your connection before changing roster places.')
                 return null
@@ -630,7 +647,8 @@ export default function RosterScreen() {
             showAlert('Offline', 'Connect to the internet to drop a player.')
             return
         }
-        const ticket = dropScope.latest(() => isCurrentAction(generation, identity))
+        if (!dayStillHolds()) return
+        const ticket = dropScope.latest(() => isCurrentAction(generation, identity) && todayLeague(timezone) === day)
         const applies = (rows: RosterPlayer[] | null) => rows && dropStillApplies(rows, limits?.rosterSize ?? null, item, reason)
         if (reason === 'trim' || checked === null) {
             const rows = await verifyRoster(ticket)
@@ -641,7 +659,7 @@ export default function RosterScreen() {
             `Drop ${item.players.display_name}?`,
             'They will stay on waivers until the first league-local midnight after 48 hours.',
             async () => {
-                if (!ticket.live()) return
+                if (!isCurrentAction(generation, identity) || !dayStillHolds() || !ticket.live()) return
                 await rosterRecoveryRunnerRef.current(async () => {
                     if (!ticket.live()) return
                     setDroppingId(item.id)
@@ -665,7 +683,7 @@ export default function RosterScreen() {
             },
             'Drop',
         )
-    }, [ownerIdentity, droppingId, isCurrentAction, dropScope, limits, checked, verifyRoster, load])
+    }, [ownerIdentity, droppingId, isCurrentAction, dayStillHolds, timezone, day, dropScope, limits, checked, verifyRoster, load])
 
     const trimBusyId = droppingId ?? togglingId ?? taxiingId
 
