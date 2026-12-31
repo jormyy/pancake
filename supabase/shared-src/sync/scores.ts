@@ -831,11 +831,15 @@ export async function syncScores(leagueId?: string, referenceDate = new Date(), 
         league_id: string
         season_year: number
         is_current: boolean
-        leagues: { scoring_settings: Json } | null
+        setup_preview: boolean
+        playoff_start_week: number | null
+        playoff_round_weeks: number[] | null
+        skipped_weeks: number[]
+        leagues: { status: string; scoring_settings: Json } | null
     }>((from, to) => {
         let query = supabase
             .from('league_seasons')
-            .select('id, league_id, season_year, is_current, leagues!league_seasons_league_id_fkey!inner ( scoring_settings )')
+            .select('id, league_id, season_year, is_current, setup_preview, playoff_start_week, playoff_round_weeks, skipped_weeks, leagues!league_seasons_league_id_fkey!inner ( status, scoring_settings )')
             .is('leagues.deleted_at', null)
             .order('id')
 
@@ -853,6 +857,9 @@ export async function syncScores(leagueId?: string, referenceDate = new Date(), 
     const planFailures: string[] = []
     const weekBySeasonYear = new Map<number, Promise<number | null>>()
     await runBounded(seasons.map((season) => async () => {
+        // With no playable regular week, seeding can precede the first draft. A 0–0 playoff would award the higher seed.
+        if (season.setup_preview || (season.is_current && season.leagues?.status === 'setup' &&
+            season.playoff_round_weeks != null && season.playoff_start_week === season.skipped_weeks.length + 1)) return
         let currentWeek = weekBySeasonYear.get(season.season_year)
         if (!currentWeek) {
             currentWeek = getWeekNumberForDate(referenceDate, season.season_year)

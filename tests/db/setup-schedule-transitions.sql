@@ -268,7 +268,7 @@ BEGIN
 
   PERFORM pg_temp.setup_calendar(-168);
   target:=private.setup_season_year_et();
-  IF route='sweep' THEN
+  IF route IN ('sweep','skipped') THEN
     PERFORM private.roll_setup_league_seasons();
     PERFORM private.roll_setup_league_seasons();
   ELSIF route='invite' THEN
@@ -295,44 +295,94 @@ BEGIN
       FROM league_seasons s WHERE id=f.season)
     AND (SELECT jsonb_agg(m ORDER BY id)=games FROM matchups m WHERE league_season_id=f.season),
     route||': original snapshot and matchups stay in the expired year');
-  PERFORM pg_temp.check_rules((SELECT is_current AND NOT setup_preview AND season_year=target AND playoff_start_week=1
+  PERFORM pg_temp.check_rules((SELECT is_current AND NOT setup_preview AND season_year=target
+      AND playoff_start_week=frozen.playoff_start_week AND skipped_weeks=frozen.skipped_weeks
       AND playoff_round_weeks IS NULL AND playoff_seed_member_ids IS NULL AND playoff_bracket_seed_ids IS NULL
       FROM league_seasons WHERE id=d.league_season_id)
     AND NOT EXISTS(SELECT FROM matchups WHERE league_season_id=d.league_season_id)
-    AND (SELECT to_jsonb(l) @> plan FROM leagues l WHERE id=f.league),
+    AND (SELECT to_jsonb(l) @> (plan-'skipped_weeks') FROM leagues l WHERE id=f.league),
     route||': new season keeps the commissioner plan without frozen rounds or seeds');
 
   PERFORM public.stop_draft_atomic(d.id,f.owner_id);
   PERFORM public.generate_playoff_bracket_atomic(f.league);
   PERFORM pg_temp.check_rules((SELECT playoff_round_weeks=frozen.playoff_round_weeks FROM league_seasons WHERE id=d.league_season_id)
-    AND (SELECT count(*)=teams/2 AND bool_and(week_number=1 AND end_week_number=frozen.playoff_round_weeks[1])
+    AND (SELECT count(*)=teams/2 AND bool_and(week_number=frozen.playoff_start_week
+      AND end_week_number=week_number+frozen.playoff_round_weeks[1]-1)
       FROM matchups WHERE league_season_id=d.league_season_id), route||': saved round lengths still generate playable games');
 END $$;
 
 SELECT pg_temp.check_playoff_setup('auction',2,'{"playoff_start_week":1,"playoff_entrants":2,"playoff_round_lengths":[2]}');
 SELECT pg_temp.check_playoff_setup('invite',2,'{"playoff_start_week":1,"playoff_entrants":2,"playoff_round_lengths":[4]}');
 SELECT pg_temp.check_playoff_setup('sweep',4,'{"playoff_start_week":1,"playoff_total_weeks":5,"playoff_round_weeks":[2,3]}');
+SELECT pg_temp.check_playoff_setup('skipped',2,'{"playoff_start_week":3,"skipped_weeks":[1,2],"playoff_entrants":2,"playoff_round_lengths":[2]}');
+
+DO $$
+DECLARE f record; game public.matchups; payload jsonb; d public.drafts; phase text;
+BEGIN
+  PERFORM pg_temp.setup_calendar(-15);
+  SELECT * INTO f FROM pg_temp.setup_league(2,'{"playoff_start_week":1,"playoff_entrants":2,"playoff_round_lengths":[2]}');
+  SELECT * INTO STRICT game FROM matchups WHERE league_season_id=f.season;
+  FOREACH phase IN ARRAY ARRAY['setup','archived'] LOOP
+    IF phase='archived' THEN
+      PERFORM pg_temp.setup_calendar(-168);
+      d:=public.start_auction_draft_atomic(f.league);
+      PERFORM pg_temp.check_rules(d.league_season_id<>f.season AND d.status='in_progress',
+        'an undrafted final leaves next year open for an auction');
+    END IF;
+    -- An older scoring worker publishes live totals and then the seeded-home tiebreak.
+    payload:=jsonb_build_array(jsonb_build_object('id',game.id,'input_token',public.capture_score_inputs(f.season,1),
+      'home_points',0,'away_points',0,'home_max_possible_points',0,'away_max_possible_points',0,
+      'winner_member_id',game.home_member_id));
+    PERFORM public.update_score_points_atomic(f.league,f.season,1,payload);
+    payload:=jsonb_set(payload,'{0,input_token}',public.capture_score_inputs(f.season,1));
+    PERFORM public.finalize_score_week_atomic(f.league,f.season,1,payload,'[]');
+    PERFORM set_config('request.jwt.claim.sub',f.owner_id::text,true);
+    PERFORM pg_temp.check_rules((SELECT m IS NOT DISTINCT FROM game FROM matchups m WHERE id=game.id)
+      AND NOT EXISTS(SELECT FROM private.score_week_certificates WHERE league_season_id=f.season)
+      AND NOT EXISTS(SELECT FROM notification_outbox WHERE data->>'matchupId'=game.id::text
+        AND event_type IN ('matchup_final','champion','playoff_eliminated'))
+      AND (SELECT public.view_league_history(f.league,id)->'seasons'='[]'::jsonb FROM league_members
+        WHERE league_id=f.league AND user_id=f.owner_id),phase||': no scores, final alerts or History champion for a preview');
+  END LOOP;
+END $$;
 
 DO $$
 DECLARE
   plan jsonb:='{"playoff_start_week":1,"playoff_entrants":2,"playoff_round_lengths":[2]}';
-  f record; fixture text; game public.matchups; payload jsonb;
+  f record; fixture text; game public.matchups; d public.drafts;
 BEGIN
-  FOREACH fixture IN ARRAY ARRAY['live','tiebreak','champion'] LOOP
+  FOREACH fixture IN ARRAY ARRAY['live','tiebreak','champion','lineup','uncertified','empty final'] LOOP
     PERFORM pg_temp.setup_calendar(-167);
     SELECT * INTO f FROM pg_temp.setup_league(2,plan);
-    SELECT * INTO STRICT game FROM matchups WHERE league_season_id=f.season;
-    payload:=jsonb_build_array(jsonb_build_object('id',game.id,'input_token',public.capture_score_inputs(f.season,1),
-      'home_points',CASE WHEN fixture='champion' THEN 101 ELSE 0 END,
-      'away_points',CASE WHEN fixture='champion' THEN 83 ELSE 0 END,'winner_member_id',game.home_member_id));
-    IF fixture='live' THEN
-      PERFORM public.update_score_points_atomic(f.league,f.season,1,payload);
-    ELSE
-      PERFORM public.finalize_score_week_atomic(f.league,f.season,1,payload,'[]');
+    -- Reproduce the persisted live write and final separately, including their revision history.
+    UPDATE matchups SET home_points=0,away_points=0 WHERE league_season_id=f.season;
+    IF fixture<>'live' THEN
+      UPDATE matchups SET is_finalized=true,finalized_at=now(),score_read_started_at=now(),winner_member_id=home_member_id,
+        home_points=CASE WHEN fixture='champion' THEN 101 ELSE 0 END,
+        away_points=CASE WHEN fixture='champion' THEN 83 ELSE 0 END,
+        home_max_possible_points=CASE WHEN fixture<>'tiebreak' THEN 0 END,
+        away_max_possible_points=CASE WHEN fixture<>'tiebreak' THEN 0 END WHERE league_season_id=f.season;
+      IF fixture='lineup' THEN
+        PERFORM private.bump_score_input_revisions(ARRAY['lineup:'||f.season||':2']);
+      END IF;
+      IF fixture<>'uncertified' THEN
+        INSERT INTO private.score_week_certificates VALUES(f.season,1,public.capture_score_inputs(f.season,1));
+      END IF;
     END IF;
     SELECT * INTO STRICT game FROM matchups WHERE league_season_id=f.season;
     PERFORM pg_temp.setup_calendar(-168);
     PERFORM private.roll_setup_league_seasons();
+    IF fixture='empty final' THEN
+      PERFORM set_config('request.jwt.claim.sub',f.owner_id::text,true);
+      PERFORM pg_temp.check_rules((SELECT setup_preview AND NOT is_current FROM league_seasons WHERE id=f.season)
+        AND (SELECT to_jsonb(m)=to_jsonb(game)||'{"is_voided":true}'::jsonb FROM matchups m WHERE id=game.id)
+        AND (SELECT public.view_league_history(f.league,id)->'seasons'='[]'::jsonb FROM league_members
+          WHERE league_id=f.league AND user_id=f.owner_id), 'only the certified empty final is retired without losing its original result');
+      d:=public.start_auction_draft_atomic(f.league);
+      PERFORM pg_temp.check_rules(d.status='in_progress' AND d.league_season_id<>f.season,
+        'the commissioner can draft after a legacy empty final');
+      CONTINUE;
+    END IF;
     PERFORM pg_temp.reject_rules(format('SELECT public.start_auction_draft_atomic(%L)',f.league),
       '%season has ended%',fixture||': a scored playoff cannot be rolled by the auction');
     PERFORM pg_temp.setup_manager();

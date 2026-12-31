@@ -10,6 +10,8 @@ AS $$
 DECLARE
   v_season public.league_seasons%ROWTYPE;
   v_seeded boolean;
+  v_empty_final uuid;
+  v_revisions jsonb;
   v_new_id uuid;
   v_shift int;
 BEGIN
@@ -40,20 +42,67 @@ BEGIN
 
   PERFORM 1 FROM public.matchups WHERE league_season_id = v_season.id FOR UPDATE;
   IF FOUND THEN
-    -- A week-one bracket can be seeded without any games. Unlike a regular
-    -- tie, even a 0-0 playoff can decide a winner, so require untouched rows.
     IF v_seeded THEN
-      IF v_season.playoff_start_week IS DISTINCT FROM 1 OR cardinality(v_season.skipped_weeks) <> 0
-         OR EXISTS (SELECT FROM private.score_week_certificates WHERE league_season_id = v_season.id)
+      -- Only explicit breaks can put a preview after week one. A missing
+      -- schedule or a later round is not evidence of an unplayed season.
+      IF v_season.playoff_start_week IS DISTINCT FROM 1 + cardinality(v_season.skipped_weeks)
+         OR EXISTS (SELECT FROM unnest(v_season.skipped_weeks) WITH ORDINALITY skipped(week, n)
+                     WHERE week IS DISTINCT FROM n)
          OR EXISTS (SELECT FROM private.retired_score_inputs WHERE league_season_id = v_season.id)
-         OR EXISTS (
-           SELECT FROM public.matchups m WHERE m.league_season_id = v_season.id AND (
-             m.matchup_type = 'regular_season' OR m.week_number <> 1 OR COALESCE(m.playoff_round, 1) <> 1
-             OR m.is_voided OR m.is_finalized OR m.finalized_at IS NOT NULL OR m.winner_member_id IS NOT NULL
-             OR m.score_read_started_at IS NOT NULL OR m.home_points IS NOT NULL OR m.away_points IS NOT NULL
-             OR m.home_max_possible_points IS NOT NULL OR m.away_max_possible_points IS NOT NULL
-           )
-         ) THEN RETURN false; END IF;
+         OR EXISTS (SELECT FROM public.lineup_player_pins WHERE league_season_id = v_season.id)
+         OR EXISTS (SELECT FROM public.matchups m WHERE m.league_season_id = v_season.id AND (
+           m.matchup_type = 'regular_season' OR m.week_number <> v_season.playoff_start_week
+           OR COALESCE(m.playoff_round, 1) <> 1 OR m.is_voided
+         )) THEN RETURN false; END IF;
+
+      IF EXISTS (SELECT FROM private.score_week_certificates WHERE league_season_id = v_season.id)
+         OR EXISTS (SELECT FROM public.matchups m WHERE m.league_season_id = v_season.id AND (
+           m.is_finalized OR m.finalized_at IS NOT NULL OR m.winner_member_id IS NOT NULL
+           OR m.score_read_started_at IS NOT NULL OR m.home_points IS NOT NULL OR m.away_points IS NOT NULL
+           OR m.home_max_possible_points IS NOT NULL OR m.away_max_possible_points IS NOT NULL
+         )) THEN
+        -- A zero alone can be a real tiebreak. Require the complete empty-worker
+        -- trace: two priorities and one pairing; insert, live totals, then final;
+        -- no lineup edits even if the rows have since disappeared. Calendar and
+        -- NBA revisions can change independently of play in this league.
+        IF (SELECT count(*) FROM public.league_members WHERE league_id = p_league_id) <> 2
+           OR (SELECT count(*) FROM public.waiver_priorities WHERE league_season_id = v_season.id) <> 2
+           OR (SELECT count(*) FROM public.matchups WHERE league_season_id = v_season.id) <> 1
+           OR (SELECT count(*) FROM private.score_week_certificates WHERE league_season_id = v_season.id) <> 1
+           OR EXISTS (SELECT FROM public.waiver_claims WHERE league_season_id = v_season.id)
+           OR EXISTS (SELECT FROM public.waiver_wire_log WHERE league_season_id = v_season.id)
+           OR EXISTS (SELECT FROM public.trades WHERE league_id = p_league_id)
+           OR EXISTS (SELECT FROM public.draft_pick_swaps WHERE league_id = p_league_id)
+           OR EXISTS (SELECT FROM public.draft_picks WHERE league_id = p_league_id AND current_owner_id <> original_owner_id)
+           OR EXISTS (SELECT FROM private.score_input_revisions WHERE scope LIKE 'lineup:' || v_season.id || ':%'
+                       AND revision <> 0) THEN RETURN false; END IF;
+
+        SELECT m.id, jsonb_build_object('season:' || v_season.id, '3', 'result:' || v_season.id || ':' || m.week_number, '3')
+          || (SELECT jsonb_object_agg('lineup:' || v_season.id || ':' || w, '0'::text)
+                FROM generate_series(m.week_number, m.end_week_number) w)
+          INTO v_empty_final, v_revisions
+          FROM public.matchups m
+         WHERE m.league_season_id = v_season.id AND m.matchup_type = 'playoff_final'
+           AND m.playoff_round = 1 AND m.playoff_position = 1 AND m.is_finalized
+           AND v_season.playoff_seed_member_ids IS NULL
+           AND v_season.playoff_bracket_seed_ids = ARRAY[m.home_member_id, m.away_member_id]
+           AND v_season.playoff_round_weeks = ARRAY[m.end_week_number - m.week_number + 1]
+           AND (SELECT count(*) FROM public.season_weeks WHERE season_year = v_season.season_year
+                 AND week_number BETWEEN m.week_number AND m.end_week_number) = v_season.playoff_round_weeks[1]
+           AND m.winner_member_id = m.home_member_id AND m.finalized_at IS NOT NULL AND m.score_read_started_at IS NOT NULL
+           AND m.home_points = 0 AND m.away_points = 0 AND m.home_max_possible_points = 0 AND m.away_max_possible_points = 0;
+        IF NOT FOUND OR NOT EXISTS (
+          SELECT FROM private.score_week_certificates c
+           WHERE c.league_season_id = v_season.id AND c.week_number = v_season.playoff_start_week
+             AND c.input_token @> v_revisions AND private.score_input_token(v_season.id, c.week_number) @> v_revisions
+             AND c.input_token ?& ARRAY(SELECT scope FROM private.score_input_keys(v_season.id, c.week_number))
+             AND NOT EXISTS (SELECT FROM jsonb_object_keys(c.input_token) k WHERE k LIKE 'player:%')
+        ) THEN RETURN false; END IF;
+
+        -- Keep the original winner, scores, timestamps and certificate for audit,
+        -- but exclude the proven preview from History's list of championships.
+        UPDATE public.matchups SET is_voided = true WHERE id = v_empty_final;
+      END IF;
     -- The worker can certify scoreless ties on an empty regular schedule.
     ELSIF EXISTS (
       SELECT FROM public.matchups m WHERE m.league_season_id = v_season.id AND (
