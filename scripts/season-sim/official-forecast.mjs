@@ -12,8 +12,10 @@ export function scoreForecastReceipt(receipt, matchup) {
   assert.ok(matchup.is_finalized)
   const outcome = matchup.home_points === matchup.away_points ? 0.5 : Number(matchup.home_points > matchup.away_points)
   const home = receipt.forecast?.teams?.find(row => row.memberId === matchup.home_member_id)
-  const probability = home?.winProbability ?? null
-  if (probability !== null) assert.ok(Number.isFinite(probability) && probability >= 0 && probability <= 1)
+  const win = home?.winProbability ?? null
+  if (win !== null) assert.ok(Number.isFinite(win) && win >= 0 && win <= 1)
+  // The worker reports zero outright wins on both sides of a certain tie. Score it on the same scale as the result.
+  const probability = win !== null && receipt.forecast.tieProbability === 1 ? 0.5 : win
   const baselineHome = receipt.baseline.find(row => row.memberId === matchup.home_member_id)?.mean
   const baselineAway = receipt.baseline.find(row => row.memberId === matchup.away_member_id)?.mean
   const meanPrediction = baselineHome == null || baselineAway == null ? null : baselineHome === baselineAway ? 0.5 : Number(baselineHome > baselineAway)
