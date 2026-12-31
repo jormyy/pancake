@@ -47,7 +47,7 @@ import { useQuickAdd, type PickupClaimSelection } from '@/hooks/use-quick-add'
 import { QuickAddModals } from '@/components/QuickAddModals'
 import { rosterLimits } from '@/lib/roster-capacity'
 import { PlayerRow } from '@/lib/players'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { readsAllowed } from '@/lib/lifecycle'
 import { WaiversSection } from '@/components/waivers/WaiversSection'
 import { DynastyHub } from '@/components/dynasty/DynastyHub'
@@ -160,8 +160,6 @@ function PlayerSearchSection({
     const playerSupportReady = !leagueId || Boolean(playerSupportForLeague)
     const transactionState = playerSupportForLeague?.transactionState ?? null
     const refreshPlayerSupport = useCallback(async () => { await refreshSearchView(true) }, [refreshSearchView])
-    const scrollRestoration = useScrollRestoration(JSON.stringify([sessionGeneration(), mode, 'players', user?.id, current?.id, leagueId, search.search.query, search.season.value, search.statsWindow.days, search.sort.mode, search.sort.dir, search.availabilityFilter.value, search.position.value, search.teamPicker.selectedTeams, search.playing.value, search.health.value, search.toggles]), search.results.listRef, true)
-    const restoredPadding = Math.max(0, scrollRestoration.restoredSpace - statusScroll.paddingBottom)
     const previousRows = search.results.previousRows
     const preview = search.results.preview
     const windowStats = previousRows ? search.results.previousWindow : search.statsWindow.days !== null
@@ -175,6 +173,17 @@ function PlayerSearchSection({
         () => (isSavedMode ? liveRows.rows.filter((player) => savedPlayers.savedIds.has(player.id)) : liveRows.rows),
         [isSavedMode, liveRows.rows, savedPlayers.savedIds],
     )
+    const resultsHost = useRef<HTMLDivElement>(null)
+    const firstRow = useRef<HTMLDivElement>(null)
+    const firstId = visibleRows[0]?.id
+    // VirtualList skips offscreen layout. Give its cells the measured player stride
+    // before restoring scroll, or each skipped row moves the first frame of Back.
+    useLayoutEffect(() => {
+        const height = firstRow.current?.offsetHeight
+        if (height) resultsHost.current?.style.setProperty('--player-result-height', `${height}px`)
+    }, [firstId, width, focused])
+    const scrollRestoration = useScrollRestoration(JSON.stringify([sessionGeneration(), mode, 'players', user?.id, current?.id, leagueId, search.search.query, search.season.value, search.statsWindow.days, search.sort.mode, search.sort.dir, search.availabilityFilter.value, search.position.value, search.teamPicker.selectedTeams, search.playing.value, search.health.value, search.toggles]), search.results.listRef, true)
+    const restoredPadding = Math.max(spacing.none, scrollRestoration.restoredSpace - statusScroll.paddingBottom)
     const retrySearch = search.results.retry
     const refreshSaved = savedPlayers.refresh
     const refreshPlayers = useCallback(() => {
@@ -228,9 +237,10 @@ function PlayerSearchSection({
     const handleToggleSave = useCallback((player: PlayerRow) => {
         void toggleSave(player.id)
     }, [toggleSave])
-    const renderPlayerItem = useCallback(({ item }: { item: PlayerRow }) => (
+    const renderPlayerItem = useCallback(({ item, index }: { item: PlayerRow; index: number }) => (
         <PlayerSearchItem
             item={item}
+            rowRef={index === 0 ? firstRow : undefined}
             currentMemberId={current?.id}
             ownedMap={ownedMap}
             waiverIds={waiverIds}
@@ -440,12 +450,13 @@ function PlayerSearchSection({
                 </div>
             </Sheet>
 
-            <div className={styles.results} style={{ paddingInline: padX }} aria-busy={listIsInitialLoading || search.results.loadingMore}>
+            <div ref={resultsHost} className={styles.results} style={{ paddingInline: padX }} aria-busy={listIsInitialLoading || search.results.loadingMore}>
                 <Card padding="none" elevated="none" style={LIST_CARD}>
                     <SectionBand label={listLabel} detail={previousRows ? null : <span className={styles.bandDetail}>{draftAgeBefore == null ? averageLabel : `Drafted before ${draftAgeBefore}`}</span>} />
                     <VirtualList
                         {...scrollRestoration}
                         className={styles.list}
+                        contentClassName={styles.playerCells}
                         onScroll={event => {
                             statusScroll.onScroll(event)
                             scrollRestoration.onScroll({ ...event, trailingSpace: statusScroll.paddingBottom })

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { Ref } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { boundary, held } from '../helpers/screen-view-boundary'
@@ -12,7 +13,11 @@ vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ members
 vi.mock('@/hooks/use-saved-players', () => ({ useSavedPlayers: () => ({ savedIds: new Set(), savedIdList: [], pendingIds: new Set() }) }))
 vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ adding: null, addBlockedReason: null }) }))
 vi.mock('@/components/QuickAddModals', () => ({ QuickAddModals: () => null }))
-vi.mock('@/components/PlayerSearchItem', () => ({ PlayerSearchItem: ({ item }: { item: { id: string } }) => <span data-testid="player">{item.id}</span> }))
+vi.mock('@/components/PlayerSearchItem', () => ({
+    PlayerSearchItem: ({ item, rowRef }: { item: { id: string }; rowRef?: Ref<HTMLDivElement> }) => (
+        <div ref={rowRef} data-testid="player">{item.id}</div>
+    ),
+}))
 vi.mock('@/components/waivers/WaiversSection', () => ({ WaiversSection: () => null }))
 vi.mock('@/components/dynasty/DynastyHub', () => ({ DynastyHub: () => null }))
 vi.mock('@/components/players/PlayerCompareSection', () => ({ PlayerCompareSection: () => null }))
@@ -80,4 +85,20 @@ it('reserves the Saved count slot even before the first bookmark', async () => {
     expect(tab.childElementCount).toBe(2)
     expect(tab.textContent).toBe('Saved')
     expect(tab.lastElementChild?.getAttribute('style')).toContain('opacity: 0')
+})
+
+it('sizes offscreen player cells from the actual first result instead of a generic table estimate', async () => {
+    const measure = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+        return this.dataset.testid === 'player' ? 65 : 0
+    })
+    try {
+        const list = await mountList()
+        const results = list.closest<HTMLElement>('[aria-busy]')!
+        expect(results.style.getPropertyValue('--player-result-height')).toBe('65px')
+        await reachEnd(list)
+        expect(results.contains(screen.getByText('fpts-40'))).toBe(true)
+        expect(results.style.getPropertyValue('--player-result-height')).toBe('65px')
+    } finally {
+        measure.mockRestore()
+    }
 })

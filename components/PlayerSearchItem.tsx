@@ -3,7 +3,7 @@ import { PendingMutationBadge } from '@/components/PendingMutationBadge'
 import { Badge } from '@/components/ui/Badge'
 import { StatCell } from '@/components/ui/StatCell'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
-import { memo } from 'react'
+import { memo, type Ref } from 'react'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { claimProcessWeekdayLabel } from '@/lib/waivers'
 import { PlayerRow, getEligiblePositions } from '@/lib/players'
@@ -21,6 +21,7 @@ import {
 
 function PlayerSearchItemImpl({
     item,
+    rowRef,
     currentMemberId,
     ownedMap,
     waiverIds,
@@ -42,6 +43,7 @@ function PlayerSearchItemImpl({
     onPrepare,
 }: {
     item: PlayerRow
+    rowRef?: Ref<HTMLDivElement>
     currentMemberId: string | undefined
     ownedMap: Map<string, OwnedEntry>
     waiverIds: Set<string>
@@ -165,7 +167,7 @@ function PlayerSearchItemImpl({
             {content}
         </MotionView>
     ) : (
-        <div className={styles.playerRow}>
+        <div ref={rowRef} className={styles.playerRow}>
             {content}
         </div>
     )
