@@ -40,6 +40,8 @@ DECLARE f record; game uuid:=gen_random_uuid(); player uuid:=gen_random_uuid(); 
   hint_revision bigint; provider text:='002-io-'||game; stats jsonb; v_version bigint; changed integer; relation text;
 BEGIN
   SELECT * INTO f FROM io_fixture;
+  -- This open run must see the stat correction, but not leak work into the later idle measurement.
+  PERFORM private.ensure_pick_refresh_run('daily','9588-01-01');
   INSERT INTO public.players(id,first_name,last_name) VALUES(player,'IO','Fixture');
   INSERT INTO public.nba_games(id,nba_game_id,season_year,week_number,game_date,home_team,away_team,status)
     VALUES(game,provider,9588,1,'9588-01-01','XXA','XXB','Scheduled');
@@ -158,6 +160,8 @@ BEGIN
   PERFORM pg_temp.check_rules(options @> ARRAY['fillfactor=90','autovacuum_vacuum_threshold=50','autovacuum_vacuum_scale_factor=0.02'],'hot work table has bounded vacuum and page reserve');
 END;
 $$;
+SELECT pg_temp.check_rules(EXISTS(SELECT 1 FROM private.pick_refresh_runs WHERE path='daily' AND revision='9588-01-01'
+  AND recheck_seq>recheck_scheduled_seq),'a scoring change leaves a pick refresh for the dispatcher');
 TRUNCATE public.leagues CASCADE;
 TRUNCATE public.sync_jobs,public.edge_invocations,private.work_items CASCADE;
 TRUNCATE private.player_stats_hint_pending,private.league_hint_pending;
