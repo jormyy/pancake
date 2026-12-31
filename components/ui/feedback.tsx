@@ -26,7 +26,8 @@ type PointerClick = { x: number; y: number; time: number }
 type Confirmation = ConfirmInput & {
     id: number
     openingClick?: PointerClick | null
-    shownAt?: number
+    /** When the question had been on screen and usable for REPEAT_PRESS_MS. Unset until then. */
+    readableAt?: number
     resolve: (value: boolean) => void
     result?: boolean
     opener: HTMLElement | null
@@ -58,15 +59,36 @@ let toastSeq = 1
 const DIALOG_BUTTON = { flex: 1 }
 const REPEAT_PRESS_RADIUS_PX = 12
 const REPEAT_PRESS_MS = 500
+// A longer gap between frames is a stall. A phone that always draws slowly still gets there, only later.
+const LONGEST_FRAME_MS = 50
 // Animated.timing's lengths for a toast's fade.
 const TOAST_LEAVE_MS = 140
 
-function isRepeatPress({ openingClick, shownAt = 0 }: Confirmation, event: PointerEvent) {
+function isRepeatPress({ openingClick, readableAt = Infinity }: Confirmation, event: PointerEvent) {
     // Browsers move a touch onto a nearby button before they click it, so a touch's position
     // cannot tell the second half of a double tap from an answer. Nobody reads the question this fast.
-    if (event.pointerType === 'touch') return event.timeStamp - shownAt < REPEAT_PRESS_MS
+    if (event.pointerType === 'touch') return event.timeStamp < readableAt
     return openingClick != null && event.timeStamp - openingClick.time < REPEAT_PRESS_MS
         && Math.hypot(event.clientX - openingClick.x, event.clientY - openingClick.y) <= REPEAT_PRESS_RADIUS_PX
+}
+
+/**
+ * Reports when the question has been on screen for REPEAT_PRESS_MS. It adds up drawn frames instead of reading the clock:
+ * a stalled page shows nothing new, and WebKit dates a touch made during a stall at the stall's end.
+ */
+function whenReadable(report: (at: number) => void) {
+    let shown = 0
+    let last: number | undefined
+    const count = () => {
+        const now = performance.now()
+        if (last !== undefined) shown += Math.min(now - last, LONGEST_FRAME_MS)
+        last = now
+        if (shown >= REPEAT_PRESS_MS) report(now)
+        else frame = requestAnimationFrame(count)
+    }
+    // A frame's callback runs before that frame is drawn, so the question is on screen only from the second one.
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(count) })
+    return () => cancelAnimationFrame(frame)
 }
 
 export function FeedbackProvider({ children }: { children: ReactNode }) {
@@ -122,7 +144,6 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         if (!next) return
         // For a queued question the previous answer is the opener. A held finger's later release isn't.
         next.openingClick = lastPointerClick.current
-        next.shownAt = performance.now()
         activeConfirm.current = next
         setConfirmState(next)
         setConfirmVisible(true)
@@ -196,6 +217,11 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         }
         return scheduleWebFocusRecovery(focusDialog)
     }, [confirmState, confirmVisible, dialogContainerId])
+
+    useEffect(() => {
+        const question = activeConfirm.current
+        if (confirmState && question) return whenReadable(at => { question.readableAt = at })
+    }, [confirmState])
 
     const closeConfirm = (result: boolean) => {
         const current = activeConfirm.current

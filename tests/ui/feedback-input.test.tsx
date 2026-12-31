@@ -1,21 +1,41 @@
 // @vitest-environment happy-dom
 import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { IRResolutionModal } from '@/components/IRResolutionModal'
 import { PressButton } from '@/components/Motion'
 import { FeedbackProvider, feedbackBridge } from '@/components/ui/feedback'
 import { rosterPlayer } from '../helpers/fixtures'
 
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks() })
+
+// A page that stalls draws nothing while the clock runs on, so time and frames move separately here.
+let now: number
+let frames: Map<number, FrameRequestCallback>
+const stall = (ms: number) => { now += ms }
+const drawUntil = (time: number, frameMs = 16) => {
+    while (now < time) {
+        now = Math.min(now + frameMs, time)
+        const due = [...frames.values()]
+        frames.clear()
+        act(() => { for (const frame of due) frame(now) })
+    }
+}
+beforeEach(() => {
+    let id = 0
+    now = 1000
+    frames = new Map()
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => { frames.set(++id, frame); return id })
+    vi.stubGlobal('cancelAnimationFrame', (frame: number) => { frames.delete(frame) })
+})
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const button = (name: string) => screen.getByRole('button', { name })
 const approve = () => button('Drop')
 const origin = { clientX: 335, clientY: 782 }
 
 // A tap on a newly mounted button can have click count 1 even in a double tap (WebKit).
-function tap(target: HTMLElement, time: number, clientX = origin.clientX, pointerType = 'touch', clicked = { ...origin, clientX }) {
-    vi.spyOn(performance, 'now').mockReturnValue(time)
+function tap(target: HTMLElement, clientX = origin.clientX, pointerType = 'touch', clicked = { ...origin, clientX }, time = now) {
     const point = { ...origin, clientX, pointerType }
     const down = createEvent.pointerDown(target, point)
     const up = createEvent.pointerUp(target, point)
@@ -26,9 +46,7 @@ function tap(target: HTMLElement, time: number, clientX = origin.clientX, pointe
     }
 }
 
-// Regression: two taps on one Drop button dropped the player. Browsers click the button nearest a touch, so
-// touching just outside its edge pressed at 335 but clicked at 321, and the same touch again looked like a new one.
-it.each(['direct', 'activate'])('keeps the %s drop pending wherever a second touch lands in the first half second, then accepts one', async path => {
+const chooseDrop = (path: string) => {
     const reserve = rosterPlayer({ id: 'ir', is_on_ir: true })
     const active = rosterPlayer({ id: 'active', players: { ...reserve.players, id: 'b', display_name: 'Player B' } })
     const drop = vi.fn().mockResolvedValue(undefined)
@@ -38,16 +56,69 @@ it.each(['direct', 'activate'])('keeps the %s drop pending wherever a second tou
     </FeedbackProvider>)
     if (path === 'activate') fireEvent.click(button('Activate Player A'))
     const opener = button(path === 'direct' ? 'Drop Player A' : 'Drop Player B')
-    tap(opener, 1000, 335, 'touch', { clientX: 321, clientY: 782 })
-    const question = screen.getByRole('dialog', { name: path === 'direct' ? 'Drop Player A?' : 'Drop Player B to activate Player A?' })
+    // Touching just outside the button's edge presses at 335 but clicks at 321.
+    tap(opener, 335, 'touch', { clientX: 321, clientY: 782 })
+    return { drop, opener, dropped: path === 'direct' ? [reserve] : [active, reserve],
+        question: screen.getByRole('dialog', { name: path === 'direct' ? 'Drop Player A?' : 'Drop Player B to activate Player A?' }) }
+}
+
+// Regression: two taps on one Drop button dropped the player. Browsers click the button nearest a touch, so
+// the same touch again looked like a new one.
+it.each(['direct', 'activate'])('keeps the %s drop pending wherever a second touch lands in the first half second, then accepts one', async path => {
+    const { drop, opener, dropped, question } = chooseDrop(path)
     expect(question.textContent).toMatch(/waivers.*can’t undo/)
     for (const [time, x] of [[1150, 335], [1300, 348], [1499, 240]]) {
-        await act(async () => { tap(approve(), time, x) })
+        drawUntil(time)
+        await act(async () => { tap(approve(), x) })
         expect(drop).not.toHaveBeenCalled()
     }
     expect(question.isConnected && opener.isConnected).toBe(true)
-    await act(async () => { tap(approve(), 1500, 335) })
-    expect(drop).toHaveBeenCalledExactlyOnceWith(...(path === 'direct' ? [reserve] : [active, reserve]))
+    drawUntil(1550)
+    await act(async () => { tap(approve()) })
+    expect(drop).toHaveBeenCalledExactlyOnceWith(...dropped)
+})
+
+// Regression: a page that stalled as the question opened let a double tap drop the player.
+it.each([
+    ['before the question is drawn', 0],
+    ['just after the question is drawn', 48],
+    ['before the question was readable for half a second', 480],
+])('ignores a touch made while the page stalls %s', async (_when, drawn) => {
+    const { drop } = chooseDrop('direct')
+    drawUntil(1000 + drawn)
+    const touched = now + 60
+    stall(700)
+    // WebKit dates a touch made during the stall at its end. Chromium keeps the time of the touch.
+    for (const time of [now, touched]) await act(async () => { tap(approve(), 335, 'touch', origin, time) })
+    expect(drop).not.toHaveBeenCalled()
+})
+
+it('gives time to read the question after a stall, then accepts a touch', async () => {
+    const { drop, dropped } = chooseDrop('direct')
+    stall(700)
+    for (const later of [90, 300]) {
+        drawUntil(now + later)
+        await act(async () => { tap(approve()) })
+        expect(drop).not.toHaveBeenCalled()
+    }
+    drawUntil(now + 150)
+    await act(async () => { tap(approve()) })
+    expect(drop).toHaveBeenCalledExactlyOnceWith(...dropped)
+})
+
+it('still accepts a touch on a phone that always draws slowly', async () => {
+    const { drop } = chooseDrop('direct')
+    drawUntil(3000, 150)
+    await act(async () => { tap(approve()) })
+    expect(drop).toHaveBeenCalledOnce()
+})
+
+it('accepts a touch during a later stall once the question could be read', async () => {
+    const { drop } = chooseDrop('direct')
+    drawUntil(1550)
+    stall(700)
+    await act(async () => { tap(approve()) })
+    expect(drop).toHaveBeenCalledOnce()
 })
 
 const prompt = { title: 'Drop Player A?', confirmText: 'Drop', destructive: true }
@@ -59,10 +130,12 @@ it('allows a later press in the same place and does not let a repeated approval 
         void feedbackBridge.api!.confirm({ ...prompt, title: 'Drop Player B?' }).then(second)
     }
     render(<FeedbackProvider><button onClick={ask}>Choose</button></FeedbackProvider>)
-    tap(button('Choose'), 1000)
-    await act(async () => { tap(approve(), 1600) })
+    tap(button('Choose'))
+    drawUntil(1600)
+    await act(async () => { tap(approve()) })
     expect(first).toHaveBeenCalledExactlyOnceWith(true)
-    await act(async () => { tap(approve(), 1700, 338) })
+    drawUntil(1700)
+    await act(async () => { tap(approve(), 338) })
     expect(second).not.toHaveBeenCalled()
     expect(screen.getByText('Drop Player B?')).toBeTruthy()
     await act(async () => { fireEvent.click(approve(), { detail: 0 }) })
@@ -76,25 +149,29 @@ it.each(['mouse', 'pen'])('ignores a repeated %s approval without delaying cance
         <button onClick={() => ask(true)}>Choose</button>
         <button onClick={() => ask(false)}>Continue</button>
     </FeedbackProvider>)
+    const press = async (target: HTMLElement, x = 335) => {
+        await act(async () => { tap(target, x, pointerType) })
+        stall(100)
+    }
     const opener = button('Choose')
     opener.focus()
-    tap(opener, 1000, 335, pointerType)
-    await act(async () => { tap(approve(), 1100, 335, pointerType) })
+    await press(opener)
+    await press(approve())
     expect(result).not.toHaveBeenCalled()
-    await act(async () => { tap(button('Cancel'), 1200, 140, pointerType) })
+    await press(button('Cancel'), 140)
     expect(document.activeElement).toBe(opener)
-    tap(opener, 1300, 335, pointerType)
+    await press(opener)
     await act(async () => { fireEvent.keyDown(document, { key: 'Escape' }) })
     expect(document.activeElement).toBe(opener)
-    tap(button('Continue'), 1400, 335, pointerType)
-    await act(async () => { tap(approve(), 1500, 335, pointerType) })
-    tap(opener, 1600, 335, pointerType)
-    await act(async () => { tap(approve(), 1700, 285, pointerType) })
+    await press(button('Continue'))
+    await press(approve())
+    await press(opener)
+    await press(approve(), 285)
     expect(result.mock.calls).toEqual([[false], [false], [true], [true]])
 })
 
 it('does not take the release of the long press that opened the question as approval', async () => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const result = vi.fn()
     const ask = () => { void feedbackBridge.api!.confirm(prompt).then(result) }
     render(<FeedbackProvider><PressButton onLongPress={ask} delayLongPress={400}>Player A</PressButton></FeedbackProvider>)
@@ -102,12 +179,10 @@ it('does not take the release of the long press that opened the question as appr
     fireEvent.pointerDown(row, { ...origin, pointerType: 'touch' })
     act(() => { vi.advanceTimersByTime(400) })
     expect(screen.getByText(prompt.title)).toBeTruthy()
-    act(() => { vi.advanceTimersByTime(1000) })
+    drawUntil(2000)
     fireEvent.pointerUp(row, { ...origin, pointerType: 'touch' })
-    const release = createEvent.click(approve(), { ...origin, detail: 1 })
-    Object.defineProperty(release, 'timeStamp', { value: 1400 })
-    await act(async () => { fireEvent(approve(), release) })
+    await act(async () => { fireEvent.click(approve(), { ...origin, detail: 1 }) })
     expect(result).not.toHaveBeenCalled()
-    await act(async () => { tap(approve(), 1500) })
+    await act(async () => { tap(approve()) })
     expect(result).toHaveBeenCalledExactlyOnceWith(true)
 })
