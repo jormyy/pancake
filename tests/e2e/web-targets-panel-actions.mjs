@@ -7,6 +7,39 @@ import { setupTradeGameplayFixture, createFixtureResourceOwner, findAvailablePla
 const easternOffset = (day) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'longOffset' })
   .formatToParts(new Date(`${day}T12:00:00Z`)).find((part) => part.type === 'timeZoneName').value.replace('GMT', '')
 
+async function checkRosterStatTargets(page, names) {
+  const viewport = page.viewportSize()
+  try {
+    for (const width of [1366, 1440]) {
+      await page.setViewportSize({ ...viewport, width })
+      await page.getByText('GP', { exact: true }).waitFor()
+      for (const name of names) {
+        const player = page.getByRole('button', { name: `Open ${name}`, exact: true })
+        await player.scrollIntoViewIfNeeded()
+        // The last two stats are right-aligned beside IR or Activate and More. The row center misses overlaps.
+        const cells = player.locator(':scope > span')
+        assert.equal(await cells.count(), 10)
+        for (const [index, stat] of [[8, 'TO'], [9, 'GP']]) {
+          const point = await cells.nth(index).evaluate(cell => {
+            const { right, top, height } = cell.getBoundingClientRect()
+            const x = right - 2, y = top + height / 2
+            const owner = document.elementFromPoint(x, y)?.closest('button')
+            return { x, y, owner: owner?.getAttribute('aria-label') }
+          })
+          assert.equal(point.owner, `Open ${name}`, `${width}px ${stat} belongs to ${point.owner}`)
+          await page.mouse.click(point.x, point.y)
+          const preview = page.getByRole('dialog', { name, exact: true })
+          await preview.waitFor()
+          await page.keyboard.press('Escape')
+          await preview.waitFor({ state: 'hidden' })
+        }
+      }
+    }
+  } finally {
+    await page.setViewportSize(viewport)
+  }
+}
+
 export async function auditWebPanelActions({ check, env, season, target, page, press, button, open, signIn, db, wait, inspect }) {
   await check('scoreboard-scheduled-live-final', async () => {
     const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })
@@ -177,6 +210,9 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
       }
       await signIn(fixture)
       await open('/roster')
+      if (source === 'ir' && target.viewport.width === 1440) {
+        await checkRosterStatTargets(page, [fixture.proposerPlayer.display_name, incoming.display_name])
+      }
       const show = () => press(button(`Activate ${incoming.display_name}`))
       const roster = () => db(fixture.admin.from('roster_players').select('player_id,is_on_ir,is_on_taxi').eq('league_id', fixture.league.id).eq('member_id', fixture.proposer.id).order('player_id'))
       const beforeCancel = await roster()
