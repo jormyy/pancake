@@ -208,6 +208,12 @@ function savedKeys(): string[] {
     try { return Array.from({ length: local.length }, (_, index) => local.key(index)).filter((key): key is string => key?.startsWith(prefix) === true) } catch { return [] }
 }
 
+// A refused replacement leaves the previous value intact. A reload must not treat that old copy as current.
+function persistScreenCopy(local: Storage, key: string, serialized: string): void {
+    try { local.setItem(key, serialized) }
+    catch { try { local.removeItem(key) } catch {} }
+}
+
 function setEntry(lookup: string, scopeKey: string, entry: ScreenEnvelope<unknown>, serializedLength: number, serialized?: string): void {
     // An explicit season can reuse a v1 resolved key. Its former lookup must not later evict the new save.
     const displaced = lookupByScopeKey.get(scopeKey)
@@ -314,19 +320,59 @@ function historySearch(key: string): string | undefined {
     return /"search":("(?:[^"\\]|\\.)+")/.exec(key)?.[1]
 }
 
-function evictionOrder<Item>(items: Item[], key: (item: Item) => string, age: (item: Item) => number): Item[] {
-    const oldest = items.sort((a, b) => age(a) - age(b))
+type ScreenCopy = { key: string; savedAt: number; bytes: number }
+
+function evictionOrder(items: ScreenCopy[]): ScreenCopy[] {
+    const oldest = items.sort((a, b) => a.savedAt - b.savedAt)
     // The latest search is on screen or behind Back. Every page of it ages like any other screen.
-    const searches = oldest.map(item => historySearch(key(item)))
+    const searches = oldest.map(item => historySearch(item.key))
     const latest = searches.findLast(Boolean)
-    const superseded: Item[] = []
-    const regular: Item[] = []
+    const superseded: ScreenCopy[] = []
+    const regular: ScreenCopy[] = []
+    const viewed: ScreenCopy[] = []
     oldest.forEach((item, index) => {
         const search = searches[index]
-        if (search !== undefined && search !== latest) superseded.push(item)
+        if (listeners.has(lookupByScopeKey.get(item.key) ?? item.key)) viewed.push(item)
+        else if (search !== undefined && search !== latest) superseded.push(item)
         else regular.push(item)
     })
-    return superseded.concat(regular)
+    return superseded.concat(regular, viewed)
+}
+
+function trimScreenCopies(local: Storage | null): void {
+    // Count a hot view once even when its write failed. Only disk-only siblings need a storage read.
+    const cold = local && !fullyRestored ? savedKeys().filter(key => !lookupByScopeKey.has(key)) : []
+    if (cold.length + entries.size <= maxEntries && totalBytes <= maxBytes) {
+        // Each UTF-16 code unit needs at most three UTF-8 bytes. Skip scanning large strings when they must fit.
+        let upperBound = totalBytes
+        if (local) for (const key of cold) {
+            upperBound += (local.getItem(key)?.length ?? 0) * 3
+            if (upperBound > maxBytes) break
+        }
+        if (upperBound <= maxBytes) return
+    }
+    let bytes = totalBytes
+    const items: ScreenCopy[] = []
+    if (local) for (const key of cold) {
+        const raw = local.getItem(key)
+        if (!raw) continue
+        const size = byteLength(raw)
+        bytes += size
+        items.push({ key, savedAt: extractSavedAt(raw), bytes: size })
+    }
+    if (items.length + entries.size <= maxEntries && bytes <= maxBytes) return
+    for (const [lookup, entry] of entries) {
+        items.push({ key: scopeKeyByLookup.get(lookup)!, savedAt: entry.savedAt, bytes: entryBytes.get(lookup)! })
+    }
+    let count = items.length
+    for (const item of evictionOrder(items)) {
+        if (count <= maxEntries && bytes <= maxBytes) break
+        const lookup = lookupByScopeKey.get(item.key)
+        if (lookup) deleteEntry(lookup)
+        try { local?.removeItem(item.key) } catch {}
+        count--
+        bytes -= item.bytes
+    }
 }
 
 function extractSavedAt(raw: string): number {
@@ -399,18 +445,17 @@ function invalidateOlderLeagueEntries(leagueId: string, version: string, exceptK
     }
     if (fullyRestored || !local) return
     const leagueToken = `"leagueId":${JSON.stringify(leagueId)}`
-    for (let i = 0; i < local.length; i++) {
-        const key = local.key(i)
-        if (!key || !key.startsWith(prefix) || key === exceptKey || lookupByScopeKey.has(key) || !key.includes(leagueToken)) continue
+    for (const key of savedKeys()) {
+        if (key === exceptKey || lookupByScopeKey.has(key) || !key.includes(leagueToken)) continue
         try {
             const raw = local.getItem(key)
             if (!raw || !rawIsClean(raw)) continue
             const stored = extractVersion(raw)
             if (!stored || compareLeagueVersions(stored, version) >= 0) continue
-            if (raw.endsWith(',"dirty":false}')) local.setItem(key, raw.slice(0, -6) + 'true}')
+            if (raw.endsWith(',"dirty":false}')) persistScreenCopy(local, key, raw.slice(0, -6) + 'true}')
             else {
                 const parsed = JSON.parse(raw) as ScreenEnvelope<unknown>
-                if (parsed && parsed.schema === 2 && !parsed.dirty) { parsed.dirty = true; local.setItem(key, JSON.stringify(parsed)) }
+                if (parsed && parsed.schema === 2 && !parsed.dirty) { parsed.dirty = true; persistScreenCopy(local, key, JSON.stringify(parsed)) }
             }
         } catch { continue }
         forecastReads.delete(key); scoreReads.delete(key); scoreHintDirty.delete(key)
@@ -460,7 +505,6 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
     const entry: ScreenEnvelope<T> = { schema: 2, scope: resolvedScope, lookupScope: scope, value, version, savedAt, dirty: Boolean(partial || !replace && scope.screen === 'players' && previous?.dirty) }
     const serialized = JSON.stringify(entry)
     const serializedBytes = byteLength(serialized)
-    if (serializedBytes > maxBytes) return
     if (context && scope.leagueId) {
         const ctxKey = `${contextPrefix}${scope.accountId}:${scope.leagueId}`
         // Different screens share the badges. HTTP completion order is not database snapshot order.
@@ -470,62 +514,26 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
             Date.parse(previousContext.tradeCountAt) > Date.parse(context.tradeCountAt)
         const ctxRecord = { savedAt, context: previousContext && (skipped || older) ? previousContext : context }
         latestContextByScope.set(ctxKey, ctxRecord)
-        try { local?.setItem(ctxKey, JSON.stringify(ctxRecord)) } catch {}
+        if (local) persistScreenCopy(local, ctxKey, JSON.stringify(ctxRecord))
     }
     // Persist under the request key so restoring a season-resolved view needs only one lookup.
     const previousScopeKey = scopeKeyByLookup.get(key)
     if (previousScopeKey && previousScopeKey !== key) { try { local?.removeItem(previousScopeKey) } catch {} }
-    setEntry(key, key, entry, serializedBytes, serialized)
+    if (serializedBytes > maxBytes) {
+        deleteEntry(key)
+        try { local?.removeItem(key) } catch {}
+    } else {
+        setEntry(key, key, entry, serializedBytes, serialized)
+        if (local) persistScreenCopy(local, key, serialized)
+    }
     try {
-        local?.setItem(key, serialized)
         if (local && scope.screen === 'home') for (const item of [scope, resolvedScope, previous?.scope]) {
             if (!item) continue
             const legacyKey = rawScopeKey(item, false)
             if (legacyKey !== key) local.removeItem(legacyKey)
         }
     } catch {}
-    if (fullyRestored || !local) {
-        if (entries.size > maxEntries || totalBytes > maxBytes) {
-            for (const [oldKey] of evictionOrder([...entries], item => item[0], item => item[1].savedAt)) {
-                if (entries.size <= maxEntries && totalBytes <= maxBytes) break
-                const oldScopeKey = scopeKeyByLookup.get(oldKey) ?? screenCacheKey(entries.get(oldKey)!.scope)
-                deleteEntry(oldKey)
-                try { local?.removeItem(oldScopeKey) } catch {}
-            }
-        }
-    } else {
-        const keys = savedKeys()
-        let diskBytes = 0
-        for (let i = 0; i < keys.length; i++) {
-            const raw = local.getItem(keys[i])
-            if (raw) diskBytes += raw.length
-        }
-        if (keys.length > maxEntries || diskBytes > maxBytes) {
-            const items: { k: string; savedAt: number; bytes: number }[] = []
-            let totalDiskBytes = 0
-            for (let i = 0; i < keys.length; i++) {
-                const k = keys[i]
-                const raw = local.getItem(k)
-                if (!raw) continue
-                const bytes = byteLength(raw)
-                totalDiskBytes += bytes
-                items.push({ k, savedAt: extractSavedAt(raw), bytes })
-            }
-            if (items.length > maxEntries || totalDiskBytes > maxBytes) {
-                const order = evictionOrder(items, item => item.k, item => item.savedAt)
-                let count = items.length
-                for (let i = 0; i < items.length; i++) {
-                    if (count <= maxEntries && totalDiskBytes <= maxBytes) break
-                    const victim = order[i]
-                    const lookup = lookupByScopeKey.get(victim.k)
-                    if (lookup) deleteEntry(lookup)
-                    try { local.removeItem(victim.k) } catch {}
-                    count--
-                    totalDiskBytes -= victim.bytes
-                }
-            }
-        }
-    }
+    trimScreenCopies(local)
     if (fullyRestored && local) restoredStorageLength = local.length
     publish(key)
     for (const listener of contextListeners) listener()
@@ -599,7 +607,7 @@ function persistEntryDirty(local: Storage | null, lookup: string, entry: ScreenE
         serialized = JSON.stringify(entry)
     }
     serializedEntries.set(lookup, serialized)
-    try { local.setItem(scopeKey, serialized) } catch {}
+    persistScreenCopy(local, scopeKey, serialized)
 }
 
 function applyVersion(leagueId: string, snapshot: LeagueVersionSnapshot): void {
@@ -621,7 +629,7 @@ function applyVersion(leagueId: string, snapshot: LeagueVersionSnapshot): void {
                     try {
                         const serialized = JSON.stringify(entry)
                         serializedEntries.set(key, serialized)
-                        local.setItem(scopeKey, serialized)
+                        persistScreenCopy(local, scopeKey, serialized)
                     } catch {}
                 }
                 publish(key)
@@ -650,7 +658,7 @@ function applyVersion(leagueId: string, snapshot: LeagueVersionSnapshot): void {
                 try {
                     const serialized = JSON.stringify(entry)
                     serializedEntries.set(key, serialized)
-                    local.setItem(scopeKey, serialized)
+                    persistScreenCopy(local, scopeKey, serialized)
                 } catch {}
             }
         }
@@ -690,21 +698,19 @@ export function invalidateScreenViews(leagueId?: string, matches?: (entry: Scree
     }
     if (!fullyRestored && local) {
         const leagueToken = leagueId ? `"leagueId":${JSON.stringify(leagueId)}` : null
-        for (let i = 0; i < local.length; i++) {
-            const k = local.key(i)
-            if (!k || !k.startsWith(prefix)) continue
+        for (const k of savedKeys()) {
             if (lookupByScopeKey.has(k)) continue
             if (leagueToken && !k.includes(leagueToken)) continue
             try {
                 const raw = local.getItem(k)
                 if (!raw) continue
                 if (raw.endsWith(',"dirty":false}')) {
-                    local.setItem(k, raw.slice(0, -6) + 'true}')
+                    persistScreenCopy(local, k, raw.slice(0, -6) + 'true}')
                 } else if (!raw.endsWith(',"dirty":true}')) {
                     const parsed = JSON.parse(raw) as ScreenEnvelope<unknown>
                     if (parsed && (parsed.schema === 1 || parsed.schema === 2) && !parsed.dirty) {
                         parsed.dirty = true
-                        local.setItem(k, JSON.stringify(parsed))
+                        persistScreenCopy(local, k, JSON.stringify(parsed))
                     }
                 }
             } catch {}
