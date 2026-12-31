@@ -14,6 +14,8 @@ DECLARE
   v_member_id uuid;
   v_league_id uuid;
   v_season_id uuid;
+  v_categories jsonb;
+  v_enable_activity boolean;
 BEGIN
   context := private.request_begin('public.save_client_settings_atomic', jsonb_build_array(p_kind, p_settings));
   IF (context->>'replay')::boolean THEN RETURN; END IF;
@@ -35,7 +37,34 @@ BEGIN
     UPDATE public.league_members SET team_name=p_settings->>'teamName'
     WHERE id=(p_settings->>'memberId')::uuid AND user_id=actor;
     IF NOT FOUND THEN RAISE EXCEPTION 'Team membership required.' USING ERRCODE='42501'; END IF;
+  ELSIF p_kind = 'notification_patch' THEN
+    IF (p_settings->>'userId')::uuid IS DISTINCT FROM actor THEN RAISE EXCEPTION 'Access denied.' USING ERRCODE='42501'; END IF;
+    v_categories := COALESCE(p_settings->'categories', '{}'::jsonb);
+    IF jsonb_typeof(v_categories) <> 'object' OR jsonb_typeof(p_settings->'events') <> 'object'
+      OR jsonb_typeof(p_settings->'masterEnabled') <> 'boolean' THEN
+      RAISE EXCEPTION 'Invalid notification settings.' USING ERRCODE='22023';
+    END IF;
+    SELECT EXISTS (SELECT 1 FROM jsonb_each(v_categories)
+      WHERE key IN ('player','lineup','matchup','playoff','league') AND value = 'true'::jsonb) INTO v_enable_activity;
+    -- Resolve legacy switches against the locked row. The first activity opt-in must not
+    -- enable its siblings, and later opt-ins must not reset the first one.
+    INSERT INTO public.notification_preferences AS saved
+      (user_id,trade_enabled,waiver_enabled,draft_enabled,master_enabled,category_settings,event_settings,updated_at)
+    VALUES(actor,COALESCE((v_categories->>'trade')::boolean,true),COALESCE((v_categories->>'waiver')::boolean,true),
+      COALESCE((v_categories->>'draft')::boolean,true),COALESCE((p_settings->>'masterEnabled')::boolean,true),
+      v_categories,COALESCE(p_settings->'events','{}'::jsonb),now())
+    ON CONFLICT(user_id) DO UPDATE SET
+      trade_enabled=COALESCE((v_categories->>'trade')::boolean,saved.trade_enabled),
+      waiver_enabled=COALESCE((v_categories->>'waiver')::boolean,saved.waiver_enabled),
+      draft_enabled=COALESCE((v_categories->>'draft')::boolean,saved.draft_enabled),
+      activity_enabled=saved.activity_enabled OR v_enable_activity,
+      master_enabled=COALESCE((p_settings->>'masterEnabled')::boolean,saved.master_enabled),
+      category_settings=saved.category_settings || CASE WHEN NOT saved.activity_enabled AND v_enable_activity
+        THEN '{"player":false,"lineup":false,"matchup":false,"playoff":false,"league":false}'::jsonb
+        ELSE '{}'::jsonb END || v_categories,
+      event_settings=saved.event_settings || EXCLUDED.event_settings,updated_at=EXCLUDED.updated_at;
   ELSIF p_kind = 'notifications' THEN
+    -- Old clients and previously queued requests still replace the entire snapshot.
     IF (p_settings->>'userId')::uuid IS DISTINCT FROM actor THEN RAISE EXCEPTION 'Access denied.' USING ERRCODE='42501'; END IF;
     INSERT INTO public.notification_preferences(user_id,trade_enabled,waiver_enabled,draft_enabled,activity_enabled,master_enabled,category_settings,event_settings,updated_at)
     VALUES(actor,(p_settings->>'tradeEnabled')::boolean,(p_settings->>'waiverEnabled')::boolean,
