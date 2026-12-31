@@ -11,16 +11,18 @@
 
 .rounds { composes: view from '../ui/base.module.css'; width: 100%; }
 .round { composes: view from '../ui/base.module.css'; }
+.matchups { composes: round; container-type: inline-size; font-size: var(--pancake-type-row-size); }
 
 .matchupRow {
     composes: view from '../ui/base.module.css';
-    min-height: var(--pancake-table-row-height);
+    min-height: var(--pancake-table-row-height-compact);
     flex-direction: row;
     align-items: center;
     gap: var(--pancake-space-sm);
     padding: var(--pancake-space-sm) var(--pancake-space-lg);
-    border-bottom: var(--pancake-border-thin) solid var(--pancake-border-light);
 }
+
+.matchupRow:focus-visible { outline-offset: calc(-1 * var(--pancake-space-xs)); }
 
 .teamName {
     composes: text from '../ui/base.module.css';
@@ -63,6 +65,13 @@
 }
 
 .scoreWon { color: var(--pancake-success-text-strong); font-weight: var(--pancake-weight-bold); }
+
+/* At larger text sizes, move the score below the teams before their names shrink to initials. */
+@container (width < 22em) {
+    .matchupRow { flex-wrap: wrap; }
+    .teamName { white-space: normal; overflow-wrap: anywhere; }
+    .score { flex-basis: 100%; }
+}
 
 .championRow {
     composes: view from '../ui/base.module.css';

@@ -1,8 +1,9 @@
+import { ItemSeparator } from '@/components/ItemSeparator'
 import { Badge } from '@/components/ui/Badge'
 import { PressButton } from '@/components/Motion'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
 import { useRouter } from '@/lib/navigation'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
 import { getPlayoffBracket, PlayoffBracket, BracketMatchup } from '@/lib/bracket'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
@@ -176,11 +177,16 @@ function RoundSection({ round, myMemberId }: { round: Round; myMemberId?: string
                 label={weeks ? `${round.label} · ${weeks}` : round.label}
                 detail={<Badge size="status" variant="solid" label={state.label} color={state.color} textColor={state.textColor} />}
             />
-            <div className={styles.round} role="list" aria-label={`${round.label} matchups`}>
-                {round.matchups.map((matchup) => (
-                    isActualMatchup(matchup)
-                        ? <ActualMatchupRow key={matchup.id} matchup={matchup} myMemberId={myMemberId} />
-                        : <ProjectedMatchupRow key={matchup.id} matchup={matchup} />
+            <div className={styles.matchups} role="list" aria-label={`${round.label} matchups`}>
+                {round.matchups.map((matchup, index) => (
+                    <Fragment key={matchup.id}>
+                        {index > 0 ? <ItemSeparator /> : null}
+                        {isActualMatchup(matchup) ? (
+                            <div className={styles.round} role="listitem">
+                                <ActualMatchupRow matchup={matchup} myMemberId={myMemberId} />
+                            </div>
+                        ) : <ProjectedMatchupRow matchup={matchup} />}
+                    </Fragment>
                 ))}
             </div>
         </div>
@@ -193,10 +199,21 @@ function ActualMatchupRow({ matchup, myMemberId }: { matchup: BracketMatchup; my
     const awayWon = matchup.isFinalized && matchup.winnerId === matchup.awayId
     const played = matchup.homePoints != null && matchup.awayPoints != null
     const label = `Open ${matchup.homeName} versus ${matchup.awayName}`
+    const id = `playoff-game-${matchup.id}`
+    // Matchup unmounts League. Only a keyboard return to this history entry should refocus the game.
+    useLayoutEffect(() => {
+        if (window.history.state?.returnPlayoffGame !== id) return
+        window.history.replaceState({ ...window.history.state, returnPlayoffGame: null }, '')
+        if (document.activeElement === document.body) document.getElementById(id)?.focus()
+    }, [id])
     return (
         <PressButton
+            id={id}
             className={styles.matchupRow}
-            onClick={() => router.push(`/matchup?matchupId=${matchup.id}`)}
+            onClick={event => {
+                if (event.detail === 0) window.history.replaceState({ ...window.history.state, returnPlayoffGame: id }, '')
+                router.push(`/matchup?matchupId=${matchup.id}`)
+            }}
             aria-label={label}
         >
             <span className={cx(styles.homeName, homeWon && styles.won, awayWon && styles.lost, matchup.homeId === myMemberId && !homeWon && !awayWon && styles.me)}>{matchup.homeName}</span>
