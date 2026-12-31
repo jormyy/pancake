@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { expect, it } from 'vitest'
 import matrix from './e2e/surface-matrix.json'
 
@@ -54,4 +55,21 @@ it('reports the repository surface matrix instead of silently succeeding in a ch
     dataClasses: matrix.dataClasses.length,
     functions: matrix.functions.length,
   })
+})
+
+it('writes the first identity report in a clean checkout and keeps it when the next report arrives', ({ onTestFinished }) => {
+  const cwd = mkdtempSync(path.join(tmpdir(), 'identity reports-'))
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
+  const writer = pathToFileURL(path.resolve('supabase/tests/db/identity-report.ts')).href
+  const result = spawnSync('deno', ['run', '--no-config', '--cached-only', '--allow-write=evidence', '-'], {
+    cwd, encoding: 'utf8', input: `
+      import { writeIdentityReport } from ${JSON.stringify(writer)}
+      await writeIdentityReport('rookies', ['pick\tboard_name', '1\tAlex Green'])
+      await writeIdentityReport('never-played', ['pick\treason', '2\tDNP only'])
+    `,
+  })
+  expect(result.status, result.stderr).toBe(0)
+  const report = (name: string) => readFileSync(path.join(cwd, 'evidence', `${name}.tsv`), 'utf8')
+  expect(report('rookies')).toBe('pick\tboard_name\n1\tAlex Green\n')
+  expect(report('never-played')).toBe('pick\treason\n2\tDNP only\n')
 })

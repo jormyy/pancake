@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { fixture, literal, sql, type Rookie, type Identity } from './identity-db.ts'
+import { writeIdentityReport } from './identity-report.ts'
 
 assert.equal(await sql('SELECT count(*) FROM players'), '0', 'Use an empty isolated identity stack')
 const origin = 'http://127.0.0.1:57780'
@@ -67,9 +68,8 @@ try {
     if (!played.length) never.push([pick.pick, pick.name, identity?.name ?? '', pick.personId ?? '', pick.games?.length ? 'DNP only' : 'No box-score identity found'].join('\t'))
     else report.push([pick.pick, pick.name, identity!.name, pick.personId, byPick.get(pick.pick), played[0].gameId, pick.games!.length, played.length].join('\t'))
   }
-  await Deno.mkdir('evidence', { recursive: true })
-  await Deno.writeTextFile('evidence/rookies.tsv', report.join('\n') + '\n')
-  await Deno.writeTextFile('evidence/never-played.tsv', never.join('\n') + '\n')
+  await writeIdentityReport('rookies', report)
+  await writeIdentityReport('never-played', never)
   await sql(`UPDATE players SET nba_id=NULL WHERE id IN (${board.map(player => literal(player.id)).join(',')})`)
   const mapped = await syncNBAIds()
   assert.deepEqual(mapped.failures, [])
