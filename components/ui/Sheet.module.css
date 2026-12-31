@@ -6,7 +6,8 @@
 
 .scrimBottom {
     justify-content: flex-end;
-    padding: var(--pancake-space-lg);
+    padding: calc(var(--pancake-space-lg) + var(--sheet-covered-top, 0px)) var(--pancake-space-lg)
+        calc(var(--pancake-space-lg) + var(--sheet-covered-bottom, 0px));
 }
 
 .scrimCenter {

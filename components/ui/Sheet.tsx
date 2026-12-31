@@ -1,7 +1,7 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { ReactNode, useEffect, useId, useLayoutEffect, useRef, type RefObject } from 'react'
 import { useWindowDimensions } from '@/lib/window-dimensions'
-import { breakpoints, colors, controlSize } from '@/constants/tokens'
+import { breakpoints, colors, controlSize, spacing } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import { trapDialogTabFocus } from './dialogFocus'
 import { ModalLayer } from './ModalLayer'
@@ -31,6 +31,7 @@ export function Sheet({
     const dialogId = `sheet-${id}`
     const titleId = `sheet-title-${id}`
     const shown = visible && !suspended
+    const scrimRef = useRef<HTMLDivElement>(null)
     const scrollRef = useRef<HTMLDivElement>(null)
     const scrollY = useRef(0)
     const restoreY = useRef<number | null>(scrollPosition?.current ?? null)
@@ -65,9 +66,47 @@ export function Sheet({
         body.scrollTop = y
     }, [shown])
 
+    useLayoutEffect(() => {
+        const scrim = scrimRef.current
+        const body = scrollRef.current
+        if (!shown || !bottomSheet || !scrim || !body) return
+        const viewport = window.visualViewport
+        if (!viewport) return
+
+        const clear = () => {
+            scrim.style.removeProperty('--sheet-covered-top')
+            scrim.style.removeProperty('--sheet-covered-bottom')
+        }
+        const fit = () => {
+            // The keyboard can pan the visible area without resizing the fixed layer. Don't follow pinch zoom.
+            const { height, offsetTop, scale } = viewport
+            const covered = scrim.clientHeight - height
+            if (scale !== 1 || height <= 0 || covered <= 0) return clear()
+            const top = Math.min(covered, Math.max(0, offsetTop))
+            scrim.style.setProperty('--sheet-covered-top', `${top}px`)
+            scrim.style.setProperty('--sheet-covered-bottom', `${covered - top}px`)
+
+            // The field may have received focus before the body shrank. Avoid scrolling the page or a parent dialog.
+            const field = document.activeElement
+            if (!field?.matches('input, textarea, [contenteditable]') || !body.contains(field)) return
+            const bounds = body.getBoundingClientRect()
+            const input = field.getBoundingClientRect()
+            if (input.bottom > bounds.bottom) body.scrollTop += input.bottom - bounds.bottom + spacing.sm
+            else if (input.top < bounds.top) body.scrollTop -= bounds.top - input.top + spacing.sm
+        }
+        fit()
+        viewport.addEventListener('resize', fit)
+        viewport.addEventListener('scroll', fit)
+        return () => {
+            viewport.removeEventListener('resize', fit)
+            viewport.removeEventListener('scroll', fit)
+            clear()
+        }
+    }, [shown, bottomSheet])
+
     return (
         <ModalLayer visible={shown} onRequestClose={onClose} {...(title ? { 'aria-labelledby': titleId } : { 'aria-label': ariaLabel })}>
-            <div className={cx(styles.scrim, bottomSheet ? styles.scrimBottom : styles.scrimCenter)}>
+            <div ref={scrimRef} className={cx(styles.scrim, bottomSheet ? styles.scrimBottom : styles.scrimCenter)}>
                 <button type="button" className={styles.backdrop} onClick={onClose} aria-label="Close" />
                 <div
                     id={dialogId}
