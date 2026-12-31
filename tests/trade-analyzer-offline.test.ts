@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { analyzeDynastyTrade, TRADE_FORMULA_VERSION } from '@pancake/core'
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, cleanup, render, type RenderResult } from '@testing-library/react'
 import { findByLabel, press, textHosts } from '@/tests/helpers/dom-tree'
 import { findMock } from '@/tests/helpers/mock-host'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import TradeAnalyzer from '@/components/trades/TradeAnalyzer'
 import { trade } from './helpers/fixtures'
 
@@ -49,6 +49,15 @@ let modelVersion: string | null = TRADE_FORMULA_VERSION
 const text = (renderer: RenderResult) => textHosts(renderer.baseElement)
     .map(node => node.textContent).join(' ')
 
+afterEach(() => {
+    cleanup()
+    state.online = false
+    state.loading = false
+    state.analysis = null
+    modelVersion = TRADE_FORMULA_VERSION
+    vi.clearAllMocks()
+})
+
 it('shows the saved revaluation offline and keeps Revalue off', async () => {
     let renderer!: RenderResult
     await act(async () => { renderer = render(React.createElement(TradeAnalyzer, { prefillTrade: history })) })
@@ -59,26 +68,23 @@ it('shows the saved revaluation offline and keeps Revalue off', async () => {
     expect(text(renderer)).toContain('Showing the last saved value')
     expect(text(renderer)).toContain('E2E Team 2 wins by 31')
     expect((findByLabel(renderer.baseElement, 'Revalue trade analysis') as HTMLButtonElement).disabled).toBe(true)
-    await act(async () => renderer.unmount())
 })
 
-it('wires revalue with a visible loading state', async () => {
+// The first read has no live result. Only a later Revalue can retain a previous estimate.
+it('shows loading and blocks Revalue until the first live valuation arrives', async () => {
     state.online = true
     state.loading = true
-    state.analysis = saved
     let renderer!: RenderResult
     await act(async () => { renderer = render(React.createElement(TradeAnalyzer, { prefillTrade: history })) })
-    expect(findMock(renderer.baseElement, 'TradeAnalysisSummary').props.loading).toBe(true)
+    expect(findMock(renderer.baseElement, 'TradeAnalysisSummary').props).toMatchObject({ loading: true, analysis: null })
     expect((findByLabel(renderer.baseElement, 'Revalue trade analysis') as HTMLButtonElement).disabled).toBe(true)
     state.loading = false
+    state.analysis = saved
     await act(async () => renderer.rerender(React.createElement(TradeAnalyzer, { prefillTrade: history })))
     const revalue = findByLabel(renderer.baseElement, 'Revalue trade analysis')
     expect((revalue as HTMLButtonElement).disabled).toBe(false)
     await act(async () => await press(revalue))
     expect(state.retry).toHaveBeenCalledOnce()
-    await act(async () => renderer.unmount())
-    state.online = false
-    state.analysis = null
 })
 
 it.each([
@@ -88,13 +94,8 @@ it.each([
     modelVersion = version
     let renderer!: RenderResult
     await act(async () => { renderer = render(React.createElement(TradeAnalyzer, { prefillTrade: history })) })
-    try {
-        expect(findMock(renderer.baseElement, 'TradeAnalysisSummary').props.analysis).toBeNull()
-        expect(text(renderer)).toMatch(/unavailable offline/i)
-        expect(text(renderer)).not.toMatch(/showing the last saved value|updating values/i)
-        expect((findByLabel(renderer.baseElement, 'Revalue trade analysis') as HTMLButtonElement).disabled).toBe(true)
-    } finally {
-        modelVersion = TRADE_FORMULA_VERSION
-        await act(async () => renderer.unmount())
-    }
+    expect(findMock(renderer.baseElement, 'TradeAnalysisSummary').props.analysis).toBeNull()
+    expect(text(renderer)).toMatch(/unavailable offline/i)
+    expect(text(renderer)).not.toMatch(/showing the last saved value|updating values/i)
+    expect((findByLabel(renderer.baseElement, 'Revalue trade analysis') as HTMLButtonElement).disabled).toBe(true)
 })
