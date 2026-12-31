@@ -30,7 +30,11 @@ const readActiveDraftCache = (leagueId: string) =>
 const writeActiveDraftCache = (leagueId: string, draft: Draft | null) =>
     writePersistentCache<ActiveDraftCacheEntry>(`${ACTIVE_DRAFT_CACHE_PREFIX}${leagueId}`, { draft })
 
-export function useLeagueDraftController(leagueId: string | undefined, options: { memberId?: string; authorized?: boolean; view?: { draft: Draft | null; loaded: boolean; error: string | null } } = {}) {
+export function useLeagueDraftController(leagueId: string | undefined, options: {
+    memberId?: string
+    authorized?: boolean
+    view?: { draft: Draft | null; loaded: boolean; error: string | null; retry: () => Promise<void> }
+} = {}) {
     const timezone = useLeagueTimezone()
     const { push } = useRouter()
     const activity = useBrowserReadActivity()
@@ -333,7 +337,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         handleStartRookieDraft,
         nominationMode,
         openDraftRoom,
-        retryActiveDraft: () => leagueId && fetchActiveDraft(leagueId),
+        retryActiveDraft: options.view?.retry ?? (() => leagueId && fetchActiveDraft(leagueId)),
         rookieRounds,
         rookieTimerExpiryBehavior,
         setDraftTimerSeconds: (value: DraftTimerOption) => setDraftTimerSecondsState(normalizeDraftTimerSeconds(value)),

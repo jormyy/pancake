@@ -23,7 +23,8 @@ export function useLeagueScreenState() {
             draft: tabResources.activeDraft,
             loaded: tabResources.activeDraftLoaded,
             error: tabResources.activeDraftError,
-        }), [tabResources.activeDraft, tabResources.activeDraftLoaded, tabResources.activeDraftError]),
+            retry: tabResources.refreshMockRooms,
+        }), [tabResources.activeDraft, tabResources.activeDraftLoaded, tabResources.activeDraftError, tabResources.refreshMockRooms]),
     })
     const mockRooms = useMockRoomsController({
         leagueId: currentLeague?.id,

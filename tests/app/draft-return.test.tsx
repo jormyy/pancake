@@ -218,3 +218,22 @@ it('offers a fresh lookup when an online return to a cached rookie room fails', 
         search: '?draftId=next',
     })
 })
+
+it('retries the failed cached League draft view from the inline status notice', async () => {
+    api.cached.mockReturnValue({ value: lobby })
+    api.view.mockRejectedValueOnce(new Error('Lobby unavailable'))
+    await mount()
+    const name = /Live draft status could not refresh/
+    const retry = await screen.findByRole('button', { name })
+    await act(async () => {
+        fireEvent.click(retry)
+    })
+    expect(api.view).toHaveBeenCalledTimes(2)
+    expect(api.view).toHaveBeenLastCalledWith(
+        api.view.mock.calls[0][0],
+        expect.objectContaining({ force: true }),
+    )
+    expect(api.lookup).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name })).toBeNull()
+    expect(screen.getByRole('button', { name: startRookie })).toHaveProperty('disabled', false)
+})
