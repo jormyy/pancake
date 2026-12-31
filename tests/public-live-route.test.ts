@@ -349,6 +349,17 @@ describe('public live route', () => {
     expect(recovered.view).toMatchObject({ delayed: false, matchup: { myPoints: 20 } })
   })
 
+  it('rechecks an unsynced final for scorer corrections with unchanged team totals', async () => {
+    const { final, read } = unsyncedFinal()
+    const first = await read(0)
+    expect(first.view).toMatchObject({ delayed: false, matchup: { myPoints: 22 } })
+    final.homeTeam.players[0].statistics.points = 20
+    final.homeTeam.players[1].statistics.points = 10
+    const corrected = await read(11 * 60000)
+    expect(corrected.view).toMatchObject({ delayed: false, matchup: { myPoints: 20 }, liveStats: { one: { points: 20 } } })
+    expect(corrected.view.todaysGames[0]).toMatchObject({ status: 'Final', home_score: 30 })
+  })
+
   it('shares a live game within the 20s refresh window, revalidates on the next origin tick, and reuses completion-pending for five minutes', async () => {
     let clock = now
     const source = structuredClone(event)

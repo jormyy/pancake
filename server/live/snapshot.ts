@@ -45,7 +45,8 @@ function newerNba(nba: NBABoxScore, espn: NBAGame, board: NBAGame | undefined, e
 }
 
 function reuseWindow(game: PublicLiveGame, now: number): number {
-  if (game.status === 'Final') return Infinity
+  // Scorers can reassign points without changing either team total on the board.
+  if (game.status === 'Final') return 300000
   if (game.completionPending) return now - game.updatedAt >= 1800000 ? Infinity : 300000
   return 0
 }
