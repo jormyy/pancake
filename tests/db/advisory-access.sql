@@ -1,4 +1,5 @@
 BEGIN;
+\ir split-lineup-day.sql
 -- Supabase's security linter asks for this: the API exposes everything in public, and a materialized view has no row security.
 DO $$
 DECLARE exposed text;
