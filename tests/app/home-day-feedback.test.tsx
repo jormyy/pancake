@@ -48,13 +48,14 @@ it.each([[390, 844, false], [1440, 900, false], [1440, 1200, true]] as const)('p
         const previous = reserve.closest<HTMLElement>('[inert]')
         expect(previous).not.toBeNull()
         expect(previous?.style.visibility).not.toBe('hidden')
-        expect(screen.getAllByLabelText('BOS vs NYK Previous')[0]).toBe(opponent)
+        expect(screen.getAllByLabelText('BOS vs NYK')[0]).toBe(opponent)
+        expect(screen.getByText('Previous starters')).toBeTruthy()
         expect(screen.queryByText('Q3 4:15')).toBeNull()
         expect(screen.getByTestId('matchup-daily-total-left').textContent).toBe('—')
         await act(async () => next.resolve({ ...initial, selectedDate: '2026-10-28', myLineup: lineup('Jaylen Brown'),
             teamMatchups: { BOS: { opponent: 'TOR', isHome: false, statusLabel: 'Final' } } }))
         expect(screen.getAllByLabelText('BOS @ TOR Final').length).toBeGreaterThan(0)
-        expect(screen.queryByLabelText('BOS vs NYK Previous')).toBeNull()
+        expect(screen.queryByText('Previous starters')).toBeNull()
         expect(screen.getByLabelText('Open Jaylen Brown player profile').closest('[inert]')).toBeNull()
         expect(screen.queryByLabelText('Open Derrick White player profile')).toBeNull()
     } finally { screen.unmount(); vi.doUnmock('@/lib/navigation') }
