@@ -20,6 +20,8 @@ SET search_path = public
 AS $$
 DECLARE
   v_limit int := LEAST(GREATEST(COALESCE(p_limit, 50), 0), 200);
+  -- One turn per batch, including calls in the same transaction where now() is fixed.
+  v_turn timestamptz := clock_timestamp();
   v_trade record;
   v_trade_ids uuid[];
   v_asset record;
@@ -34,11 +36,15 @@ BEGIN
       ON season.id = trade.league_season_id
     JOIN public.leagues AS league
       ON league.id = trade.league_id
+    LEFT JOIN private.trade_settlement_retries AS retry
+      ON retry.trade_id = trade.id
     WHERE trade.status = 'accepted'::public.trade_status
       AND trade.veto_window_expires_at <= now()
       AND season.is_current = true
       AND league.status IN ('active'::public.league_status, 'playoffs'::public.league_status, 'offseason'::public.league_status, 'drafting'::public.league_status)
-    ORDER BY trade.veto_window_expires_at, trade.proposed_at, trade.id
+    -- A retry yields to trades already waiting, but keeps its place ahead of later arrivals.
+    ORDER BY COALESCE(retry.last_attempt_at, trade.veto_window_expires_at),
+             trade.veto_window_expires_at, trade.proposed_at, trade.id
     LIMIT v_limit
     FOR UPDATE OF trade SKIP LOCKED
   ) AS due;
@@ -121,5 +127,15 @@ BEGIN
           v_error_message;
     END;
   END LOOP;
+
+  -- An unchanged hold must rotate too, without rewriting the trade or republishing it.
+  MERGE INTO private.trade_settlement_retries AS retry
+  USING (
+    SELECT trade.id, trade.status FROM public.trades AS trade WHERE trade.id = ANY(v_trade_ids)
+  ) AS attempted ON retry.trade_id = attempted.id
+  WHEN MATCHED AND attempted.status = 'accepted' THEN UPDATE SET last_attempt_at = v_turn
+  WHEN MATCHED THEN DELETE
+  WHEN NOT MATCHED AND attempted.status = 'accepted' THEN
+    INSERT (trade_id, last_attempt_at) VALUES (attempted.id, v_turn);
 END;
 $$;

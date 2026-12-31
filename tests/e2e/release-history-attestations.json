@@ -4201,6 +4201,13 @@
       "statementCount": 11,
       "statementsSha256": "ffdcfa893b618187fecf4b960e2bbf82c40910f409573c56e1c3e0c3db839290",
       "sha256": "222e1efd2484014a807fd3027cec01ecbdb13d843893e8d639c72f7f84588031"
+    },
+    {
+      "name": "trade_settlement_fairness",
+      "version": "20270115100000",
+      "statementCount": 9,
+      "statementsSha256": "c2272e47f50b62877ced117bf10af1434b325adaa26560e6f9957c8949e50880",
+      "sha256": "e5f2c555c513a2457acc1e7052166348ecd5d9612b2ce938ba3da573761ec839"
     }
   ]
 }

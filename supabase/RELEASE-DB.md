@@ -241,6 +241,14 @@ After the deploy, each matchup takes the new odds at its next calculation, at th
 
 Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average` on an isolated stack. To roll back, first use a forward migration that restores the table and its `REVOKE ALL` from `20261115000600_precomputed_forecast_inputs.sql`, the index from `20261211000300_forecast_inputs_bound.sql`, the retention row from `20261119001600_complete_public_read_retention.sql`, the five forecast functions from `20261215230000_game_availability_single_rule.sql` and `private.screen_statistics_targets` from `20261201000100_daily_screen_statistics.sql`. Then restore the previous worker.
 
+### Fair trade settlement
+
+`20270115100000_trade_settlement_fairness.sql` follows `20270115094000`, for 865 migrations. Apply it after merge, after the forecast step above. If it is the only pending migration, use [Single migration after merge](#single-migration-after-merge). No Edge or frontend deploy is required. Verify that `public.process_due_accepted_trades_atomic(integer)` still has service-only execution and that `private.trade_settlement_retries` exists with no client grants.
+
+Both the regular and nightly workers keep their 50-trade limit. A trade that stays accepted takes its next place from its last attempt, behind trades already waiting but ahead of later arrivals. This includes unchanged holds, game locks and retryable failures. The worker still settles the selected batch in deadline, proposal and ID order. The private retry row disappears on queue completion or trade deletion. No existing deadline, plan or roster needs a backfill.
+
+Run `tests/db/trade-settlement-fairness.sql` and `tests/db/trade-settlement-batch.sql` on an isolated migrated database. To roll back, use [the previous worker and retry cleanup](rollbacks/20270115100000_trade_settlement_fairness.sql) as a forward migration. It discards only queue positions, not completed transfers or held agreements. The old worker can again stall behind a full batch of holds.
+
 ### Earlier league roster policy release
 
 The numbered steps below belong to the earlier league roster policy release, not to this group.
