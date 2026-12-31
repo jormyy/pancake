@@ -41,7 +41,8 @@ try {
     const input = page.getByRole('textbox', { name: 'League timezone', exact: true })
     await input.waitFor({ timeout: 30_000 })
     assert.equal(await input.inputValue(), 'America/Los_Angeles')
-    await page.getByText('Waiver runs occur at local midnight. All times and day boundaries follow this timezone.', { exact: true }).waitFor()
+    await page.getByText('Waivers run at midnight in this timezone.', { exact: true }).waitFor()
+    await page.getByText('Trades lock at midnight Eastern time the day after the deadline.').waitFor()
     await input.fill('Asia/Tokyo')
     await page.getByRole('button', { name: 'Save league settings', exact: true }).click()
     await page.waitForURL(url => !url.pathname.includes('commissioner-settings'), { timeout: 30_000 })
@@ -57,7 +58,7 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     await page.screenshot({ path: `${evidence}/waivers-pacific.png`, fullPage: true })
     assert.deepEqual(errors, [])
-    const checks = ['Timezone note', 'Save Tokyo timezone', 'Reload saved timezone', 'Restore Pacific timezone', 'Midnight PT label from Tokyo browser', 'Mobile width', 'No page errors']
+    const checks = ['League midnight waiver note', 'Eastern trade deadline note', 'Save Tokyo timezone', 'Reload saved timezone', 'Restore Pacific timezone', 'Midnight PT label from Tokyo browser', 'Mobile width', 'No page errors']
     await writeFile(`${evidence}/browser.json`, JSON.stringify({ checks, passed: checks.length }, null, 2))
     console.log(`PASS: ${checks.length} browser checks`)
 } finally {

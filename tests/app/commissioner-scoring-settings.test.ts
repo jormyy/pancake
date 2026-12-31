@@ -76,8 +76,9 @@ it('shows the league timezone and explains its clock boundaries', async () => {
         expect(input.readOnly).toBe(false)
         await act(async () => fireEvent.change(input, { target: { value: 'Asia/Tokyo' } }))
         expect(updateField).toHaveBeenCalledWith('timezone', 'Asia/Tokyo')
-        const text = textHosts(renderer.baseElement).map(node => node.textContent).join(' ')
-        expect(text).toContain('Waiver runs occur at local midnight. All times and day boundaries follow this timezone.')
+        const notes = textHosts(renderer.baseElement).map(node => node.textContent)
+        expect.soft(notes).toContain('Waivers run at midnight in this timezone.')
+        expect(notes).toContainEqual(expect.stringContaining('Trades lock at midnight Eastern time the day after the deadline.'))
     } finally {
         await act(async () => renderer.unmount())
     }

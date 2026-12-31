@@ -135,7 +135,7 @@ export default function CommissionerSettingsScreen() {
                                 onChange={value => updateField('timezone', value)}
                             />
                         </div>
-                        <span className={styles.actionDescription}>Waiver runs occur at local midnight. All times and day boundaries follow this timezone.</span>
+                        <span className={styles.actionDescription}>Waivers run at midnight in this timezone.</span>
                     </div>
                     <NotificationAnnouncementComposer />
                     <span className={styles.sectionTitle} role="heading" aria-level={2}>Scoring</span>
@@ -328,7 +328,7 @@ export default function CommissionerSettingsScreen() {
                             />
                         </div>
                         <span className={styles.settingHint}>
-                            Repeats every season. Trades lock after this day and reopen once a champion is crowned. Leave blank for no deadline.
+                            Repeats every season. Trades lock at midnight Eastern time the day after the deadline. They reopen once a champion is crowned. Leave blank for no deadline.
                         </span>
                     </div>
 
