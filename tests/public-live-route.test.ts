@@ -840,3 +840,130 @@ it.each([false,true])('rejects scheduled NBA boxes and tries the fallback (avail
     expect(calls.some(path=>path.endsWith('/summary'))).toBe(true)
   }
 })
+
+it('retains the last valid in-progress ESPN snapshot for one game during a transient score-vs-player-sum mismatch in a multi-game slate and expires after 120s',async()=>{
+  let clock=now
+  let mismatch=false
+  const secondEventBase={
+    id:'4002',date:'2026-10-31T23:00:00Z',season:{type:2,year:2027},
+    status:{period:1,displayClock:'6:00',type:{state:'in'}},competitions:[{date:'2026-10-31T23:00:00Z',
+      status:{period:1,displayClock:'6:00',type:{state:'in'}},competitors:[
+        {homeAway:'home',score:'8',team:{abbreviation:'LAL'}},{homeAway:'away',score:'6',team:{abbreviation:'GSW'}}]}]
+  }
+  const secondSummary=(source: typeof secondEventBase)=>{
+    const homePts=mismatch?'6':source.competitions[0].competitors[0].score
+    const awayPts=source.competitions[0].competitors[1].score
+    return {header:{id:source.id,season:source.season,competitions:[{...source.competitions[0],status:source.status}]},
+      meta:{lastUpdatedAt:new Date(clock).toISOString()},boxscore:{players:[['LAL',homePts],['GSW',awayPts]].map(([team,pts],index)=>({team:{abbreviation:team},statistics:[{
+        names:['PTS','REB','AST','STL','BLK','TO','PF','OREB','DREB','+/-','FG','3PT','FT','MIN'],athletes:[{
+          athlete:{id:String(40+index),displayName:'Player'},didNotPlay:false,stats:[pts,'1','1','0','0','0','0','0','1','0','2-4','1-2','0-0','5:00'],
+        }]}]}))} }
+  }
+  vi.stubGlobal('fetch',async(input:RequestInfo|URL)=>{
+    const url=new URL(input instanceof Request?input.url:input)
+    if(url.hostname==='cdn.nba.com')return Response.json({},{status:403})
+    const first=structuredClone(event)
+    const second=structuredClone(secondEventBase)
+    if(mismatch)second.competitions[0].competitors[0].score='10'
+    if(url.pathname.endsWith('scoreboard'))return Response.json({events:[first,second]})
+    if(url.searchParams.get('event')===second.id)return Response.json(secondSummary(second))
+    return Response.json({...summary(first),meta:{lastUpdatedAt:new Date(clock).toISOString()}})
+  })
+  const handler=createLiveHandler({now:()=>clock})
+  const firstRes=await handler(new Request(`http://local/api/live/${date}`))
+  expect(firstRes.status).toBe(200)
+  const firstBody=await firstRes.json()
+  expect(firstBody.games).toHaveLength(2)
+  expect(firstBody.unavailable).toBeUndefined()
+
+  mismatch=true
+  clock+=20000
+  const secondRes=await handler(new Request(`http://local/api/live/${date}`))
+  expect(secondRes.status).toBe(200)
+  const secondBody=await secondRes.json()
+  expect(secondBody.games).toHaveLength(2)
+  expect(secondBody.unavailable).toBeUndefined()
+  expect(secondBody.games.find((g:{id:string})=>g.id==='espn:4002').home.score).toBe(8)
+
+  clock+=125000
+  const expiredRes=await handler(new Request(`http://local/api/live/${date}`))
+  expect(expiredRes.status).toBe(200)
+  const expiredBody=await expiredRes.json()
+  expect(expiredBody.games).toHaveLength(1)
+  expect(expiredBody.unavailable).toEqual(['espn:4002'])
+})
+
+it('stops re-fetching settled completion-pending ESPN summaries after 30 minutes of unchanged scoreboard state until NBA recovers',async()=>{
+  let clock=now
+  let nbaAvailable=false
+  const postEvent=structuredClone(event)
+  postEvent.status=postEvent.competitions[0].status={period:4,displayClock:'0:00',type:{state:'post',completed:true,detail:'Final'}} as typeof postEvent.status
+  const settledAt=new Date(now).toISOString()
+  let espnSummaries=0
+  let nbaBoards=0
+  vi.stubGlobal('fetch',async(input:RequestInfo|URL)=>{
+    const url=new URL(input instanceof Request?input.url:input)
+    if(url.hostname==='cdn.nba.com'){
+      if(url.pathname.includes('scoreboard')){
+        nbaBoards++
+        if(!nbaAvailable)return Response.json({},{status:403})
+        const finalBox={...structuredClone(box),gameStatus:3,gameStatusText:'Final',gameClock:'',period:4}
+        return Response.json({meta:{time:new Date(clock).toISOString()},scoreboard:{games:[finalBox]}})
+      }
+      const finalBox={...structuredClone(box),gameStatus:3,gameStatusText:'Final',gameClock:'',period:4}
+      return Response.json({meta:{time:new Date(clock).toISOString()},game:finalBox})
+    }
+    if(url.pathname.endsWith('scoreboard'))return Response.json({events:[postEvent]})
+    espnSummaries++
+    return Response.json({...summary(postEvent),meta:{lastUpdatedAt:settledAt}})
+  })
+  const handler=createLiveHandler({now:()=>clock})
+  const read=async(step:number)=>{ clock+=step; return (await handler(new Request(`http://local/api/live/${date}`))).json() }
+
+  expect((await read(0)).games[0].completionPending).toBe(true)
+  expect(espnSummaries).toBe(1)
+  expect(nbaBoards).toBe(1)
+
+  await read(30000)
+  expect(nbaBoards).toBe(1)
+
+  await read(100000)
+  expect(nbaBoards).toBe(2)
+
+  clock=now+31*60*1000
+  await read(0)
+  expect(espnSummaries).toBe(1)
+
+  await read(10*60*1000)
+  expect(espnSummaries).toBe(1)
+
+  nbaAvailable=true
+  await read(125000)
+  const promoted=await read(25000)
+  expect(promoted.games[0]).toMatchObject({source:'nba',status:'Final'})
+})
+
+it('retains a valid completion-pending snapshot when a post-game ESPN re-check transiently fails',async()=>{
+  let clock=now
+  let failSummary=false
+  const postEvent=structuredClone(event)
+  postEvent.status=postEvent.competitions[0].status={period:4,displayClock:'0:00',type:{state:'post',completed:true,detail:'Final'}} as typeof postEvent.status
+  vi.stubGlobal('fetch',async(input:RequestInfo|URL)=>{
+    const url=new URL(input instanceof Request?input.url:input)
+    if(url.hostname==='cdn.nba.com')return Response.json({},{status:403})
+    if(url.pathname.endsWith('scoreboard'))return Response.json({events:[postEvent]})
+    if(failSummary)return Response.json({},{status:503})
+    return Response.json({...summary(postEvent),meta:{lastUpdatedAt:new Date(clock).toISOString()}})
+  })
+  const handler=createLiveHandler({now:()=>clock})
+  const first=await(await handler(new Request(`http://local/api/live/${date}`))).json()
+  expect(first.games[0].completionPending).toBe(true)
+  expect(first.unavailable).toBeUndefined()
+
+  failSummary=true
+  clock+=305000
+  const second=await(await handler(new Request(`http://local/api/live/${date}`))).json()
+  expect(second.games).toHaveLength(1)
+  expect(second.games[0].completionPending).toBe(true)
+  expect(second.unavailable).toBeUndefined()
+})

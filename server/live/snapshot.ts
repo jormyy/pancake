@@ -44,9 +44,9 @@ function newerNba(nba: NBABoxScore, espn: NBAGame, board: NBAGame | undefined, e
     || elapsedSeconds(nba, statusTextFor(nba, board, event)) > elapsedSeconds(espn, espn.gameStatusText)
 }
 
-function reuseWindow(game: PublicLiveGame): number {
+function reuseWindow(game: PublicLiveGame, now: number): number {
   if (game.status === 'Final') return Infinity
-  if (game.completionPending) return 300000
+  if (game.completionPending) return now - game.updatedAt >= 1800000 ? Infinity : 300000
   return 0
 }
 
@@ -136,12 +136,24 @@ function scoreboardState(board: NBAGame | undefined, event: EspnEvent | undefine
 export function createSnapshotSource(now: () => number = Date.now) {
   const espn = new EspnLiveSource(now,1500)
   const unchanged = new Map<string,{ key: string; game: PublicLiveGame; at: number }>()
+  const lastValid = new Map<string,{ game: PublicLiveGame; at: number }>()
   // Remember same-day verified NBA game IDs so a transient NBA scoreboard timeout can still fetch matching NBA boxes.
   const knownNbaIds = new Map<string,{ gameId: string; home: string; away: string; at: number }>()
+  let nbaBlockedUntil = 0
   return async (date: string): Promise<LiveSnapshot> => {
     for (const [id,entry] of unchanged) if (now()-entry.at > 43200000) unchanged.delete(id)
+    for (const [id,entry] of lastValid) if (now()-entry.at > 43200000) lastValid.delete(id)
     for (const [key,entry] of knownNbaIds) if (now()-entry.at > 43200000) knownNbaIds.delete(key)
-    const results = await Promise.allSettled([fetchTodaysGames(1500),espn.scoreboard([date])])
+    const nbaBoardRequest = now() < nbaBlockedUntil
+      ? Promise.reject(new Error('NBA scoreboard is backing off'))
+      : fetchTodaysGames(1500).then(value => {
+        nbaBlockedUntil = 0
+        return value
+      }, error => {
+        if ((error as { status?: number })?.status === 403) nbaBlockedUntil = now() + 120000
+        throw error
+      })
+    const results = await Promise.allSettled([nbaBoardRequest,espn.scoreboard([date])])
     if (results.every(result => result.status === 'rejected')) throw new Error('Both public score providers are unavailable')
     const nbaBoardFailed = results[0].status === 'rejected'
     const boards = results[0].status === 'fulfilled' ? results[0].value : []
@@ -185,10 +197,11 @@ export function createSnapshotSource(now: () => number = Date.now) {
       let state: ReturnType<typeof scoreboardState> | undefined
       try { state = scoreboardState(board,event) } catch { state = undefined }
       const kept = unchanged.get(id)
-      if (state && kept?.key === state.key && now()-kept.at < reuseWindow(kept.game)) { games.push(kept.game); return }
+      if (state && kept?.key === state.key && now()-kept.at < reuseWindow(kept.game, now())) { games.push(kept.game); return }
       const remember = (game: PublicLiveGame) => {
         if (state && game.home.score === state.home && game.away.score === state.away) unchanged.set(id,{ key: state.key, game, at: now() })
         else unchanged.delete(id)
+        lastValid.set(id, { game, at: now() })
         games.push(game)
       }
       try {
@@ -222,8 +235,19 @@ export function createSnapshotSource(now: () => number = Date.now) {
           remember(compactBox(box,board,event,now(),identities))
         } else if (nbaCompact) remember(nbaCompact)
         else throw new Error('No valid live box')
-      } catch {
-        failures.push(expectedNbaId ?? `espn:${event!.id}`)
+      } catch (error) {
+        const prior = lastValid.get(id)
+        const reversal = error instanceof Error && error.message.includes('reversal')
+        const finished = board?.gameStatus === 3 || event?.status.type.state === 'post'
+        const keepPending = Boolean(prior && !reversal && prior.game.completionPending && board?.gameStatus !== 3 && (!state || kept?.key === state.key))
+        if (keepPending && prior) {
+          if (state) unchanged.set(id, { key: state.key, game: prior.game, at: now() })
+          games.push(prior.game)
+        } else if (prior && !reversal && !finished && prior.game.status === 'InProgress' && now() - prior.at <= 120000) {
+          games.push(prior.game)
+        } else {
+          failures.push(expectedNbaId ?? `espn:${event!.id}`)
+        }
       }
     }),8)
     if ((catalog.length || failures.length) && !games.length) throw new Error('No public game snapshot is usable')
