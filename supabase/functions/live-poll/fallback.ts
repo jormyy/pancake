@@ -207,6 +207,7 @@ export async function prepareLiveSources(
   for (const observation of observations.values()) console.log('[live-poll] source:', JSON.stringify(observation))
   return {
     observations: [...observations.values()],
+    isFinalBox: (gameId: string) => boxes.get(gameId)?.gameStatus === 3,
     loadBoxScore: (game: StatsSyncGame): Promise<NBABoxScore> => {
       const box = boxes.get(game.id)
       if (box) return Promise.resolve(box)

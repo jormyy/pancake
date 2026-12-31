@@ -232,6 +232,7 @@ Deno.test('a selected official import never expands to an unrelated ESPN game',a
   const selected={id:holder,nba_game_id:'0022600001',status:'InProgress',needs_scoreboard:true,needs_stats:true,
     game_date:'2026-10-29',season_year:2027,week_number:2,home_team:'BOS',away_team:'NYK'}
   let unrelated=0
+  let rejectFinal=true
   const starts:string[]=[]
   globalThis.fetch=async(input,init)=>{
     const request=new Request(input,init);const url=new URL(request.url);const name=url.pathname.split('/').at(-1)!
@@ -248,14 +249,20 @@ Deno.test('a selected official import never expands to an unrelated ESPN game',a
     if(name==='resolve_player_imports_atomic')return Response.json({stale_draft_numbers_cleared:0,results:[1,2].map((value,index)=>({index,player_id:`player-${value}`,action:'updated'}))})
     if(name==='league_seasons')return Response.json([])
     if(name==='save_live_scoreboard_atomic')starts.push((await request.json()).p_game_id)
+    if(name==='save_final_game_snapshot_atomic' && rejectFinal)return Response.json({message:'Final rejected'},{status:409})
     return Response.json(name==='save_final_game_snapshot_atomic'?2:null)
   }
   try {
+    const rejected=await ingestTick(holder,undefined,new Set([holder]))
+    assert.match(rejected.failures[0],/Final rejected/)
+    assert.equal(rejected.keepRunning,true,'A final box alone cannot stop polling')
+    rejectFinal=false
     const result=await ingestTick(holder,undefined,new Set([holder]))
     assert.equal(unrelated,0)
-    assert.deepEqual(starts,['unrelated'])
+    assert.deepEqual(starts,['unrelated','unrelated'])
     assert.deepEqual(result.importedGameIds,[holder])
     assert.deepEqual(result.failures,[])
+    assert.equal(result.keepRunning,false,'The selected final box was saved without a final scoreboard')
   }finally {globalThis.fetch=original}
 })
 

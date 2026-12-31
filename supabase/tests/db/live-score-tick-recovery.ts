@@ -136,12 +136,13 @@ try {
   assert.deepEqual(live, { home_points: 12, away_points: 1, is_finalized: false })
   assert.equal(await sql(`SELECT count(*) FROM private.score_week_certificates WHERE league_season_id='${season}'`), '0')
   assert.equal((await q(supabase.from('standings').select('id').eq('league_season_id', season)))?.length, 0)
-  // LIVE_TICK_MS is 30s; measure the second tick's score publication rather than worker exit, because
-  // saveScoreboardGames defers Final status to syncLiveStatsGames so the loop exits on the following empty tick.
   const recoveryMs = publications[2].at - rejectedAt
   assert.ok(rejectedAt && recoveryMs >= 28_000 && recoveryMs < 36_000,
     `Expected next-tick publication on the 30s live cadence, got ${recoveryMs}ms`)
-  assert.ok(result.elapsedMs < 70_000, `Expected worker exit after finalization, got ${result.elapsedMs}ms`)
+  assert.equal(await sql(`SELECT status FROM public.nba_games WHERE id='${game}'`), 'Final')
+  assert.equal(await sql('SELECT count(*) FROM public.live_poll_leases WHERE lock_key=779001'), '0')
+  // Empty polls do not increment ticks. Allow the 18s tick budget, but not another 30s wait.
+  assert.ok(result.elapsedMs < 48_000, `Expected worker exit on the final tick, got ${result.elapsedMs}ms`)
   console.log(JSON.stringify({ provenance: 'SYNTHETIC', worker: 'actual runLivePoll', elapsedMs: Date.now() - started,
     recoveryMs, sameTickRecoveryMs, ticks: result.ticks, failures: result.failures.length, live, outcome }))
   const lastDayReference = new Date(`${day(5)}T16:00:00Z`)
