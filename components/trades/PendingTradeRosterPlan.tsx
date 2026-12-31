@@ -118,7 +118,7 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
         setSavingTicket(ticket)
         try {
             if (trade.status === 'accepted') await setTradeRosterPlan(trade.id, memberId, plan)
-            else await acceptTrade(trade.id, memberId, plan)
+            else await acceptTrade(trade.id, memberId, trade.version, plan)
             ticket.commit(() => onConfirmedRef.current())
         } catch (cause) {
             if (!ticket.live()) return

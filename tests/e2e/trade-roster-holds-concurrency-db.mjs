@@ -122,6 +122,26 @@ try {
     await one(`DELETE FROM trades WHERE id=${quote(tradeId)}`)
   }
 
+  const lateAccepts = [
+    (tradeId) => `SELECT public.accept_trade_atomic(${quote(tradeId)},${quote(members[1])},1);`,
+    (tradeId) => `SELECT public.accept_trade_with_plan_atomic(${quote(tradeId)},${quote(members[1])},${quote(users[1])},'{}','{}',ARRAY[${quote(p3)}]::uuid[],'[]',1);`,
+  ]
+  const lateIterations = 24
+  let lateRejections = 0
+  for (let index = 0; index < lateIterations; index++) {
+    const tradeId = await propose()
+    const [undone, late] = await race([undo(tradeId), lateAccepts[index % 2](tradeId)])
+    assert.ok(undone.code === 0 || /league is busy/i.test(undone.error), `late iteration ${index}: unexpected undo failure ${undone.error}`)
+    assert.notEqual(late.code, 0, `late iteration ${index}: an acceptance made before the undo was applied after it`)
+    assert.match(late.error, /league is busy|already accepted|This offer changed/i, `late iteration ${index}`)
+    if (/This offer changed/.test(late.error)) lateRejections++
+    await assertLegal(tradeId, undone.code === 0, `late iteration ${index}`)
+    assert.equal(await one(`SELECT cardinality(drop_player_ids) FROM trade_participants WHERE trade_id=${quote(tradeId)} AND member_id=${quote(members[1])}`), '0',
+      `late iteration ${index}: a rejected acceptance changed the saved drops`)
+    await one(`DELETE FROM trades WHERE id=${quote(tradeId)}`)
+  }
+  assert.ok(lateRejections > 0, 'no late acceptance reached the version check')
+
   await one(`BEGIN;
     INSERT INTO auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
       SELECT id::uuid,'authenticated','authenticated',id||'@example.test','x',now(),'{}','{}',now(),now() FROM unnest(ARRAY[${sharedUsers.map(quote).join(',')}]) id;
@@ -200,7 +220,7 @@ try {
     await one(`DELETE FROM trades WHERE id IN (${quote(t1)},${quote(t2)})`)
   }
 
-  console.log(`PASS: ${iterations + reverseIterations} three-team final-acceptance/undo races (final acceptance won ${finalWins}, undo won ${undoWins}) end only in a unanimous accepted trade with every acceptance kept or a pending trade whose undo matches the stored acceptance; ${sharedIterations * 2} shared-asset races never accept two trades moving the same player or leave a roster over the limit`)
+  console.log(`PASS: ${iterations + reverseIterations + lateIterations} three-team acceptance/undo races (final acceptance won ${finalWins}, undo won ${undoWins}) end only in a unanimous accepted trade with every acceptance kept or a pending trade whose undo matches the stored acceptance; ${sharedIterations * 2} shared-asset races never accept two trades moving the same player or leave a roster over the limit; none of ${lateIterations} acceptances sent before an undo applied after it (${lateRejections} refused by version)`)
 } finally {
   const cleanup = await query(`DELETE FROM leagues WHERE id IN (${quote(league)},${quote(sharedLeague)}); DELETE FROM trades WHERE league_id IN (${quote(league)},${quote(sharedLeague)}); DELETE FROM players WHERE id IN (${[p1, p2, p3, p4, sx, sy, sz, su, sv].map(quote).join(',')}); DELETE FROM auth.users WHERE id IN (${[...users, ...sharedUsers].map(quote).join(',')});`)
   assert.equal(cleanup.code, 0, cleanup.error)

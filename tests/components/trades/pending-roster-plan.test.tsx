@@ -112,7 +112,7 @@ afterEach(() => {
 it('waits for the named drop retained by Undo before the last team can accept', async () => {
     const roster = Promise.withResolvers<RosterPlayer[]>()
     vi.mocked(getRoster).mockReturnValueOnce(roster.promise)
-    render(review(offer()))
+    render(review({ ...offer(), version: 2 }))
     await settle()
     expect(previewTradeLegality).toHaveBeenCalledOnce()
     expect(screen.queryByText('Player A')).toBeNull()
@@ -124,6 +124,7 @@ it('waits for the named drop retained by Undo before the last team can accept', 
     await act(async () => fireEvent.click(submit()))
     expect(apiPost).toHaveBeenCalledExactlyOnceWith('/trades/trade-1/accept', {
         memberId,
+        version: 2,
         rosterPlan: saved,
     })
 })
@@ -197,6 +198,7 @@ it('discards stale rows and a stale saved plan when a replacement has no drops',
     await act(async () => fireEvent.click(submit()))
     expect(apiPost).toHaveBeenCalledExactlyOnceWith('/trades/trade-1/accept', {
         memberId,
+        version: 3,
         rosterPlan: noDrops,
     })
 })
@@ -215,6 +217,7 @@ it('does not let the preview stand in for a missing drop, and sends a cleared pl
     await act(async () => fireEvent.click(submit()))
     expect(apiPost).toHaveBeenCalledExactlyOnceWith('/trades/trade-1/accept', {
         memberId,
+        version: 1,
         rosterPlan: { ...saved, dropPlayerIds: [] },
     })
 })

@@ -66,6 +66,8 @@ BEGIN
     RAISE EXCEPTION 'You have not accepted this trade.' USING ERRCODE = 'PT409';
   END IF;
 
+  UPDATE trades SET version = version + 1 WHERE id = p_trade_id;
+
   __request_result := jsonb_build_object('ok', true, 'tradeId', p_trade_id); EXIT request_write;
 END request_write;
   PERFORM private.request_finish(__request_context, to_jsonb(__request_result));

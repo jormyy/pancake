@@ -496,9 +496,11 @@ export async function setTradeTaxiDestinations(tradeId: string, memberId: string
 export async function acceptTrade(
     tradeId: string,
     memberId: string,
+    version: number,
     rosterPlan?: TradeRosterPlan,
 ): Promise<void> {
-    await apiPost(`/trades/${tradeId}/accept`, { memberId, ...(rosterPlan ? { rosterPlan } : {}) })
+    if (!Number.isInteger(version) || version < 1) throw new Error('Reopen the offer to review the current version.')
+    await apiPost(`/trades/${tradeId}/accept`, { memberId, version, ...(rosterPlan ? { rosterPlan } : {}) })
 }
 
 export async function rejectTrade(tradeId: Confirmed<'reject'>, memberId: string): Promise<void> {
@@ -665,7 +667,7 @@ function mapTradeRow(row: TradeQueryRow, memberId: string): Trade {
         counteredFromTradeId: row.countered_from_trade_id ?? null,
         editedFromTradeId: row.edited_from_trade_id ?? null,
         replacedByTradeId: row.replaced_by_trade_id ?? null,
-        version: row.version ?? 1,
+        version: row.version,
         proposerFaabAmount: row.proposer_faab_amount ?? 0,
         recipientFaabAmount: row.recipient_faab_amount ?? 0,
         myVetoed: (row.trade_vetos ?? []).some((veto: { member_id: string | null }) => veto.member_id === memberId),

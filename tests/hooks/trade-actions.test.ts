@@ -138,7 +138,7 @@ describe('useTradeActions', () => {
         expect(onAction).not.toHaveBeenCalled()
         mocks.confirmAction.mockImplementation((_title, _message, onConfirm) => onConfirm())
         await act(async () => { await latest.accept(trade('pending')) })
-        expect(mocks.acceptTrade).toHaveBeenCalledExactlyOnceWith('pending', 'member-a', { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [] })
+        expect(mocks.acceptTrade).toHaveBeenCalledExactlyOnceWith('pending', 'member-a', 1, { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [] })
         expect(onAction).toHaveBeenCalledTimes(1)
         await act(async () => { renderer.unmount() })
     })
@@ -155,7 +155,7 @@ describe('useTradeActions', () => {
         await act(async () => { renderer = render(React.createElement(Probe)) })
         await act(async () => { await latest.accept(trade('trade-a')) })
 
-        expect(mocks.acceptTrade).toHaveBeenCalledWith('trade-a', 'member-a', { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [] })
+        expect(mocks.acceptTrade).toHaveBeenCalledWith('trade-a', 'member-a', 1, { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [] })
         expect(onAction).toHaveBeenCalledOnce()
         expect(latest.busyTradeId).toBeNull()
         await act(async () => { renderer.unmount() })
@@ -332,7 +332,7 @@ it('confirms acceptance with the routed assets, roster limits and review timing'
     expect(message).toContain('You get:')
     expect(message).toContain('A: 0/20 · IR 0/2 · Taxi 0/3')
     await act(async () => { await confirm() })
-    expect(mocks.acceptTrade).toHaveBeenCalledExactlyOnceWith('offer', 'member-a', { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [] })
+    expect(mocks.acceptTrade).toHaveBeenCalledExactlyOnceWith('offer', 'member-a', 1, { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [] })
     expect(onAction).toHaveBeenCalledOnce()
     await act(async () => renderer.unmount())
 })
@@ -414,7 +414,7 @@ it('accepts when another participant has an invalid preview but the accepting te
     await act(async () => latest.accept(trade('overflow')))
     expect(mocks.showAlert).not.toHaveBeenCalledWith('Complete the roster plan', expect.anything())
     expect(mocks.confirmAction).toHaveBeenCalled()
-    expect(mocks.acceptTrade).toHaveBeenCalledWith('overflow', 'member-a', plan)
+    expect(mocks.acceptTrade).toHaveBeenCalledWith('overflow', 'member-a', 1, plan)
     await act(async () => screen.unmount())
 })
 
@@ -443,10 +443,12 @@ it('confirms named drops and submits the exact reviewed plan', async () => {
     const Probe = () => { latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction: vi.fn() }); return null }
     let screen!: RenderResult
     await act(async () => { screen = render(React.createElement(Probe)) })
-    await act(async () => latest.accept(trade('planned')))
+    const reviewed = { ...trade('planned'), version: 7 }
+    await act(async () => latest.accept(reviewed))
+    reviewed.version = 8
     expect(mocks.confirmAction.mock.calls[0][1]).toContain('Drops: Drop Player')
     expect(mocks.acceptTrade).not.toHaveBeenCalled()
     await act(async () => confirm())
-    expect(mocks.acceptTrade).toHaveBeenCalledWith('planned', 'member-a', plan)
+    expect(mocks.acceptTrade).toHaveBeenCalledWith('planned', 'member-a', 7, plan)
     await act(async () => screen.unmount())
 })

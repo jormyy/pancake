@@ -88,6 +88,7 @@ export function useTradeActions({
     }, [scope, memberId, onAction])
 
     const accept = useCallback(async (trade: Trade) => {
+        const { id, version } = trade
         const ticket = scope.ticket()
         if (!enabledRef.current || !ticket.live() || !memberId || !leagueId || mutationInFlight.current) return
         const owned = () => enabledRef.current && ticket.live()
@@ -101,7 +102,7 @@ export function useTradeActions({
         let confirmedPlan: TradeRosterPlan | undefined
         let message = ''
         try {
-            const teams = await getTradeRosterPreview(trade.id)
+            const teams = await getTradeRosterPreview(id)
             if (!owned()) return
             const invalid = teams.find((team) => team.memberId === memberId && team.error)
             if (invalid) {
@@ -118,7 +119,7 @@ export function useTradeActions({
         }
         if (!owned() || mutationInFlight.current) return
         return confirmAction('Accept trade?', message,
-            () => runTerminalAction(trade.id, (tradeId, ownMemberId) => acceptTrade(tradeId, ownMemberId, confirmedPlan), 'Could not accept trade.', { onError: onRosterError }), 'Accept', false)
+            () => runTerminalAction(id, (tradeId, ownMemberId) => acceptTrade(tradeId, ownMemberId, version, confirmedPlan), 'Could not accept trade.', { onError: onRosterError }), 'Accept', false)
     }, [beforeAccept, scope, leagueId, memberId, onRosterError, runTerminalAction])
 
     const setTaxiDestination = useCallback((trade: Trade, playerId: string, toTaxi: boolean) => {

@@ -64,7 +64,7 @@ it('opens a roster preview and saves the repaired plan with acceptance', async (
     mocks.read.mockResolvedValue([preview])
     mocks.accept.mockResolvedValue(undefined)
     const onRosterPlan = vi.fn()
-    const offer = trade({ status: 'pending', completedAt: null })
+    const offer = trade({ status: 'pending', completedAt: null, version: 4 })
     let view!: RenderResult
     await act(async () => { view = render(React.createElement(TradeDetailsPanel, {
         context: { trade: offer, myMemberId: 'member-b', tab: 'offers' },
@@ -86,7 +86,7 @@ it('opens a roster preview and saves the repaired plan with acceptance', async (
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
     expect((confirm() as HTMLButtonElement).disabled).toBe(false)
     await act(async () => await press(confirm()))
-    expect(mocks.accept).toHaveBeenCalledWith(offer.id, 'member-b', {
+    expect(mocks.accept).toHaveBeenCalledWith(offer.id, 'member-b', offer.version, {
         taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: ['player-a'], rosterMoves: [],
     })
     expect(view.baseElement.textContent).toContain('Waiting for review and execution.')
@@ -95,7 +95,7 @@ it('opens a roster preview and saves the repaired plan with acceptance', async (
 
 it.each(['card', 'details'])('opens valid acceptance from %s and saves an optional incoming IR move', async entry => {
     const { TradeOfferRow } = await import('@/components/trades/TradeListRow')
-    const offer = trade({ status: 'pending', completedAt: null, routedItems: [{
+    const offer = trade({ status: 'pending', completedAt: null, version: 6, routedItems: [{
         kind: 'player', playerId: 'incoming-ir', playerName: 'Kentavious Caldwell-Pope', nbaTeam: 'MEM', position: 'SG',
         injuryStatus: 'Out', fromMemberId: 'member-a', toMemberId: 'member-b',
     }] })
@@ -123,7 +123,7 @@ it.each(['card', 'details'])('opens valid acceptance from %s and saves an option
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
     expect((accept() as HTMLButtonElement).disabled).toBe(false)
     await act(async () => await press(accept()))
-    expect(mocks.accept).toHaveBeenCalledWith(offer.id, 'member-b', {
+    expect(mocks.accept).toHaveBeenCalledWith(offer.id, 'member-b', offer.version, {
         taxiPlayerIds: [], irPlayerIds: ['incoming-ir'], dropPlayerIds: [], rosterMoves: [],
     })
     await act(async () => view.unmount())
