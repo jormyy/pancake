@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { boundary, held } from '../helpers/screen-view-boundary'
+import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import { useLeagueTabResources } from '@/hooks/use-league-tab-resources'
@@ -34,4 +34,39 @@ it.each(['before', 'after'])('can load more when an obsolete page settles %s the
         expect(result.current.transactions.map(row => row.playerName)).toEqual(['Casey Reed', 'Jordan Park'])
         expect(result.current.activityHasMore).toBe(false)
     } finally { unmount() }
+})
+
+// A player profile unmounts League. Activity must return to the same visit's loaded rows, not its first page.
+it('keeps the second Activity page on Back and revalidates through it without a short frame', async () => {
+    const page = (start: number) => ({ rows: Array.from({ length: 20 }, (_, i) => ({ id: `pickup-${start + i}`,
+        playerName: `Player ${start + i}`, teamName: 'Comets', transactionType: 'fa_add',
+        occurredAt: new Date(Date.UTC(2026, 9, 27, 12, -start - i)).toISOString() })), offset: start + 20, hasMore: true })
+    const frames: number[] = []
+    const open = () => renderHook((member: string) => {
+        const feed = useLeagueTabResources('league', member, 'history')
+        frames.push(feed.transactions.length)
+        return feed
+    }, { initialProps: 'member' })
+    boundary.read.mockResolvedValueOnce(page(0)).mockResolvedValueOnce(page(20))
+    const start = open()
+    await waitFor(() => expect(start.result.current.activityHasMore).toBe(true))
+    await act(async () => { await start.result.current.loadMoreActivity() })
+    expect(start.result.current.transactions).toHaveLength(40)
+    start.unmount()
+    frames.length = 0
+    const back = open()
+    try {
+        expect(back.result.current.transactions.at(-1)?.id).toBe('pickup-39')
+        const next = held<ReturnType<typeof page>>()
+        boundary.read.mockResolvedValueOnce(page(0)).mockReturnValueOnce(next.promise)
+        await act(async () => { await bumpView() })
+        expect(back.result.current.isTabRefreshing).toBe(true)
+        const fresh = page(20)
+        fresh.rows[19].teamName = 'Owls'
+        await act(async () => next.resolve(fresh))
+        await waitFor(() => expect(back.result.current.transactions.at(-1)?.teamName).toBe('Owls'))
+        expect(new Set(frames)).toEqual(new Set([40]))
+        back.rerender('other')
+        expect(back.result.current.transactions).toEqual([])
+    } finally { back.unmount() }
 })

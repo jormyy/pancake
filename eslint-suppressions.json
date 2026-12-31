@@ -181,7 +181,7 @@
   },
   "hooks/use-league-tab-resources.ts": {
     "pancake/scoped-resource": {
-      "count": 4
+      "count": 3
     }
   },
   "hooks/use-lineup-actions.ts": {
