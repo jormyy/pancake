@@ -104,7 +104,11 @@ afterEach(async () => { await act(async () => screen?.unmount()); vi.unstubAllGl
 it.each([358, 1600])('keeps claims in the pill and out of the roster at width %s', async width => {
     mocks.width = width
     await act(async () => { screen = render(React.createElement(RosterScreen)) })
-    expect(mocks.viewRead).toHaveBeenCalledWith(expect.objectContaining({ screen: 'roster', accountId: 'user', memberId: 'member', leagueId: 'league' }))
+    // The dated fallback belongs to this member's Roster, not the separate Waivers read.
+    expect(mocks.viewRead).toHaveBeenCalledWith(
+        expect.objectContaining({ screen: 'roster', accountId: 'user', memberId: 'member', leagueId: 'league' }),
+        true, expect.objectContaining({ savedDay: true }),
+    )
     expect(mocks.roster).not.toHaveBeenCalled()
     expect(mocks.claims).not.toHaveBeenCalled()
     expect(instancesOf('RosterClaimItem')).toHaveLength(0)

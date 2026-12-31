@@ -2,7 +2,7 @@
 import React from 'react'
 import { act, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '../helpers/detached-render'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { clearScreenViews, saveScreenView, invalidateScreenViews, type ScreenScope } from '@/lib/cache/screen-cache'
 const state = vi.hoisted(() => ({ online: false, focused: true, generation: 0, requests: vi.fn(), clears: [] as (() => void)[] }))
@@ -13,6 +13,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => (
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {}, compareLeagueVersions: () => 0, leagueVersionSnapshot: () => ({ version: '1', changes: [] }), seedLeagueVersion: (_league: string, value: unknown) => String(value), readLeagueVersion: async () => { state.requests(); return { version: '1', changes: [] } } }))
 const scope: ScreenScope = { accountId: 'account', leagueId: 'league', memberId: 'member', seasonId: 'season', screen: 'roster' }
 beforeEach(() => { clearScreenViews(); state.online = false; state.focused = true; state.requests.mockClear(); vi.stubGlobal('navigator', { onLine: false }) })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 it('renders the cached text on its first render while offline', async () => {
     saveScreenView(scope, { text: 'Accepted trade and awarded claim' }, '1')
     const renders: string[] = []
@@ -58,12 +59,12 @@ it('skips version revalidation on a cold home miss', async () => {
     expect(state.requests).not.toHaveBeenCalled()
     expect(fetch).toHaveBeenCalledOnce()
     await act(async () => renderer.unmount())
-    vi.unstubAllGlobals()
 })
 
 it.each(['home', 'roster', 'players', 'waivers', 'trades-offers', 'trades-block', 'trades-history', 'league'])('paints the saved %s view before background validation', async screen => {
     state.online = true
     vi.stubGlobal('navigator', { onLine: true })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const frames: FrameRequestCallback[] = []
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.push(callback); return frames.length })
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
@@ -72,22 +73,25 @@ it.each(['home', 'roster', 'players', 'waivers', 'trades-offers', 'trades-block'
     invalidateScreenViews('league')
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ text: 'Updated in background' })))
     vi.stubGlobal('fetch', fetch)
-    const renders: string[] = []
+    const renders: { text?: string; loading: boolean }[] = []
     let renderer!: RenderResult
     const Probe = () => {
         const view = useScreenView<{ text: string }>(selected)
-        renders.push(`${view.data?.text}|${view.loading}`)
+        renders.push({ text: view.data?.text, loading: view.loading })
         return React.createElement('span', null, view.data?.text)
     }
     await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
-    expect(renders[0]).toBe('20 players · 2026–2027 adds|false')
+    // A dirty Players list must paint immediately without enabling Claim on unverified eligibility.
+    expect(renders[0]).toEqual({ text: '20 players · 2026–2027 adds', loading: screen === 'players' })
     expect(state.requests).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()
-    await act(async () => { frames.shift()!(0); frames.shift()!(0); await new Promise(resolve => setTimeout(resolve, 110)) })
+    await act(async () => {
+        frames.shift()!(0)
+        frames.shift()!(0)
+        await vi.advanceTimersToNextTimerAsync()
+    })
     expect(state.requests).toHaveBeenCalledOnce()
     expect(fetch).toHaveBeenCalledOnce()
-    expect(renders.at(-1)).toBe('Updated in background|false')
+    expect(renders.at(-1)).toEqual({ text: 'Updated in background', loading: false })
     await act(async () => renderer.unmount())
-    vi.useRealTimers()
-    vi.unstubAllGlobals()
 })
