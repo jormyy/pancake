@@ -137,14 +137,38 @@ export function useTradeActions({
         { onComplete: onRosterPlanSaved ? () => onRosterPlanSaved(trade.id, savedPlan) : undefined })
     }, [onRosterPlanSaved, runTerminalAction])
 
-    const reject = useCallback((tradeId: string) => {
-        confirmTarget('reject', tradeId, 'Reject Trade', 'Are you sure you want to reject this trade?',
-            confirmedId => runTerminalAction(confirmedId, rejectTrade, 'Could not reject trade.'), 'Reject')
-    }, [runTerminalAction])
-    const withdraw = useCallback((tradeId: string) => {
-        confirmTarget('withdraw', tradeId, 'Withdraw Trade', 'Are you sure you want to withdraw this offer?',
-            confirmedId => runTerminalAction(confirmedId, withdrawTrade, 'Could not withdraw trade.'), 'Withdraw')
-    }, [runTerminalAction])
+    const offerAccount = vetoContext?.accountId
+    const pendingScope = useScope(leagueId, memberId, offerAccount)
+    const confirmPending = useCallback(<Action extends 'reject' | 'withdraw'>(
+        action: Action,
+        tradeId: string,
+        send: (id: Confirmed<Action>, member: string) => Promise<void>,
+    ) => {
+        const ticket = pendingScope.latest()
+        const rejecting = action === 'reject'
+        const label = rejecting ? 'Reject' : 'Withdraw'
+        const question = rejecting ? 'Are you sure you want to reject this trade?' : 'Are you sure you want to withdraw this offer?'
+        confirmTarget(action, tradeId, `${label} Trade`, question, confirmedId => {
+            if (!ticket.live()) return
+            return runTerminalAction(confirmedId, async (id, member) => {
+                // The confirmation outlives its row, and the expiry worker may not have changed the status yet.
+                const { context, trades } = await readScreenView<TradesView>(screenScope('trades', leagueId, member,
+                    { tab: 'offers', offerDecisions: true, offerId: id, limit: 1 }, offerAccount), { force: true })
+                if (!ticket.live() || !enabledRef.current || !isOnline()) return false
+                const trade = trades.find(row => row.id === id && row.status === 'pending')
+                const section = trade && offerSection(trade, member)
+                const proposer = trade?.proposerMemberId === member
+                if (context?.memberId !== member || context.leagueId !== leagueId || !trade || !section ||
+                    (rejecting ? section !== 'incomingTrades' || (trade.isMultiTeam && proposer) : !proposer)) {
+                    showAlert('Offer changed', 'Nothing was sent. This offer is no longer available for that action.')
+                    return
+                }
+                await send(id, member)
+            }, `Could not ${action} trade.`)
+        }, label)
+    }, [leagueId, offerAccount, pendingScope, runTerminalAction])
+    const reject = useCallback((tradeId: string) => confirmPending('reject', tradeId, rejectTrade), [confirmPending])
+    const withdraw = useCallback((tradeId: string) => confirmPending('withdraw', tradeId, withdrawTrade), [confirmPending])
     const undoAcceptance = useCallback((trade: Trade) => {
         confirmAction('Undo acceptance', 'Undo your acceptance of this trade? The offer stays open, other teams keep their answers, and you can accept again.',
             () => runTerminalAction(trade.id, (tradeId, ownMemberId) => undoTradeAcceptance(tradeId, ownMemberId, trade.version), 'Could not undo acceptance.', {
