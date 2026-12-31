@@ -61,7 +61,7 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
             setState({ key: selectedKey, generation, data, loading: false, error: null })
             return true
         } catch (cause) {
-            if (sequence === request.current && current.current === selectedKey && sessionGeneration() === generation) setState(previous => ({ key: selectedKey, generation, data: previous.key === selectedKey ? previous.data : undefined, loading: false, error: cause instanceof Error ? cause : new Error(String(cause)) }))
+            if (sequence === request.current && current.current === selectedKey && sessionGeneration() === generation) setState(previous => ({ key: selectedKey, generation, data: previous.key === selectedKey && previous.generation === generation ? previous.data : undefined, loading: false, error: cause instanceof Error ? cause : new Error(String(cause)) }))
             return false
         }
     }, [online, generation, admitted])
@@ -74,7 +74,12 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
         const resumingHome = selected.screen === 'home' && Boolean(cached) && previous.key === key && previous.generation === generation
             && previous.recoveryEnabled && recoveryEnabled && !previous.active && activity.active
         previousActivity.current = { key, generation, active: activity.active, recoveryEnabled }
-        setState({ key, generation, data: cached?.value, loading: Boolean(admitted && online && autoLoad), error: null })
+        setState(shown => {
+            const loading = Boolean(admitted && online && autoLoad)
+            // An inactive screen can lose its cache slot without losing ownership of its mounted rows.
+            if (!cached && shown.key === key && shown.generation === generation) return { ...shown, loading }
+            return { key, generation, data: cached?.value, loading, error: null }
+        })
         const changed = selected.screen === 'home' && admitted && online ? deferLeagueRefresh(() => cachedScreenView(selected)?.dirty ? refresh(false, false) : true, 200) : null
         const stop = admitted && online ? subscribeScreenView(selected, () => {
             const next = cachedScreenView<T>(selected)
