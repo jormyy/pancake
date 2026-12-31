@@ -22,12 +22,6 @@ export function useWebPushNotifications() {
     const leagueParam = Array.isArray(league) ? league[0] : league
     const { memberships, current, setCurrent, membershipValidated } = useLeagueContext()
 
-    useEffect(() => {
-        if (!userId) return
-        postPushOwner(userId)
-        return () => postPushOwner(null)
-    }, [userId])
-
     // A notification link names its league. Switch to it, then drop the param so screens
     // that wait on it (the trades screen) resolve against the right league.
     useEffect(() => {
@@ -75,11 +69,22 @@ export function useWebPushNotifications() {
     useEffect(() => {
         if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
         const onMessage = (event: MessageEvent) => {
+            if (event.data?.type === 'PANCAKE_NOTIFICATION_PROBE') {
+                event.source?.postMessage({ type: 'PANCAKE_NOTIFICATION_READY', userId })
+                return
+            }
             if (event.data?.type !== NOTIFICATION_CLICK || typeof event.data.url !== 'string') return
             if (!event.data.url.startsWith('/') || event.data.url.startsWith('//')) return
             router.dismissTo(event.data.url as Href)
         }
         navigator.serviceWorker.addEventListener('message', onMessage)
         return () => navigator.serviceWorker.removeEventListener('message', onMessage)
-    }, [router])
+    }, [router, userId])
+
+    // The worker can deliver a pending tap as soon as it learns the owner.
+    useEffect(() => {
+        if (!userId) return
+        postPushOwner(userId)
+        return () => postPushOwner(null)
+    }, [userId])
 }

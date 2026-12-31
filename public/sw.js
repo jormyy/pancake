@@ -239,8 +239,14 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'PANCAKE_ACTIVATE_WHEN_SAFE') { event.waitUntil(activateWhenSafe()); return }
-  if (event.data?.type === 'PANCAKE_PUSH_OWNER') {
-    event.waitUntil(setPushOwner(typeof event.data.userId === 'string' ? event.data.userId : ''))
+  if (event.data?.type === 'PANCAKE_PUSH_OWNER' || event.data?.type === 'PANCAKE_NOTIFICATION_READY') {
+    const userId = typeof event.data.userId === 'string' ? event.data.userId : ''
+    if (event.data.type === 'PANCAKE_PUSH_OWNER') event.waitUntil(setPushOwner(userId))
+    if (userId) {
+      for (const pending of notificationWaiters) {
+        if (pending.clientId === event.source?.id) pending.finish(userId)
+      }
+    }
     return
   }
   if (event.data?.type !== 'PANCAKE_WORKER_VERSION') return
@@ -406,6 +412,27 @@ self.addEventListener('push', (event) => {
   event.waitUntil(showPush(event))
 })
 
+// A loading window can receive messages before its authenticated router exists. A
+// mounted router answers the probe; a starting router announces its owner on mount.
+const notificationWaiters = new Set()
+async function notificationClientOwner(client) {
+  if (!client.id) return pushOwner()
+  let pending
+  let timer
+  try {
+    return await new Promise(resolve => {
+      pending = { clientId: client.id, finish: resolve }
+      notificationWaiters.add(pending)
+      // Older app versions don't answer probes. Recheck the owner before using their legacy listener.
+      timer = setTimeout(() => resolve(pushOwner()), 15000)
+      client.postMessage({ type: 'PANCAKE_NOTIFICATION_PROBE' })
+    })
+  } finally {
+    clearTimeout(timer)
+    notificationWaiters.delete(pending)
+  }
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   const data = event.notification.data || {}
@@ -417,10 +444,9 @@ self.addEventListener('notificationclick', (event) => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       const client = windows.find((candidate) => new URL(candidate.url).origin === self.location.origin)
       if (client) {
-        // Route inside the running SPA (hooks/use-web-push-notifications.ts)
-        // rather than reloading it.
         await client.focus()
-        client.postMessage({ type: 'PANCAKE_NOTIFICATION_CLICK', url: path })
+        const activeOwner = await notificationClientOwner(client)
+        client.postMessage({ type: 'PANCAKE_NOTIFICATION_CLICK', url: activeOwner === owner ? path : '/' })
         return
       }
       await self.clients.openWindow(path)
