@@ -33,7 +33,7 @@ it.each([[390, 844, false], [1440, 900, false], [1440, 1200, true]] as const)('p
     const screen = render(<Profiler id="Matchup" onRender={observe}><Home /></Profiler>)
     try {
         const wednesday = await screen.findByRole('button', { name: /Wednesday, October 28/ })
-        await screen.findByLabelText('Open Derrick White player profile')
+        const reserve = await screen.findByLabelText('Open Derrick White player profile')
         expect(commits[0]).toBe(benchVisible)
         expect(screen.getByLabelText('Open Jrue Holiday player profile')).toBeTruthy()
         expect(width).toHaveBeenCalled()
@@ -42,7 +42,12 @@ it.each([[390, 844, false], [1440, 900, false], [1440, 1200, true]] as const)('p
         expect(wednesday.getAttribute('aria-current')).toBe('date')
         expect(width).not.toHaveBeenCalled()
         expect(screen.getByText('Loading lineup…')).toBeTruthy()
-        expect(screen.getByLabelText('Open Derrick White player profile').closest<HTMLElement>('[inert]')?.style.visibility).toBe('hidden')
+        // Keep the previous players in place without passing off the old day's totals as Wednesday's.
+        expect(screen.getByLabelText('Open Derrick White player profile')).toBe(reserve)
+        const previous = reserve.closest<HTMLElement>('[inert]')
+        expect(previous).not.toBeNull()
+        expect(previous?.style.visibility).not.toBe('hidden')
+        expect(screen.getByTestId('matchup-daily-total-left').textContent).toBe('—')
         await act(async () => next.resolve({ ...initial, selectedDate: '2026-10-28', myLineup: lineup('Jaylen Brown') }))
         expect(screen.getByLabelText('Open Jaylen Brown player profile').closest('[inert]')).toBeNull()
         expect(screen.queryByLabelText('Open Derrick White player profile')).toBeNull()

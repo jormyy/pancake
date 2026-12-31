@@ -1,4 +1,4 @@
-import { useDeferredValue, type ReactNode } from 'react'
+import { createContext, useContext, useDeferredValue, type ReactNode } from 'react'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { DeferredContent } from '@/components/ui/DeferredContent'
 import { SectionBand } from '@/components/ui/SectionBand'
@@ -14,15 +14,20 @@ import styles from './MatchupLineupView.module.css'
 
 type DetailsRow = { myPlayer: LineupPlayer | null; oppPlayer: LineupPlayer | null; slotType: string }
 
+const LoadingDay = createContext(false)
+const noTeams = new Set<string>()
+const noStats = new Map<string, LiveStatLine>()
+const noMatchups = new Map<string, MatchupGame>()
+
 export function LineupForDay({ children, failed, gamesReady = true }: { children: ReactNode; failed: boolean; gamesReady?: boolean }) {
-    // Preserve scroll height and reuse the row DOM, but never show yesterday’s points under the selected date.
-    const waiting = !failed && !children
-    return <>
-        {waiting && <span className={styles.noStarters} role="status">Loading lineup…</span>}
-        <DeferredContent ready={failed || (!waiting && gamesReady)} style={{ flex: 'none', minHeight: 0, visibility: waiting ? 'hidden' : undefined }}>
+    // The retained tree is inert, but must also withdraw all date-dependent values before the new day paints.
+    const waiting = !failed && (!children || !gamesReady)
+    return <LoadingDay value={waiting}>
+        <DeferredContent ready={!waiting} style={{ flex: 'none', minHeight: 0 }}
+            fallback={<span className={styles.noStarters} role="status">Loading lineup…</span>}>
             {children}
         </DeferredContent>
-    </>
+    </LoadingDay>
 }
 
 export function MatchupLineupView({
@@ -70,6 +75,7 @@ export function MatchupLineupView({
 
     projections?: Map<string, number>
 }) {
+    const loadingDay = useContext(LoadingDay)
     const { width } = useWindowDimensions()
     const compactTextWidth = compact ? compactPlayerTextWidth(width) : undefined
     const starters = myLineup.starters.filter(slot => slot.player).length
@@ -103,10 +109,10 @@ export function MatchupLineupView({
                 {sections.filter(section => section.rows.length).map(section => (
                     <div key={section.key} className={styles.lineupSection}>
 
-                        <SectionBand label={section.label}
+                        <SectionBand label={loadingDay ? section.key === 'starters' ? 'Loading lineup…' : `Previous ${section.label}` : section.label}
                             variant="matchup"
                             labelStyle={{ color: section.color }}
-                            detail={section.used !== null && !hideSlotCounts ? <span className={styles.lineupSectionCount}>{section.used}</span> : undefined}
+                            detail={!loadingDay && section.used !== null && !hideSlotCounts ? <span className={styles.lineupSectionCount}>{section.used}</span> : undefined}
                         />
                         {section.key === 'starters' && noStarters ? (
                             <span className={styles.noStarters} aria-label="No lineups set this day">No lineups set this day</span>
@@ -118,12 +124,12 @@ export function MatchupLineupView({
                                         key={i}
                                         {...row}
                                         slotIndex={i}
-                                        playingTeams={playingTeams}
-                                        liveStats={liveStats}
-                                        liveTeams={liveTeams}
-                                        onCourt={onCourt}
+                                        playingTeams={loadingDay ? noTeams : playingTeams}
+                                        liveStats={loadingDay ? noStats : liveStats}
+                                        liveTeams={loadingDay ? noTeams : liveTeams}
+                                        onCourt={loadingDay ? undefined : onCourt}
                                         scoringSettings={scoringSettings}
-                                        teamMatchups={teamMatchups}
+                                        teamMatchups={loadingDay ? noMatchups : teamMatchups}
                                         timezone={timezone}
                                         compact={compact}
                                         compactTextWidth={compactTextWidth}
@@ -132,7 +138,7 @@ export function MatchupLineupView({
                                         statColumns={statColumns}
                                         onOpenDetails={onOpenDetails}
                                         onOpenPlayer={onOpenPlayer}
-                                        projections={projections}
+                                        projections={loadingDay ? undefined : projections}
                                     />
                                 ))}
                             </>
@@ -140,11 +146,11 @@ export function MatchupLineupView({
                         {section.key === 'starters' ? (
                             <div data-testid="matchup-daily-total" className={styles.dailyTotal}>
                                 <span data-testid="matchup-daily-total-left" className={styles.dailyTotalScore}>
-                                    {formatPoints(matchupDailyTotal(myLineup.starters, liveStats, scoringSettings) ?? 0)}
+                                    {loadingDay ? '—' : formatPoints(matchupDailyTotal(myLineup.starters, liveStats, scoringSettings) ?? 0)}
                                 </span>
                                 <span className={styles.dailyTotalLabel}>Daily Total</span>
                                 <span data-testid="matchup-daily-total-right" className={styles.dailyTotalScore}>
-                                    {formatPoints(matchupDailyTotal(oppLineup.starters, liveStats, scoringSettings) ?? 0)}
+                                    {loadingDay ? '—' : formatPoints(matchupDailyTotal(oppLineup.starters, liveStats, scoringSettings) ?? 0)}
                                 </span>
                             </div>
                         ) : null}
