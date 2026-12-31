@@ -372,10 +372,13 @@ export function useQuickAdd({
                     return
                 }
                 if (!ticket.live()) return
-                if (needsSize && !limitsStillHold(irModal.limits)) { setIrModal(null); return }
                 const size = knownLimits?.rosterSize ?? null
-                if (!dropStillApplies(rows, size, player, action)) {
-                    if (!limitsStillHold(knownLimits)) { setIrModal(null); return }
+                const needed = dropStillApplies(rows, size, player, action)
+                if ((needsSize || !needed) && !limitsStillHold(irModal.limits)) {
+                    ticket.commit(() => setIrModal(null))
+                    return
+                }
+                if (!needed) {
                     const remaining = getRosterProblems(rows, size).flatMap(problem => problem.player ? [problem.player] : [])
                     await continueAfterIRResolution(leagueId, rows, remaining)
                     return
