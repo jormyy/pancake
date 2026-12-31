@@ -1,6 +1,7 @@
 import { STATS_WINDOW_OPTIONS, statsWindowDays, statsWindowLabel } from '@/lib/stats-window'
 import { deferredPlayerDetail } from '@/lib/deferred-screens'
 import { sessionGeneration } from '@/lib/session-cache-registry'
+import { TabEntryContext } from '@/contexts/kept-tab'
 import { readScreenSection, saveScreenSection } from '@/lib/screen-section'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { useScrollRestoration } from '@/lib/scroll-restoration'
@@ -47,7 +48,7 @@ import { useQuickAdd, type PickupClaimSelection } from '@/hooks/use-quick-add'
 import { QuickAddModals } from '@/components/QuickAddModals'
 import { rosterLimits } from '@/lib/roster-capacity'
 import { PlayerRow } from '@/lib/players'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { readsAllowed } from '@/lib/lifecycle'
 import { WaiversSection } from '@/components/waivers/WaiversSection'
 import { DynastyHub } from '@/components/dynasty/DynastyHub'
@@ -550,9 +551,21 @@ function PlayersScreen() {
     const { setParams } = useRouter()
     const { user, loading: authLoading } = useAuth()
     const { memberships, current, currentLeague, loading: leagueLoading, online, membershipValidated } = useLeagueContext()
-    const owner = JSON.stringify([sessionGeneration(), user?.id, current?.id, currentLeague?.id])
-    const [section, setSection] = useState<PlayersSection>(() => initialSection(params.section ?? readScreenSection(user?.id, current?.id, 'players')))
-    const [opened, setOpened] = useState<Set<PlayersSection>>(() => new Set([initialSection(params.section ?? readScreenSection(user?.id, current?.id, 'players'))]))
+    const owner = user && current && currentLeague ? JSON.stringify([sessionGeneration(), user.id, current.id, currentLeague.id]) : null
+    const entry = useContext(TabEntryContext)
+    const requested = params.section
+    const resolveSection = (link?: string) => initialSection(link ?? readScreenSection(user?.id, current?.id, 'players'))
+    const [route, setRoute] = useState(() => ({ owner, entry, requested, inherited: false, section: resolveSection(requested) }))
+    const { section } = route
+    const [opened, setOpened] = useState(() => new Set([section]))
+    if (owner && (owner !== route.owner || entry !== route.entry || requested !== route.requested)) {
+        // A membership switch can keep the very same history entry. Its link belongs to the previous member.
+        const inherited = route.owner !== null && owner !== route.owner && entry === route.entry && requested === route.requested
+        const next = resolveSection(inherited ? undefined : requested)
+        setRoute({ owner, entry, requested, inherited, section: next })
+        if (owner !== route.owner) setOpened(new Set([next]))
+        else if (!opened.has(next)) setOpened(new Set(opened).add(next))
+    }
     const savedPlayers = useSavedPlayers({
         accountId: user?.id,
         leagueId: currentLeague?.id,
@@ -562,19 +575,17 @@ function PlayersScreen() {
     })
 
     useEffect(() => {
-        const saved = params.section ?? readScreenSection(user?.id, current?.id, 'players')
-        if (!saved) return
-        const next = initialSection(saved)
-        saveScreenSection(user?.id, current?.id, 'players', next)
-        setSection(next)
-        setOpened((prev) => (prev.has(next) ? prev : new Set(prev).add(next)))
-    }, [params.section, user?.id, current?.id])
+        if (!owner || !requested) return
+        // Replace the old link too, or profile Back would treat it as a new deep link.
+        if (route.inherited) setParams({ section: undefined })
+        else saveScreenSection(user?.id, current?.id, 'players', section)
+    }, [owner, requested, route.inherited, section, user?.id, current?.id, setParams])
 
     const [lastDynasty, setLastDynasty] = useState<'rankings' | 'news'>('rankings')
     const openSection = useCallback((next: PlayersSection) => {
         if (next === 'rankings' || next === 'news') setLastDynasty(next)
         saveScreenSection(user?.id, current?.id, 'players', next)
-        setSection(next)
+        setRoute(prev => ({ ...prev, section: next }))
         setOpened((prev) => (prev.has(next) ? prev : new Set(prev).add(next)))
         setParams({ section: next })
     }, [user?.id, current?.id, setParams])
