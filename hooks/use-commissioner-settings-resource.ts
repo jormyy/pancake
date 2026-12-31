@@ -17,6 +17,7 @@ import {
     playoffSkipConflict,
     buildCommissionerSettingsChange,
     commissionerHydrationDecision,
+    sameCommissionerSettingsDraft,
     tradeDeadlineDraftValue,
     tradeVetoModeFromValue,
     waiverModeFromValue,
@@ -253,7 +254,7 @@ export function useCommissionerSettingsResource({
             if (!ownsMutation()) return
             setBaseline(submittedDraft)
             await refresh()
-            if (!ownsMutation()) return
+            if (!ownsMutation() || !sameCommissionerSettingsDraft(draftRef.current, submittedDraft)) return
             onSaved()
         } catch (error) {
             if (ownsMutation()) showAlert('Error', getErrorMessage(error))

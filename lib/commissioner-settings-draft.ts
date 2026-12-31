@@ -72,7 +72,7 @@ function sameRecord<Value>(left: Record<string, Value>, right: Record<string, Va
         leftKeys.every((key) => Object.hasOwn(right, key) && left[key] === right[key])
 }
 
-function sameCommissionerSettingsDraft(
+export function sameCommissionerSettingsDraft(
     left: CommissionerSettingsDraft,
     right: CommissionerSettingsDraft,
 ): boolean {

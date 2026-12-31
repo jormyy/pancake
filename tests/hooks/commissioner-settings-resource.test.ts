@@ -293,6 +293,40 @@ describe('commissioner settings resource', () => {
         await act(async () => { renderer.unmount() })
     })
 
+    it('keeps a later IR edit open and saves just that edit after the roster save settles', async () => {
+        const value = league('pending')
+        const update = deferred<void>()
+        mocks.getLineupSlots.mockResolvedValue([])
+        mocks.updateLeagueConfiguration.mockReturnValueOnce(update.promise)
+        const refresh = vi.fn(async () => undefined)
+        const onSaved = vi.fn()
+        let latest!: ReturnType<typeof useCommissionerSettingsResource>
+        const Probe = () => {
+            latest = useCommissionerSettingsResource({ league: value, ownerId: 'user', isCommissioner: true, refresh, onSaved })
+            return null
+        }
+        let view!: RenderResult
+        await act(async () => { view = render(React.createElement(Probe)) })
+        try {
+            await act(async () => latest.updateField('rosterSize', '22'))
+            let pending!: Promise<void>
+            await act(async () => { pending = latest.save() })
+            expect(latest.saving).toBe(true)
+            expect(mocks.updateLeagueConfiguration.mock.calls[0][1]).toEqual({ roster_size: 22 })
+            await act(async () => latest.updateField('irSlots', '4'))
+            await act(async () => { update.resolve(); await pending })
+            expect(refresh).toHaveBeenCalledOnce()
+            expect(onSaved).not.toHaveBeenCalled()
+            expect(latest.saving).toBe(false)
+            expect(latest.draft).toMatchObject({ rosterSize: '22', irSlots: '4' })
+            await act(async () => latest.save())
+            expect(mocks.updateLeagueConfiguration.mock.calls[1][1]).toEqual({ ir_slots: 4 })
+            expect(onSaved).toHaveBeenCalledOnce()
+        } finally {
+            await act(async () => view.unmount())
+        }
+    })
+
     it('synchronously serializes saves and ignores completion after owner identity changes', async () => {
         mocks.getLineupSlots.mockResolvedValue([])
         const update = deferred<void>()
