@@ -67,7 +67,10 @@ Start the stack the way [verify-pancake](../../../.claude/skills/verify-pancake/
 | `TradeCompletes` | `public.complete_accepted_trade_atomic` |
 | `PartnerDeclines` | a partner rejects, the proposer cancels, or the offer expires |
 
-Each action is one database transaction. Waiver processing checks holds right away through `private.assert_accepted_trade_capacity` and records `failed_roster`; other roster writes are checked by the deferred capacity trigger at commit.
+A bid edit leaves the modeled claim waiting. `public.edit_waiver_bid_atomic` reads the current drop under the season lock and delegates to `public.edit_waiver_claim_atomic`, which checks `private.assert_trade_roster_holds`. Both entry points are covered for drift; the model does not track the bid or the drop choice.
+
+Each action is atomic in the model. The batch routines can settle several trades or claims in one transaction. The model allows either order of `TradeCompletes` and `WaiversRun`; it checks room, not whether nightly Auto IR and due trades ran before awards.
+Waiver processing checks holds right away through `private.assert_accepted_trade_capacity` and records `failed_roster`; other roster writes are checked by the deferred capacity trigger at commit.
 Accepting also refuses when another held offer would not fit. The promise does not depend on that check, so removing it does not fail the model.
 
 Read a failure with the pstack `/statechart` skill; it gives each violation as its shortest path in plain words. The check script prints the same path as numbered steps.
