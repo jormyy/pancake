@@ -161,6 +161,32 @@ function legacySnapshot(): LegacySnapshot {
     } catch { return { kind: 'available', jobs: [] } }
 }
 
+// The legacy list can re-create individual entries. Filter both before replay can see a new owner.
+export function retainOwnedMutations(account: string | null): void {
+    const matches = (owner: string) => Boolean(owner) && (account === null || owner === account)
+    for (const id of unsaved.keys()) if (!matches(id.split(':')[0])) unsaved.delete(id)
+    try {
+        const storage = window.localStorage
+        forEachMutationKey(storage, name => {
+            const raw = storage.getItem(name)
+            if (raw === null) return
+            if (name === key || name.startsWith(entryPrefix)) {
+                let value: unknown
+                try { value = JSON.parse(raw) } catch {}
+                if (name === key && Array.isArray(value)) {
+                    const retained = value.filter(job => isQueuedMutation(job) && matches(job.accountId))
+                    if (retained.length === value.length) return
+                    if (retained.length) return storage.setItem(key, JSON.stringify(retained))
+                } else if (isQueuedMutation(value) && matches(value.accountId) && name === entryPrefix + jobKey(value)) return
+            } else {
+                const prefix = [completionPrefix, failurePrefix, retryPrefix].find(value => name.startsWith(value))
+                if (prefix && matches(name.slice(prefix.length).split(':')[0])) return
+            }
+            storage.removeItem(name)
+        })
+    } catch {}
+}
+
 function diskSnapshot(): DiskSnapshot {
     saveCompletions()
     const legacy = legacySnapshot()

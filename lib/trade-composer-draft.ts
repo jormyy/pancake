@@ -133,6 +133,18 @@ export function startRosterPickDraft(account: string, league: string, seasonId: 
     return saveTradeComposerDraft(JSON.stringify(draft)) ? rosterVisit : null
 }
 
+export function retainTradeDrafts(account: string | null): void {
+    try {
+        const storage = draftStorage()
+        if (!storage) return
+        for (const key of draftKeys(storage)) {
+            const draft = parseDraft(storage.getItem(key) ?? '')
+            const owner = draft?.ownerIdentity.split(':')[0]
+            if (!owner || (account !== null && owner !== account)) storage.removeItem(key)
+        }
+    } catch {}
+}
+
 export function clearTradeComposerDraft(visit?: string): void {
     try {
         const storage = draftStorage()

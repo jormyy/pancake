@@ -3,6 +3,9 @@ import { isAuthApiError, isAuthSessionMissingError, Session } from '@supabase/su
 import { inspectAuthSession, readStoredAuthState, supabase, supabaseAuthStorageKey, localAuthChangeEvent } from '@/lib/supabase'
 import type { StoredAuthState } from '@/lib/auth-session'
 import { clearPersistentCaches } from '@/lib/persistent-cache'
+import { retainOwnedMutations } from '@/lib/cache/mutation-queue'
+import { retainEditorDrafts } from '@/lib/editor-draft'
+import { retainTradeDrafts } from '@/lib/trade-composer-draft'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import { onLifecycle } from '@/lib/lifecycle'
 
@@ -18,6 +21,13 @@ const subscribeToHydration = () => () => {}
 const online = () => typeof navigator === 'undefined' || navigator.onLine !== false
 const serverAuth: AuthContextValue = { session: null, user: null, loading: true, restorationStatus: 'missing' }
 
+function recoverSavedWork(account: string | null) {
+    if (account === null) clearPersistentCaches({ preservePending: true })
+    retainOwnedMutations(account)
+    retainEditorDrafts(account)
+    retainTradeDrafts(account)
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
     const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false)
     const [restored, setRestored] = useState(readStoredAuthState)
@@ -26,8 +36,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     // A pending online renewal owns its saved screens, but cannot publish a signed-in user.
     useLayoutEffect(() => {
-        const { session, refreshIdentity } = initial.current
-        setSessionOwner(session?.user.id ?? (online() ? refreshIdentity?.userId : null) ?? null)
+        const { session, refreshIdentity, status } = initial.current
+        if (status === 'invalid') recoverSavedWork(null)
+        setSessionOwner(session?.user.id ?? (online() ? refreshIdentity?.userId : null) ?? null, status === 'invalid' ? 'renewal' : 'reset')
     }, [])
 
     useEffect(() => {
@@ -37,6 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         let publishedUserId = current.session?.user.id ?? null
         let cacheOwnerId = current.session?.user.id ?? current.refreshIdentity?.userId ?? null
         let expiryTimer: ReturnType<typeof setTimeout> | undefined
+        let recoveringDamage = current.status === 'invalid'
         let restoring = false
         const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
 
@@ -56,9 +68,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const pending = !!refreshOwner && online()
             const keepPublished = pending && publishedUserId === refreshOwner
             const nextOwner = next.session?.user.id ?? refreshOwner
+            // A damaged record cannot identify the owner. Recheck individual drafts and actions before admission.
+            if (next.status === 'invalid' && !forceClear && !recoveringDamage) {
+                recoverSavedWork(null)
+                recoveringDamage = true
+            }
+            const recovering = recoveringDamage && !forceClear
+            if (recovering && nextOwner) recoverSavedWork(nextOwner)
+            if (forceClear || nextOwner) recoveringDamage = false
             // Publishing null on offline expiry and republishing the same owner both invalidate live caches.
-            const renewing = !forceClear && nextOwner !== null && nextOwner === cacheOwnerId
-            if (forceClear || (cacheOwnerId !== null && cacheOwnerId !== nextOwner)) clearPersistentCaches()
+            const renewing = recovering || (!forceClear && nextOwner !== null && nextOwner === cacheOwnerId)
+            if (forceClear || (!recovering && cacheOwnerId !== null && cacheOwnerId !== nextOwner)) clearPersistentCaches()
             else if (refreshOwner && !pending) clearPersistentCaches({ preservePending: true })
             cacheOwnerId = nextOwner
             current = next
