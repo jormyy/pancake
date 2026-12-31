@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { clearPersistentCaches } from '@/lib/persistent-cache'
 import React from 'react'
-import { act, render as mount, fireEvent, type RenderResult } from '@testing-library/react'
+import { act, render as mount, fireEvent, within, type RenderResult } from '@testing-library/react'
 import { elements, findAllByText } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -93,16 +93,19 @@ it('redirects old bracket links into League Playoffs', async () => {
     await act(async () => view.unmount())
 })
 
-it('opens the selected playoff matchup from its card', async () => {
-    const matchup = { id: 'semifinal-1', round: 'semifinal', weekNumber: 20, homeId: 'member', homeName: 'Owls', homePoints: 12, awayId: 'other', awayName: 'Foxes', awayPoints: 9, winnerId: null, isFinalized: false }
-    state.getBracket.mockResolvedValue({ quarterfinals: [], semifinals: [matchup], final: null, champion: null })
+it('keeps both quarterfinals available when the semifinals start and opens the selected game', async () => {
+    const first = { id: 'q1', round: 'quarterfinal', weekNumber: 19, homeId: 'member', homeName: 'Owls', homePoints: 12, awayId: 'other', awayName: 'Foxes', awayPoints: 9, winnerId: 'member', isFinalized: true }
+    const second = { ...first, id: 'q2', homeId: 'third', homeName: 'Comets', awayId: 'fourth', awayName: 'Suns', winnerId: 'third' }
+    const semi = { ...first, id: 's1', round: 'semifinal', weekNumber: 20, awayId: 'seed', awayName: 'Stars', winnerId: null, isFinalized: false }
+    state.getBracket.mockResolvedValue({ quarterfinals: [first, second], semifinals: [semi], final: null, champion: null })
     let view!: RenderResult
-    await act(async () => { view = mount(React.createElement(BracketScreen)) })
+    await act(async () => { view = mount(React.createElement(LeaguePlayoffs, { standings: [], playoffEntrants: 6 })) })
     try {
-        const button = view.baseElement.querySelector<HTMLElement>('[aria-label="Open Owls versus Foxes"]')!
-        expect(button.getAttribute('data-mock')).toBe('PressButton')
-        await act(async () => fireEvent.click(button))
-        expect(state.push).toHaveBeenCalledExactlyOnceWith('/matchup?matchupId=semifinal-1')
+        const round = within(view.getByRole('list', { name: 'Quarterfinals matchups' }))
+        expect(round.getByLabelText('Open Owls versus Foxes')).toBeTruthy()
+        expect(view.getByLabelText('Open Owls versus Stars')).toBeTruthy()
+        await act(async () => fireEvent.click(round.getByLabelText('Open Comets versus Suns')))
+        expect(state.push).toHaveBeenCalledExactlyOnceWith('/matchup?matchupId=q2')
     } finally {
         await act(async () => view.unmount())
     }
