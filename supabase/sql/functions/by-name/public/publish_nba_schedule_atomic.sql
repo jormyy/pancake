@@ -90,15 +90,27 @@ BEGIN
 
   INSERT INTO nba_games AS stored(id,nba_game_id,season_year,game_date,home_team,away_team,status,game_status_text,week_number,
     started_at,game_time,bbref_home_team,bbref_away_team,updated_at)
-  -- Schedules have no score revision. Keep the verified result for both the update and its no-op check.
+  -- Resolve score precedence before EXCLUDED feeds both the update and its no-op check.
   SELECT COALESCE(existing.id,gen_random_uuid()),game.nba_game_id,p_season_year,game.game_date,game.home_team,game.away_team,
-    CASE WHEN verified.game_id IS NULL THEN game.status ELSE existing.status END,
-    CASE WHEN verified.game_id IS NULL THEN game.game_status_text ELSE existing.game_status_text END,
-    game.week_number,game.started_at,game.game_time,game.bbref_home_team,game.bbref_away_team,clock_timestamp()
+    CASE WHEN verified.game_id IS NOT NULL OR keep_live THEN existing.status ELSE game.status END,
+    CASE WHEN verified.game_id IS NOT NULL OR keep_live THEN existing.game_status_text ELSE game.game_status_text END,
+    game.week_number,CASE WHEN keep_live THEN existing.started_at ELSE game.started_at END,
+    CASE WHEN keep_live THEN existing.game_time ELSE game.game_time END,
+    game.bbref_home_team,game.bbref_away_team,clock_timestamp()
     FROM jsonb_populate_recordset(NULL::nba_games,p_games) game
     LEFT JOIN nba_games existing ON existing.nba_game_id=game.nba_game_id
     LEFT JOIN private.game_stat_revisions verified ON verified.game_id=existing.id AND existing.status='Final'
       AND game.status IS NOT NULL  -- A missing status must still fail the insert constraint.
+    CROSS JOIN LATERAL (
+      -- A same-day tip estimate cannot reopen a played start. Explicit postponements and makeup dates still apply.
+      SELECT existing.status='InProgress' AND game.status='Scheduled'
+        AND existing.season_year=p_season_year AND existing.game_date=game.game_date
+        AND public.is_regular_season_game_id(game.nba_game_id)
+        AND private.lineup_game_available(existing.status,existing.game_status_text)
+        AND private.lineup_game_available(game.status,game.game_status_text)
+        AND (GREATEST(existing.home_score,existing.away_score,existing.live_scoreboard_elapsed_seconds,existing.live_stats_elapsed_seconds)>0
+          OR EXISTS(SELECT FROM player_game_stats stat WHERE stat.game_id=existing.id AND NOT stat.did_not_play)) AS keep_live
+    ) precedence
   ON CONFLICT(nba_game_id) DO UPDATE SET
     season_year=EXCLUDED.season_year,game_date=EXCLUDED.game_date,home_team=EXCLUDED.home_team,away_team=EXCLUDED.away_team,
     status=EXCLUDED.status,

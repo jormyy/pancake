@@ -17,6 +17,7 @@ DO $test$
 DECLARE
   fixture_id uuid:=gen_random_uuid(); provider text:='002-final-'||fixture_id;
   home_player uuid:=gen_random_uuid(); away_player uuid:=gen_random_uuid();
+  tip timestamptz:='9451-01-15 23:00:00+00'; stale_tip timestamptz;
   revision timestamptz:='2025-01-16 03:00:00+00'; correction timestamptz:=revision+interval '1 hour';
   tick jsonb; stats jsonb; expected jsonb; certified jsonb; late jsonb; replayed jsonb;
   writes bigint; late_writes bigint; changed int;
@@ -25,13 +26,27 @@ BEGIN
     RAISE EXCEPTION 'Synthetic final season is occupied';
   END IF;
   INSERT INTO public.players(id,first_name,last_name) VALUES(home_player,'Final',home_player::text),(away_player,'Final',away_player::text);
-  INSERT INTO public.nba_games(id,nba_game_id,season_year,week_number,game_date,home_team,away_team,status)
-    VALUES(fixture_id,provider,9451,1,'9451-01-15','XAA','XBB','InProgress');
+  INSERT INTO public.nba_games(id,nba_game_id,season_year,week_number,game_date,home_team,away_team,status,game_time,started_at)
+    VALUES(fixture_id,provider,9451,1,'9451-01-15','XAA','XBB','Scheduled',tip,tip);
   tick:=jsonb_build_object('nba_game_id',provider,'season_year',9451,'game_date','9451-01-15','week_number',1,
     'home_team','XAA','away_team','XBB','status','InProgress','game_status_text','Q4 0:36','home_score',20,'away_score',19);
   stats:=jsonb_build_array(
     jsonb_build_object('player_id',home_player,'game_id',fixture_id,'is_home',true,'points',24,'did_not_play',false),
     jsonb_build_object('player_id',away_player,'game_id',fixture_id,'is_home',false,'points',22,'did_not_play',false));
+
+  PERFORM public.save_live_scoreboard_atomic(fixture_id,provider,'InProgress',10,9,'Q1 6:00',360);
+  PERFORM public.save_live_game_stats_atomic(fixture_id,provider,jsonb_set(jsonb_set(stats,'{0,points}','10'),'{1,points}','9'),360);
+  writes:=pg_stat_get_xact_tuples_updated('public.nba_games'::regclass);
+  FOREACH stale_tip IN ARRAY ARRAY[NULL,tip+interval '25 minutes'] LOOP
+    PERFORM public.publish_nba_schedule_atomic(9451,jsonb_build_array((tick-'home_score'-'away_score')||jsonb_build_object(
+      'status','Scheduled','game_status_text','7:00 PM ET','game_time',stale_tip,'started_at',stale_tip)),'[]');
+    IF NOT EXISTS(SELECT FROM public.nba_games WHERE id=fixture_id AND status='InProgress' AND game_status_text='Q1 6:00'
+        AND game_time=tip AND started_at=tip AND home_score=10 AND away_score=9)
+      OR NOT private.player_game_started(home_player,'9451-01-15',tip+interval '15 minutes')
+      OR pg_stat_get_xact_tuples_updated('public.nba_games'::regclass)<>writes THEN
+      RAISE EXCEPTION 'Scheduled tip % disturbed a live game or unlocked its starter',stale_tip;
+    END IF;
+  END LOOP;
 
   -- A legacy completion stamp alone is not a verified provider revision.
   PERFORM public.save_game_stats_atomic(fixture_id,provider,stats,true);
