@@ -96,6 +96,12 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
         await writeFile(path.join(artifactDir, 'actions.json'), `${JSON.stringify(results, null, 2)}\n`)
         console.log(JSON.stringify(result))
       }
+      const tradeScroller = (field) => {
+        let node = field.parentElement
+        while (node && getComputedStyle(node).overflowY !== 'auto') node = node.parentElement
+        if (!node) throw new Error('Missing trade editor scroller')
+        return node
+      }
       try {
         await check('trade-terms-during-update', async () => {
           await open(`/propose-trade?recipientMemberId=${fixture.recipient.id}`)
@@ -105,13 +111,11 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
           await note.fill(message)
           await note.blur()
           await waitForWebTargetReads(page)
-          const atEnd = () => expiration.evaluate((field) => {
-            let container = field.parentElement
-            while (container && getComputedStyle(container).overflowY !== 'auto') container = container.parentElement
-            if (!container) throw new Error('Missing trade editor scroller')
-            container.scrollTop = container.scrollHeight
-            return field.getBoundingClientRect().bottom
-          })
+          const editor = await expiration.evaluateHandle(tradeScroller)
+          const atEnd = async () => {
+            await editor.evaluate(node => { node.scrollTop = node.scrollHeight })
+            return expiration.evaluate(field => field.getBoundingClientRect().bottom)
+          }
           // The held notice used to intercept the last field even at the editor's scroll limit.
           const before = await atEnd()
           await page.evaluate(() => window.dispatchEvent(new Event('pancake-pwa-reload', { cancelable: true })))
@@ -158,9 +162,19 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
             await context.setOffline(false)
             await page.unroute(memberships)
           }
+          const expiration = page.getByLabel('Trade offer expiration in days', { exact: true })
+          const editor = await expiration.evaluateHandle(tradeScroller)
+          const limit = await editor.evaluate((node) => { node.scrollTop = node.scrollHeight; return node.scrollTop })
+          const position = () => expiration.evaluate(field => field.getBoundingClientRect().top)
+          const before = await position()
           await pressWebControl(target, retry)
           await retry.waitFor({ state: 'hidden' })
+          assert.equal(await position(), before, 'Clearing Retry must not move the field under the next tap')
           assert.equal(await note.inputValue(), message)
+          if (limit > 0) {
+            await editor.evaluate(node => { node.scrollTop = 0 })
+            await page.waitForFunction(({ node, limit }) => node.scrollHeight - node.clientHeight < limit, { node: editor, limit })
+          }
         })
         await check('avatar-upload', async () => {
           await open('/profile')

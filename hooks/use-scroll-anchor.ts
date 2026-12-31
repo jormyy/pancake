@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react'
+import { usedScrollSpace } from '@/lib/scroll-space'
 
 export function useScrollAnchor() {
     const scroller = useRef<HTMLElement | null>(null)
@@ -24,22 +25,25 @@ export function useScrollAnchor() {
             setSpacer(offset + scrollNode.clientHeight - content.offsetHeight)
             scrollNode.scrollTop = offset
         }
-        const trimSpacer = () => {
-            if (spacer) setSpacer(spacer - (scrollNode.scrollHeight - scrollNode.clientHeight - scrollNode.scrollTop))
-        }
+        const bouncing = () => scrollNode.scrollTop < 0 || scrollNode.scrollTop > scrollNode.scrollHeight - scrollNode.clientHeight
         let height = leadNode.offsetHeight
         let anchor: Element | null = null
         let anchorTop = 0
         const track = () => {
             if (leadNode.offsetHeight !== height) return
-            trimSpacer()
+            if (spacer) setSpacer(usedScrollSpace(scrollNode, spacer))
+            // A resize during elastic scrolling must not turn the bounce into an anchor.
+            if (bouncing()) {
+                anchor = null
+                return
+            }
             const top = scrollNode.getBoundingClientRect().top
             anchor = [...Array.from(leadNode.children), leadNode.nextElementSibling].find(node => node && node.getBoundingClientRect().bottom > top) ?? null
             anchorTop = anchor?.getBoundingClientRect().top ?? 0
         }
         const observer = new ResizeObserver(() => {
             height = leadNode.offsetHeight
-            if (anchor?.isConnected) {
+            if (anchor?.isConnected && !bouncing()) {
                 const wanted = Math.max(0, scrollNode.scrollTop + anchor.getBoundingClientRect().top - anchorTop)
                 const shortfall = wanted - (scrollNode.scrollHeight - scrollNode.clientHeight)
                 if (shortfall > 0) setSpacer(spacer + shortfall)

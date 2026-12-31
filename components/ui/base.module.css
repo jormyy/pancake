@@ -21,10 +21,14 @@
 }
 
 /* Extend the scroll range, not the layout: a centered form or saved row must not move when the notice appears. */
-.noticeScroll { overflow-y: auto; }
+.noticeScroll {
+    --notice-retained: 0px;
+    overflow-y: auto;
+}
 
 body:has(> [id="pancake-update-notice"]) .noticeScroll:not([aria-modal="true"] *) {
-    --notice-end: calc(var(--pancake-update-height, 0px) + var(--pancake-league-notice-height, 0px) + var(--pancake-space-xl) + var(--pancake-space-md) + var(--notice-bottom, var(--pancake-mobile-bottom-nav-height, var(--pancake-layout-shell-bottom-bar-height))));
+    --notice-access: max(var(--pancake-league-notice-height, 0px), var(--notice-retained));
+    --notice-end: calc(var(--pancake-update-height, 0px) + var(--notice-access) + var(--pancake-space-xl) + var(--pancake-space-md) + var(--notice-bottom, var(--pancake-mobile-bottom-nav-height, var(--pancake-layout-shell-bottom-bar-height))));
     scroll-padding-bottom: var(--notice-end);
 
     &::after {
