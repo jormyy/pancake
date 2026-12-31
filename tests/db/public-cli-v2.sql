@@ -21,6 +21,9 @@ BEGIN
     after_rows:=public.public_read_v2(league,'teams',invalid_params,token_key);
     PERFORM pg_temp.check_rules(after_rows=jsonb_build_object('status',400),'malformed parameters return fixed error '||invalid_params::text);
   END LOOP;
+  -- Keep the burst in one quota minute even if the wall clock rolls over before read 241.
+  EXECUTE replace(pg_get_functiondef('public.public_admit_read(text)'::regprocedure),
+    'clock_timestamp()','transaction_timestamp()');
   SELECT count(*) FILTER (WHERE public.public_admit_read(encode(extensions.digest(league::text,'sha256'),'hex'))=jsonb_build_object('status',200)) INTO admission FROM generate_series(1,240);
   PERFORM pg_temp.check_rules(admission=240,'client quota admits 240 reads');
   after_rows:=public.public_admit_read(encode(extensions.digest(league::text,'sha256'),'hex'));

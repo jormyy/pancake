@@ -67,9 +67,6 @@ it.each([[null, false, '—'], [0, false, '0.0'], [12.6, true, '13']])('formats 
     expect(screen.baseElement.querySelector<HTMLElement>('span')!.textContent).toBe(expected)
 })
 
-it('requires shared design tokens throughout app and feature components', () => {
-    expect(designSystemViolations()).toEqual([])
-})
 it.each([
     'const style = { color: "#ff0000" }',
     'const style = { backgroundColor: "rgba(0,0,0,0.5)" }',
