@@ -17,6 +17,7 @@ import { Avatar } from '@/components/Avatar'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup'
 import { Button, ErrorBanner, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
 import { showAlert, showSuccess, confirmAction } from '@/lib/alert'
+import { hasBlockingMutations } from '@/lib/cache/mutation-queue'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { useGoBack } from '@/components/ui/useGoBack'
@@ -170,7 +171,10 @@ export default function ProfileScreen() {
         const generation = sessionGeneration()
         const stillCurrent = () => ownerId && activeUserIdRef.current === ownerId
             && sessionOwner() === ownerId && sessionGeneration() === generation
-        confirmAction('Sign out', 'Are you sure you want to sign out?', async () => {
+        const message = ownerId && hasBlockingMutations(ownerId)
+            ? 'Signing out will discard your unsent actions.'
+            : 'Are you sure you want to sign out?'
+        confirmAction('Sign out', message, async () => {
             if (!stillCurrent()) return
             try {
                 const result = await signOut()
