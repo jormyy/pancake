@@ -115,11 +115,11 @@ export default function RookieDraftRoomScreen() {
         limits?.rosterSize, actionsReady, trimOverflow, rosterOverflow, rosterForDrop)
     function requestDrop(player: RosterPlayer, submit: (id: string) => Promise<void>) {
         if (!canAct() || !player.players?.display_name) return
-        void confirmDrop({
+        void confirmDrop(player, {
             title: `Drop ${player.players.display_name}?`,
             message: 'They’ll go on waivers, where another team can claim them. You can’t undo the drop.',
             confirmText: 'Drop',
-        }, () => { void submit(player.id) })
+        }, confirmed => { void submit(confirmed.id) })
     }
 
     function navigateBackToDraftList() {
