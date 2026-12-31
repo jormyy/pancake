@@ -14,6 +14,7 @@ DECLARE
   v_season_id uuid;
   v_season_year int;
   v_playoff_start_week int;
+  v_first_game int;
   v_skipped_weeks int[];
   v_member_count int;
   v_playoff_size int;
@@ -109,13 +110,17 @@ BEGIN
     RETURN private.generate_playoff_round(p_league_id,v_season_id,1);
   END IF;
 
+  v_first_game := private.playoff_round_start(v_season_id, 1, v_playoff_start_week);
+  IF v_first_game <> v_playoff_start_week THEN
+    PERFORM private.assert_playoff_window(v_season_year, v_first_game, v_rounds);
+  END IF;
   v_size := power(2,cardinality(v_rounds))::int;
   v_type := CASE cardinality(v_rounds) WHEN 3 THEN 'playoff_quarterfinal'::public.matchup_type
     WHEN 2 THEN 'playoff_semifinal'::public.matchup_type ELSE 'playoff_final'::public.matchup_type END;
   FOR v_seed IN 1..(v_size/2) LOOP
     IF v_size+1-v_seed <= v_playoff_size THEN
       INSERT INTO public.matchups(league_id,league_season_id,week_number,end_week_number,matchup_type,home_member_id,away_member_id)
-      VALUES(p_league_id,v_season_id,v_playoff_start_week,v_playoff_start_week+v_rounds[1]-1,v_type,
+      VALUES(p_league_id,v_season_id,v_first_game,v_first_game+v_rounds[1]-1,v_type,
         v_seed_ids[v_seed],v_seed_ids[v_size+1-v_seed])
       ON CONFLICT (league_id,league_season_id,week_number,home_member_id,away_member_id) DO NOTHING;
       v_inserted_count := v_inserted_count+1;
