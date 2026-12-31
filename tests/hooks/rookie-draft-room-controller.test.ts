@@ -964,6 +964,16 @@ describe('annual draft trim prompt after roster settings change', () => {
         await act(async () => view.renderer.unmount())
     })
 
+    it('consumes a trim choice once even before the roster check renders its busy state', async () => {
+        const view = await start(1)
+        await act(async () => {
+            await Promise.all([view.prompt.handleTrimDrop('synthetic-a'), view.prompt.handleTrimDrop('synthetic-b')])
+        })
+        expect(mocks.drop).toHaveBeenCalledExactlyOnceWith('synthetic-a', 'draft-season', 'annual')
+        expect(view.roster.map(row => row.id)).toEqual(['synthetic-b'])
+        await act(async () => view.renderer.unmount())
+    })
+
     it('synthetic roster: skips the drop when capacity grows while the confirm read is pending', async () => {
         const view = await start(1)
         const confirmRead = deferred<typeof view.roster>()

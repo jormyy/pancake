@@ -118,6 +118,8 @@ export function useRookieDraftRoomController({
     const [rosterForDrop, setRosterForDrop] = useState<RosterPlayer[]>([])
     const [resolvingOverflow, setResolvingOverflow] = useState(false)
     const [trimOverflow, setTrimOverflow] = useState<TrimOverflow | null>(null)
+    const activeTrimRef = useRef(trimOverflow)
+    activeTrimRef.current = trimOverflow
     const [trimmingId, setTrimmingId] = useState<string | null>(null)
     const [trimAwaitingLimits, setTrimAwaitingLimits] = useState(false)
     const [completionRun, setCompletionRun] = useState(0)
@@ -544,8 +546,13 @@ export function useRookieDraftRoomController({
     async function handleTrimDrop(rosterPlayerId: string) {
         if (!canAct() || !trimOverflow || completionError || trimmingId || !draftCompleted || !draftSeasonIsCurrent || completionPhaseRef.current !== completionPhase || !visibleState || visibleState.draft.isMock || !draftLeagueMatches ||
             !ownsActionState || activeOwnerRef.current !== ownerIdentity) return
-        if (trimOverflow.rosterSize !== rosterSizeRef.current) return
+        if (activeTrimRef.current !== trimOverflow || trimOverflow.rosterSize !== rosterSizeRef.current) return
+        const chosen = trimOverflow.dropList.find(row => row.id === rosterPlayerId)
+        if (!chosen) return
+        // Consume this list before the first await, even if the busy state hasn't rendered yet.
+        activeTrimRef.current = null
         const prompted = trimOverflow
+        const roomRead = loadSeqRef.current
         const generation = mutationGenerationRef.current
         const identity = ownerIdentity
         const completionEpoch = completionEpochRef.current
@@ -557,8 +564,9 @@ export function useRookieDraftRoomController({
             const stableMemberId = memberIdRef.current ?? memberId
             if (!stableMemberId || !leagueId) return false
             const overflow = activeOverflow(await getRoster(stableMemberId, leagueId, leagueSeasonId))
-            return Boolean(overflow && overflow.rosterSize === prompted.rosterSize && overflow.excess > 0
-                && overflow.dropList.some(rosterPlayer => rosterPlayer.id === rosterPlayerId))
+            return Boolean(overflow && overflow.rosterSize === prompted.rosterSize && overflow.excess === prompted.excess
+                && overflow.dropList.some(row => row.id === chosen.id && row.players?.id === chosen.players?.id
+                    && row.players?.display_name === chosen.players?.display_name))
         }
         const continueTrim = async () => {
             const stableMemberId = memberIdRef.current ?? memberId
@@ -584,7 +592,7 @@ export function useRookieDraftRoomController({
             try {
                 const required = await stillRequired()
                 if (!isCurrent()) return
-                if (!required) { recheckCompletion(); return }
+                if (!required || !canAct() || loadSeqRef.current !== roomRead) { recheckCompletion(); return }
             } catch {
                 if (isCurrent()) setCompletionError('No player was dropped.')
                 return

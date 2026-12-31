@@ -16,7 +16,9 @@ import { draftYearForSeason, leagueSeasonYear } from '@/lib/picks'
 import { breakpoints, colors, spacing } from '@/constants/tokens'
 import { PressButton } from '@/components/Motion'
 import { Sheet } from '@/components/ui/Sheet'
+import sheetList from '@/components/ui/sheetList.module.css'
 import { Button } from '@/components/ui/Button'
+import { useRosterConfirmation } from '@/hooks/use-roster-confirmation'
 import { showSuccess } from '@/lib/alert'
 import { countLabel, formatCountdown } from '@/lib/format'
 
@@ -109,6 +111,17 @@ export default function RookieDraftRoomScreen() {
             },
         })
 
+    const confirmDrop = useRosterConfirmation(draftId, currentLeague?.id, myMemberId, state?.draft,
+        limits?.rosterSize, actionsReady, trimOverflow, rosterOverflow, rosterForDrop)
+    function requestDrop(player: RosterPlayer, submit: (id: string) => Promise<void>) {
+        if (!canAct() || !player.players?.display_name) return
+        void confirmDrop({
+            title: `Drop ${player.players.display_name}?`,
+            message: 'They’ll go on waivers, where another team can claim them. You can’t undo the drop.',
+            confirmText: 'Drop',
+        }, () => { void submit(player.id) })
+    }
+
     function navigateBackToDraftList() {
         router.dismissTo('/league?tab=draft')
     }
@@ -173,14 +186,12 @@ export default function RookieDraftRoomScreen() {
                     <Button variant="secondary" title="Back to League" aria-label="Back to League"
                         disabled={resolvingOverflow} onClick={() => navigateBackToDraftList()} />
                     {rosterForDrop.length > 0 && (
-                        <>
-                            <span className={styles.overflowDropLabel}>Drop a player:</span>
-                            <div className={styles.list}>
-                                {rosterForDrop.map((rp) => (
-                                    <DropChoice key={rp.id} player={rp} disabled={resolvingOverflow || !actionsReady} onClick={() => resolveByDrop(rp.id)} />
-                                ))}
-                            </div>
-                        </>
+                        <div className={styles.list}>
+                            {rosterForDrop.map((rp) => (
+                                <DropChoice key={rp.id} player={rp} disabled={resolvingOverflow || !actionsReady}
+                                    onClick={() => requestDrop(rp, resolveByDrop)} />
+                            ))}
+                        </div>
                     )}
                 </div>
             </Sheet>
@@ -201,10 +212,10 @@ export default function RookieDraftRoomScreen() {
                     )}
                     <Button variant="secondary" title="Back to League" aria-label="Back to League"
                         disabled={!!trimmingId} onClick={() => navigateBackToDraftList()} />
-                    {trimOverflow ? <span className={styles.overflowDropLabel}>Select a player to drop:</span> : null}
                     <div className={styles.list}>
                         {trimOverflow?.dropList.map((rp) => (
-                            <DropChoice key={rp.id} player={rp} disabled={!!trimmingId || !actionsReady} onClick={() => handleTrimDrop(rp.id)} />
+                            <DropChoice key={rp.id} player={rp} disabled={!!trimmingId || !actionsReady}
+                                onClick={() => requestDrop(rp, handleTrimDrop)} />
                         ))}
                     </div>
                 </div>
@@ -437,16 +448,14 @@ export default function RookieDraftRoomScreen() {
 function DropChoice({ player, disabled, onClick }: { player: RosterPlayer; disabled: boolean; onClick: () => void }) {
     const info = player.players
     return (
-        <PressButton
-            aria-label={`Drop ${info?.display_name ?? 'Player'}`}
-            className={styles.overflowDropRow}
-            onClick={onClick}
-            disabled={disabled}
-        >
+        <div className={sheetList.rowTight}>
+            {/* Keep the opener opposite the confirmation’s Drop button so a second tap cannot approve it. */}
+            <Button title="Drop" size="sm" variant="outline" aria-label={`Drop ${info?.display_name ?? 'Player'}`}
+                onClick={onClick} disabled={disabled || !info?.display_name} />
             <PlayerRowContent name={info?.display_name ?? 'Player'} nbaId={info?.nba_id} team={info?.nba_team}
                 positions={info?.position ? [info.position] : []}
                 birthdate={info?.birthdate} yearsExp={info?.years_exp} careerGames={info?.career_regular_season_games} injuryStatus={info?.injury_status} />
-        </PressButton>
+        </div>
     )
 }
 

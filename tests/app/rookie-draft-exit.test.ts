@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
-import { elements, labelOf, textHosts, findAllByText } from '@/tests/helpers/dom-tree'
+import { elements, labelOf, textHosts, findAllByText, pressables } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import RookieDraftRoomScreen from '@/components/screens/modals/rookie-draft-room'
@@ -274,9 +274,7 @@ it('keeps the trim dialog open with a loading notice and no drop choices while r
     const dialog = findAllMocks(screen.baseElement, 'Sheet').find((node) => node.props.visible)
     expect(dialog).toBeDefined()
     expect(findAllByText(dialog!, 'Roster settings are loading. Drop choices return once the league limit is known.')).toHaveLength(1)
-    expect(findAllByText(dialog!, 'Select a player to drop:')).toHaveLength(0)
-    expect(findAllMocks(dialog!, 'PressButton')).toHaveLength(0)
-    expect(findAllMocks(dialog!, 'Button').map((node) => node.props['aria-label'])).toEqual(['Back to League'])
+    expect(pressables(dialog!).map(labelOf)).toEqual(['Back to League'])
 })
 
 it.each([
