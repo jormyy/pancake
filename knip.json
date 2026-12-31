@@ -34,7 +34,7 @@
     "eslint/rules/*.js",
     "scripts/db-source-rules/*.mjs",
     "tools/perf/{run,edge,profile,harness.test}.mjs",
-    "tools/verify/{run,run.test,browser,fixture,observe,pick-years,seed-trade-acceptance,seed-trade-roster-holds,seed-auto-ir,seed-roster-floor,seed-usability,seed-compare,seed-activity-moves,seed-rookie-draft,rookie-draft-walk,trade-grouping,trigger-lineup-optimizer,trigger-roster-floor,push,webkit-push,public-web,waiver-results}.mjs",
+    "tools/verify/{run,run.test,browser,fixture,observe,pick-years,seed-trade-acceptance,seed-trade-roster-holds,seed-auto-ir,seed-roster-floor,seed-usability,seed-compare,seed-activity-moves,seed-rookie-draft,rookie-draft-walk,trade-grouping,trigger-lineup-optimizer,trigger-roster-floor,push,webkit-push,public-web,waiver-results,list-continuity}.mjs",
     "tests/e2e/control-layout/{fixture.tsx,settings.ts}",
     "tests/e2e/static-web-server.mjs",
     "tests/e2e/taxi-acquisitions-db.mjs",
