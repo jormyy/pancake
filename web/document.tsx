@@ -18,6 +18,7 @@ if (window.isSecureContext) {
     var manualReload = false;
     var recoveryCompatible = false;
     var noticeTimer = null;
+    var noticeObserver = null;
     var registration = null;
     var observation = 0;
     var lastCheck = 0;
@@ -40,7 +41,7 @@ if (window.isSecureContext) {
       var notice = document.getElementById('pancake-update-notice') || document.createElement('div');
       notice.id = 'pancake-update-notice';
       notice.setAttribute('role', 'status');
-      notice.style.cssText = 'position:fixed;bottom:calc(var(--pancake-mobile-bottom-nav-height, 64px) + ${spacing.xl}px);left:${spacing.xl}px;right:${spacing.xl}px;max-width:440px;margin:${spacing.none}px auto;z-index:10000;box-sizing:border-box;display:flex;align-items:center;gap:${spacing.md}px;padding:${spacing.lg}px;border-radius:${radii.xl}px;border:${borderWidth.thin}px solid ${colors.borderLight};border-left:${borderWidth.accent}px solid ${colors.accent};background:${colors.bgCard};color:${colors.textPrimary};box-shadow:${shadows.lg};font-family:${cssFont(fontFamily.control)};font-size:${typeScale.row.fontSize}px;line-height:${typeScale.row.lineHeight}px';
+      notice.style.cssText = 'position:fixed;bottom:calc(var(--pancake-mobile-bottom-nav-height, 64px) + var(--pancake-league-notice-height, 0px) + ${spacing.xl}px);left:${spacing.xl}px;right:${spacing.xl}px;max-width:440px;margin:${spacing.none}px auto;z-index:10000;box-sizing:border-box;display:flex;align-items:center;gap:${spacing.md}px;padding:${spacing.lg}px;border-radius:${radii.xl}px;border:${borderWidth.thin}px solid ${colors.borderLight};border-left:${borderWidth.accent}px solid ${colors.accent};background:${colors.bgCard};color:${colors.textPrimary};box-shadow:${shadows.lg};font-family:${cssFont(fontFamily.control)};font-size:${typeScale.row.fontSize}px;line-height:${typeScale.row.lineHeight}px';
       notice.textContent = held() ? 'An update is ready. Finish your current work, then reload.' :
         navigator.onLine === false ? 'Reconnect to update this screen.' :
         retry ? 'Update could not finish. Reload to retry.' : assetMissed ? 'Updating…' : 'An update is ready. Reload to continue.';
@@ -52,6 +53,13 @@ if (window.isSecureContext) {
       button.addEventListener('click', function () { reloadScreen(); });
       notice.appendChild(button);
       document.body.appendChild(notice);
+      if (!noticeObserver && typeof ResizeObserver !== 'undefined') {
+        noticeObserver = new ResizeObserver(function () {
+          // Keep the last visible height while a dialog hides the notice, or the draft scrolls back.
+          if (notice.offsetHeight) document.documentElement.style.setProperty('--pancake-update-height', notice.offsetHeight + 'px');
+        });
+        noticeObserver.observe(notice);
+      }
     };
     var tryReload = function (manual) {
       if (!pendingVersion || reloaded) return;

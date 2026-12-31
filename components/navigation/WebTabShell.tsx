@@ -1,6 +1,7 @@
 import { replyLabel } from '@/lib/trade-offers'
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import { ComponentProps, type PropsWithChildren, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
+import { ComponentProps, type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react'
+import { useMeasuredHeightVar } from '@/hooks/use-measured-height-var'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { createPortal } from 'react-dom'
 import { Link, useGlobalSearchParams, usePathname, useRouter } from '@/lib/navigation'
@@ -358,23 +359,6 @@ function WebSidebar() {
             </ScrollArea>
         </div>
     )
-}
-
-function useMeasuredHeightVar(bar: RefObject<HTMLDivElement | null>, property: string) {
-    // Publishes the fixed bar's height so compact page content clears it when text wraps taller.
-    useEffect(() => {
-        const node = bar.current
-        const root = typeof document === 'undefined' ? null : document.documentElement
-        if (!node || !root?.style || typeof node.offsetHeight !== 'number') return
-        const measure = () => root.style.setProperty(property, `${node.offsetHeight}px`)
-        measure()
-        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
-        observer?.observe(node)
-        return () => {
-            observer?.disconnect()
-            root.style.removeProperty(property)
-        }
-    }, [bar, property])
 }
 
 function MobileTopBar({ onMenuPress }: { onMenuPress: () => void }) {

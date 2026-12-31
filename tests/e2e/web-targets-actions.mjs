@@ -97,6 +97,71 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
         console.log(JSON.stringify(result))
       }
       try {
+        await check('trade-terms-during-update', async () => {
+          await open(`/propose-trade?recipientMemberId=${fixture.recipient.id}`)
+          const note = page.getByTestId('trade-notes-input')
+          const expiration = page.getByLabel('Trade offer expiration in days', { exact: true })
+          const message = 'Could you include a second-round pick?'
+          await note.fill(message)
+          await note.blur()
+          await waitForWebTargetReads(page)
+          const atEnd = () => expiration.evaluate((field) => {
+            let container = field.parentElement
+            while (container && getComputedStyle(container).overflowY !== 'auto') container = container.parentElement
+            if (!container) throw new Error('Missing trade editor scroller')
+            container.scrollTop = container.scrollHeight
+            return field.getBoundingClientRect().bottom
+          })
+          // The held notice used to intercept the last field even at the editor's scroll limit.
+          const before = await atEnd()
+          await page.evaluate(() => window.dispatchEvent(new Event('pancake-pwa-reload', { cancelable: true })))
+          const notice = page.locator('#pancake-update-notice')
+          await notice.waitFor()
+          assert.equal(await notice.getByRole('button').isDisabled(), true)
+          assert.equal(await expiration.evaluate(field => field.getBoundingClientRect().bottom), before, 'Showing the notice moved the draft')
+          const bottom = await atEnd()
+          const banner = await notice.boundingBox()
+          assert.ok(banner && bottom <= banner.y, 'The whole expiration field must scroll above the update notice')
+          const box = await expiration.boundingBox()
+          assert.ok(box && box.y >= 0)
+          const x = box.x + box.width / 2, y = box.y + box.height / 2
+          if (target.mobile) await page.touchscreen.tap(x, y)
+          else await page.mouse.click(x, y)
+          assert.ok(await expiration.evaluate(field => document.activeElement === field))
+          assert.equal(await note.inputValue(), message)
+        })
+        await check('league-retry-during-update', async () => {
+          await open(`/propose-trade?recipientMemberId=${fixture.recipient.id}`)
+          const note = page.getByTestId('trade-notes-input')
+          const message = 'Is your 2028 pick available?'
+          await note.fill(message)
+          await note.blur()
+          const memberships = '**/rest/v1/league_members?**'
+          const retry = page.getByRole('status').filter({ hasText: 'League access could not be checked' }).getByRole('button')
+          try {
+            await page.route(memberships, route => {
+              const request = route.request()
+              const query = new URL(request.url()).searchParams
+              if (request.method() !== 'GET' || !query.get('select')?.includes('league_members_league_id_fkey')) return route.continue()
+              return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' }, json: { message: 'League service unavailable' } })
+            })
+            await context.setOffline(true)
+            await page.getByText('Offline · showing saved data').waitFor()
+            await context.setOffline(false)
+            await retry.waitFor()
+            await page.evaluate(() => window.dispatchEvent(new Event('pancake-pwa-reload', { cancelable: true })))
+            const notice = page.locator('#pancake-update-notice')
+            await notice.waitFor()
+            const [access, update] = await Promise.all([retry.boundingBox(), notice.boundingBox()])
+            assert.ok(access && update && update.y + update.height <= access.y, 'Reload must not intercept league Retry')
+          } finally {
+            await context.setOffline(false)
+            await page.unroute(memberships)
+          }
+          await pressWebControl(target, retry)
+          await retry.waitFor({ state: 'hidden' })
+          assert.equal(await note.inputValue(), message)
+        })
         await check('avatar-upload', async () => {
           await open('/profile')
           await wait(async () => await button('Edit').isEnabled())
