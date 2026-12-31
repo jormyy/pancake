@@ -4,6 +4,7 @@ import { AuthClient, type SupportedStorage } from '@supabase/supabase-js'
 import type { Confirmed } from '@/lib/confirmed-action'
 import { nominatePlayer, withdrawNomination } from '@/lib/draft'
 import { commissionerSnakePick, makeRookieSelection, makeSnakePick } from '@/lib/rookieDraft'
+import { removeTradeBlockItem } from '@/lib/trades'
 import { cancelWaiverClaim } from '@/lib/waivers'
 import { act, cleanup, render } from '@testing-library/react'
 import { afterAll, afterEach, expect, it, vi } from 'vitest'
@@ -477,13 +478,15 @@ it.each(['changed owner', 'hold during confirmation', 'push registration'])('kee
     if (cause !== 'changed owner') expect(beforeSend).toHaveBeenCalledOnce()
 })
 
-it.each([
+const heldDecisions = [
     ['nomination', () => nominatePlayer('auction', 'member', 'player')],
     ['withdrawal', () => withdrawNomination('auction', 'member', 'open')],
     ['mock pick', () => makeSnakePick('mock', 'member', 'player')],
     ['commissioner pick', () => commissionerSnakePick('rookie', 'member', 'player')],
     ['nomination with SDK denial', () => nominatePlayer('auction', 'member', 'player')],
-] as const)('refuses a held online %s instead of saving a decision for a later turn', async (action, decide) => {
+] as const
+
+it.each(heldDecisions)('refuses a held online %s instead of saving a decision for a later turn', async (action, decide) => {
     const state = await stored('online')
     state.network.onLine = true
     const send = vi.fn(async () => Response.json({ ok: true }))
@@ -499,6 +502,37 @@ it.each([
     sdk.getSession.mockResolvedValue({ data: { session: state.owner }, error: null })
     await state.restore()
     expect(send).not.toHaveBeenCalled()
+})
+
+// A Trade Block removal shares the same queue partition but cannot authorize a later draft turn.
+it.each(heldDecisions)('rejects a held online %s even behind a waiting Trade Block removal', async (action, decide) => {
+    const state = await stored('online')
+    const sends: string[] = []
+    vi.stubGlobal('fetch', async (_: unknown, init: RequestInit) => {
+        sends.push(new Headers(init.headers).get('x-request-id')!)
+        return Response.json({ ok: true })
+    })
+    if (action === 'nomination with SDK denial') {
+        state.network.onLine = true
+        state.gap.count = 1
+        const client = authClient()
+        sdk.getSession.mockImplementation(() => client.getSession())
+    }
+    const removal: unknown[] = []
+    await act(async () => { void removeTradeBlockItem('listing', 'member').then(() => removal.push('removed'), error => removal.push(error)) })
+    const [waiting] = pendingMutations()
+    expect(waiting.path).toBe('/trades/block/listing/remove')
+    if (!state.network.onLine) holdMutationReplay(true)
+    state.network.onLine = true
+    await act(async () => { void decide().then(() => state.outcomes.push('sent'), error => state.outcomes.push(error)) })
+    expect(pendingMutations()).toEqual([waiting])
+    expect(state.outcomes).toMatchObject([{ message: expect.stringMatching(/draft/i) }])
+    expect(sends).toEqual([])
+    sdk.getSession.mockResolvedValue({ data: { session: state.owner }, error: null })
+    await state.restore()
+    expect(sends).toEqual([waiting.id])
+    expect(removal).toEqual(['removed'])
+    expect(pendingMutations()).toEqual([])
 })
 
 it('hides the expired screen without deleting input when only the SDK renewal read fails', async () => {

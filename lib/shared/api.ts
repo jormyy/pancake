@@ -1,4 +1,4 @@
-import { configureMutationReplay, hasBlockingMutations, holdMutationReplay, mutationRowIds, SessionReadUnavailable } from '@/lib/cache/mutation-queue'
+import { configureMutationReplay, hasBlockingMutations, holdMutationReplay, isMutationReplayHeld, mutationRowIds, SessionReadUnavailable } from '@/lib/cache/mutation-queue'
 import { invalidateScreenViews, refreshScreenVersions } from '@/lib/cache/screen-cache'
 import { sessionOwner , sessionGeneration } from '@/lib/session-cache-registry'
 import { supabase } from '@/lib/supabase'
@@ -166,9 +166,8 @@ export async function apiPost<T = unknown>(
     const enqueue = (accountId: string) => {
         if (liveAction) throw new Error(liveAction.blocked)
         if (options.beforeSend) throw new Error('Check your session and try again.')
-        // An interrupted session alone must not turn a live choice into a saved command for a later turn.
-        if (!offline && /^\/draft\/[^/]+\/(nominate|withdraw-nomination|snake-pick|commissioner-pick)$/.test(path)
-            && !hasBlockingMutations(accountId, leagueId, memberId)) {
+        // An unrelated pending change cannot make a live decision safe to replay after renewal.
+        if (!offline && isMutationReplayHeld() && /^\/draft\/[^/]+\/(nominate|withdraw-nomination|snake-pick|commissioner-pick)$/.test(path)) {
             throw new Error('Check the live draft and try again once your session is restored.')
         }
         const rowIds = [...mutationRowIds(body), ...(path.match(/[0-9a-f]{8}-[0-9a-f-]{27}/gi) ?? [])]

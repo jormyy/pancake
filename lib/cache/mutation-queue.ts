@@ -45,6 +45,8 @@ export class SessionReadUnavailable extends Error {}
 let held = false
 let authorization = 0
 
+export function isMutationReplayHeld(): boolean { return held }
+
 // Losing a read is not a change of account. Only an unfinished authorization needs to start over.
 export function holdMutationReplay(next: boolean): void {
     if (held === next) return
