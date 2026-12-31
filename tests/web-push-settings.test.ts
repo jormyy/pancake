@@ -91,6 +91,37 @@ describe('web notification controls retain their initiating owner', () => {
         await act(async () => { view.renderer.unmount() })
     })
 
+    it.each(['hidden', 'visible'])('can test and turn off when opt-in finishes while %s after backgrounding', async phase => {
+        const pending = deferred<'on'>()
+        vi.mocked(enableWebPush).mockReturnValueOnce(pending.promise)
+        vi.mocked(sendTestWebPush).mockResolvedValueOnce({ sent: 1, failed: 0, pruned: 0 })
+        vi.mocked(disableWebPush).mockResolvedValueOnce(undefined)
+        const page = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+        vi.stubGlobal('document', page)
+        const visibility = async (state: string) => {
+            page.visibilityState = state
+            await act(async () => { page.dispatchEvent(new Event('visibilitychange')) })
+        }
+        const view = await mount('off')
+        try {
+            await act(async () => { view.press('Turn on') })
+            await visibility('hidden')
+            if (phase === 'visible') await visibility('visible')
+            vi.mocked(getWebPushStatus).mockResolvedValue('on')
+            await act(async () => { pending.resolve('on') })
+            if (phase === 'hidden') await visibility('visible')
+            expect(view.onStatusChange).toHaveBeenLastCalledWith('on')
+            await act(async () => { view.press('Test') })
+            await act(async () => { view.press('Turn off') })
+            expect(sendTestWebPush).toHaveBeenCalledOnce()
+            expect(disableWebPush).toHaveBeenCalledOnce()
+            expect(view.onStatusChange).toHaveBeenLastCalledWith('off')
+        } finally {
+            await act(async () => { view.renderer.unmount() })
+            vi.unstubAllGlobals()
+        }
+    })
+
     it('ignores a status read that finishes after the device is turned off', async () => {
         const browser = new EventTarget(), page = new EventTarget()
         let hidden = false
