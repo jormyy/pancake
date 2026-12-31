@@ -14,9 +14,12 @@ test('isolated export resolves the core workspace inside the copy, not the check
   const source = path.join(dir, 'source')
   const work = path.join(dir, 'work')
 
-  for (const file of ['package.json', 'node_modules/@pancake']) {
+  for (const file of ['package.json', 'core/package.json', 'core/cjs/index.js', 'node_modules/@pancake']) {
     await cp(path.join(repo, file), path.join(source, file), { recursive: true, verbatimSymlinks: true })
   }
+  // A linked importer resolves from its real directory, even when the app's own workspace link is correct.
+  await mkdir(path.join(source, 'node_modules/consumer'))
+  await writeFile(path.join(source, 'node_modules/consumer/index.js'), "module.exports = require.resolve('@pancake/core')\n")
   await mkdir(path.join(work, 'core/cjs'), { recursive: true })
   await cp(path.join(source, 'package.json'), path.join(work, 'package.json'))
   await writeFile(path.join(work, 'core/package.json'), JSON.stringify({ name: '@pancake/core', main: './cjs/index.js' }))
@@ -27,4 +30,5 @@ test('isolated export resolves the core workspace inside the copy, not the check
   const app = createRequire(path.join(work, 'package.json'))
   assert.equal(app.resolve('@pancake/core'), path.join(work, 'core/cjs/index.js'))
   assert.deepEqual(app('@pancake/core'), { copied: true })
+  assert.equal(app('consumer'), app.resolve('@pancake/core'))
 })

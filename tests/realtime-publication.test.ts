@@ -2,8 +2,16 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { expect, it } from 'vitest'
+import ts from 'typescript'
+import { afterEach, expect, it, vi } from 'vitest'
 import { clientRealtimeTables, publicationDifference, publicationTables, repositoryPublicationTables } from './helpers/realtime-publication'
+
+// Capture the actual compiler's work counters without changing the program or its checker.
+vi.mock('typescript', async importOriginal => {
+    const { default: compiler } = await importOriginal<{ default: typeof ts }>()
+    return { default: { ...compiler, createProgram: vi.fn(compiler.createProgram) } }
+})
+afterEach(() => { vi.mocked(ts.createProgram).mockClear() })
 
 it('retains the legacy publication while every watched table gains a broadcast trigger', () => {
     const published = repositoryPublicationTables()
@@ -65,7 +73,9 @@ it('counts a subscription opened under another name and rejects a use that could
     const root = mkdtempSync(path.join(tmpdir(), 'pancake-realtime-renamed-'))
     try {
         mkdirSync(path.join(root, 'lib'))
+        const unrelated = Array.from({ length: 256 }, (_, i) => `identity(${i})`)
         const sources = {
+            'lib/unrelated.ts': `function identity<T>(value: T) { return value }\n${unrelated.join('\n')}`,
             'lib/realtime.ts': 'export function subscribeToTableChanges(name: string, options: unknown) { return options }',
             'lib/live.ts': "export { subscribeToTableChanges as openLive } from './realtime'",
             'client.ts': `import { openLive } from './lib/live'
@@ -75,6 +85,8 @@ it('counts a subscription opened under another name and rejects a use that could
         const files = Object.keys(sources).map(file => path.join(root, file))
         for (const [file, source] of Object.entries(sources)) writeFileSync(path.join(root, file), source)
         expect(clientRealtimeTables(root, files)).toEqual(['drafts'])
+        const program: ts.Program = vi.mocked(ts.createProgram).mock.results[0].value
+        expect(program.getInstantiationCount()).toBeLessThan(unrelated.length)
         writeFileSync(path.join(root, 'client.ts'), `import { openLive } from './lib/live'
             openLive('draft', { watches: [{ table: 'drafts' }] })
             const each = [openLive]

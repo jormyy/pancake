@@ -166,6 +166,11 @@ it('discovers every tracked offline test and type-checks database-only Edge test
     })).toEqual({ unwired: [], stale: [] })
 })
 
+it('loads the npm workspaces without updating the Edge lockfile', () => {
+    // An empty module checks the manifests without resolving or running any Edge imports.
+    execFileSync('deno', ['eval', '--cached-only', '--frozen', '--lock=deno.lock', ''], { cwd: ROOT })
+})
+
 it('ignores an offline suite named only by a manual script and covers it once reachable', () => {
     const scripts: Record<string, string> = {
         'manual:x': 'node --test tests/zz.test.mjs',

@@ -87,6 +87,10 @@ it('starts polling a newly tipped date while an earlier date is already live', a
     await act(async () => { screen = render(React.createElement(Probe, { games })) })
     expect(fetch.mock.calls.map(call => call[0])).toEqual(['/api/live/2026-10-29'])
     expect(latest.snapshots).toHaveLength(1)
+    // Without compiler memoization the clock transition below can pass even with stale render-time inputs.
+    const beforeTipoff = latest
+    await act(async () => { screen!.rerender(React.createElement(Probe, { games })) })
+    expect(latest).toBe(beforeTipoff)
     await act(async () => { await vi.advanceTimersByTimeAsync(1001) })
     expect(fetch.mock.calls.map(call => call[0]).sort()).toEqual(['/api/live/2026-10-29', '/api/live/2026-10-30'])
     expect(latest.snapshots).toHaveLength(2)
