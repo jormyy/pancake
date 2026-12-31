@@ -84,10 +84,14 @@ export default function ProfileScreen() {
             showAlert('Invalid', 'Display name cannot be empty.')
             return
         }
+        if (current && !trimmedTeam) {
+            showAlert('Invalid', 'Team name cannot be empty.')
+            return
+        }
         const previousProfile = profile
         const previousDisplayName = displayName
         const previousTeamName = teamName
-        const teamChanged = Boolean(current && trimmedTeam && trimmedTeam !== current.team_name)
+        const teamChanged = Boolean(current && trimmedTeam !== current.team_name)
         submittingOwnersRef.current.add(ownerId)
         setSavingOwners((current) => new Set(current).add(ownerId))
         setProfile((prev) => prev ? { ...prev, display_name: trimmedDisplay } : prev)

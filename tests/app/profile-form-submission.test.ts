@@ -113,6 +113,19 @@ it('disables edit mode while a save is in flight', async () => {
     expect(button('Edit').props.disabled).toBe(false)
 })
 
+it('keeps a cleared team name editable without writing or reporting success', async () => {
+    await act(async () => input('Team name').props.onChange('   '))
+    await act(async () => button('Save').props.onClick())
+    expect(mocks.success).not.toHaveBeenCalled()
+    expect(mocks.alert).toHaveBeenCalledWith('Invalid', 'Team name cannot be empty.')
+    expect(mocks.updateProfile).not.toHaveBeenCalled()
+    expect(mocks.updateTeamName).not.toHaveBeenCalled()
+    await act(async () => input('Team name').props.onChange('  Maple City  '))
+    await act(async () => input('Team name').props.onSubmit())
+    expect(mocks.updateTeamName).toHaveBeenCalledExactlyOnceWith('member', 'Maple City')
+    expect(mocks.success).toHaveBeenCalledOnce()
+})
+
 it('allows correction after validation and another save after a server failure', async () => {
     await act(async () => input('Display name').props.onChange(''))
     await act(async () => input('Team name').props.onSubmit())
