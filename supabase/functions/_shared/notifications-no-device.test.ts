@@ -3,13 +3,16 @@ import { deliverNotificationOutbox, drainNotificationOutbox, type NotificationOu
 
 let subscriptionReads = 0
 let subscribed = false
+// Close keep-alive sockets on the mock server so Deno 2.1.4's backend.shutdown()
+// does not wait 3 minutes for idle fetch pool connections to expire.
+const json = (data: unknown) => Response.json(data, { headers: { connection: 'close' } })
 const backend = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, req => {
   const path = new URL(req.url).pathname
-  if (path.endsWith('/league_members')) return Response.json([{ id: 'member', user_id: 'user' }])
-  if (path.endsWith('/notification_preferences')) return Response.json([])
-  if (path.endsWith('/profiles')) return Response.json([{ id: 'user', push_token: null }])
-  if (path.endsWith('/web_push_subscriptions')) { subscriptionReads++; return Response.json(subscribed ? [{ endpoint: 'https://push.example.test/member' }] : []) }
-  if (path.endsWith('/rpc/notif_admit_delivery_atomic')) return Response.json(true)
+  if (path.endsWith('/league_members')) return json([{ id: 'member', user_id: 'user' }])
+  if (path.endsWith('/notification_preferences')) return json([])
+  if (path.endsWith('/profiles')) return json([{ id: 'user', push_token: null }])
+  if (path.endsWith('/web_push_subscriptions')) { subscriptionReads++; return json(subscribed ? [{ endpoint: 'https://push.example.test/member' }] : []) }
+  if (path.endsWith('/rpc/notif_admit_delivery_atomic')) return json(true)
   throw new Error(`Unexpected notification request: ${path}`)
 })
 Deno.env.set('SUPABASE_URL', `http://127.0.0.1:${(backend.addr as Deno.NetAddr).port}`)

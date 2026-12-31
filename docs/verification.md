@@ -48,7 +48,10 @@ Stop the stack and remove supabase/.temp/start-secrets before you run the qualit
 ## Merge gate
 
 `npm run check:gate` is the one local list of merge checks.
-CI splits the gate across parallel jobs (`quality`, `tests`, `edge`, `edge-runtime`, and `formal`), using `scripts/ci-scope.mjs` on pull requests to run only the Edge and formal checks whose dependencies changed while every push to `main` runs full coverage including historical `work-queue` replays; the release preflight requires a green `npm run check:gate` log.
+CI splits the gate across parallel jobs (`scope`, `quality`, `tests`, `edge`, `edge-runtime`, and `formal`), and every push to `main` runs all of it, including historical `work-queue` replays; the release preflight requires a green `npm run check:gate` log.
+On pull requests `scripts/ci-scope.mjs` and `scripts/ci-test-plan.mjs` run only what the diff can affect, and run everything when they cannot tell; set the repository variable `PANCAKE_CI_TEST_SELECTION` to `full` to turn the selection off.
+Lint and typechecks use Bun 1.5 in CI and locally when it is on the `PATH`, and fall back to ESLint and `tsc` (`scripts/fast-tool.mjs`).
+Use `npm run test:changed` locally to run only the tests your current diff can affect.
 A red gate blocks the merge, even when main fails the same way.
 Fix the failure or delete the test in the same pull request.
 

@@ -175,6 +175,8 @@ export async function ingestTick(holder: string, onRetry?: () => void, gameIds?:
       const result = await retry(() => syncLiveStatsGames(statsGames, sources), result => result.failures)
       lines = result.statLines
       importedGameIds = result.importedGameIds
+      // Only the saved box, not the scoreboard, can retire a game from this tick's work.
+      work = work.filter(game => !sources.isFinalBox(game.id) || !importedGameIds.includes(game.id))
       failures.push(...result.failures)
     } catch (error) {
       failures.push(error)

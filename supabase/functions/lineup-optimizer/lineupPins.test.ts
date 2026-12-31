@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { tipoffAssignments, type TipoffContext } from './preTipoff.ts'
+import type { TipoffContext } from './preTipoff.ts'
 import { chooseAutoSetAssignments } from './assignments.ts'
+
+// preTipoff.ts imports _shared/supabase.ts at module scope; ensure standalone runs do not
+// depend on another Edge test having populated Deno.env earlier in the same process.
+if (!Deno.env.get('SUPABASE_URL')) Deno.env.set('SUPABASE_URL', 'http://127.0.0.1:54321')
+if (!Deno.env.get('PANCAKE_SUPABASE_SECRET_KEY') && !Deno.env.get('SUPABASE_SECRET_KEY')) {
+  Deno.env.set('PANCAKE_SUPABASE_SECRET_KEY', 'lineup-pins-unit-test')
+}
+const { tipoffAssignments } = await import('./preTipoff.ts')
 
 type Player = TipoffContext['players'][number] & { lineupPin?: 'start' | 'bench' | null; projected: number }
 const player = (playerId: string, projected: number, overrides: Partial<Player> = {}): Player => ({

@@ -1,96 +1,14 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { changedSince, dependencyGraph, listFiles, resolveModuleFile, toPosix } from './ci-test-plan.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const SCRIPT_EXTENSIONS = ['.ts', '.tsx', '.mts', '.js', '.mjs', '.cjs', '.json']
-const CODE_EXTENSION_PATTERN = /\.(?:ts|tsx|mts|js|mjs|cjs)$/
 
-const toPosix = (filePath) => filePath.split(path.sep).join('/').replace(/^\.\//, '')
 const isWithin = (relPath, prefix) => {
     const cleanPrefix = prefix.replace(/\/+$/, '')
     return relPath === cleanPrefix || relPath.startsWith(`${cleanPrefix}/`)
-}
-
-function listFilesRecursive(dir) {
-    if (!existsSync(dir)) return []
-    const entries = readdirSync(dir, { withFileTypes: true })
-    const files = []
-    for (const entry of entries) {
-        const full = path.join(dir, entry.name)
-        if (entry.isDirectory()) files.push(...listFilesRecursive(full))
-        else files.push(full)
-    }
-    return files
-}
-
-function resolveModuleFile(root, fromFile, specifier) {
-    let base
-    if (specifier.startsWith('@/')) {
-        base = path.join(root, specifier.slice(2))
-    } else if (specifier.startsWith('./') || specifier.startsWith('../')) {
-        base = path.resolve(path.dirname(fromFile), specifier)
-    } else {
-        return null
-    }
-
-    const candidates = [base, ...SCRIPT_EXTENSIONS.map((ext) => `${base}${ext}`), ...SCRIPT_EXTENSIONS.map((ext) => path.join(base, `index${ext}`))]
-    for (const candidate of candidates) {
-        if (!existsSync(candidate)) continue
-        if (!statSync(candidate).isFile()) continue
-        const rel = toPosix(path.relative(root, candidate))
-        if (!rel.startsWith('..')) return { abs: candidate, rel }
-    }
-    return null
-}
-
-function extractSpecifiers(source) {
-    const specifiers = []
-    const patterns = [
-        /\bfrom\s+['"]([^'"]+)['"]/g,
-        /(?:^|[\n;])\s*import\s+['"]([^'"]+)['"]/g,
-        /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-        /\bnew\s+URL\s*\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g,
-    ]
-    for (const pattern of patterns) {
-        for (const match of source.matchAll(pattern)) specifiers.push(match[1])
-    }
-    return specifiers
-}
-
-function traceTransitiveFiles(root, entryRelPaths, { followPrefix = null } = {}) {
-    const visited = new Set()
-    const discovered = new Set()
-    const queue = []
-
-    for (const rel of entryRelPaths) {
-        const normalized = toPosix(rel)
-        const abs = path.join(root, normalized)
-        if (!existsSync(abs) || !statSync(abs).isFile()) continue
-        visited.add(normalized)
-        discovered.add(normalized)
-        queue.push({ abs, rel: normalized })
-    }
-
-    while (queue.length > 0) {
-        const current = queue.shift()
-        if (!CODE_EXTENSION_PATTERN.test(current.rel)) continue
-        const source = readFileSync(current.abs, 'utf8')
-        for (const specifier of extractSpecifiers(source)) {
-            const resolved = resolveModuleFile(root, current.abs, specifier)
-            if (!resolved) continue
-            if (followPrefix && isWithin(resolved.rel, followPrefix)) continue
-            discovered.add(resolved.rel)
-            if (!visited.has(resolved.rel)) {
-                visited.add(resolved.rel)
-                queue.push(resolved)
-            }
-        }
-    }
-
-    return [...discovered].sort()
 }
 
 function edgeGeneratedSources(root) {
@@ -114,22 +32,14 @@ function discoverEdgeDependencies(root) {
         'package.json',
         'package-lock.json',
         'scripts/check-edge-functions.mjs',
+        'scripts/run-deno-tests.mjs',
         'scripts/db-local-guard.mjs',
         'scripts/generate-edge-shared.mjs',
     ])
 
     for (const sourceFile of edgeGeneratedSources(root)) files.add(sourceFile)
 
-    const edgeRoot = path.join(root, 'supabase/functions')
-    const edgeEntries = listFilesRecursive(edgeRoot)
-        .filter((file) => CODE_EXTENSION_PATTERN.test(file))
-        .map((file) => toPosix(path.relative(root, file)))
-
-    for (const dep of traceTransitiveFiles(root, edgeEntries, { followPrefix: 'supabase/functions' })) {
-        if (!isWithin(dep, 'supabase/functions')) files.add(dep)
-    }
-
-    return { prefixes, files: [...files].sort() }
+    return { prefixes: [...prefixes, ...files, ...dependencyGraph(root)(...listFiles(root, 'supabase/functions')).files] }
 }
 
 function mutationQueueDependencies(root) {
@@ -138,14 +48,14 @@ function mutationQueueDependencies(root) {
     if (existsSync(modelPath)) {
         const source = readFileSync(modelPath, 'utf8')
         for (const match of source.matchAll(/\bload\(\s*['"](@\/[^'"]+)['"]\s*\)/g)) {
-            const resolved = resolveModuleFile(root, modelPath, match[1])
-            if (resolved) entries.push(resolved.rel)
+            const resolved = resolveModuleFile(root, 'tools/formal/mutation-queue/model.mjs', match[1])
+            if (resolved) entries.push(resolved)
         }
     }
     if (!entries.length) {
         entries.push('lib/cache/mutation-queue.ts', 'lib/session-cache-registry.ts')
     }
-    return traceTransitiveFiles(root, entries)
+    return dependencyGraph(root)(...entries).files
 }
 
 export function discoverFormalSuites(root = ROOT) {
@@ -201,7 +111,25 @@ const matchesTarget = (changedFiles, { prefixes = [], files = [] }) => {
     return matched
 }
 
-export function computeCiScope({ event = 'pull_request', changedFiles = null, root = ROOT } = {}) {
+const FULL_EDGE = { edgeMode: 'full', edgeFiles: [], edgeEntrypoints: [] }
+
+// Only a change inside single functions narrows the Edge checks, to what imports the changed files.
+// Shared code, configuration and anything nothing imports run them all.
+function edgePlan(root, changed, env) {
+    if (env.PANCAKE_CI_TEST_SELECTION === 'full') return FULL_EDGE
+    if (!changed.every((file) => /^supabase\/functions\/[^_/][^/]*\//.test(file) && existsSync(path.join(root, file)))) return FULL_EDGE
+    const trace = dependencyGraph(root)
+    const all = listFiles(root, 'supabase/functions')
+        .filter((file) => file.endsWith('.test.ts') || /^supabase\/functions\/[^/]+\/index\.ts$/.test(file))
+        .map((file) => ({ file, ...trace(file) }))
+    if (changed.some((file) => !all.some((entry) => entry.reaches(file)))) return FULL_EDGE
+    const files = all.filter((entry) => entry.scans || changed.some(entry.reaches)).map((entry) => entry.file)
+    const edgeFiles = files.filter((file) => file.endsWith('.test.ts'))
+    if (!edgeFiles.length) return FULL_EDGE
+    return { edgeMode: 'selected', edgeFiles, edgeEntrypoints: files.filter((file) => !file.endsWith('.test.ts')) }
+}
+
+export function computeCiScope({ event = 'pull_request', changedFiles = null, root = ROOT, env = process.env } = {}) {
     const formalSuites = discoverFormalSuites(root)
     const allSuiteNames = formalSuites.map((suite) => suite.name)
     const anyJava = formalSuites.some((suite) => suite.needsJava)
@@ -209,6 +137,7 @@ export function computeCiScope({ event = 'pull_request', changedFiles = null, ro
     if (event !== 'pull_request') {
         return {
             edge: true,
+            ...FULL_EDGE,
             formal: allSuiteNames.length > 0,
             formalSuites: allSuiteNames,
             formalNeedsJava: anyJava,
@@ -220,6 +149,7 @@ export function computeCiScope({ event = 'pull_request', changedFiles = null, ro
     if (!Array.isArray(changedFiles)) {
         return {
             edge: true,
+            ...FULL_EDGE,
             formal: allSuiteNames.length > 0,
             formalSuites: allSuiteNames,
             formalNeedsJava: anyJava,
@@ -229,11 +159,18 @@ export function computeCiScope({ event = 'pull_request', changedFiles = null, ro
     }
 
     const normalized = [...new Set(changedFiles.map(toPosix).filter(Boolean))].sort()
-    const globalTriggers = ['.github/workflows/ci.yml', 'scripts/ci-scope.mjs']
+    const globalTriggers = [
+        '.github/workflows/ci.yml',
+        'scripts/ci-scope.mjs',
+        'scripts/ci-test-plan.mjs',
+        'scripts/run-deno-tests.mjs',
+        'scripts/fast-tool.mjs',
+    ]
     const globalHits = normalized.filter((file) => globalTriggers.includes(file))
     if (globalHits.length > 0) {
         return {
             edge: true,
+            ...FULL_EDGE,
             formal: allSuiteNames.length > 0,
             formalSuites: allSuiteNames,
             formalNeedsJava: anyJava,
@@ -246,7 +183,8 @@ export function computeCiScope({ event = 'pull_request', changedFiles = null, ro
     const edgeDeps = discoverEdgeDependencies(root)
     const edgeHits = matchesTarget(normalized, edgeDeps)
     const edge = edgeHits.length > 0
-    if (edge) reasons.push(`edge matched: ${edgeHits.slice(0, 5).join(', ')}`)
+    const scoped = edge ? edgePlan(root, edgeHits, env) : FULL_EDGE
+    if (edge) reasons.push(`edge matched: ${edgeHits.slice(0, 5).join(', ')} (${scoped.edgeMode === 'full' ? 'all' : scoped.edgeFiles.length} test files)`)
 
     const formalRunnerHit = normalized.includes('tools/formal/check-all.mjs')
     const selectedSuites = []
@@ -283,25 +221,13 @@ export function computeCiScope({ event = 'pull_request', changedFiles = null, ro
     const selectedNames = selectedSuites.map((suite) => suite.name)
     return {
         edge,
+        ...scoped,
         formal: selectedNames.length > 0,
         formalSuites: selectedNames,
         formalNeedsJava: selectedSuites.some((suite) => suite.needsJava),
         workQueueReplays,
         reasons: reasons.length ? reasons : ['no Edge or formal dependencies touched'],
     }
-}
-
-export function diffChangedFiles(base, head, root = ROOT) {
-    if (!base || !head) return null
-    const baseOk = spawnSync('git', ['cat-file', '-e', `${base}^{commit}`], { cwd: root }).status === 0
-    const headOk = spawnSync('git', ['cat-file', '-e', `${head}^{commit}`], { cwd: root }).status === 0
-    if (!baseOk || !headOk) return null
-    const result = spawnSync('git', ['diff', '--name-only', `${base}...${head}`], {
-        cwd: root,
-        encoding: 'utf8',
-    })
-    if (result.status !== 0) return null
-    return result.stdout.split('\n').map((line) => line.trim()).filter(Boolean)
 }
 
 function parseCliArgs(argv) {
@@ -326,12 +252,15 @@ function main() {
     const changedFiles =
         options.event !== 'pull_request'
             ? null
-            : options.files ?? diffChangedFiles(options.base, options.head, ROOT)
+            : options.files ?? changedSince(options.base, options.head)
     const scope = computeCiScope({ event: options.event, changedFiles, root: ROOT })
 
     if (options.githubOutput) {
         const lines = [
             `edge=${scope.edge}`,
+            `edge_mode=${scope.edgeMode}`,
+            `edge_files=${scope.edgeMode === 'selected' ? scope.edgeFiles.join(',') : ''}`,
+            `edge_entrypoints=${scope.edgeMode === 'selected' ? scope.edgeEntrypoints.join(',') : ''}`,
             `formal=${scope.formal}`,
             `formal_suites=${scope.formalSuites.join(',')}`,
             `formal_needs_java=${scope.formalNeedsJava}`,

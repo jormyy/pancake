@@ -141,7 +141,7 @@ export async function startPhones(stack, publicFeed) {
     await new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>reject(new Error(`Phone ${index} Realtime subscription times out`)),15000)
       phone.channel.subscribe(status=>{
-        if(status==='SUBSCRIBED'){clearTimeout(timer);resolve()}
+        if(status==='SUBSCRIBED'){clearTimeout(timer);resolve(undefined)}
         if(['CHANNEL_ERROR','TIMED_OUT'].includes(status)){clearTimeout(timer);reject(new Error(`Phone ${index} Realtime ${status}`))}
       })
     })
@@ -154,7 +154,7 @@ export async function startPhones(stack, publicFeed) {
       await new Promise((resolve,reject)=>{
         const timer=setTimeout(()=>reject(new Error(`Phone ${index} personal subscription times out`)),15000)
         channel.subscribe(status=>{
-          if(status==='SUBSCRIBED'){clearTimeout(timer);resolve()}
+          if(status==='SUBSCRIBED'){clearTimeout(timer);resolve(undefined)}
           if(['CHANNEL_ERROR','TIMED_OUT'].includes(status)){clearTimeout(timer);reject(new Error(`Phone ${index} personal Realtime ${status}`))}
         })
       })

@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config'
-import path from 'path'
+import { readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import babel from '@rolldown/plugin-babel'
 import { reactCompilerPreset } from '@vitejs/plugin-react'
 
@@ -18,23 +19,59 @@ const REACT_COMPILER_EXCLUDE = [
     /(?:^|\/)components\/screens\/tabs\/(?:league|players)\.tsx$/,
 ]
 
+// Fast files share a warm worker, so a file that changes anything another file could see gets its own:
+// a DOM, any `vi` call beyond vi.fn and vi.mocked, a global, or an app module's saved state.
+const ISOLATION_SIGNAL = /@vitest-environment\s+(?:happy-dom|jsdom)|\bvi\.(?!fn\b|mocked\b)|\bprocess\.(?:argv|env(?:\.\w+|\[[^\]]+\])?)\s*=(?!=)|\bdelete process\.env|\bglobalThis\.\w+\s*=(?!=)|\b(?:setSessionOwner|clearSessionCaches|clearPersistentCaches|configureMutationReplay|resetScreenViewCache|setLeagueChangesConnected|saveTradeAnalyzerDraft)\b/
+
+const fast = ['tests', 'core/tests']
+    .flatMap(folder => readdirSync(path.join(__dirname, folder), { recursive: true, encoding: 'utf8' })
+        .map(file => `${folder}/${file.split(path.sep).join('/')}`))
+    .filter(file => file.endsWith('.test.ts') && !ISOLATION_SIGNAL.test(readFileSync(path.join(__dirname, file), 'utf8')))
+    .sort()
+
+const projectTestDefaults = {
+    // The isolated lane keeps this whole list minus the fast files, so a file neither lane names still runs.
+    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', 'core/tests/**/*.test.ts'],
+    globals: true,
+    // Only a stop for hangs: a repository scan or a worker's first lint takes seconds when every core is busy.
+    testTimeout: 30_000,
+    setupFiles: ['tests/helpers/vector-icons-mock.ts', 'tests/helpers/dom-setup.ts'],
+    environment: 'node' as const,
+    env: {
+        EXPO_PUBLIC_API_URL: 'http://127.0.0.1:54321/functions/v1/api',
+    },
+    // DOM tests opt in per file with `// @vitest-environment happy-dom`.
+    css: { include: [/\.module\.css$/], modules: { classNameStrategy: 'non-scoped' as const } },
+}
+
 export default defineConfig({
     envDir: false,
+    // Both projects inherit these.
     plugins: [babel({
         include: REACT_COMPILER_INCLUDE,
         exclude: REACT_COMPILER_EXCLUDE,
         presets: [reactCompilerPreset()],
     })],
     test: {
-        globals: true,
-        setupFiles: ['tests/helpers/vector-icons-mock.ts', 'tests/helpers/dom-setup.ts'],
-        environment: 'node',
-        env: {
-            EXPO_PUBLIC_API_URL: 'http://127.0.0.1:54321/functions/v1/api',
-        },
-        include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', 'core/tests/**/*.test.ts'],
-        // DOM tests opt in per file with `// @vitest-environment happy-dom`.
-        css: { include: [/\.module\.css$/], modules: { classNameStrategy: 'non-scoped' } },
+        projects: [
+            {
+                test: {
+                    ...projectTestDefaults,
+                    name: 'fast',
+                    include: fast,
+                    exclude: ['node_modules/**'],
+                    isolate: false,
+                },
+            },
+            {
+                test: {
+                    ...projectTestDefaults,
+                    name: 'isolated',
+                    exclude: ['node_modules/**', ...fast],
+                    isolate: true,
+                },
+            },
+        ],
     },
     resolve: {
         alias: {

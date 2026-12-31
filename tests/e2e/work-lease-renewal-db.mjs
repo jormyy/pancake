@@ -16,10 +16,10 @@ let finished
 try {
   sql(`INSERT INTO private.work_items(kind,key,status,lease_token,invocation_key,lease_until,payload) VALUES('process-trades','renewal-${key}','running','${token}','${key}',clock_timestamp()+interval '3 minutes',jsonb_build_object('leaseTest','${key}'));`)
   holder = spawn('psql',[database,'-X','-qAt','-v','ON_ERROR_STOP=1'],{ stdio: ['pipe','pipe','pipe'] })
-  finished = new Promise((resolve,reject) => { holder.on('error',reject); holder.on('exit',code => code === 0 ? resolve() : reject(new Error('Lock holder failed'))) })
+  finished = new Promise((resolve,reject) => { holder.on('error',reject); holder.on('exit',code => code === 0 ? resolve(undefined) : reject(new Error('Lock holder failed'))) })
   await new Promise((resolve,reject) => {
     let output = ''
-    holder.stdout.on('data',bytes => { output += bytes; if (output.includes('LEASE_LOCKED')) resolve() })
+    holder.stdout.on('data',bytes => { output += bytes; if (output.includes('LEASE_LOCKED')) resolve(undefined) })
     holder.on('error',reject)
     holder.stdin.end(`BEGIN; SELECT id FROM private.work_items WHERE invocation_key='${key}' FOR SHARE;\n\\echo LEASE_LOCKED\nSELECT pg_sleep(2); ROLLBACK;`)
   })

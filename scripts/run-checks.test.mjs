@@ -117,7 +117,7 @@ test('runs steps concurrently up to --jobs, buffers output per step, and forward
             const timer = setTimeout(resolve, 150)
             pending.push(() => {
                 clearTimeout(timer)
-                resolve()
+                resolve(undefined)
             })
             if (pending.length === 2) {
                 // Release both in-flight workers once concurrency reaches 2 to prove parallel overlap.

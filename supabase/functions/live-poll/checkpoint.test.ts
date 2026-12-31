@@ -69,6 +69,31 @@ for(const stale of [false,true])Deno.test(`scheduled work recovers after tipoff 
   await tick('holder');assert.equal(imports,1)
 })
 
+Deno.test('a final checkpoint stops only after the last active game imports and scores publish', async () => {
+  const games = [row(), row('other')]
+  const records: string[][] = []
+  let failSync = false
+  let boxLive = false
+  const tick = createCheckpointPoller({
+    now: () => start,
+    load: async () => games,
+    snapshot: async () => snapshot(start, 'Final'),
+    ingest: async () => ({ ...result(), keepRunning: boxLive }),
+    syncScores: async () => ({ scoreRetries: 0, failures: failSync ? ['score sync failed'] : [] }),
+    record: async (_holder, ids) => { records.push(ids) },
+  })
+  assert.equal((await tick('holder')).keepRunning, true, 'Another live game is not due for a checkpoint')
+  games.pop()
+  failSync = true
+  assert.equal((await tick('holder')).keepRunning, true, 'The score sync needs a retry')
+  failSync = false
+  boxLive = true
+  assert.equal((await tick('holder')).keepRunning, true, 'The imported box is still live')
+  boxLive = false
+  assert.equal((await tick('holder')).keepRunning, false)
+  assert.deepEqual(records, [['game'], ['game'], ['game']])
+})
+
 Deno.test('ESPN completion keeps requesting authoritative final checks',async()=>{
   let imports=0
   const body={...snapshot(start),games:snapshot(start).games.map(game=>({...game,completionPending:true}))}

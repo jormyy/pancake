@@ -66,12 +66,12 @@ it('keeps every record reachable when bounded strings fill the wire budget',asyn
   let cursor:string|null=null
   const ids:string[]=[]
   for(let page=0;page<10;page++){
-    const url=`http://localhost/public/v2/player-stats?league=${league}&limit=50${cursor?`&cursor=${encodeURIComponent(cursor)}`:''}`
-    const response=(await handler(new Request(url),'/public/v2/player-stats'))!
+    const url:string=`http://localhost/public/v2/player-stats?league=${league}&limit=50${cursor?`&cursor=${encodeURIComponent(cursor)}`:''}`
+    const response:Response=(await handler(new Request(url),'/public/v2/player-stats'))!
     expect(response.status).toBe(200)
-    const text=await response.text()
+    const text:string=await response.text()
     expect(Buffer.byteLength(text)).toBeLessThanOrEqual(2*1024*1024)
-    const body=JSON.parse(text)
+    const body=JSON.parse(text) as {items:{id:string}[];nextCursor:string|null}
     ids.push(...body.items.map((item:{id:string})=>item.id))
     cursor=body.nextCursor
     if(!cursor)break

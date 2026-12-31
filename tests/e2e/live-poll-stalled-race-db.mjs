@@ -18,10 +18,10 @@ const seed = (key,token) => {
 }
 const holdOpen = (statements,marker,seconds) => {
   const child = spawn('psql',[database,'-X','-qAt','-v','ON_ERROR_STOP=1'],{ stdio: ['pipe','pipe','pipe'] })
-  const finished = new Promise((resolve,reject) => { child.on('error',reject); child.on('exit',code => code === 0 ? resolve() : reject(new Error('Lock holder failed'))) })
+  const finished = new Promise((resolve,reject) => { child.on('error',reject); child.on('exit',code => code === 0 ? resolve(undefined) : reject(new Error('Lock holder failed'))) })
   const ready = new Promise((resolve,reject) => {
     let output = ''
-    child.stdout.on('data',bytes => { output += bytes; if (output.includes(marker)) resolve() })
+    child.stdout.on('data',bytes => { output += bytes; if (output.includes(marker)) resolve(undefined) })
     child.on('error',reject)
   })
   child.stdin.end(`BEGIN; ${statements}\n\\echo ${marker}\nSELECT pg_sleep(${seconds}); COMMIT;`)

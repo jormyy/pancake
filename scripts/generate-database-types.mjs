@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { format } from 'prettier'
 import ts from 'typescript'
 
@@ -85,20 +87,36 @@ const applyRpcArgumentOverrides = (generated) => {
       text.slice(0, replacement.start) + replacement.text + text.slice(replacement.end), generated)
 }
 
-const version = execFileSync('supabase', ['--version'], { encoding: 'utf8' }).trim()
-const [major, minor] = version.split('.').map(Number)
-// Releases before 2.118 leave computed fields out of Row, and those before 2.122 print other types differently.
-if (!(major > 2 || (major === 2 && minor >= 122))) {
-  console.error(`Supabase CLI ${version} is too old for ${target}; use 2.122 or newer`)
-  process.exit(1)
-}
+/**
+ * @param {{ cwd?: string; check?: boolean; version?: string; generated?: string }} [options]
+ */
+export async function runDatabaseTypeGenerator(options = {}) {
+  const cwd = options.cwd ?? process.cwd()
+  const targetPath = path.resolve(cwd, target)
+  const version = (options.version ?? execFileSync('supabase', ['--version'], { encoding: 'utf8', cwd })).trim()
+  const [major, minor] = version.split('.').map(Number)
+  // Releases before 2.118 leave computed fields out of Row, and those before 2.122 print other types differently.
+  if (!(major > 2 || (major === 2 && minor >= 122))) {
+    const message = `Supabase CLI ${version} is too old for ${target}; use 2.122 or newer`
+    return { status: 1, error: message }
+  }
 
-const generated = execFileSync('supabase', ['gen', 'types', 'typescript',
-  ...(process.env.SUPABASE_DB_URL ? ['--db-url', process.env.SUPABASE_DB_URL] : ['--local']),
-], { encoding: 'utf8' })
-// The CLI prints its types unformatted, so a schema change would otherwise rewrite whole lines of columns.
-const formatted = await format(applyRpcArgumentOverrides(generated), { parser: 'typescript', semi: false })
-const contents = `${formatted}\n${aliases.trim()}\n`
+  const generated = options.generated ?? execFileSync('supabase', ['gen', 'types', 'typescript',
+    ...(process.env.SUPABASE_DB_URL ? ['--db-url', process.env.SUPABASE_DB_URL] : ['--local']),
+  ], { encoding: 'utf8', cwd })
+  // The CLI prints its types unformatted, so a schema change would otherwise rewrite whole lines of columns.
+  const formatted = await format(applyRpcArgumentOverrides(generated), { parser: 'typescript', semi: false })
+  const contents = `${formatted}\n${aliases.trim()}\n`
+
+  if (options.check) {
+    if (canonicalizeMonthlyPartitions(readFileSync(targetPath, 'utf8')) !== canonicalizeMonthlyPartitions(contents)) {
+      return { status: 1, error: `${target} is stale; run npm run generate:database-types` }
+    }
+    return { status: 0, error: null }
+  }
+  writeFileSync(targetPath, contents)
+  return { status: 0, error: null }
+}
 
 const monthlyPartition = /^(.+)_y(\d{4})m(0[1-9]|1[0-2])$/
 const rollingPartitionParents = new Set(['edge_invocations', 'league_events', 'perf_beacons'])
@@ -147,11 +165,10 @@ const canonicalizeMonthlyPartitions = (source) => {
       text.slice(0, replacement.start) + replacement.text + text.slice(replacement.end), source)
 }
 
-if (process.argv.includes('--check')) {
-  if (canonicalizeMonthlyPartitions(readFileSync(target, 'utf8')) !== canonicalizeMonthlyPartitions(contents)) {
-    console.error(`${target} is stale; run npm run generate:database-types`)
-    process.exitCode = 1
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const result = await runDatabaseTypeGenerator({ check: process.argv.includes('--check') })
+  if (result.status !== 0) {
+    console.error(result.error)
+    process.exitCode = result.status
   }
-} else {
-  writeFileSync(target, contents)
 }

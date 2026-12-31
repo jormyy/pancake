@@ -58,6 +58,7 @@ export function createCheckpointPoller(dependencies: {
     startOffset = startSignal.aborted || now() >= startDeadline ? nextOffset : offset+1
     const tickState = dependencies.beginTick?.()
     const pendingRecord: string[] = []
+    const activeGames = new Set<string>()
     for (const game of work) {
       const matches = (snapshots.get(game.game_date)?.games ?? []).filter(row => row.nbaId === game.nba_game_id
         || row.nbaId == null && row.home.team === game.home_team && row.away.team === game.away_team)
@@ -71,7 +72,7 @@ export function createCheckpointPoller(dependencies: {
         : retryDue && (game.game_date < new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(new Date(now())) || Number(eastern) >= 11))
       const overdue = !game.checkpoint_at || now()-Date.parse(game.checkpoint_at) >= CHECKPOINT_INTERVAL_MS
       const active = game.status === 'InProgress' || game.needs_final_check || starting || scheduled
-      result.keepRunning ||= Boolean(active)
+      if (active) activeGames.add(game.id)
       const due = game.needs_final_check || starting || scheduled && overdue
         || game.status === 'InProgress' && (overdue || source?.status === 'Final' || source?.completionPending || source?.status === 'Scheduled')
       if (!due || now() >= importDeadline) continue
@@ -90,6 +91,7 @@ export function createCheckpointPoller(dependencies: {
         if (imported.worked && !imported.failures.length && imported.importedGameIds?.includes(game.id)) {
           if (dependencies.syncScores) pendingRecord.push(game.id)
           else await dependencies.record(holder,[game.id])
+          if (!imported.keepRunning) activeGames.delete(game.id)
         }
       } catch (error) { result.failures.push(String(error)) }
     }
@@ -105,7 +107,7 @@ export function createCheckpointPoller(dependencies: {
         }
       } catch (error) { result.failures.push(String(error)) }
     }
-    result.keepRunning ||= pendingScoreSync
+    result.keepRunning = activeGames.size > 0 || pendingScoreSync
     return result
   }
 }

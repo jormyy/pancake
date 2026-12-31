@@ -26,7 +26,7 @@ if (mode === 'seed') {
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Realtime subscription timed out')), 15000)
       channel.subscribe((state) => {
-        if (state === 'SUBSCRIBED') { clearTimeout(timer); resolve() }
+        if (state === 'SUBSCRIBED') { clearTimeout(timer); resolve(undefined) }
         else if (state === 'CHANNEL_ERROR' || state === 'TIMED_OUT') { clearTimeout(timer); reject(new Error(state)) }
       })
     })

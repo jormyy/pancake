@@ -22,9 +22,10 @@ const players = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()]
 const games = [crypto.randomUUID(), crypto.randomUUID()]
 const matchups = [crypto.randomUUID(), crypto.randomUUID()]
 const users: string[] = []
-type MatchupRow = Database['public']['Tables']['matchups']['Row']
-const events: MatchupRow[] = []
+type HintRow = Database['public']['Tables']['league_change_hints']['Row']
+const events: HintRow[] = []
 let channel: ReturnType<typeof userClient.channel> | undefined
+let skipRequestId = ''
 const password = `Synthetic-${crypto.randomUUID()}!`
 const first = '2026-10-19'
 const day = (offset: number) => new Date(Date.parse(`${first}T12:00:00Z`) + offset * 86400000).toISOString().slice(0, 10)
@@ -40,13 +41,17 @@ async function sql(command: string) {
   assert.equal(result.code, 0, new TextDecoder().decode(result.stderr))
   return new TextDecoder().decode(result.stdout).trim()
 }
-async function waitForEvent(ready: (row: MatchupRow) => boolean) {
+async function hintRevision(topic: string): Promise<number> {
+  const row = await q(supabase.from('league_change_hints').select('revision').eq('league_id', league).eq('topic', topic).maybeSingle())
+  return Number(row?.revision ?? 0)
+}
+async function waitForEvent(ready: (row: HintRow) => boolean) {
   const until = Date.now() + 10_000
   while (Date.now() < until) {
     if (events.some(ready)) return
     await new Promise(resolve => setTimeout(resolve, 50))
   }
-  assert.fail(`Real matchup stream does not deliver the committed score: ${JSON.stringify(events)}`)
+  assert.fail(`Real league hint stream does not deliver the committed score: ${JSON.stringify(events)}`)
 }
 const nativeFetch = globalThis.fetch.bind(globalThis)
 globalThis.fetch = (input, init) => {
@@ -107,14 +112,16 @@ try {
   if (signInError) throw signInError
   assert.ok(signedIn.session)
   await userClient.realtime.setAuth(signedIn.session.access_token)
-  await q(userClient.rpc('update_league_settings_atomic', { p_league_id: league, p_settings: { skipped_weeks: [1] } }))
-  channel = userClient.channel(`skip-${league}`).on<MatchupRow>('postgres_changes', {
-    event: 'UPDATE', schema: 'public', table: 'matchups', filter: `league_season_id=eq.${season}`,
-  }, payload => events.push(payload.new))
+  skipRequestId = crypto.randomUUID()
+  await q(userClient.rpc('update_league_settings_atomic', { p_league_id: league, p_settings: { skipped_weeks: [1] } }).setHeader('x-request-id', skipRequestId))
+  // public.matchups left supabase_realtime in 20261201000900_draft_only_realtime.sql; score writes publish via league_change_hints.
+  channel = userClient.channel(`skip-${league}`).on<HintRow>('postgres_changes', {
+    event: '*', schema: 'public', table: 'league_change_hints', filter: `league_id=eq.${league}`,
+  }, payload => { if (payload.eventType !== 'DELETE') events.push(payload.new) })
   const streamStates: unknown[] = []
   await new Promise<void>((resolve, reject) => {
     let joined = false, postgresReady = false
-    const timeout = setTimeout(() => reject(new Error(`Matchup PostgreSQL subscription timed out: ${JSON.stringify(streamStates)}`)), 10_000)
+    const timeout = setTimeout(() => reject(new Error(`League hint PostgreSQL subscription timed out: ${JSON.stringify(streamStates)}`)), 10_000)
     const ready = () => { if (joined && postgresReady) { clearTimeout(timeout); resolve() } }
     channel!.on('system', {}, payload => {
       streamStates.push(payload)
@@ -128,19 +135,23 @@ try {
   })
   console.log(JSON.stringify({ provenance: 'SYNTHETIC', streamStates }))
   assert.deepEqual((await q(supabase.from('league_seasons').select('skipped_weeks').eq('id', season).single()))?.skipped_weeks, [1])
+  const scoreBeforeSync = await hintRevision('score')
   assert.equal(await q(supabase.rpc('update_score_points_atomic', { p_league_id: league, p_league_season_id: season, p_week_number: 1,
     p_matchups: [{ id: matchups[0], home_points: 9999, away_points: 0 }] })), 0)
   const token = await q(supabase.rpc('capture_score_inputs', { p_league_season_id: season, p_week_number: 1 }))
   await q(supabase.rpc('finalize_score_week_atomic', { p_league_id: league, p_league_season_id: season, p_week_number: 1,
     p_matchups: [{ id: matchups[0], input_token: token, home_points: 9999, away_points: 0, winner_member_id: members[0] }], p_standings: [] }))
   await syncScores(league, new Date('2026-10-22T18:00:00Z'), { recoverStats: false })
+  assert.equal(await hintRevision('score'), scoreBeforeSync, 'Skipped week writes must not advance the score hint')
   await assertSkipped()
   await syncScores(league, new Date('2026-10-28T18:00:00Z'), { recoverStats: false })
   const live = await q(userClient.from('matchups').select('home_points,away_points,is_finalized').eq('id', matchups[1]).single())
   assert.equal(Number(live?.home_points), 12)
   assert.equal(Number(live?.away_points), 8)
   assert.equal(live?.is_finalized, false)
-  await waitForEvent(row => row.id === matchups[1] && Number(row.home_points) === 12 && !row.is_finalized)
+  const liveScoreRev = await hintRevision('score')
+  assert.ok(liveScoreRev > scoreBeforeSync, 'Live week 2 score update advances the score hint')
+  await waitForEvent(row => row.topic === 'score' && Number(row.revision) >= liveScoreRev)
   await q(supabase.from('nba_games').update({ status: 'Final', stats_synced_at: new Date().toISOString() }).eq('id', games[1]))
   await syncScores(league, new Date('2026-11-02T18:00:00Z'), { recoverStats: false })
   const final = await q(userClient.from('matchups').select('home_points,away_points,home_max_possible_points,away_max_possible_points,is_finalized').eq('id', matchups[1]).single())
@@ -149,8 +160,16 @@ try {
   assert.equal(Number(final?.away_points), 8)
   assert.equal(Number(final?.home_max_possible_points), 20)
   assert.equal(Number(final?.away_max_possible_points), 8)
-  await waitForEvent(row => row.id === matchups[1] && row.is_finalized && Number(row.home_max_possible_points) === 20)
-  assert.ok(!events.some(row => row.id === matchups[0] && !row.is_voided), 'Skipped week appears as live in the stream')
+  const finalScoreRev = await hintRevision('score')
+  assert.ok(finalScoreRev > liveScoreRev, 'Finalized week 2 score update advances the score hint')
+  await waitForEvent(row => row.topic === 'score' && Number(row.revision) >= finalScoreRev)
+  // Pre-subscribe fixture inserts (matchups week 1+2) and skip voiding can still arrive asynchronously over WAL;
+  // assert only score hints produced after skipped_weeks=[1] took effect.
+  const scoreEvents = events.filter(row => row.topic === 'score' && Number(row.revision) > scoreBeforeSync)
+  assert.equal(scoreEvents.length, 2, `Expected live and final week 2 score hints only: ${JSON.stringify(scoreEvents)}`)
+  for (const row of scoreEvents) {
+    assert.deepEqual(row.scopes, [{ season_id: season, week: 2 }], 'Skipped week appears in the score hint stream')
+  }
   const standings = await q(supabase.from('standings').select('member_id,week_number,wins,losses,points_for,points_against,max_possible_points').eq('league_season_id', season))
   assert.equal(standings?.length, 2)
   const home = standings!.find(row => row.member_id === members[0])!
@@ -173,14 +192,17 @@ try {
     standings, certificateWeek2: 'current', staleSkippedWrite: 'neutralized', voidedHistory: 'retained and excluded' }))
 } finally {
   if (channel) await userClient.removeChannel(channel)
+  userClient.realtime.disconnect()
   globalThis.fetch = nativeFetch
   await q(supabase.from('leagues').delete().eq('id', league))
   await q(supabase.from('player_game_stats').delete().in('game_id', games))
   await q(supabase.from('nba_games').delete().in('id', games))
   await q(supabase.from('players').delete().in('id', players))
   if (year) await q(supabase.from('season_weeks').delete().eq('season_year', year))
+  if (skipRequestId) await sql(`DELETE FROM private.request_receipts WHERE request_id=${sqlLiteral(skipRequestId)}`)
   for (const user of users) {
     const { error } = await supabase.auth.admin.deleteUser(user)
     if (error) throw error
   }
+  await userClient.auth.signOut()
 }

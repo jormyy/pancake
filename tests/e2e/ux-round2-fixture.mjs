@@ -21,7 +21,7 @@ globalThis.fetch = (input, init) => {
 const run = (command, values, options = {}) => new Promise((resolve, reject) => {
     const child = spawn(command, values, { stdio: 'inherit', ...options })
     child.on('error', reject)
-    child.on('exit', code => code === 0 ? resolve() : reject(new Error(`${command} exits ${code}`)))
+    child.on('exit', code => code === 0 ? resolve(undefined) : reject(new Error(`${command} exits ${code}`)))
 })
 const checked = async query => {
     const { data, error } = await query

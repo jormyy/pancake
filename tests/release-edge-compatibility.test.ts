@@ -8,7 +8,12 @@ import { functionLifecycleEventsInSource, latestFunctionDefinitionsInSource, mas
 const available = spawnSync('git', ['rev-parse', '--verify', 'origin/main'], { encoding: 'utf8' }).status === 0
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }).trim()
 
+let migrationCache: string[] | undefined
 function releaseMigrations() {
+    return migrationCache ??= readReleaseMigrations()
+}
+
+function readReleaseMigrations() {
     const deployed = new Set(git('ls-tree', '-r', '--name-only', 'origin/main', '--', 'supabase/migrations').split('\n'))
     const changed = new Set(git('diff', '--name-only', '--no-renames', 'origin/main', '--', 'supabase/migrations').split('\n'))
     return readdirSync('supabase/migrations').filter(file => file.endsWith('.sql'))
@@ -117,15 +122,20 @@ function revertedDefinitions(migrations: string[], deployed: Map<string, string>
         .map(([key]) => key)
 }
 
+const definitionCache = new Map<string | undefined, Map<string, string>>()
 function canonicalDefinitions(revision?: string) {
+    const cached = definitionCache.get(revision)
+    if (cached) return cached
     const files = revision
         ? git('ls-tree', '-r', '--name-only', revision, '--', 'supabase/sql/functions').split('\n')
         : readdirSync('supabase/sql/functions/by-name', { recursive: true })
             .map(file => `supabase/sql/functions/by-name/${file}`)
     const sqlFiles = files.filter(file => file.endsWith('.sql'))
-    return latestFunctionDefinitionsInSource(revision
+    const definitions = latestFunctionDefinitionsInSource(revision
         ? git('show', ...sqlFiles.map(file => `${revision}:${file}`))
         : sqlFiles.map(file => readFileSync(file, 'utf8')).join('\n'))
+    definitionCache.set(revision, definitions)
+    return definitions
 }
 
 it('requires origin/main when CI runs release compatibility checks', () => {
