@@ -100,6 +100,11 @@ function liveDraftPolicy(path: string) {
                 blocked: 'Resolve the pending action before drafting.',
                 stale: 'Check the board before drafting again.',
             }
+        case 'delete-mock-room':
+            return {
+                blocked: 'Resolve the pending action before deleting the mock room.',
+                stale: 'Check the mock room in League → Draft before deleting it.',
+            }
         case 'reset':
             return {
                 blocked: 'Resolve the pending action before resetting the draft.',

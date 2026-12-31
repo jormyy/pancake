@@ -358,6 +358,60 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         expect(queue.hasBlockingMutations()).toBe(false)
     })
 
+    it('requires a new online action to delete a mock room after a disconnect', async () => {
+        const { setSessionOwner } = await import('@/lib/session-cache-registry')
+        setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const { deleteMockDraftRoom } = await import('@/lib/mockDraftRooms')
+        const send = vi.fn<typeof fetch>(async () => Response.json({ ok: true }))
+        vi.stubGlobal('fetch', send)
+
+        const offline = deleteMockDraftRoom('room', 'member')
+        expect(queue.pendingMutations()).toEqual([])
+        await expect(offline).rejects.toThrow('Connect to the internet')
+        online = true
+        await queue.replayMutations()
+        expect(send).not.toHaveBeenCalled()
+
+        await deleteMockDraftRoom('room', 'member')
+        expect(send).toHaveBeenCalledOnce()
+        const [url, init] = send.mock.calls[0]
+        expect(url).toMatch(/\/draft\/room\/delete-mock-room$/)
+        expect(JSON.parse(String(init?.body))).toEqual({
+            memberId: 'member', requestId: new Headers(init?.headers).get('x-request-id'),
+        })
+    })
+
+    it.each(['pending', 'failed'])('retires a %s mock delete from an older client without blocking the next join', async status => {
+        const { setSessionOwner } = await import('@/lib/session-cache-registry')
+        setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const { joinMockDraftRoom } = await import('@/lib/mockDraftRooms')
+        const send = vi.fn<typeof fetch>(async () => Response.json({ ok: true }))
+        vi.stubGlobal('fetch', send)
+        const id = crypto.randomUUID()
+        values.set('pancake:offline-mutations:v1', JSON.stringify([{
+            id, accountId: 'user-1', leagueId: null, rowIds: ['member-A', 'old'], status,
+            path: '/draft/old/delete-mock-room', body: JSON.stringify({ memberId: 'member-A', requestId: id }),
+            createdAt: Date.now() - 60_000, error: status === 'failed' ? 'Unavailable' : null,
+        }]))
+        const joined = joinMockDraftRoom('other', 'member-B')
+        online = true
+        if (status === 'failed') queue.retryMutation(id)
+        await queue.replayMutations()
+        await joined
+        expect(queue.pendingMutations()).toEqual([
+            expect.objectContaining({ id, status: 'failed', permanent: true, error: expect.stringMatching(/mock room/i) }),
+        ])
+        expect(queue.hasBlockingMutations()).toBe(false)
+        queue.retryMutation(id)
+        await queue.replayMutations()
+        expect(send).toHaveBeenCalledOnce()
+        expect(send.mock.calls[0][0]).toMatch(/\/draft\/other\/join-mock-room$/)
+        queue.discardMutation(id)
+        expect(queue.pendingMutations()).toEqual([])
+    })
+
     const draftCommands = [
         { action: 'reset', draftId: 'auction' as Confirmed<'reset'> },
         { action: 'stop', draftId: 'rookie' as Confirmed<'stop'> },
