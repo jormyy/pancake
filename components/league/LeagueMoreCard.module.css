@@ -18,52 +18,23 @@
 .label { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex: 1; min-width: 0; }
 .labelActive { color: var(--pancake-primary-dark); }
 
-.toolBand {
-    composes: view from '../ui/base.module.css';
-    margin-top: calc(-1 * var(--pancake-space-md));
-    margin-bottom: var(--pancake-space-md);
-    padding-inline: var(--pancake-space-lg);
-    background-color: var(--pancake-bg-card);
-    box-shadow: inset 0 calc(-1 * var(--pancake-border-thin)) var(--pancake-border);
-}
-
 .tools {
-    composes: view from '../ui/base.module.css';
-    flex-direction: row;
-    flex-wrap: wrap;
-    /* A divider sits just outside each button, so none shows at the start of a wrapped line. */
-    overflow: clip;
+    composes: track from '../ui/SegmentedControl.module.css';
+    padding-inline: var(--pancake-space-lg);
 }
 
 .tool {
-    composes: button from '../ui/base.module.css';
+    composes: segment pill from '../ui/SegmentedControl.module.css';
     flex: 1 0 auto;
-    min-width: max(var(--pancake-touch), 6.5ch);
-    min-height: var(--pancake-touch);
     max-width: 100%;
-    padding-inline: var(--pancake-space-sm);
-    justify-content: center;
-    align-items: center;
-    overflow-wrap: anywhere;
-    font-family: var(--pancake-font-system);
-    font-size: var(--pancake-type-body-size);
-    line-height: var(--pancake-type-body-line);
-    font-weight: var(--pancake-weight-semibold);
-    color: var(--pancake-primary-dark);
 }
 
-.tool + .tool::before {
-    content: '';
-    position: absolute;
-    left: calc(-1 * var(--pancake-border-thin));
-    width: var(--pancake-border-thin);
-    height: var(--pancake-space-xl);
-    background-color: var(--pancake-border);
-}
-
+.tools .tool { padding-inline: var(--pancake-space-sm); }
+.toolLabel { composes: pillLabel from '../ui/SegmentedControl.module.css'; }
 .tool:focus-visible { outline-offset: calc(-1 * var(--pancake-space-xs)); }
-.tool:active { opacity: var(--pancake-pressed-opacity); }
+.tools .tool:active { background-color: var(--pancake-primary-light); opacity: 1; }
+.tool:active .toolLabel { color: var(--pancake-primary-dark); }
 
-@media (hover: hover) {
-    .tool:hover { background-color: var(--pancake-bg-subtle); }
+@media (max-width: 360px) {
+    .tools .tool { padding-inline: var(--pancake-space-xs); }
 }

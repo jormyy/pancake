@@ -16,7 +16,8 @@ import type { LeagueScheduleRow } from '@/lib/cache/view-types'
 
 const CONTENT = { paddingTop: spacing.md, paddingBottom: spacing.md }
 const CARD = { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden' } as const
-const HEADER = { paddingInline: spacing.lg }
+const TABLE = { ...CARD, containerType: 'inline-size', fontSize: 'var(--pancake-type-small-size)' } as const
+const HEADER = { paddingInline: spacing.none }
 
 const OUTCOME: Partial<Record<LeagueScheduleRow['status'], string>> = { win: 'W', loss: 'L', tie: 'T', live: 'Live' }
 const STATUS: Partial<Record<LeagueScheduleRow['status'], string>> = { skipped: 'Skipped', playoffs: 'Playoffs', pending: 'Pending', upcoming: 'Upcoming' }
@@ -46,12 +47,14 @@ export function LeagueSchedule({ rows, onOpenMatchup }: { rows: LeagueScheduleRo
     }
     return (
         <ScreenStatusScrollView contentContainerStyle={{ ...CONTENT, paddingInline: padX }}>
-            <Card padding="none" elevated="none" style={CARD}>
+            <Card padding="none" elevated="none" style={TABLE}>
             <SectionBand label="Schedule" />
             <ListHeader style={HEADER}>
-                <span className={styles.weekHeader}>Week</span>
-                <span className={styles.opponentHeader}>Opponent</span>
-                <span className={styles.resultHeader}>Result</span>
+                <div className={styles.columns}>
+                    <span className={styles.heading}>Week</span>
+                    <span className={styles.heading}>Opponent</span>
+                    <span className={cx(styles.heading, styles.resultHeader)}>Result</span>
+                </div>
             </ListHeader>
             <div className={styles.list} role="list" aria-label="Your season schedule">
                 {rows.map(row => {
@@ -75,7 +78,9 @@ export function LeagueSchedule({ rows, onOpenMatchup }: { rows: LeagueScheduleRo
                     return (
                         <div key={row.weekNumber} ref={row.isCurrent ? currentRow : undefined} role="listitem" aria-label={label}
                             className={cx(styles.row, row.isCurrent && tableStyles.rowMe)}>
-                            {row.matchupId && onOpenMatchup ? <PressButton aria-label={`Open ${label}`} className={styles.action} onClick={() => onOpenMatchup(row.matchupId!)}>{content}</PressButton> : content}
+                            {row.matchupId && onOpenMatchup ? (
+                                <PressButton aria-label={`Open ${label}`} className={styles.columns} onClick={() => onOpenMatchup(row.matchupId!)}>{content}</PressButton>
+                            ) : <div className={styles.columns}>{content}</div>}
                         </div>
                     )
                 })}

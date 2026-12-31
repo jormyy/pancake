@@ -1,59 +1,44 @@
 .list { composes: view from '../ui/base.module.css'; }
+.row { composes: view from '../ui/base.module.css'; }
+.row:not(:last-child) { border-bottom: var(--pancake-border-thin) solid var(--pancake-border); }
+.row > .columns { min-height: var(--pancake-table-row-height-compact); }
 
-.row {
-    composes: view from '../ui/base.module.css';
-    flex-direction: row;
+.columns {
+    --score-width: max(var(--pancake-table-score-col-width), 2.6em);
+    --result-width: calc(3 * var(--score-width) + 2 * var(--pancake-space-sm));
+    display: grid;
+    grid-template-columns: max(var(--pancake-table-stat-col-width), 3.5em) minmax(0, 1fr) minmax(var(--result-width), max-content);
+    align-content: center;
     align-items: center;
-    min-height: var(--pancake-table-row-height);
-    padding: var(--pancake-space-sm) var(--pancake-space-lg);
-    gap: var(--pancake-space-lg);
-    border-bottom: var(--pancake-border-thin) solid var(--pancake-border);
+    column-gap: var(--pancake-space-sm);
+    width: 100%;
+    box-sizing: border-box;
+    padding-inline: var(--pancake-space-lg);
 }
 
-.action { flex: 1; min-height: var(--pancake-touch); flex-direction: row; align-items: center; gap: var(--pancake-space-lg); }
-.weekHeader { composes: tableHeader from '../ui/text.module.css'; width: calc(var(--pancake-table-stat-col-width) + var(--pancake-space-md)); flex-shrink: 0; }
-.weekCell { composes: tableCell from '../ui/text.module.css'; width: calc(var(--pancake-table-stat-col-width) + var(--pancake-space-md)); flex-shrink: 0; }
-.opponent { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; flex-direction: row; align-items: center; gap: var(--pancake-space-sm); }
-.opponentHeader { composes: tableHeader from '../ui/text.module.css'; flex: 1; }
-.opponentName { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex-shrink: 1; min-width: 0; }
+.heading { composes: tableHeader from '../ui/text.module.css'; }
+.weekCell { composes: tableCell from '../ui/text.module.css'; }
+.opponent { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-sm); }
+.opponentName { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex-shrink: 1; }
 .placeholder { color: var(--pancake-text-muted); }
 
+.resultHeader, .status { text-align: right; }
 .result {
-    composes: view from '../ui/base.module.css';
-    min-width: calc(var(--pancake-table-score-col-width) * 3);
-    flex-shrink: 0;
-    flex-direction: row;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(var(--score-width), max-content));
     align-items: center;
-    justify-content: flex-end;
     gap: var(--pancake-space-sm);
-    text-align: right;
+    justify-self: end;
 }
 
-.resultHeader {
-    composes: tableHeader from '../ui/text.module.css';
-    min-width: calc(var(--pancake-table-score-col-width) * 3);
-    flex-shrink: 0;
-    text-align: right;
-}
+.outcome { composes: tableHeader from '../ui/text.module.css'; color: var(--pancake-text-secondary); }
+.score { composes: stat from '../ui/text.module.css'; text-align: right; }
+.status { composes: meta from '../ui/text.module.css'; color: var(--pancake-text-secondary); }
 
-.outcome {
-    composes: tableHeader from '../ui/text.module.css';
-    composes: oneLine from '../ui/base.module.css';
-    min-width: var(--pancake-table-stat-col-width);
-    flex-shrink: 0;
-    text-align: left;
-    color: var(--pancake-text-secondary);
-}
-
-.score { composes: stat from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; min-width: var(--pancake-table-score-col-width); flex-shrink: 0; text-align: right; font-variant: tabular-nums; }
-
-.status {
-    composes: meta from '../ui/text.module.css';
-    composes: oneLine from '../ui/base.module.css';
-    min-width: calc(var(--pancake-table-score-col-width) * 3);
-    flex-shrink: 0;
-    text-align: right;
-    color: var(--pancake-text-secondary);
+/* At larger text sizes, give the scores their own line before they crowd out the opponent and Now. */
+@container (width < 24em) {
+    .columns { grid-template-columns: 3.5em minmax(0, 1fr); row-gap: var(--pancake-space-xs); padding-block: var(--pancake-space-xs); }
+    .resultHeader, .result, .status { grid-column: 1 / -1; }
 }
 
 .win { color: var(--pancake-success); font-weight: var(--pancake-weight-bold); }

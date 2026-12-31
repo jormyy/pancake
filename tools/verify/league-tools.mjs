@@ -51,9 +51,31 @@ async function checkPhone(page) {
   assert.equal(geometry[0].x, 12)
   assert.equal(geometry.at(-1).x + geometry.at(-1).width, width - 12)
   assert.ok(geometry.every(box => box.y === geometry[0].y && box.height === 44 && box.width >= 44 && !box.clipped))
-  assert.ok(geometry[0].y >= (await control(page, 'League sections', 'tablist').boundingBox()).y + 44)
+  // The phone shortcuts use the Rankings pill spacing but stay separate actions, not a tablist.
+  for (const [index, box] of geometry.entries()) {
+    if (index) assert.equal(box.x - geometry[index - 1].x - geometry[index - 1].width, 6, `Gap before ${box.name}`)
+  }
+  const header = await page.getByTestId('page-header-standard').filter({ has: control(page, 'League sections', 'tablist') }).boundingBox()
+  assert.equal(geometry[0].y - header.y - header.height, 8)
   assert.ok(geometry[0].y + 44 <= (await standings(page).boundingBox()).y)
   return geometry
+}
+
+// The compact Schedule uses the same touch height as Standings, with the rule outside the link.
+async function checkSchedule(page, activate, opponentName) {
+  await activate(control(page, 'Schedule', 'tab'))
+  const list = control(page, 'Your season schedule', 'list')
+  const currentWeek = list.getByRole('listitem', { name: /current week/ })
+  const current = currentWeek.getByRole('button')
+  await expect(current).toBeInViewport({ ratio: 1 })
+  const header = await page.getByText('Opponent', { exact: true }).boundingBox()
+  const opponent = await current.getByText(opponentName, { exact: true }).boundingBox()
+  const link = await current.boundingBox()
+  const week = await currentWeek.boundingBox()
+  assert.equal(opponent.x, header.x, 'Opponent must start under its heading')
+  assert.equal(opponent.y + opponent.height / 2, link.y + link.height / 2, 'Opponent must be centered in the link')
+  assert.equal(link.height, 44)
+  assert.equal(week.height, link.height + 1)
 }
 
 async function walk(dir) {
@@ -63,6 +85,7 @@ async function walk(dir) {
   assert.ok(run.readyAt && !run.cleanedAt)
   requireLocal(run.url)
   const state = await json(path.join(run.work, 'tests/e2e-state.json'))
+  const fixture = await json(path.join(dir, 'fixture.json'))
   const browser = await webkit.launch()
   const results = []
   try {
@@ -118,6 +141,7 @@ async function walk(dir) {
           assert.match(await list.getAttribute('aria-label'), /sorted by points for ascending/)
           assert.equal(await (await scroller(list)).evaluate(node => node.scrollTop), receipt.offset)
         }
+        await checkSchedule(page, activate, index === 0 ? fixture.recipientTeamName : fixture.proposerTeamName)
         results.push(receipt)
         console.log(JSON.stringify(receipt))
         await context.close()
