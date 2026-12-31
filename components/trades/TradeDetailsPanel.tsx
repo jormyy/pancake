@@ -22,11 +22,19 @@ import {
 import { spacing } from '@/constants/tokens'
 import styles from './TradeDetailsPanel.module.css'
 
+export function ChangedOffer({ onReopen }: { onReopen: () => void }) {
+    return <div className={styles.note}>
+        <span className={styles.noteText} role="status">This offer changed. Reopen it to see the current version.</span>
+        <Button title="Reopen offer" onClick={onReopen} />
+    </div>
+}
+
 export function TradeDetailsPanel({
     context,
     actions,
     onAnalyze,
     onConfirmed,
+    onReopen,
     analysisDisabled = actions.acting,
     showHeader = true,
 }: {
@@ -34,6 +42,7 @@ export function TradeDetailsPanel({
     actions: TradeCardActions
     onAnalyze: () => void
     onConfirmed?: () => void
+    onReopen?: () => void
     analysisDisabled?: boolean
 
     showHeader?: boolean
@@ -52,6 +61,7 @@ export function TradeDetailsPanel({
 
     return (
         <Card style={{ gap: spacing.lg }} elevated="none">
+            {onReopen && <ChangedOffer onReopen={onReopen} />}
             {showHeader ? (
                 <div className={styles.header}>
                     <span className={styles.title}>{model.opponentName}</span>

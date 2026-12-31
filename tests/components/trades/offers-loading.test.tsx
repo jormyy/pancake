@@ -97,3 +97,17 @@ it('opens Revalue from received details and returns to Offers', () => {
     fireEvent.click(screen.getByLabelText('Back to trades'))
     expect(screen.getByLabelText('Show details of trade with Owls')).toBeTruthy()
 })
+
+// An incoming edit replaces the offer id. Do not silently show the superseded terms from History.
+it('announces an edited offer and reopens the new terms without keeping the old decisions', () => {
+    const tree = render(inbox())
+    fireEvent.click(screen.getByLabelText('Show details of trade with Owls'))
+    expect(screen.getByText('Offer for Friday')).toBeTruthy()
+    tree.rerender(inbox({ ...incoming, id: 'new-offer', editedFromTradeId: incoming.id, notes: 'Revised terms for Saturday' }))
+    expect(screen.getByText('This offer changed. Reopen it to see the current version.')).toBeTruthy()
+    expect(screen.queryByText('Offer for Friday')).toBeNull()
+    expect(screen.queryByLabelText(/Accept trade/)).toBeNull()
+    fireEvent.click(screen.getByLabelText('Reopen offer'))
+    expect(screen.getByText('Revised terms for Saturday')).toBeTruthy()
+    expect(screen.getByLabelText('Back to trades')).toBeTruthy()
+})

@@ -16,7 +16,7 @@ import { spacing } from '@/constants/tokens'
 import styles from './trades.module.css'
 import { SegmentedControl, type SegmentOption } from '@/components/ui/SegmentedControl'
 import { ErrorBanner, Page, PageHeader, usePageMetrics } from '@/components/ui'
-import { TradeDetailsPanel } from '@/components/trades/TradeDetailsPanel'
+import { ChangedOffer, TradeDetailsPanel } from '@/components/trades/TradeDetailsPanel'
 import { TradeBlockNotes } from '@/components/trades/TradeBlockNotes'
 import { tradeCardModel } from '@/components/trades/TradeCard'
 import { TradeNeedsCard } from '@/components/trades/TradeNeedsCard'
@@ -243,12 +243,15 @@ function TradesScreen() {
     )
     const pendingLeague = Array.isArray(params.league) ? params.league[0] : params.league
     const listed = openTradeId ? listTrades.find(trade => trade.id === openTradeId) : null
+    // An edit issues a new id. Only explicit lineage in the authorized feed can redirect an open offer.
+    const replacement = tab === 'offers' && openTradeId && !listed && (!pendingLeague || pendingLeague === leagueId)
+        ? listTrades.find(trade => trade.editedFromTradeId === openTradeId) : undefined
     // A notification can point beyond the cursor or outside the selected statuses. The detail view checks membership and RLS.
     const link = tab === 'history' && openTradeId && !listed && historyHasData && (!pendingLeague || pendingLeague === leagueId)
     const detail = useScreenView<{ trade: Trade | null }>(link && user && leagueId && myMemberId
         ? screenScope('trade-details', leagueId, myMemberId, { tradeId: openTradeId, cardOnly: true }, user.id) : null, Boolean(link))
     const linked = detail.data?.trade
-    const outsidePage = Boolean(viewingOffers && openTradeId && !listed && offersHaveMore && offerCounts && (!pendingLeague || pendingLeague === leagueId))
+    const outsidePage = Boolean(viewingOffers && openTradeId && !listed && !replacement && offersHaveMore && offerCounts && (!pendingLeague || pendingLeague === leagueId))
     const alertOffer = useScreenView<{ trades: Trade[]; context: ViewContext }>(outsidePage && user && leagueId && myMemberId
         ? screenScope('trades', leagueId, myMemberId, { tab: 'offers', offerDecisions: true, offerId: openTradeId, limit: 1 }, user.id) : null, outsidePage)
     const target = alertOffer.data?.trades.find(trade => trade.id === openTradeId)
@@ -336,14 +339,14 @@ function TradesScreen() {
     // A notification link can name another league; useWebPushNotifications switches to it first.
     useLayoutEffect(() => {
         const listReady = tab === 'history' ? historyHasData : tab === 'offers' && offersHaveData
-        if (!listReady || !openTradeId || activeTabLoading || activeError || openTrade) return
+        if (!listReady || !openTradeId || replacement || activeTabLoading || activeError || openTrade) return
         if (pendingLeague && pendingLeague !== leagueId) return
         // A finished trade is in History, so an offers link falls through to it before giving up.
         if (tab === 'offers') {
             if (tradesSnapshot || seekingOffer || (outsidePage && !alertOffer.loaded)) return
             setParams({ tab: 'history' })
         } else if (detail.loaded) closeTrade()
-    }, [activeError, activeTabLoading, alertOffer.loaded, outsidePage, seekingOffer, tradesSnapshot, closeTrade, detail.loaded, historyHasData, leagueId, offersHaveData, openTrade, openTradeId, pendingLeague, setParams, tab])
+    }, [activeError, activeTabLoading, alertOffer.loaded, outsidePage, seekingOffer, tradesSnapshot, closeTrade, detail.loaded, historyHasData, leagueId, offersHaveData, openTrade, openTradeId, pendingLeague, replacement, setParams, tab])
     const activeActionError = activeResource === 'block' ? blockActionError
         : activeResource === 'trades' ? offersLoadMoreError
             : null
@@ -429,11 +432,25 @@ function TradesScreen() {
             </span> : null}
     </ScreenStatusOverlay>
 
+    const reopen = (tradeId: string) => {
+        returnTarget.current = `trade-details-${tradeId}`
+        setParams({ tab: 'offers', tradeId })
+    }
+    if (replacement && !ownedAnalyzerTrade) return <Page title="Trade details">
+        <PageHeader title="Trade details" showTitle onBack={closeTrade} backLabel="Back to trades" />
+        <ScrollView contentContainerStyle={TRADE_DETAILS}>
+            <ChangedOffer onReopen={() => reopen(replacement.id)} />
+        </ScrollView>
+        {resourceStatus}
+    </Page>
+
+    const edited = openTrade?.status === 'edited' && openTrade.replacedByTradeId
     if (tradeContext && detailActions && !ownedAnalyzerTrade) return <Page title="Trade details">
         <PageHeader title={tradeCardModel(tradeContext).opponentName} showTitle onBack={closeTrade} backLabel="Back to trades" />
         <BeforeTradePlayer.Provider value={() => remember({ page: offersVisit.page })}>
         <ScrollView ref={restore} onScroll={track} contentContainerStyle={TRADE_DETAILS}>
             <TradeDetailsPanel key={`${myMemberId}:${tradeContext.trade.id}`} context={tradeContext} onConfirmed={tab === 'offers' ? confirmed : refreshHistoryFeed} actions={detailActions} analysisDisabled={tradeActions.busyTradeId !== null} showHeader={false}
+                onReopen={edited ? () => reopen(edited) : undefined}
                 onAnalyze={() => { if (!fromList) setOpenTradeId(null); openAnalyzer(tradeContext.trade) }} />
         </ScrollView>
         </BeforeTradePlayer.Provider>
