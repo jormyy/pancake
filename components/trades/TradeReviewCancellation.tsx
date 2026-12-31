@@ -1,16 +1,41 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
-import { confirmTarget, type Confirmed } from '@/lib/confirmed-action'
+import { useOfferClock } from '@/hooks/use-offer-clock'
+import { useScope } from '@/hooks/use-scope'
+import { showAlert } from '@/lib/alert'
+import { confirmTarget } from '@/lib/confirmed-action'
 import { isOnline } from '@/lib/lifecycle'
 import { serverClockOffset } from '@/lib/server-clock'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { withdrawTrade, type Trade } from '@/lib/trades'
 import styles from './TradeReviewCancellation.module.css'
 
-export function TradeReviewCancellation({ trade, memberId, onConfirmed, disabled }: { trade: Trade; memberId: string; onConfirmed?: () => void; disabled?: boolean }) {
-    const active = useRef(true)
+export function TradeReviewCancellation({
+    trade,
+    memberId,
+    onConfirmed,
+    disabled,
+}: {
+    trade: Trade
+    memberId: string
+    onConfirmed?: () => void
+    disabled?: boolean
+}) {
+    const owner = useScope(trade.id, memberId)
+    const review = useScope(
+        trade.id,
+        memberId,
+        trade.proposerMemberId,
+        trade.status,
+        trade.version,
+        trade.replacedByTradeId,
+        trade.vetoWindowExpiresAt,
+        disabled,
+    )
+    const now = useOfferClock([trade.vetoWindowExpiresAt])
+    const deadline = Date.parse(trade.vetoWindowExpiresAt ?? '')
     const locked = useRef(disabled)
     locked.current = disabled
     const pending = useRef(false)
@@ -18,32 +43,72 @@ export function TradeReviewCancellation({ trade, memberId, onConfirmed, disabled
     const [cancelled, setCancelled] = useState(false)
     const [error, setError] = useState<string | null>(null)
     useStartsOverOnReturn(saving)
-    useEffect(() => {
-        active.current = true
-        return () => { active.current = false }
-    }, [])
-    const cancel = async (confirmedId: Confirmed<'withdraw'>) => {
-        if (!active.current || pending.current || locked.current || !isOnline()) return
-        if (!trade.vetoWindowExpiresAt || Date.parse(trade.vetoWindowExpiresAt) <= Date.now() + serverClockOffset()) return
-        pending.current = true
-        setSaving(true)
-        setError(null)
-        try {
-            await withdrawTrade(confirmedId, memberId)
-            if (active.current) { setCancelled(true); onConfirmed?.() }
-        } catch (cause) {
-            if (active.current) setError(getErrorMessage(cause))
-        } finally {
-            pending.current = false
-            if (active.current) setSaving(false)
+
+    const requestCancel = () => {
+        const decision = review.latest()
+        // The dialog can outlive the row, and a suspended tab can resume before its deadline timer fires.
+        const available = () => {
+            const open = deadline > Date.now() + serverClockOffset()
+            if (open && decision.live()) return true
+            showAlert(
+                'Trade not cancelled',
+                open
+                    ? 'The trade changed. Review its latest status.'
+                    : 'The review window has ended.',
+            )
+            return false
         }
+        if (!available()) return
+        confirmTarget(
+            'withdraw',
+            trade.id,
+            'Cancel trade?',
+            'Both rosters stay unchanged. Saved roster choices will not run.',
+            async (confirmedId) => {
+                if (pending.current || locked.current || !isOnline() || !available()) return
+                const savingTrade = owner.ticket()
+                pending.current = true
+                setSaving(true)
+                setError(null)
+                try {
+                    await withdrawTrade(confirmedId, memberId)
+                    decision.commit(() => {
+                        setCancelled(true)
+                        onConfirmed?.()
+                    })
+                } catch (cause) {
+                    decision.commit(() => setError(getErrorMessage(cause)))
+                } finally {
+                    pending.current = false
+                    savingTrade.commit(() => setSaving(false))
+                }
+            },
+            'Cancel trade',
+        )
     }
-    const requestCancel = () => confirmTarget('withdraw', trade.id, 'Cancel trade?', 'Both rosters stay unchanged. Saved roster choices will not run.', cancel, 'Cancel trade')
-    if (cancelled) return <span className={styles.notice}>Trade cancelled. Saved roster choices did not run.</span>
-    if (trade.status !== 'accepted' || trade.proposerMemberId !== memberId || !trade.vetoWindowExpiresAt || Date.parse(trade.vetoWindowExpiresAt) <= Date.now() + serverClockOffset()) return null
-    return <>
-        {error ? <ErrorBanner message={error} onRetry={requestCancel} /> : null}
-        <Button title="Cancel trade" variant="secondary" disabled={saving || disabled} loading={saving}
-            onClick={requestCancel} />
-    </>
+    if (cancelled)
+        return (
+            <span className={styles.notice}>
+                Trade cancelled. Saved roster choices did not run.
+            </span>
+        )
+    if (
+        trade.status !== 'accepted' ||
+        trade.proposerMemberId !== memberId ||
+        trade.replacedByTradeId ||
+        !(deadline > now)
+    )
+        return null
+    return (
+        <>
+            {error ? <ErrorBanner message={error} onRetry={requestCancel} /> : null}
+            <Button
+                title="Cancel trade"
+                variant="secondary"
+                disabled={saving || disabled}
+                loading={saving}
+                onClick={requestCancel}
+            />
+        </>
+    )
 }

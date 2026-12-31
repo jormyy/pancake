@@ -4,6 +4,7 @@ import { createContext, useContext } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Trades from '@/components/screens/tabs/trades'
+import { TradeReviewCancellation } from '@/components/trades/TradeReviewCancellation'
 import { FeedbackProvider } from '@/components/ui/feedback'
 import type { Trade } from '@/lib/trades'
 import { trade } from '@/tests/helpers/fixtures'
@@ -206,4 +207,44 @@ describe.each([
         )
         expect(data.refresh).toHaveBeenCalledOnce()
     })
+})
+
+describe('History cancellation', () => {
+    const accepted = trade({
+        status: 'accepted',
+        completedAt: null,
+        vetoWindowExpiresAt: expiresAt,
+    })
+    const view = (row: Trade) => (
+        <FeedbackProvider>
+            <TradeReviewCancellation trade={row} memberId="member-a" />
+        </FeedbackProvider>
+    )
+    const cancel = () => screen.getByRole('button', { name: 'Cancel trade' })
+
+    it('retires the decision at the review deadline without waiting for a refreshed row', async () => {
+        render(view(accepted))
+        expect(cancel()).toBeTruthy()
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1000)
+        })
+        expect(screen.queryByRole('button', { name: 'Cancel trade' })).toBeNull()
+        expect(data.post).not.toHaveBeenCalled()
+    })
+
+    it.each(['elapsed', 'replaced', 'completed', 'new version'])(
+        'explains the change when the confirmed trade is %s',
+        async (change) => {
+            const tree = render(view(accepted))
+            await click(cancel())
+            if (change === 'elapsed') vi.setSystemTime(Date.parse(expiresAt))
+            if (change === 'replaced')
+                tree.rerender(view({ ...accepted, replacedByTradeId: 'other' }))
+            if (change === 'completed') tree.rerender(view({ ...accepted, status: 'completed' }))
+            if (change === 'new version') tree.rerender(view({ ...accepted, version: 2 }))
+            await confirm('Cancel trade')
+            expect(data.post).not.toHaveBeenCalled()
+            expect(screen.getByText(/not cancelled/i)).toBeTruthy()
+        },
+    )
 })
