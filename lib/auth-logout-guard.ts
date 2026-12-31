@@ -1,4 +1,5 @@
 import { inspectSession } from '@/lib/auth-session'
+import { SessionReadUnavailable } from '@/lib/cache/mutation-queue'
 import { createAuthInvalidation } from '@/lib/auth-invalidation'
 
 type AuthStorage = ReturnType<typeof createAuthInvalidation>
@@ -34,6 +35,10 @@ export function createAuthLogoutGuard(storage: AuthStorage, key: string, project
             getItem: (name: string) => {
                 if (name !== key) return storage.getItem(name)
                 lastRead = capture()
+                // A null SDK value means no session. A denied read provides no such evidence.
+                if (!lastRead.available && !lastRead.signedOut && typeof window !== 'undefined') {
+                    throw new SessionReadUnavailable('Could not read the saved session.')
+                }
                 return lastRead.value
             },
             setItem: (name: string, value: string) => name === key

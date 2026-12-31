@@ -54,12 +54,20 @@ const authStorage = createAuthInvalidation(
 )
 const logoutChannel = typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel(`${supabaseAuthStorageKey}-local-logout`) : null
-if (logoutChannel) logoutChannel.onmessage = (event) => {
-    const value = event.data as { id?: unknown; signedOut?: unknown; generation?: unknown }
-    if (typeof value?.id === 'string' && value.signedOut === true && Number.isSafeInteger(value.generation)) {
-        authStorage.receive({ id: value.id, signedOut: true, generation: value.generation as number })
+function receiveRevision(data: unknown) {
+    const value = data as { id?: unknown; signedOut?: unknown; generation?: unknown }
+    if (typeof value?.id === 'string' && value.id.trim() && typeof value.signedOut === 'boolean'
+        && typeof value.generation === 'number' && Number.isSafeInteger(value.generation) && value.generation > 0) {
+        authStorage.receive({ id: value.id, signedOut: value.signedOut, generation: value.generation })
     }
 }
+if (logoutChannel) logoutChannel.onmessage = event => receiveRevision(event.data)
+if (typeof window !== 'undefined') window.addEventListener('storage', event => {
+    if (event.key !== authStorage.revisionKey || !event.newValue) return
+    let marker: unknown
+    try { marker = JSON.parse(event.newValue) } catch { return }
+    receiveRevision(marker)
+})
 
 const writeAuthStorage = createAuthStorageLock(supabaseAuthStorageKey)
 const logoutGuard = createAuthLogoutGuard(authStorage, supabaseAuthStorageKey, resolvedSupabaseUrl, writeAuthStorage)

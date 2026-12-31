@@ -100,10 +100,11 @@ export function createAuthInvalidation(
             changed()
         },
         receive: (value: Revision) => {
-
-            if (value.generation > memory.generation) memory = value
-            revision()
-            changed()
+            if (value.generation < memory.generation) return
+            // A peer can revoke access by event. A login still needs a matching stored revision.
+            if (value.signedOut && value.generation > memory.generation) memory = value
+            const latest = revision()
+            if (latest.generation === value.generation && latest.id === value.id && latest.signedOut === value.signedOut) changed()
         },
         current: revision,
         fetch: (fetchImpl: typeof fetch): typeof fetch => async (input, init) => {

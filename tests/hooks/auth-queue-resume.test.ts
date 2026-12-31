@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
 import { createElement } from 'react'
+import { AuthClient, type SupportedStorage } from '@supabase/supabase-js'
+import type { Confirmed } from '@/lib/confirmed-action'
+import { cancelWaiverClaim } from '@/lib/waivers'
 import { act, cleanup, render } from '@testing-library/react'
 import { afterAll, afterEach, expect, it, vi } from 'vitest'
 import { AuthProvider, useAuth } from '@/hooks/use-auth'
@@ -13,16 +16,21 @@ import { authSession, fixtureProject } from '../helpers/auth-session'
 
 const sdk = vi.hoisted(() => {
     vi.stubEnv('EXPO_PUBLIC_SUPABASE_URL', 'http://auth-fixture.test')
-    return { getSession: vi.fn(), rpc: undefined as typeof fetch | undefined }
+    return { getSession: vi.fn(), rpc: undefined as typeof fetch | undefined, storage: undefined as SupportedStorage | undefined,
+        notify: undefined as ((event: string, session: unknown) => void) | undefined }
 })
 // Use the actual storage adapter, provider and full RPC fetch stack installed by the client.
 vi.mock('@supabase/supabase-js', async importOriginal => ({
     ...await importOriginal<typeof import('@supabase/supabase-js')>(),
-    createClient(_url: string, _key: string, options: { global: { fetch: typeof fetch } }) {
+    createClient(_url: string, _key: string, options: { global: { fetch: typeof fetch }; auth: { storage: SupportedStorage } }) {
         sdk.rpc = options.global.fetch
+        sdk.storage = options.auth.storage
         return { auth: {
             getSession: sdk.getSession,
-            onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+            onAuthStateChange(notify: typeof sdk.notify) {
+                sdk.notify = notify
+                return { data: { subscription: { unsubscribe() {} } } }
+            },
             startAutoRefresh() {},
         } }
     },
@@ -60,7 +68,7 @@ function submit(transport: Transport, id: string) {
 }
 
 let revision = 0
-async function stored(transport: Transport, expiresAt?: number) {
+async function stored(transport: Transport | 'online', expiresAt?: number) {
     const network = { onLine: false }
     vi.stubGlobal('navigator', network)
     vi.stubGlobal('fetch', () => { throw new Error('Unexpected send while offline') })
@@ -75,13 +83,17 @@ async function stored(transport: Transport, expiresAt?: number) {
     writePersistentCache(cacheKey, members)
     const id = crypto.randomUUID()
     const outcomes: unknown[] = []
-    await act(async () => { void submit(transport, id).then(value => outcomes.push(value), error => outcomes.push(error)) })
-    expect(pendingMutations().map(job => job.id)).toEqual([id])
+    if (transport !== 'online') {
+        await act(async () => { void submit(transport, id).then(value => outcomes.push(value), error => outcomes.push(error)) })
+        expect(pendingMutations().map(job => job.id)).toEqual([id])
+    }
     const disk = `pancake:offline-mutation:v1:owner:${id}`
-    const gap = { skip: 0, count: 0 }
+    const gap = { skip: 0, count: 0, marker: false }
     const diskStore = localStorage
     const getItem = (name: string) => {
-        if (name === key && gap.skip-- <= 0 && gap.count-- > 0) throw new DOMException('Cannot read storage', 'SecurityError')
+        if ((name === key && gap.skip-- <= 0 && gap.count-- > 0) || (name === `${key}-local-logout` && gap.marker)) {
+            throw new DOMException('Cannot read storage', 'SecurityError')
+        }
         return diskStore.getItem(name)
     }
     vi.spyOn(window, 'localStorage', 'get').mockReturnValue(new Proxy(diskStore, {
@@ -98,7 +110,7 @@ async function stored(transport: Transport, expiresAt?: number) {
     return { id, generation, disk, gap, screen, outcomes, network, owner, changed, restore, replay: () => replay }
 }
 
-async function reconnect(transport: Transport, gap: 'first' | 'second' | 'repeated' | 'after send') {
+async function reconnect(transport: Transport, gap: 'first' | 'second' | 'repeated' | 'after send', triggerGap = true) {
     const state = await stored(transport)
     const sends: string[] = []
     const response = Promise.withResolvers<number>()
@@ -134,7 +146,7 @@ async function reconnect(transport: Transport, gap: 'first' | 'second' | 'repeat
     if (gap === 'after send') {
         await act(async () => { held.resolve(); await sent.promise })
         state.gap.count = Infinity
-        await state.changed()
+        if (triggerGap) await state.changed()
     }
     const reply = async (status: number) => {
         await act(async () => { response.resolve(status); await state.replay() })
@@ -249,6 +261,194 @@ it('hides expired content during the gap and keeps the original input for valid 
     await state.restore()
     expect(pendingMutations()).toMatchObject([{ id: state.id, accountId: 'owner', status: 'pending' }])
     expect(state.outcomes).toHaveLength(1)
+})
+
+// The SDK may be the only reader to encounter a denial. Its null and an acknowledged sign-out are not equivalent.
+it.each(['api', 'rpc', 'online'] as const)(`keeps the pending %s input when only the sender's SDK read fails`, async transport => {
+    const state = await stored(transport)
+    const client = new AuthClient({ url: `${fixtureProject}/auth/v1`, storage: sdk.storage, storageKey: key,
+        autoRefreshToken: false, detectSessionInUrl: false, skipAutoInitialize: true })
+    sdk.getSession.mockImplementation(() => client.getSession())
+    const sends: string[] = []
+    vi.stubGlobal('fetch', async (_: unknown, init: RequestInit) => {
+        sends.push(new Headers(init.headers).get('x-request-id')!)
+        return Response.json({ ok: true })
+    })
+    state.network.onLine = true
+    state.gap.count = 1
+    await act(async () => {
+        if (transport === 'online') {
+            void submit('api', state.id).then(value => state.outcomes.push(value), error => state.outcomes.push(error))
+        } else await replayMutations()
+    })
+    expect(sends).toEqual([])
+    expect(state.outcomes).toEqual([])
+    expect(pendingMutations()).toMatchObject([{ id: state.id, status: 'pending' }])
+    await state.restore()
+    expect(sends).toEqual([state.id])
+    expect(state.outcomes).toEqual([{ ok: true }])
+})
+
+// The idempotent retry is also a physical send and must wait for the same person.
+for (const transport of ['api', 'rpc'] as const) {
+    it.each(['503', 'lost reply'])(`holds the real ${transport} retry after a %s during a read failure`, async cause => {
+        const state = await stored(transport)
+        sdk.getSession.mockResolvedValue({ data: { session: state.owner }, error: null })
+        const sends: string[] = []
+        const first = Promise.withResolvers<void>()
+        const release = Promise.withResolvers<void>()
+        vi.stubGlobal('fetch', async (_: unknown, init: RequestInit) => {
+            sends.push(new Headers(init.headers).get('x-request-id')!)
+            if (sends.length === 1) {
+                first.resolve()
+                await release.promise
+                if (cause === 'lost reply') throw new TypeError('Connection lost')
+                return Response.json({ message: 'Temporarily unavailable' }, { status: 503 })
+            }
+            return Response.json({ ok: true })
+        })
+        state.network.onLine = true
+        const replay = replayMutations()
+        await first.promise
+        state.gap.count = Infinity
+        await state.changed()
+        await act(async () => { release.resolve(); await replay })
+        expect(sends).toEqual([state.id])
+        expect(state.outcomes).toEqual([])
+        expect(pendingMutations()).toMatchObject([{ id: state.id, status: 'pending' }])
+        await state.restore()
+        expect(sends).toEqual([state.id, state.id])
+        expect(state.outcomes).toEqual([{ ok: true }])
+    })
+}
+
+it('retains the original queued input when an empty SDK lookup is followed by a renewable expired record', async () => {
+    const state = await stored('rpc')
+    const expired = authSession('owner', Math.floor(Date.now() / 1000) - 1)
+    localStorage.setItem(key, JSON.stringify(expired))
+    sdk.getSession.mockResolvedValue({ data: { session: null }, error: null })
+    state.network.onLine = true
+    await state.changed()
+    expect(localStorage.getItem(state.disk)).not.toBeNull()
+    expect(state.screen.container.textContent).toBe('signed out')
+    expect(sessionOwner()).toBeNull()
+    const sends: string[] = []
+    vi.stubGlobal('fetch', async (_: unknown, init: RequestInit) => {
+        sends.push(new Headers(init.headers).get('x-request-id')!)
+        return Response.json({ ok: true })
+    })
+    sdk.getSession.mockResolvedValue({ data: { session: state.owner }, error: null })
+    await state.restore()
+    expect(sends).toEqual([state.id])
+    expect(pendingMutations()).toEqual([])
+})
+
+it('ignores malformed and older logout events without even starting a session lookup', async () => {
+    const state = await stored('api')
+    state.gap.marker = true
+    state.gap.count = Infinity
+    state.network.onLine = true
+    sdk.getSession.mockResolvedValue({ data: { session: state.owner }, error: null })
+    const marker = `${key}-local-logout`
+    for (const newValue of ['{', JSON.stringify({ id: 'old', generation: revision - 1, signedOut: true }),
+        JSON.stringify({ id: '', generation: revision + 1, signedOut: true }),
+        JSON.stringify({ id: 'partial', generation: revision + 0.5, signedOut: true }),
+        JSON.stringify({ generation: revision + 1, signedOut: true })]) {
+        await state.changed({ key: marker, newValue })
+    }
+    expect(sdk.getSession).not.toHaveBeenCalled()
+    expect(state.screen.container.textContent).toBe('owner')
+    expect(localStorage.getItem(state.disk)).not.toBeNull()
+})
+
+it('acts on a newer logout event when neither the session nor the marker can be reread', async () => {
+    const state = await reconnect('rpc', 'after send', false)
+    state.gap.marker = true
+    await state.changed({ key: `${key}-local-logout`, newValue: JSON.stringify({ id: crypto.randomUUID(), generation: ++revision, signedOut: true }) })
+    expect(state.screen.container.textContent).toBe('signed out')
+    await state.reply(200)
+    expect(state.outcomes).toMatchObject([{ message: 'Your account changed. Please retry.' }])
+    expect(localStorage.getItem(state.disk)).toBeNull()
+})
+
+it('keeps the new login’s saved work on a late SIGNED_OUT event with a failed first read', async () => {
+    const state = await stored('api')
+    state.gap.count = 1
+    await act(async () => sdk.notify!('SIGNED_OUT', null))
+    expect(state.screen.container.textContent).toBe('owner')
+    expect(localStorage.getItem(state.disk)).not.toBeNull()
+    expect(state.outcomes).toEqual([])
+})
+
+it.each(['gap', 'logout'])('rechecks an online cancellation immediately before dispatch after a %s', async event => {
+    const state = await stored('online')
+    state.network.onLine = true
+    const lookup = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    sdk.getSession.mockImplementation(async () => {
+        lookup.resolve()
+        await release.promise
+        return { data: { session: state.owner }, error: null }
+    })
+    const sends: string[] = []
+    vi.stubGlobal('fetch', async (_: unknown, init: RequestInit) => {
+        sends.push(new Headers(init.headers).get('x-request-id')!)
+        return Response.json({ ok: true })
+    })
+    void cancelWaiverClaim('claim' as Confirmed<'cancel'>, 'member', 'league')
+        .then(() => state.outcomes.push('saved'), error => state.outcomes.push(error))
+    await lookup.promise
+    if (event === 'gap') state.gap.count = Infinity
+    else localStorage.removeItem(key)
+    await state.changed()
+    await act(async () => release.resolve())
+    expect(sends).toEqual([])
+    if (event === 'logout') {
+        expect(state.outcomes).toMatchObject([{ message: 'Your account changed. Please retry.' }])
+        expect(pendingMutations()).toEqual([])
+    } else {
+        expect(state.outcomes).toEqual([])
+        const [pending] = pendingMutations()
+        expect(pending.path).toBe('/waivers/claims/claim/cancel')
+        await state.restore()
+        expect(sends).toEqual([pending.id])
+        expect(state.outcomes).toEqual(['saved'])
+    }
+})
+
+it.each(['api', 'rpc', 'live'] as const)('stops an online %s retry during a hold without saving a live decision', async transport => {
+    const state = await stored('online')
+    state.network.onLine = true
+    sdk.getSession.mockResolvedValue({ data: { session: state.owner }, error: null })
+    const sent = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const sends: string[] = []
+    vi.stubGlobal('fetch', async (_: unknown, init: RequestInit) => {
+        sends.push(new Headers(init.headers).get('x-request-id')!)
+        if (sends.length === 1) {
+            sent.resolve()
+            await release.promise
+            return Response.json({ message: 'Unavailable' }, { status: 503 })
+        }
+        return Response.json({ ok: true })
+    })
+    const call = transport === 'live' ? apiPost('/draft/room/bid', { amount: 17, requestId: state.id }) : submit(transport, state.id)
+    void call.then(value => state.outcomes.push(value), error => state.outcomes.push(error))
+    await sent.promise
+    state.gap.count = Infinity
+    await state.changed()
+    await act(async () => release.resolve())
+    expect(sends).toEqual([state.id])
+    if (transport === 'live') {
+        expect(pendingMutations()).toEqual([])
+        expect(state.outcomes).toMatchObject([{ message: expect.stringContaining('before bidding') }])
+    } else {
+        expect(state.outcomes).toEqual([])
+        expect(pendingMutations()).toMatchObject([{ id: state.id, status: 'pending' }])
+        await state.restore()
+        expect(sends).toEqual([state.id, state.id])
+        expect(state.outcomes).toEqual([{ ok: true }])
+    }
 })
 
 // Two module instances model independent tab memory over one shared origin, including the completion proof.

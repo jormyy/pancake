@@ -1,4 +1,4 @@
-import { configureMutationReplay, hasBlockingMutations, mutationRowIds } from '@/lib/cache/mutation-queue'
+import { configureMutationReplay, hasBlockingMutations, holdMutationReplay, mutationRowIds, SessionReadUnavailable } from '@/lib/cache/mutation-queue'
 import { invalidateScreenViews, refreshScreenVersions } from '@/lib/cache/screen-cache'
 import { sessionOwner , sessionGeneration } from '@/lib/session-cache-registry'
 import { supabase } from '@/lib/supabase'
@@ -148,23 +148,36 @@ export async function apiPost<T = unknown>(
     const leagueId = options.queueLeagueId ?? (typeof body.leagueId === 'string' ? body.leagueId : null)
     const memberId = options.queueLeagueId && typeof body.memberId === 'string' ? body.memberId : undefined
     const liveAction = liveActionPolicy(path)
-    const sendOptions = { ...options, requestId: id }
     if (liveAction) {
         assertMutationOnline()
         if (!accountId) throw new Error('Your account changed. Please retry.')
-        sendOptions.expectedUserId = accountId
     }
-    const send = () => sendApiPost<T>(path, payload, sendOptions)
-    // A detached logout or push registration must keep its own authorization check, not become a replay.
-    const checkAdmission = !options.beforeSend && !options.accessToken
-    if (accountId && (typeof navigator !== 'undefined' && navigator.onLine === false || hasBlockingMutations(accountId, leagueId, memberId, checkAdmission))) {
+    // A hold must not turn detached logout or push registration into a replay.
+    const owner = !options.beforeSend && !options.accessToken ? accountId : null
+    const generation = sessionGeneration()
+    const interrupted = new Error('Authorization interrupted.')
+    const beforeDispatch = () => {
+        if (!owner) return
+        if (generation !== sessionGeneration() || owner !== sessionOwner()) throw new Error('Your account changed. Please retry.')
+        if (hasBlockingMutations(owner, leagueId, memberId, true)) throw interrupted
+    }
+    const send = () => sendApiPost<T>(path, payload, { ...options, requestId: id, expectedUserId: owner ?? options.expectedUserId }, beforeDispatch)
+    const enqueue = (accountId: string) => {
         if (liveAction) throw new Error(liveAction.blocked)
         const rowIds = [...mutationRowIds(body), ...(path.match(/[0-9a-f]{8}-[0-9a-f-]{27}/gi) ?? [])]
         return withPwaMutation(`API ${path}`, send, { requestId: id, queued: { accountId, leagueId, memberId, rowIds, path, body: payload } })
     }
-    const result = await withPwaMutation(`API ${path}`, send, { requestId: id, waitForOnline: !liveAction })
-    refreshAfterMutation(path, leagueId)
-    return result
+    if (accountId && (typeof navigator !== 'undefined' && navigator.onLine === false || hasBlockingMutations(accountId, leagueId, memberId, !!owner))) return enqueue(accountId)
+    try {
+        const result = await withPwaMutation(`API ${path}`, send, { requestId: id, waitForOnline: !liveAction })
+        refreshAfterMutation(path, leagueId)
+        return result
+    } catch (error) {
+        if (!owner || generation !== sessionGeneration() || owner !== sessionOwner()) throw error
+        if (error instanceof SessionReadUnavailable) holdMutationReplay(true)
+        else if (error !== interrupted) throw error
+        return enqueue(owner)
+    }
 }
 
 function refreshAfterMutation(path: string, leagueId: string | null): void {
@@ -192,15 +205,14 @@ async function sendApiPost<T>(path: string, body: string, options: ApiRequestOpt
             const headers = await authHeaders(options)
             headers['x-request-id'] = options.requestId!
             await options.beforeSend?.()
-            beforeDispatch?.()
-            if (options.expectedUserId && generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
-            if (liveActionPolicy(path)) assertMutationOnline()
-            res = await createMutationFetch((input, init) => fetch(input, init), sessionGeneration)(`${apiUrl()}${path}`, {
-                method: 'POST',
-                headers,
-                body,
-                signal: controller.signal,
-            })
+            const admit = () => {
+                if (options.expectedUserId && generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
+                if (liveActionPolicy(path)) assertMutationOnline()
+                beforeDispatch?.()
+            }
+            const init = { method: 'POST', headers, body, signal: controller.signal, beforeRetry: admit }
+            admit()
+            res = await createMutationFetch((input, init) => fetch(input, init), sessionGeneration)(`${apiUrl()}${path}`, init)
         } catch (err) {
             wrapAbortAsTimeout(err, timeoutMs)
         }

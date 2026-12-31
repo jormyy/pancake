@@ -40,6 +40,8 @@ const unsaved = new Map<string, QueuedMutation | null>()
 const jobKey = (job: Pick<QueuedMutation, 'id' | 'accountId'>) => `${job.accountId}:${job.id}`
 const rememberCompleted = (id: string) => { if (!completedJobs.has(id)) completedJobs.set(id, Date.now()) }
 let replay: { generation: number; promise: Promise<void> } | undefined
+export class SessionReadUnavailable extends Error {}
+
 let held = false
 let authorization = 0
 
@@ -738,6 +740,7 @@ export function replayMutations(): Promise<void> {
             const started = authorization
             let dispatched = false
             const beforeDispatch = () => {
+                dispatched = false
                 if (!current() || started !== authorization) throw new Error('Authorization interrupted.')
                 // Another tab may finish or discard this job during the SDK lookup.
                 if (completionState(jobKey(job)) !== 'unproven') throw new Error('Could not confirm this action is pending.')
@@ -759,6 +762,7 @@ export function replayMutations(): Promise<void> {
                     notify()
                     return
                 }
+                if (!dispatched && cause instanceof SessionReadUnavailable && current() && started === authorization) holdMutationReplay(true)
                 if (!dispatched && started !== authorization) return
                 const permanent = isPermanentRejection(cause)
                 if (!permanent && typeof navigator !== 'undefined' && navigator.onLine === false) return

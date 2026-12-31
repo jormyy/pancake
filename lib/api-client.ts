@@ -53,6 +53,8 @@ export function createMutationFetch(fetcher: typeof fetch, readIdentity?: () => 
         const canRetry = (attempt: number) => guarded && attempt === 0 && !signal?.aborted && (!readIdentity || readIdentity() === identity)
         const request = input instanceof Request ? input.clone() : input
         for (let attempt = 0; ; attempt += 1) {
+            // An idempotent retry is still a new send. A held session need not change identity.
+            if (attempt && init && 'beforeRetry' in init && typeof init.beforeRetry === 'function') init.beforeRetry()
             try {
                 const response = await fetcher(request instanceof Request ? request.clone() : request, { ...init, headers })
                 if (!guarded) return response
