@@ -1,3 +1,4 @@
+import { useScope } from '@/hooks/use-scope'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 
 import { useRef, useState } from 'react'
@@ -13,6 +14,7 @@ import { useGoBack } from '@/components/ui/useGoBack'
 const MIN_PASSWORD_LENGTH = 8
 
 export default function ChangePasswordScreen() {
+    const visit = useScope('change-password')
     const back = useGoBack('/profile')
     const [currentPassword, setCurrentPassword] = useState('')
     const [newPassword, setNewPassword] = useState('')
@@ -43,21 +45,24 @@ export default function ChangePasswordScreen() {
             setError({ field: 'new', message: 'New password must be different from your current password.' })
             return
         }
+        const ticket = visit.latest()
         submittingRef.current = true
         setSaving(true)
         setError(null)
         try {
             await changePassword(current, next)
-            setCurrentPassword('')
-            setNewPassword('')
-            setConfirmPassword('')
-            showSuccess('Password Changed', 'Your password has been updated.')
-            back()
+            ticket.commit(() => {
+                setCurrentPassword('')
+                setNewPassword('')
+                setConfirmPassword('')
+                showSuccess('Password Changed', 'Your password has been updated.')
+                back()
+            })
         } catch (e) {
-            setError({ field: 'current', message: getErrorMessage(e) ?? 'Could not change your password.' })
+            ticket.commit(() => setError({ field: 'current', message: getErrorMessage(e) ?? 'Could not change your password.' }))
         } finally {
             submittingRef.current = false
-            setSaving(false)
+            ticket.commit(() => setSaving(false))
         }
     }
 

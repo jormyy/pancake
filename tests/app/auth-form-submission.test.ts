@@ -67,6 +67,23 @@ describe('auth form submission', () => {
         }
     })
 
+    it('does not dismiss another editor when a password change finishes after Back', async () => {
+        const reply = Promise.withResolvers<void>()
+        mocks.changePassword.mockReturnValueOnce(reply.promise)
+        screen = render(React.createElement(ChangePasswordScreen))
+        for (const [label, value] of Object.entries(forms[2].values)) await fill(label, value)
+        let saving!: Promise<void>
+        await act(async () => { saving = submit() })
+        expect(mocks.changePassword).toHaveBeenCalledOnce()
+        screen.unmount()
+        screen = render(React.createElement(ChangePasswordScreen))
+        await fill('Current password', 'another-entry')
+        await act(async () => { reply.resolve(); await saving })
+        expect(mocks.back).not.toHaveBeenCalled()
+        expect(mocks.success).not.toHaveBeenCalled()
+        expect(findAllMocks(screen.baseElement, 'Input').find(node => node.props.label === 'Current password')!.props.value).toBe('another-entry')
+    })
+
     it.each(forms)('allows $name correction and retry after validation or server failure', async ({ Screen, request, values }) => {
         request.mockRejectedValueOnce(new Error('Request failed')).mockResolvedValueOnce(undefined)
         await act(async () => { screen = render(React.createElement(Screen)) })

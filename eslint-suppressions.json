@@ -9,11 +9,6 @@
       "count": 6
     }
   },
-  "components/screens/modals/change-password.tsx": {
-    "pancake/scoped-resource": {
-      "count": 5
-    }
-  },
   "components/screens/modals/claim-player.tsx": {
     "pancake/scoped-resource": {
       "count": 19
@@ -22,11 +17,6 @@
   "components/screens/modals/create-league.tsx": {
     "pancake/scoped-resource": {
       "count": 3
-    }
-  },
-  "components/screens/modals/join-league.tsx": {
-    "pancake/scoped-resource": {
-      "count": 2
     }
   },
   "components/screens/modals/lineup.tsx": {

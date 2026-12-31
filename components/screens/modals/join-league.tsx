@@ -1,3 +1,4 @@
+import { useScope } from '@/hooks/use-scope'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 
 import { useState } from 'react'
@@ -13,6 +14,7 @@ import { useGoBack } from '@/components/ui/useGoBack'
 
 export default function JoinLeagueScreen() {
     const { user } = useAuth()
+    const visit = useScope(user?.id)
     const { refresh } = useLeagueContext()
     const goBack = useGoBack('/profile')
     const [inviteCode, setInviteCode] = useState('')
@@ -27,16 +29,17 @@ export default function JoinLeagueScreen() {
             setError('Invite code and team name are required.')
             return
         }
+        const ticket = visit.latest()
         setLoading(true)
         setError(null)
         try {
             await joinLeague(inviteCode.trim(), user!.id, teamName.trim())
             await refresh()
-            goBack()
+            ticket.commit(goBack)
         } catch (e) {
-            setError(getErrorMessage(e) ?? 'Something went wrong.')
+            ticket.commit(() => setError(getErrorMessage(e) ?? 'Something went wrong.'))
         } finally {
-            setLoading(false)
+            ticket.commit(() => setLoading(false))
         }
     }
 
