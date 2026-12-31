@@ -281,7 +281,9 @@ export default function RosterScreen() {
     const { loading, refreshing, error } = rosterView
     const refresh = useCallback(async () => { await refreshRosterView(true) }, [refreshRosterView])
 
-    const savedRoster = data?.roster ?? EMPTY_ROSTER
+    // The shared view also returns other teams' pins. Only the owner's tab should display them.
+    const savedRoster = useMemo(() => data?.roster.map(item => item.players.lineupPin === undefined
+        ? item : { ...item, lineupPin: item.players.lineupPin }) ?? EMPTY_ROSTER, [data?.roster])
     const picks = useMemo(() => data?.picks ?? EMPTY_PICKS, [data?.picks])
     const limits = useMemo(() => rosterLimits(currentLeague), [currentLeague])
     const memberId = current?.id

@@ -14,7 +14,8 @@ import type { PlayerSeasonLine, PlayerGame } from '@/components/player/season-da
 import type { LeagueProjectionRow } from '@/lib/projections'
 import type { SavedLiveMatchup } from '@pancake/core'
 
-export type RosterView = { lockedAssets?: AssetLock[]; context: ViewContext; roster: RosterPlayer[]; picks: TradePickItem[]; claims: WaiverClaim[]; avgMap: Record<string, number>; avgStatsMap: Record<string, RosterAverage>; waiverPriority: number | null; faabBalance: number | null; slotPlan: { slots: RosterSlotPlan['slots']; assignments: Record<string, string> }; transactionState: MemberTransactionState; taxiExitPlayerIds: string[] }
+type RosterViewPlayer = RosterPlayer & { players: RosterPlayer['players'] & Pick<RosterPlayer, 'lineupPin'> }
+export type RosterView = { lockedAssets?: AssetLock[]; context: ViewContext; roster: RosterViewPlayer[]; picks: TradePickItem[]; claims: WaiverClaim[]; avgMap: Record<string, number>; avgStatsMap: Record<string, RosterAverage>; waiverPriority: number | null; faabBalance: number | null; slotPlan: { slots: RosterSlotPlan['slots']; assignments: Record<string, string> }; transactionState: MemberTransactionState; taxiExitPlayerIds: string[] }
 export function rosterViewData(view: RosterView | TradeBlockView) {
     const avgMap = new Map(Object.entries(view.avgMap))
     const avgStatsMap = new Map(Object.entries(view.avgStatsMap))
