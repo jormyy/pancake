@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert'
+import { registerNightlyAutoIrTests } from './nightlyAutoIrTests.ts'
 
 Deno.env.set('SUPABASE_URL', 'http://127.0.0.1:9')
 Deno.env.set('PANCAKE_SUPABASE_SECRET_KEY', 'waiver-queue-test')
@@ -7,6 +8,8 @@ let handler!: (request: Request) => Promise<Response>
 const descriptor = Object.getOwnPropertyDescriptor(Deno, 'serve')!
 Object.defineProperty(Deno, 'serve', { value: (callback: typeof handler) => { handler = callback } })
 try { await import('./index.ts') } finally { Object.defineProperty(Deno, 'serve', descriptor) }
+
+registerNightlyAutoIrTests(handler)
 
 Deno.test('waiver processing leaves result notifications to the database triggers', async () => {
   const nativeFetch = globalThis.fetch
