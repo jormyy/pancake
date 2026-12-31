@@ -13,6 +13,7 @@ import { sessionOwner, setSessionOwner } from '@/lib/session-cache-registry'
 
 const fixture = vi.hoisted(() => ({
     user: 'owner', team: 'home', league: 'league', season: 'current', otherFirst: false, send: vi.fn(),
+    source: vi.fn<() => Promise<void>>(),
     authChange: null as null | ((event: string, session: unknown) => void),
 }))
 vi.mock('@/lib/supabase', () => ({
@@ -42,14 +43,14 @@ vi.mock('@/lib/league', () => ({
 }))
 vi.mock('@/lib/trades', () => ({
     getCurrentSeasonId: async () => fixture.season,
-    getTradeById: async (id: string) => ({
+    getTradeById: async (id: string) => fixture.source().then(() => ({
         id, notes: 'Original offer', isMultiTeam: false, participants: [],
         proposerMemberId: id === 'sent' ? 'home' : 'away', recipientMemberId: id === 'sent' ? 'away' : 'home',
         routedItems: [
             { kind: 'player', playerId: 'player-home', fromMemberId: 'home', toMemberId: 'away' },
             { kind: 'player', playerId: 'player-away', fromMemberId: 'away', toMemberId: 'home' },
         ],
-    }),
+    })),
     readTradeAssetLocks: () => [],
     getPicksForMembers: async (ids: string[]) => Object.fromEntries(ids.map(id => [id, []])),
     proposeTrade: fixture.send, proposeMultiTeamTrade: fixture.send,
@@ -93,6 +94,7 @@ beforeEach(async () => {
     vi.setSystemTime(new Date('2026-10-13T12:00:00Z'))
     vi.stubGlobal('navigator', { onLine: true })
     Object.assign(fixture, { user: 'owner', team: 'home', league: 'league', season: 'current', otherFirst: false })
+    fixture.source.mockResolvedValue(undefined)
     fixture.send.mockClear()
     setSessionOwner(null)
     clearPersistentCaches()
@@ -203,6 +205,20 @@ it('resumes the interrupted visit, not an earlier or newly pushed proposal at th
     await push()
     expect(screen.queryByTestId('trade-participant-away')).toBeNull()
     expect(sessionStorage.getItem(storageKey)).toBe(earlier)
+})
+
+it.each(['editTradeId=sent', 'counterTradeId=received'])('reopens %s with both players if interrupted before the offer arrives', async query => {
+    const firstRead = Promise.withResolvers<void>()
+    fixture.source.mockReturnValueOnce(firstRead.promise)
+    await act(async () => { await router.navigate(`/propose-trade?${query}`) })
+    expect(screen.queryByTestId('trade-notes-input')).toBeNull()
+    await act(async () => { await router.navigate(-1) })
+    expect(path()).toBe('/trades')
+    await act(async () => { await router.navigate(1) })
+    await act(async () => { firstRead.resolve() })
+    expect(screen.getByTestId('trade-remove-home-player-player-home').getAttribute('aria-label')).toContain('Jordan Green')
+    expect(screen.getByTestId('trade-remove-away-player-player-away').getAttribute('aria-label')).toContain('Alex Moss')
+    expect(notes().value).toBe(query.startsWith('edit') ? 'Original offer' : '')
 })
 
 it.each(['editTradeId=sent', 'counterTradeId=received'])('retains changes to a prefilled %s through renewal', async query => {

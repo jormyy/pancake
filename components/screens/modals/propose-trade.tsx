@@ -505,7 +505,9 @@ export default function ProposeTradeScreen() {
     }, [expiredRequest, visit])
     const [saveFailed, setSaveFailed] = useState(false)
     const [saveAttempt, setSaveAttempt] = useState(0)
-    const draftToKeep = draftReady && draftOwnerRef.current === ownerIdentity && !submitting && !retainedAttempt ? intent : null
+    // A saved draft takes precedence on Back. An unfinished or failed offer read has no terms to restore.
+    const hasSourceTerms = !sourceTradeId || restoredSeasonRef.current || tradePrefillKey.current === `${ownerIdentity}:${sourceTradeId}`
+    const draftToKeep = draftReady && hasSourceTerms && draftOwnerRef.current === ownerIdentity && !submitting && !retainedAttempt ? intent : null
     useEffect(() => {
         recoveryReady.current = false
         if (!draftReady || submitting || missingRequest || !draftSeasonId || seasonError) return
