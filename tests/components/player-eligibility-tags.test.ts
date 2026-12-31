@@ -170,7 +170,10 @@ it.each([false, true])('waivers Draft Age: keeps FP, minutes and taxi games inst
     const text = (node: HTMLElement) => node.textContent ?? ''
     const stats = findByTestId(screen.baseElement, 'player-stats-line')
     if (showStats) expect(textHosts(stats).slice(0, 2).map(text)).toEqual(['38.2', '28.0'])
-    else expect(text(stats)).toContain('38.2 FP · 28.0 mins')
+    else {
+        expect(text(stats)).toContain('38.2 FP · 28.0 mins')
+        expect(text(screen.baseElement).match(/38\.2|28\.0/g)).toEqual(['38.2', '28.0'])
+    }
     expect(taxiTags(screen, 'player-stats-line')).toEqual(['T:42'])
     expect(text(screen.baseElement)).not.toContain('Drafted at')
     await act(async () => screen.unmount())
