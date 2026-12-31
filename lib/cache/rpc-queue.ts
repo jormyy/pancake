@@ -18,10 +18,11 @@ function rpcLeagueId(body: Record<string, unknown>): string | null {
 
 export function queuedRpcFetch(fetcher: typeof fetch, origin: string, publicKey: string): typeof fetch {
     const expectedOrigin = new URL(origin).origin
-    configureMutationReplay(async job => withPwaMutation(`RPC ${job.path}`, async () => {
+    configureMutationReplay(async (job, beforeDispatch) => withPwaMutation(`RPC ${job.path}`, async () => {
         const { supabase } = await import('@/lib/supabase')
         const { data: { session } } = await supabase.auth.getSession()
         if (session?.user.id !== job.accountId) throw new Error('Your account changed. Please retry.')
+        beforeDispatch()
         const response = await fetcher(`${origin}${job.path}`, { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, apikey: publicKey, 'x-request-id': job.id, 'Content-Type': 'application/json' }, body: job.body })
         const body = await response.text()
         if (!response.ok) {
@@ -44,7 +45,7 @@ export function queuedRpcFetch(fetcher: typeof fetch, origin: string, publicKey:
         if (!accountId || !name || !guardedRpcNames.has(name) || typeof init?.body !== 'string' || url.origin !== expectedOrigin) return fetcher(input, init)
         const body = JSON.parse(init.body) as Record<string, unknown>
         const leagueId = rpcLeagueId(body)
-        if (typeof navigator !== 'undefined' && navigator.onLine === false || hasBlockingMutations(accountId, leagueId)) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false || hasBlockingMutations(accountId, leagueId, undefined, true)) {
             const headers = new Headers(init.headers)
             const id = requestId(typeof body.p_request_id === 'string' ? body.p_request_id : headers.get('x-request-id') ?? undefined)
             const rowIds = mutationRowIds(body)

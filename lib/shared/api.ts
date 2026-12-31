@@ -155,7 +155,9 @@ export async function apiPost<T = unknown>(
         sendOptions.expectedUserId = accountId
     }
     const send = () => sendApiPost<T>(path, payload, sendOptions)
-    if (accountId && (typeof navigator !== 'undefined' && navigator.onLine === false || hasBlockingMutations(accountId, leagueId, memberId))) {
+    // A detached logout or push registration must keep its own authorization check, not become a replay.
+    const checkAdmission = !options.beforeSend && !options.accessToken
+    if (accountId && (typeof navigator !== 'undefined' && navigator.onLine === false || hasBlockingMutations(accountId, leagueId, memberId, checkAdmission))) {
         if (liveAction) throw new Error(liveAction.blocked)
         const rowIds = [...mutationRowIds(body), ...(path.match(/[0-9a-f]{8}-[0-9a-f-]{27}/gi) ?? [])]
         return withPwaMutation(`API ${path}`, send, { requestId: id, queued: { accountId, leagueId, memberId, rowIds, path, body: payload } })
@@ -172,7 +174,7 @@ function refreshAfterMutation(path: string, leagueId: string | null): void {
     }).catch(() => undefined)
 }
 
-async function sendApiPost<T>(path: string, body: string, options: ApiRequestOptions): Promise<T> {
+async function sendApiPost<T>(path: string, body: string, options: ApiRequestOptions, beforeDispatch?: () => void): Promise<T> {
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
     const controller = new AbortController()
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined
@@ -190,6 +192,7 @@ async function sendApiPost<T>(path: string, body: string, options: ApiRequestOpt
             const headers = await authHeaders(options)
             headers['x-request-id'] = options.requestId!
             await options.beforeSend?.()
+            beforeDispatch?.()
             if (options.expectedUserId && generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
             if (liveActionPolicy(path)) assertMutationOnline()
             res = await createMutationFetch((input, init) => fetch(input, init), sessionGeneration)(`${apiUrl()}${path}`, {
@@ -225,11 +228,13 @@ async function sendApiPost<T>(path: string, body: string, options: ApiRequestOpt
     }
 }
 
-configureMutationReplay(async mutation => {
+configureMutationReplay(async (mutation, beforeDispatch) => {
     // A saved command can outlive its turn or authority. A 409 shows the reason and allows discard but not retry.
     const liveAction = liveActionPolicy(mutation.path)
     if (liveAction) throw new RequestError(liveAction.stale, { status: 409 })
-    const result = await withPwaMutation(`API ${mutation.path}`, () => sendApiPost(mutation.path, mutation.body, { requestId: mutation.id, expectedUserId: mutation.accountId }), { requestId: mutation.id })
+    const result = await withPwaMutation(`API ${mutation.path}`, () => sendApiPost(mutation.path, mutation.body, {
+        requestId: mutation.id, expectedUserId: mutation.accountId,
+    }, beforeDispatch), { requestId: mutation.id })
     refreshAfterMutation(mutation.path, mutation.leagueId)
     return result
 })

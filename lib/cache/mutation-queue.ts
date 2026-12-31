@@ -7,7 +7,7 @@ export type MutationInput = Pick<QueuedMutation, 'accountId' | 'leagueId' | 'mem
 type FailureFact = { error: string; permanent?: boolean }
 type LegacySnapshot = { kind: 'available'; jobs: QueuedMutation[] } | { kind: 'unavailable' }
 type DiskSnapshot = { kind: 'available' | 'unavailable'; legacy: LegacySnapshot; entries: Map<string, QueuedMutation>; missing: Set<string> }
-type Sender = (mutation: QueuedMutation) => Promise<unknown>
+type Sender = (mutation: QueuedMutation, beforeDispatch: () => void) => Promise<unknown>
 const key = 'pancake:offline-mutations:v1'
 const mutationKeyPrefix = 'pancake:offline-mutation'
 const completionPrefix = 'pancake:offline-mutation-done:v1:'
@@ -40,6 +40,17 @@ const unsaved = new Map<string, QueuedMutation | null>()
 const jobKey = (job: Pick<QueuedMutation, 'id' | 'accountId'>) => `${job.accountId}:${job.id}`
 const rememberCompleted = (id: string) => { if (!completedJobs.has(id)) completedJobs.set(id, Date.now()) }
 let replay: { generation: number; promise: Promise<void> } | undefined
+let held = false
+let authorization = 0
+
+// Losing a read is not a change of account. Only an unfinished authorization needs to start over.
+export function holdMutationReplay(next: boolean): void {
+    if (held === next) return
+    held = next
+    if (held) authorization++
+    else void replayMutations()
+}
+
 const listeners = new Set<() => void>()
 const waiters = new Map<string, { promise: Promise<unknown>; resolve: (value: unknown) => void; reject: (error: Error) => void }>()
 
@@ -570,7 +581,8 @@ export function pendingMutations(accountId = sessionOwner()): QueuedMutation[] {
     return mutationSnapshot().filter(job => job.accountId === accountId)
 }
 
-export function hasBlockingMutations(accountId = sessionOwner(), leagueId?: string | null, memberId?: string): boolean {
+export function hasBlockingMutations(accountId = sessionOwner(), leagueId?: string | null, memberId?: string, checkAdmission = false): boolean {
+    if (checkAdmission && held) return true
     const partition = leagueId === undefined ? undefined : partitionKey(leagueId)
     return pendingMutations(accountId).some(job =>
         isBlockingMutation(job) && (partition === undefined || partitionKey(job.leagueId) === partition
@@ -677,7 +689,7 @@ export function discardMutation(id: string): void {
 }
 
 export function replayMutations(): Promise<void> {
-    if (!sessionOwner() || !saveCompletions()) return Promise.resolve()
+    if (held || !sessionOwner() || !saveCompletions()) return Promise.resolve()
     const generation = sessionGeneration()
     const version = discardVersion
     const valid = () => generation === sessionGeneration() && version === discardVersion
@@ -686,7 +698,7 @@ export function replayMutations(): Promise<void> {
     cleanStorage()
     const task = (async () => {
         while (typeof navigator === 'undefined' || navigator.onLine !== false) {
-            if (!valid()) return
+            if (held || !valid()) return
             if (!saveCompletions()) return
             const candidate = nextRunnableMutation(pendingMutations(), sessionOwner(), senders)
             if (!candidate) { if ([...unsaved.values()].includes(null)) publish(); return }
@@ -698,7 +710,7 @@ export function replayMutations(): Promise<void> {
                 if (!valid() || typeof navigator !== 'undefined' && navigator.onLine === false) return
                 state = beforeSend(candidate)
             }
-            if (!valid()) return
+            if (held || !valid()) return
             if (state === 'unavailable') {
                 failMutation(candidate, 'Could not read your pending actions. Refresh and retry.', generation)
                 return
@@ -723,10 +735,18 @@ export function replayMutations(): Promise<void> {
             const sender = senders.get(job.transport ?? 'api')
             if (!sender) return
             const current = () => valid() && job.accountId === sessionOwner()
+            const started = authorization
+            let dispatched = false
+            const beforeDispatch = () => {
+                if (!current() || started !== authorization) throw new Error('Authorization interrupted.')
+                // Another tab may finish or discard this job during the SDK lookup.
+                if (completionState(jobKey(job)) !== 'unproven') throw new Error('Could not confirm this action is pending.')
+                dispatched = true
+            }
             let finish!: () => void
             sending.set(job.id, new Promise<void>(resolve => { finish = resolve }))
             try {
-                const value = await sender(job)
+                const value = await sender(job, beforeDispatch)
                 if (version !== discardVersion) return
                 if (current() && isCompleted(jobKey(job))) rejectCompleted(job)
                 complete(job)
@@ -739,9 +759,11 @@ export function replayMutations(): Promise<void> {
                     notify()
                     return
                 }
-                if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+                if (!dispatched && started !== authorization) return
+                const permanent = isPermanentRejection(cause)
+                if (!permanent && typeof navigator !== 'undefined' && navigator.onLine === false) return
                 const error = cause instanceof Error ? cause.message : 'Could not send this action.'
-                failMutation(job, error, generation, isPermanentRejection(cause), cause)
+                failMutation(job, error, generation, permanent, cause)
             } finally {
                 sending.delete(job.id)
                 if (current() && isCompleted(jobKey(job))) rejectCompleted(job)
@@ -754,7 +776,7 @@ export function replayMutations(): Promise<void> {
     void task.finally(() => {
         if (replay?.promise !== task) return
         replay = undefined
-        if (!valid()) return
+        if (held || !valid()) return
         const next = nextRunnableMutation(pendingMutations(), sessionOwner(), senders)
         notify()
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return

@@ -48,7 +48,9 @@ export function createAuthInvalidation(
     }
     const read = (name: string) => {
         const stored = storage.read(name)
-        return name === key && revision().signedOut ? { ...stored, value: null } : stored
+        // The logout guard needs physical availability even when another tab has confirmed logout.
+        const signedOut = name === key && revision().signedOut
+        return { available: stored.available, value: signedOut ? null : stored.value, signedOut }
     }
 
     const heldRefreshToken = (): string | null | undefined => {

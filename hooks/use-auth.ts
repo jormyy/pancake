@@ -3,7 +3,7 @@ import { isAuthApiError, isAuthSessionMissingError, Session } from '@supabase/su
 import { inspectAuthSession, readStoredAuthState, supabase, supabaseAuthStorageKey, localAuthChangeEvent } from '@/lib/supabase'
 import type { StoredAuthState } from '@/lib/auth-session'
 import { clearPersistentCaches } from '@/lib/persistent-cache'
-import { retainOwnedMutations } from '@/lib/cache/mutation-queue'
+import { holdMutationReplay, retainOwnedMutations } from '@/lib/cache/mutation-queue'
 import { retainEditorDrafts } from '@/lib/editor-draft'
 import { retainTradeDrafts } from '@/lib/trade-composer-draft'
 import { postPushOwner } from '@/lib/web-push-owner'
@@ -44,6 +44,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     useLayoutEffect(() => {
         const { session, refreshIdentity, status } = initial.current
         if (status === 'invalid') recoverSavedWork(null)
+        if (refreshIdentity) holdMutationReplay(true)
         setSessionOwner(session?.user.id ?? (online() ? refreshIdentity?.userId : null) ?? null, status === 'invalid' ? 'renewal' : 'reset')
     }, [])
 
@@ -58,10 +59,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         let restoring = false
         const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
 
-        const commit = (next: StoredAuthState, forceClear = false, settled = false) => {
+        const commit = (next: StoredAuthState, forceClear = false, settled = false, observed?: StoredAuthState) => {
             if (!active) return
             const stored = readStoredAuthState()
-            if (stored.status === 'unavailable') next = stored
+            const blocked = stored.status === 'unavailable'
+            if (blocked) {
+                // An event may revoke the previous owner, never admit a new one without a readable record.
+                const account = observed?.session?.user.id ?? observed?.refreshIdentity?.userId ?? next.session?.user.id
+                if (forceClear || observed?.status === 'missing' || (account && cacheOwnerId && account !== cacheOwnerId)) {
+                    next = { session: null, status: 'missing' }
+                } else if (observed?.status === 'invalid') next = observed
+                else if (cacheOwnerId) {
+                    holdMutationReplay(true)
+                    if (observed?.status !== 'expired' && inspectAuthSession(current.session).session) {
+                        if (expiryTimer) return
+                        next = current
+                    } else {
+                        next = { session: null, status: 'expired', refreshIdentity: { userId: cacheOwnerId } }
+                        settled = false
+                    }
+                } else next = stored
+            } else if (next.status === 'unavailable') next = stored
             else if (next.session && stored.session?.access_token !== next.session.access_token) next = stored
             else if (!next.session && stored.session) next = stored
             else if (!next.session && next.status === 'missing' && ['expired', 'invalid'].includes(stored.status)) next = stored
@@ -71,7 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             clearTimeout(expiryTimer)
             // An offline expiry hides private data but retains ownership of saved actions until refresh settles.
             const refreshOwner = !settled && next.status === 'expired' ? next.refreshIdentity?.userId ?? null : null
-            const pending = !!refreshOwner && online()
+            const pending = !!refreshOwner && online() && !blocked
             const keepPublished = pending && publishedUserId === refreshOwner
             const nextOwner = next.session?.user.id ?? refreshOwner
             // A damaged record cannot identify the owner. Recheck individual drafts and actions before admission.
@@ -97,6 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     && previous.refreshIdentity?.userId === next.refreshIdentity?.userId ? previous : next)
                 setLoading(pending)
             }
+            holdMutationReplay(!!refreshOwner || (blocked && !!next.session))
             if (next.session?.expires_at) {
                 expiryTimer = setTimeout(() => {
                     const checked = inspectAuthSession(current.session)
@@ -137,16 +156,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 && stored.session?.access_token !== next.session.access_token) return
             if (!next.session && (stored.session || (stored.refreshIdentity && next.status === 'missing'))) return
             sequence += 1
-            commit(next, event === 'SIGNED_OUT')
+            commit(next, event === 'SIGNED_OUT', false, stored.status === 'unavailable' ? undefined : stored)
         })
 
-        commit(current)
+        commit(current, false, false, current)
         void restore()
 
-        const resume = () => {
+        const resume = (event?: Event) => {
             sequence += 1
             const stored = readStoredAuthState()
-            commit(stored)
+            let observed = stored
+            if (stored.status === 'unavailable' && event instanceof StorageEvent) {
+                if (event.key === null) observed = { session: null, status: 'missing' }
+                else if (event.key === supabaseAuthStorageKey && (event.oldValue !== null || event.newValue !== null)) {
+                    try { observed = inspectAuthSession(JSON.parse(event.newValue ?? 'null')) }
+                    catch { observed = { session: null, status: 'invalid' } }
+                }
+            }
+            commit(stored, false, false, observed)
             if (visible()) {
                 supabase.auth.startAutoRefresh()
                 void restore()
@@ -155,7 +182,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
         }
         const storageChanged = (event: StorageEvent) => {
-            if (event.key === null || event.key === supabaseAuthStorageKey || event.key === `${supabaseAuthStorageKey}-local-logout`) resume()
+            if (event.key === null || event.key === supabaseAuthStorageKey || event.key === `${supabaseAuthStorageKey}-local-logout`) resume(event)
         }
         const visibilityChanged = () => {
             if (visible()) resume()

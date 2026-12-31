@@ -92,7 +92,7 @@ export function inspectAuthSession(value: unknown): StoredAuthState {
 export function readStoredAuthState(): StoredAuthState {
     if (typeof window === 'undefined') return { session: null, status: 'missing' }
     const stored = authStorage.read(supabaseAuthStorageKey)
-    return stored.available
+    return stored.available || stored.signedOut
         ? readStoredAuth({ getItem: () => stored.value }, resolvedSupabaseUrl)
         : { session: null, status: 'unavailable' }
 }
