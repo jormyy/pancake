@@ -16,6 +16,8 @@ import { Button, Card, usePageMetrics } from '@/components/ui'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { cancelWaiverClaim, claimProcessDateLabel, editWaiverBid, reorderWaiverClaim, scheduledClaimRunAt, type WaiverClaim } from '@/lib/waivers'
 import { ScrollArea } from '@/components/ui/ScrollArea'
+import { ScreenStatusOverlay, ScreenStatusProvider, useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
+import { scrollMetrics } from '@/components/ui/VirtualList'
 import { spacing } from '@/constants/tokens'
 import styles from './WaiversSection.module.css'
 
@@ -52,7 +54,15 @@ function useResultReturn(userId: string | undefined, scope: string, ready: boole
     return { scroll, rememberResult }
 }
 
-export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFindPlayer: () => void }) {
+type Props = { active: boolean; onFindPlayer: () => void }
+
+export function WaiversSection(props: Props) {
+    // Browse and Waivers stay mounted together. Each notice must reserve room only in its own scroller.
+    return <ScreenStatusProvider><WaiverList {...props} /></ScreenStatusProvider>
+}
+
+function WaiverList({ active, onFindPlayer }: Props) {
+    const status = useScreenStatusScroll()
     const { current, currentLeague } = useLeagueContext()
     const { padX } = usePageMetrics()
     const { user } = useAuth()
@@ -124,7 +134,10 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
         {claim.status === 'pending' && scheduledClaimRunAt(claim.processDate, currentLeague?.timezone).getTime() > Date.now() ? <Button title="Edit claim and drop" variant="secondary" style={busyId && busyId !== claim.id ? { ...EDIT_ACTION, opacity: 1 } : EDIT_ACTION} aria-label={`Edit claim and drop for ${claim.playerName}`}
             disabled={Boolean(busyId)} onClick={() => router.push({ pathname: '/(modals)/claim-player', params: { playerId: claim.playerId, claimId: claim.id } })} /> : null}
     </div>
-    return <ScrollArea ref={scroll} contentClassName={styles.root} contentStyle={{ paddingInline: padX }}>
+    return <>
+    <ScrollArea ref={scroll} contentClassName={styles.root}
+        contentStyle={status.contentStyle({ paddingInline: padX, paddingBottom: spacing.md })}
+        onScroll={event => status.onScroll(scrollMetrics(event.currentTarget))}>
         <Card style={SUMMARY}>
             <div className={styles.summaryRow}>
                 <div className={styles.summaryStat}>
@@ -142,7 +155,6 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
             </div>
             <Button title="Find a player to claim" icon="add" onClick={onFindPlayer} fullWidth />
         </Card>
-        {!online ? <span className={styles.meta}>Offline. Changes stay pending until you reconnect.</span> : null}
         {error ? <Card><span role="alert" className={styles.error}>{error}</span><Button title="Retry" variant="secondary" onClick={() => { void refresh() }} /></Card> : null}
         {loading && !visible ? <span className={styles.meta}>Loading claims…</span> : null}
         {!visible ? null : visible.claims.length === 0 ? (
@@ -162,4 +174,8 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
             </Card>
         </>}
     </ScrollArea>
+    <ScreenStatusOverlay>
+        {active && !online ? <span className={styles.meta}>Offline. Changes stay pending until you reconnect.</span> : null}
+    </ScreenStatusOverlay>
+    </>
 }

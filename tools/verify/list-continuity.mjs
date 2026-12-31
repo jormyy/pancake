@@ -56,6 +56,27 @@ async function seasonChange(page) {
   assert.deepEqual(await offsets(), before, 'Changing between equal-length seasons moved the sections below the grid')
 }
 
+// Going offline must warn about pending changes without displacing the bid being edited.
+async function waiverReconnect(page) {
+  await page.goto(`${run.url}/players?section=waivers`)
+  const bid = page.getByRole('textbox', { name: /^Bid for / }).first()
+  await bid.waitFor()
+  await page.evaluate(() => document.fonts.ready.then(() => true))
+  const notice = page.getByText('Offline. Changes stay pending until you reconnect.', { exact: true })
+  const position = () => bid.evaluate(node => ({ y: node.getBoundingClientRect().top, value: node.value }))
+  const before = await position()
+  assert.equal(before.value, '3')
+  try {
+    await page.context().setOffline(true)
+    await notice.waitFor()
+    assert.deepEqual(await position(), before, 'The offline notice moved the waiver bid')
+  } finally {
+    await page.context().setOffline(false)
+  }
+  await notice.waitFor({ state: 'hidden' })
+  assert.deepEqual(await position(), before, 'Reconnecting moved the waiver bid')
+}
+
 async function checkLists(browser, width, height) {
   const mobile = width < 960
   const page = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile })
@@ -93,6 +114,7 @@ async function checkLists(browser, width, height) {
     assert.ok(Math.abs(before.top - after.top) <= 1 && Math.abs(before.y - after.y) <= 1, 'Back lost the roster position')
     if (!mobile) assert.ok(after.focused, 'Back lost keyboard focus')
     await seasonChange(page)
+    await waiverReconnect(page)
   } finally { await page.close() }
 }
 
