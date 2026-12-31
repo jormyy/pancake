@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { ErrorBanner, PageHeader } from '@/components/ui'
 import { PageScrollView } from '@/components/ui/PageScrollView'
 import type { VirtualListRef } from '@/components/ui/VirtualList'
@@ -17,7 +17,7 @@ const sendBlockMessages = {
     unavailable: 'Unavailable players or picks',
 }
 
-export function TradeLegalityScreen({ trade, memberId, teams, loading, sendBlock, saving, error, onRetry, onClose, onSubmit, mode, editor, retrying = false, scrollPosition, value }: {
+export function TradeLegalityScreen({ trade, memberId, teams, loading, sendBlock, saving, error, onRetry, onClose, onSubmit, mode, editor, retrying = false, scrollPosition, value, pinnedPlan }: {
     trade: Trade
     memberId: string
     teams: TradeRosterPreview[]
@@ -33,7 +33,10 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, sendBlock
     mode: 'propose' | 'accept'
     editor: ComponentProps<typeof TradeRosterPlanEditor>
     value?: ReactNode
+    pinnedPlan?: ReactNode
 }) {
+    const planId = useId()
+    const showPlan = mode === 'propose' && Boolean(pinnedPlan)
     const scrollRef = useRef<VirtualListRef>(null)
     const latestScrollPosition = useRef(scrollPosition)
     const viewportHeight = useRef(0)
@@ -89,10 +92,11 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, sendBlock
         onFocus={event => { if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) cancelRestore() }}>
         <PageHeader title="Review trade" onBack={onClose} backLabel="Close trade review"
             actions={<button type="button" onClick={onSubmit} disabled={!ready} className={ready ? styles.submit : styles.submitDisabled}
-                aria-label={action} aria-busy={saving}
+                aria-label={action} aria-busy={saving} aria-describedby={showPlan ? planId : undefined}
                 data-testid={mode === 'propose' ? 'trade-confirm-submit' : 'trade-confirm-accept'}>
                 <span className={ready ? styles.submitText : styles.submitTextDisabled}>{saving ? progress : action}</span>
             </button>} />
+        {showPlan && <div id={planId}>{pinnedPlan}</div>}
         <PageScrollView ref={scrollRef} contentClassName={styles.content}
             onViewportResize={handleViewportResize}
             onScroll={({ offset }) => {

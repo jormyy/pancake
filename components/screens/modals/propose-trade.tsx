@@ -17,7 +17,7 @@ import { ErrorBanner } from '@/components/ui'
 import { MultiTeamTradeBuilder } from '@/components/trades/MultiTeamTradeBuilder'
 import { TradeAnalysisSummary } from '@/components/trades/TradeAnalysisSummary'
 import { TradePartnersCard } from '@/components/trades/TradePartnersCard'
-import { TradeValueCard } from '@/components/trades/TradeValueCard'
+import { ProposalPlan, TradeValueCard } from '@/components/trades/TradeValueCard'
 import { TradeRouteOverview } from '@/components/trades/TradeCard'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import styles from './propose-trade.module.css'
@@ -111,7 +111,7 @@ export default function ProposeTradeScreen() {
     const [rosterPlanDraft, setRosterPlan] = useState<TradeRosterPlan>({ taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] })
     const [fullRoster, setFullRoster] = useState<{ owner: string; rows: RosterPlayer[] } | null>(null)
     const [otherPlans, setOtherPlans] = useState<Record<string, TradeRosterPlan>>({})
-    const [{ teams: rosterPreviews, input: previewInput }, setRosterPreviews] = useState<{ teams: TradeRosterPreview[]; input: string }>({ teams: [], input: '' })
+    const [{ teams: checkedTeams, input: previewInput }, setRosterPreviews] = useState<{ teams: TradeRosterPreview[]; input: string }>({ teams: [], input: '' })
     const [legalityAttempt, setLegalityAttempt] = useState(0)
     const [legalityError, setLegalityError] = useState<string | null>(null)
     const [submitting, setSubmitting] = useState(false)
@@ -441,6 +441,8 @@ export default function ProposeTradeScreen() {
         }, 200)
         return () => { cancelled = true; clearTimeout(timer) }
     }, [legalityInput, leagueId, items.length, composer.assetsReady, legalityAttempt])
+    // The first render of edited terms precedes the effect that clears the previous approval.
+    const rosterPreviews = previewInput === legalityInput ? checkedTeams : []
     const ownRosterPreview = rosterPreviews.find(team => team.memberId === myMemberId)
 
     const leave = () => {
@@ -750,13 +752,14 @@ export default function ProposeTradeScreen() {
         avgMap: composer.avgMap, avgStatsMap: composer.avgStatsMap })
     const incoming = draft.routedItems.filter(item => item.toMemberId === myMemberId)
     const roster = ownPlanRoster.filter(row => !items.some(item => item.kind === 'player' && item.playerId === row.players.id))
-    // A render can precede the effect that clears the last roster check after an edit.
-    const planPreview = online && composer.assetsReady && previewInput === legalityInput ? ownRosterPreview : undefined
     const ownDraft = ownerIdentity && draftOwnerRef.current === ownerIdentity && formOwnerRef.current === ownerIdentity && visit === routeVisit
+    const planPreview = online && composer.assetsReady ? ownRosterPreview : undefined
+    const completion = { roster, incoming, preview: planPreview, plan: ownDraft ? rosterPlan : null,
+        checking: online && composer.assetsReady && !legalityError && !planPreview }
+    const pinPlan = Boolean(completion.plan?.dropPlayerIds.length)
     const valueCard = (details: boolean) => (
         <TradeValueCard
-            proposal={{ roster, incoming, preview: planPreview, plan: ownDraft ? rosterPlan : null,
-                checking: online && composer.assetsReady && !legalityError && !planPreview }}
+            proposal={!details && pinPlan ? { ...completion, plan: null } : completion}
             analysis={valueAnalysis}
             offline={!online}
             loading={tradeAnalysis.loading && !valueUpdating}
@@ -781,6 +784,7 @@ export default function ProposeTradeScreen() {
                 onRetry={checkError ? () => setCheckAttempt(n => n + 1) : composer.rosterError ? composer.retry : () => setLegalityAttempt(value => value + 1)}
                 onClose={() => { setReviewing(false); if (pickUnavailable) composer.retry() }} onSubmit={handleSubmit} mode="propose" retrying={Boolean(retainedAttempt)}
                 value={valueCard(false)}
+                pinnedPlan={pinPlan && <ProposalPlan proposal={completion} myMemberId={myMemberId} pinned />}
                 editor={{ incoming, roster, value: rosterPlan, onChange: setRosterPlan, avgMap: composer.avgMap, avgStatsMap: composer.avgStatsMap,
                     unavailableMoves: ownRosterPreview?.unavailableMoves, unavailableDestinations: ownRosterPreview?.unavailableDestinations,
                     allowIR: limits ? limits.irSlots > 0 : false, allowTaxi: limits ? limits.taxiSlots > 0 : false }} />

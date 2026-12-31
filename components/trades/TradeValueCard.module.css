@@ -28,6 +28,17 @@
     align-items: baseline;
 }
 
+.pinnedPlan {
+    composes: headline;
+    max-width: var(--pancake-layout-trade-review-max-width);
+    margin-inline: auto;
+    padding: var(--pancake-space-xs) var(--pancake-space-lg);
+    max-height: 25dvh;
+    overflow-y: auto;
+    align-items: baseline;
+    justify-content: center;
+}
+
 .moves { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-xs); max-width: 100%; }
 
 .detailsButton {
