@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { chromium, webkit } from 'playwright'
 import { requireLocal } from './run.mjs'
+import { checkOfflineNotice } from './offline-notice.mjs'
 
 const dir = path.resolve(process.argv[2])
 const read = async file => JSON.parse(await readFile(path.join(dir, file), 'utf8'))
@@ -115,6 +116,9 @@ async function checkLists(browser, width, height) {
     if (!mobile) assert.ok(after.focused, 'Back lost keyboard focus')
     await seasonChange(page)
     await waiverReconnect(page)
+    const pair = new URLSearchParams({ section: 'compare', a: fixture.benchPlayerId, b: fixture.freePlayerId })
+    await page.goto(`${run.url}/players?${pair}`)
+    await checkOfflineNotice(page, page.getByRole('switch', { name: 'Separate periods' }), 'Offline. Stats may be out of date.')
   } finally { await page.close() }
 }
 

@@ -6,6 +6,7 @@ import path from 'node:path'
 import { webkit } from 'playwright'
 import { requireLocal } from './run.mjs'
 import { openLeagueTool } from './league-tools.mjs'
+import { checkOfflineNotice, checkPickConfirmation } from './offline-notice.mjs'
 
 const dir = path.resolve(process.argv[2] ?? '')
 const run = JSON.parse(await readFile(path.join(dir, 'run.json'), 'utf8'))
@@ -128,6 +129,18 @@ for (const s of [alpha, alphaDesk, beta, betaDesk]) {
   await switchLeague(s, fixture.label)
   await openDraftTab(s)
   await shot(s, `01-entry-upcoming-${s.name.split('-')[0]}`)
+  await press(s, 'Rookie shortlist')
+  const search = s.page.getByLabel('Search prospects')
+  await checkOfflineNotice(s.page, search, 'Offline. Reconnect to check availability.')
+  const ready = control(s, 'Add E2E Player001 to shortlist').and(s.page.locator(':enabled'))
+  await ready.waitFor()
+  if (s === alpha || s === alphaDesk) {
+    await search.fill('Player001')
+    await control(s, 'Add E2E Player002 to shortlist').waitFor({ state: 'hidden' })
+    await checkOfflineNotice(s.page, s.page.getByText('Rookie draft setup', { exact: true }), 'Offline. Reconnect to check availability.')
+    await ready.waitFor()
+  }
+  await press(s, 'Rookie shortlist')
 }
 await switchLeague(alpha, e2eLeague)
 await openDraftTab(alpha)
@@ -157,6 +170,9 @@ for (const s of [alpha, alphaDesk, beta, betaDesk]) {
   await openDraftTab(s)
   await shot(s, `03-entry-live-${s.name.split('-')[0]}`)
   await openRoom(s)
+  await showProspects(s)
+  await checkOfflineNotice(s.page, s.page.getByLabel('Search prospects'), 'Offline. Showing last known availability.')
+  await control(s, 'Add E2E Player001 to shortlist').and(s.page.locator(':enabled')).waitFor()
 }
 for (const s of [alpha, alphaDesk, beta, betaDesk]) {
   await showBoard(s)
@@ -210,6 +226,7 @@ await text(alphaDesk, 'After this pick')
 await chooseDrop(alphaDesk, 'Rehearsal Vet A1')
 await shot(alphaDesk, '07-placement-drop-chosen-alpha')
 const confirm1 = control(alphaDesk, 'Confirm drafting E2E Player001')
+await checkPickConfirmation(alphaDesk.page, 'E2E Player001')
 await confirm1.dblclick()
 await alphaDesk.page.waitForTimeout(3000)
 await shot(alphaDesk, '08-result-active-with-drop-alpha')

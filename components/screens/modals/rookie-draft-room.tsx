@@ -25,6 +25,7 @@ import { countLabel, formatCountdown } from '@/lib/format'
 
 import { RookieTargets, prospectDraftLabel, rookieClassNotice } from '@/components/league/draft-room/RookieTargets'
 import { isOnline } from '@/lib/lifecycle'
+import { RookieAvailabilityNotice } from '@/components/league/draft-room/RookieAvailabilityNotice'
 import { DraftAdminBar } from '@/components/league/draft-room/DraftAdminBar'
 import { DraftScreenHeader } from '@/components/league/draft-room/DraftScreenHeader'
 import { DraftNotFoundState } from '@/components/league/draft-room/DraftNotFoundState'
@@ -271,8 +272,10 @@ export default function RookieDraftRoomScreen() {
                     ) : null}
                 </DraftScreenHeader>
                 {loadError || (shortlist && prospectsLoadError) ? <ErrorBanner message="Draft updates unavailable. Showing last known availability. Retry." onRetry={() => { void refresh() }} />
-                    : shortlist && !actionsReady ? <span role="status" className={styles.stale}>{isOnline()
-                        ? 'Checking the draft. Showing last known availability.' : 'Offline. Showing last known availability.'}</span> : null}
+                    : shortlist && !actionsReady ? <RookieAvailabilityNotice>
+                        <span className={styles.stale}>{isOnline()
+                            ? 'Checking the draft. Showing last known availability.' : 'Offline. Showing last known availability.'}</span>
+                    </RookieAvailabilityNotice> : null}
                 {!draft.isMock && !isDone && canCommissionerPick ? (
                     <SettingsRow
                         label="Draft to taxi"
@@ -552,6 +555,7 @@ function RookieSelectionSheet({
     ]
     const dropList: RosterPlayer[] = plan?.dropChoices && roster ? partitionRoster(roster)[plan.dropChoices] : []
     const droppedNames = roster?.filter(row => selection?.dropIds.includes(row.id)).map(row => row.players?.display_name ?? 'Player') ?? []
+    const checkingTurn = !stale && !selection?.invalid && !retry && !actionsReady && !picking
     const disabled = !!selection?.invalid || !!selection?.recheckRoster || stale || !actionsReady || picking
     const canConfirm = !!plan?.valid && !disabled && (selection?.destination !== 'taxi' || taxiOpen)
         && !!selection?.dropIds.every(id => dropList.some(row => row.id === id))
@@ -559,15 +563,14 @@ function RookieSelectionSheet({
         <Sheet visible={!!selection} title={player ? `Draft ${player.display_name}` : 'Draft'} onClose={() => { if (!picking) onCancel() }}>
             {selection && player ? (
                 <div className={styles.overflowCard}>
-                    <span className={styles.overflowBody}>
-                        Pick {selection.expectedOverallPick}{prospectDraftLabel(player) ? ` · ${prospectDraftLabel(player)}` : ''}
+                    <span className={cx(styles.overflowBody, styles.pickStatus)} role="status">
+                        Pick {selection.expectedOverallPick}{checkingTurn
+                            ? isOnline() ? ' · Checking this turn…' : ' · Reconnect to check this pick.'
+                            : prospectDraftLabel(player) ? ` · ${prospectDraftLabel(player)}` : ''}
                     </span>
                     {stale || selection.invalid ? <span role="alert" className={styles.pickErrorText}>
                         {selection.invalid ?? 'This pick is no longer yours to make.'} Cancel and select again.
-                    </span> : retry ? <ErrorBanner message="Could not verify this turn. Retry." onRetry={retry} />
-                        : !actionsReady && !picking && <span role="status" className={styles.overflowBody}>
-                            {isOnline() ? 'Checking this turn…' : 'Reconnect to check this pick.'}
-                        </span>}
+                    </span> : retry ? <ErrorBanner message="Could not verify this turn. Retry." onRetry={retry} /> : null}
                     <fieldset disabled={disabled} className={styles.destinations}>
                     <SegmentedControl
                         options={options}

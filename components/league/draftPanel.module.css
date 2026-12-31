@@ -75,16 +75,29 @@
     max-width: var(--pancake-layout-draft-compact-title-max-width);
 }
 
+.preparationCard { composes: panelCard; display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; }
+.preparationCard > * { grid-column: 1 / -1; }
 .shortlist {
     composes: button from '../ui/base.module.css';
-    display: flex;
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-row: 1;
+    align-content: center;
     font-size: var(--pancake-type-title-size);
     font-weight: var(--pancake-weight-bold);
     min-height: var(--pancake-touch);
-    flex-direction: row;
     align-items: center;
-    justify-content: space-between;
     color: var(--pancake-primary-dark);
 }
-.shortlist::after { content: '+'; }
+.shortlist::after { content: '+'; grid-column: 3; }
 .shortlist[aria-expanded=true]::after { content: '−'; }
+
+.preparationCard > .preparationNotice {
+    position: absolute;
+    grid-area: 1 / 2 / 2 / 3;
+    inset-inline: 0;
+    top: calc(-1 * var(--pancake-space-sm));
+    pointer-events: none;
+}
+.preparationText { composes: meta; display: flex; align-items: center; min-height: var(--pancake-touch); }
+.roomNotice { position: relative; order: 1; flex-shrink: 0; }

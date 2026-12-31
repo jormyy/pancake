@@ -222,6 +222,11 @@
 .previewOver { color: var(--pancake-danger-dark); font-weight: var(--pancake-weight-semibold); }
 .sheetActions { composes: view from '../../ui/base.module.css'; flex-direction: row; gap: var(--pancake-space-md); margin-top: var(--pancake-space-sm); }
 
+/* A full roster can be taller than the sheet even on a laptop. Keep the pick and actions in view as it scrolls. */
+.pickStatus, .sheetActions { position: sticky; z-index: 1; background-color: var(--pancake-bg-card); }
+.pickStatus { top: 0; }
+.sheetActions { bottom: var(--pancake-space-md); }
+
 .outcome {
     composes: view from '../../ui/base.module.css';
     margin: var(--pancake-space-md) var(--pancake-space-lg) 0;

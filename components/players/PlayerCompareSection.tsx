@@ -1,13 +1,15 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { currentSeasonYear as resolveCurrentSeasonYear } from '@pancake/core'
 import { useIsFocused , useLocalSearchParams, useRouter } from '@/lib/navigation'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { EmptyState } from '@/components/EmptyState'
 import { PlayerAvatar } from '@/components/player/PlayerAvatar'
 import { matchupName } from '@/components/player/matchup-name'
 import { playerDetailRoute } from '@/components/player/navigation'
 import { Card, usePageMetrics } from '@/components/ui'
+import { ScreenStatusOverlay, ScreenStatusProvider, useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
+import { scrollMetrics } from '@/components/ui/VirtualList'
 import { breakpoints, colors, controlSize, spacing } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import { TextField } from '@/components/ui/TextField'
@@ -336,6 +338,18 @@ function currentSnapshot(player: PlayerRow | null): CompareCurrent | null {
     }
 }
 
+function CompareScroll({ ref, padX, checkPicker, children }: {
+    ref: RefObject<HTMLDivElement | null>; padX: number; checkPicker: () => void; children: ReactNode
+}) {
+    const status = useScreenStatusScroll()
+    return <div ref={ref} className={styles.screen} onScroll={event => {
+        status.onScroll(scrollMetrics(event.currentTarget))
+        checkPicker()
+    }}>
+        <div className={styles.root} style={status.contentStyle({ paddingInline: padX, paddingBottom: spacing.md })}>{children}</div>
+    </div>
+}
+
 export function PlayerCompareSection({ ignoreLink = false }: { ignoreLink?: boolean }) {
     const route = useLocalSearchParams<{
         section?: string
@@ -660,8 +674,8 @@ export function PlayerCompareSection({ ignoreLink = false }: { ignoreLink?: bool
     }
 
     return (
-        <div ref={scrollerRef} className={styles.screen} onScroll={checkPicker}>
-            <div className={styles.root} style={{ paddingLeft: padX, paddingRight: padX }}>
+        <ScreenStatusProvider>
+        <CompareScroll ref={scrollerRef} padX={padX} checkPicker={checkPicker}>
             <div className={styles.stickySlots}>
                 <div className={styles.slotsRow}>
                     {(['a', 'b'] as const).map((slot) => (
@@ -795,9 +809,6 @@ export function PlayerCompareSection({ ignoreLink = false }: { ignoreLink?: bool
                     />
                 ) : null}
 
-                {showComparison && !online ? (
-                    <span className={styles.offlineNote}>Offline. Stats may be out of date.</span>
-                ) : null}
                 {showComparison && pairError ? (
                     <EmptyState
                         message="Players could not refresh."
@@ -980,7 +991,10 @@ export function PlayerCompareSection({ ignoreLink = false }: { ignoreLink?: bool
                     </>
                 ) : null}
             </div>
-            </div>
-        </div>
+        </CompareScroll>
+        <ScreenStatusOverlay>
+            {showComparison && !online ? <span className={styles.offlineNote}>Offline. Stats may be out of date.</span> : null}
+        </ScreenStatusOverlay>
+        </ScreenStatusProvider>
     )
 }
