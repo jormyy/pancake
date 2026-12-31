@@ -92,6 +92,25 @@ const showProspects = async s => { if (await control(s, 'Show prospects').count(
 const showBoard = async s => { if (await control(s, 'Show pick board').count()) await press(s, 'Show pick board'); await settle(s) }
 const visibleNames = async s => s.page.locator('[aria-label]').filter({ visible: true }).evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')))
 
+// Before confirmation each player has one full-width choice, not the separate Drop button used for trimming.
+const chooseDrop = async (s, name) => {
+  const sheet = s.page.getByRole('dialog', { name: /^Draft / })
+  const choice = sheet.getByRole('checkbox', { name: `Drop ${name}`, exact: true })
+  const before = pickState()
+  await activate(s, choice)
+  await sheet.getByText(`Dropping ${name}`, { exact: true }).waitFor()
+  assert.equal(await choice.isChecked(), true)
+  assert.deepEqual(pickState(), before, 'Choosing a drop must not submit the pick or change either roster')
+  const prompt = await sheet.getByText(/^Your (active roster|taxi squad) is full/).boundingBox()
+  for (const row of await sheet.getByRole('checkbox').all()) {
+    const box = await row.boundingBox()
+    const mark = await row.getByText(/^(Drop|Dropping)$/).boundingBox()
+    assert.equal(box.x, prompt.x)
+    assert.equal(box.width, prompt.width, 'Drop choices must fill the sheet like the roster picker')
+    assert.equal(mark.x + mark.width, box.x + box.width)
+  }
+}
+
 const sessions = []
 process.on('uncaughtException', async error => {
   for (const s of sessions) await s.page.screenshot({ path: path.join(out, `failure-${s.name}.png`) }).catch(() => {})
@@ -188,8 +207,7 @@ record('unauthorized', { status: unauthorized.status, body: unauthorizedBody.sli
 await showProspects(alphaDesk)
 await press(alphaDesk, 'Select E2E Player001')
 await text(alphaDesk, 'After this pick')
-await press(alphaDesk, 'Drop Rehearsal Vet A1', 'checkbox').catch(() => press(alphaDesk, 'Drop Rehearsal Vet A1'))
-await settle(alphaDesk)
+await chooseDrop(alphaDesk, 'Rehearsal Vet A1')
 await shot(alphaDesk, '07-placement-drop-chosen-alpha')
 const confirm1 = control(alphaDesk, 'Confirm drafting E2E Player001')
 await confirm1.dblclick()
@@ -259,8 +277,7 @@ await press(fourth.s, 'Select E2E Player004')
 await text(fourth.s, 'After this pick')
 await press(fourth.s, 'Taxi', 'radio').catch(() => press(fourth.s, 'Taxi', 'tab')).catch(() => press(fourth.s, 'Taxi'))
 await text(fourth.s, 'Your taxi squad is full. Choose who to drop:')
-await press(fourth.s, `Drop ${taxiDrop}`, 'checkbox').catch(() => press(fourth.s, `Drop ${taxiDrop}`))
-await text(fourth.s, `Dropping ${taxiDrop}`)
+await chooseDrop(fourth.s, taxiDrop)
 await shot(fourth.s, `16-placement-taxi-drop-${fourth.key}`)
 await press(fourth.s, 'Confirm drafting E2E Player004')
 // Wait for the outcome or the refusal, so a refused pick fails the checks below instead of timing out here.
@@ -289,8 +306,7 @@ for (const [index, name] of [[4, 'E2E Player006'], [5, 'E2E Player007']]) {
   await text(owner.s, 'After this pick')
   if (drop) {
     await shot(owner.s, `16-placement-full-active-${owner.key}`)
-    await press(owner.s, `Drop ${drop}`, 'checkbox').catch(() => press(owner.s, `Drop ${drop}`))
-    await settle(owner.s)
+    await chooseDrop(owner.s, drop)
   }
   await press(owner.s, `Confirm drafting ${name}`)
   await owner.s.page.waitForTimeout(3000)

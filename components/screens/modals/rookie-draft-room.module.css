@@ -179,6 +179,7 @@
 }
 
 .overflowDropRow {
+    width: 100%;
     min-height: var(--pancake-table-row-height);
     flex-direction: row;
     align-items: center;
