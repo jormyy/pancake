@@ -47,7 +47,7 @@ function LeagueScreen() {
     const leagueId = screen.currentLeague?.id
     const memberId = screen.current?.id
     useEffect(() => {
-        if (leagueId && memberId) prefetchLeagueViews(leagueId, memberId)
+        if (leagueId && memberId) return prefetchLeagueViews(leagueId, memberId)
     }, [leagueId, memberId])
     if (!screen.current) {
         if (screen.leagueLoading) {
