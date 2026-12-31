@@ -60,6 +60,8 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         mutationGenerationRef.current += 1
     }
     const [draftLoadingOwner, setDraftLoadingOwner] = useState<string | null>(null)
+    const confirmedStart = useScope(resourceKey)
+    const pendingStartReply = useRef<(() => void) | null>(null)
     const openingNight = useScope(resourceKey, options.authorized, activity.revision)
     const [checkingOpeningNight, setCheckingOpeningNight] = useState(false)
     useEffect(() => { setCheckingOpeningNight(false) }, [openingNight])
@@ -88,6 +90,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         releasePendingReads()
         inFlightRequest.current = null
         refreshQueued.current = false
+        pendingStartReply.current = null
         setDraftOwnerKey(resourceKey)
         const cached = leagueId ? readActiveDraftCache(resourceKey) : undefined
         setActiveDraft(cached?.draft ?? null)
@@ -163,7 +166,12 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
 
     useEffect(() => {
         if (!admissionRef.current()) suspend()
-        else if (leagueId && refreshQueued.current) void fetchActiveDraft(leagueId)
+        else {
+            const resume = pendingStartReply.current
+            pendingStartReply.current = null
+            resume?.()
+            if (leagueId && refreshQueued.current) void fetchActiveDraft(leagueId)
+        }
     }, [activity.revision, options.authorized, leagueId, fetchActiveDraft, suspend])
 
     // Mock Start also holds this callback while League can switch sections and back.
@@ -176,33 +184,42 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         })
     }, [leagueId, push, visit])
 
+    async function submitStart<T>(start: () => Promise<T>, onStarted: (draft: T) => void, failureTitle: string) {
+        if (!leagueId || !ownsAction(leagueId, visit)) return
+        const write = confirmedStart.latest()
+        setDraftLoadingOwner(leagueId)
+        // A confirmed write survives an interruption. Keep Start locked until this visit
+        // can show its outcome, without sending the write a second time.
+        const settle = (show: () => void) => {
+            if (!write.live()) return
+            const finish = () => write.commit(() => {
+                setDraftLoadingOwner(null)
+                show()
+            })
+            if (admissionRef.current()) finish()
+            else pendingStartReply.current = finish
+        }
+        try {
+            const saved = await start()
+            settle(() => onStarted(saved))
+        } catch (error) {
+            settle(() => showAlert(failureTitle, error instanceof Error ? error.message : undefined))
+        }
+    }
+
     const handleStartDraft = async () => {
         if (!leagueId || !admissionRef.current()) return
-        const capturedLeagueId = leagueId
-        const generation = mutationGenerationRef.current
         confirmAction(
             'Start Auction Draft?',
             `This will begin the auction draft for all teams with a ${draftTimerSeconds}-second timer and ${NOMINATION_ORDER_MODE_LABELS[nominationMode].toLowerCase()} nomination order. This cannot be undone.`,
-            async () => {
-                if (!ownsAction(capturedLeagueId, generation)) return
-                setDraftLoadingOwner(capturedLeagueId)
-                try {
-                    const draft = await startDraft(capturedLeagueId, nominationMode, {
-                        isMock: false,
-                        timerSeconds: draftTimerSeconds,
-                    })
-                    if (ownsAction(capturedLeagueId, generation)) {
-                        setActiveDraft(draft)
-                        openDraftRoom(draft.id, draft.draftType)
-                    }
-                } catch (error) {
-                    if (ownsAction(capturedLeagueId, generation)) {
-                        showAlert('Could not start draft', error instanceof Error ? error.message : undefined)
-                    }
-                } finally {
-                    if (ownsAction(capturedLeagueId, generation)) setDraftLoadingOwner(null)
-                }
-            },
+            () => submitStart(
+                () => startDraft(leagueId, nominationMode, { isMock: false, timerSeconds: draftTimerSeconds }),
+                draft => {
+                    setActiveDraft(draft)
+                    openDraftRoom(draft.id, draft.draftType)
+                },
+                'Could not start draft',
+            ),
             'Start Auction',
         )
     }
@@ -243,13 +260,11 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
 
     const handleStartRookieDraft = async () => {
         if (!leagueId || !admissionRef.current()) return
-        const capturedLeagueId = leagueId
-        const generation = mutationGenerationRef.current
         const selectedOptions = { isMock: false, timerSeconds: draftTimerSeconds, rounds: rookieRounds, timerExpiryBehavior: rookieTimerExpiryBehavior }
         const check = openingNight.latest(admissionRef.current)
         setCheckingOpeningNight(true)
         try {
-            const warning = await getRookieStartWarning(capturedLeagueId, selectedOptions)
+            const warning = await getRookieStartWarning(leagueId, selectedOptions)
             if (!check.live()) return
             const warningText = warning.code === 'opening_night_unpublished'
                 ? 'Opening night is not published yet. Its completion cutoff is unknown.'
@@ -259,23 +274,16 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
             confirmAction(
                 'Start Rookie Draft?',
                 `${rookieRounds} rounds · ${formatDraftDuration(draftTimerSeconds)} per pick · ${ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS[rookieTimerExpiryBehavior]}. ${warningText}`,
-                async () => {
-                    if (!ownsAction(capturedLeagueId, generation)) return
-                    setDraftLoadingOwner(capturedLeagueId)
-                    try {
-                        const result = await startRookieDraft(capturedLeagueId, selectedOptions)
-                        if (ownsAction(capturedLeagueId, generation)) {
-                            setDraftTimerSecondsState(60)
-                            setRookieRounds(3)
-                            setRookieTimerExpiryBehavior('auto_pick')
-                            openDraftRoom(result.draft.id, result.draft.draftType)
-                        }
-                    } catch (error) {
-                        if (ownsAction(capturedLeagueId, generation)) showAlert('Could not start rookie draft', error instanceof Error ? error.message : undefined)
-                    } finally {
-                        if (ownsAction(capturedLeagueId, generation)) setDraftLoadingOwner(null)
-                    }
-                },
+                () => submitStart(
+                    () => startRookieDraft(leagueId, selectedOptions),
+                    ({ draft }) => {
+                        setDraftTimerSecondsState(60)
+                        setRookieRounds(3)
+                        setRookieTimerExpiryBehavior('auto_pick')
+                        openDraftRoom(draft.id, draft.draftType)
+                    },
+                    'Could not start rookie draft',
+                ),
                 'Start Rookie',
             )
         } catch (error) {

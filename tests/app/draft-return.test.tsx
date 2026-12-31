@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
     cached: vi.fn(),
     warning: vi.fn(),
     post: vi.fn(),
+    status: 'offseason',
 }))
 vi.mock('@/lib/cache/screen-cache', () => ({
     cachedScreenView: api.cached,
@@ -26,7 +27,7 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'account' } }
 vi.mock('@/contexts/league-context', () => ({
     useLeagueContext: () => ({
         current: { id: 'member', leagues: { id: 'league' } },
-        currentLeague: { id: 'league', status: 'offseason' },
+        currentLeague: { id: 'league', status: api.status },
         membershipValidated: true,
         isCommissioner: true,
     }),
@@ -56,6 +57,7 @@ beforeEach(() => {
     vi.resetAllMocks()
     clearSessionCaches()
     setSessionOwner('account')
+    api.status = 'offseason'
     api.view.mockResolvedValue(lobby)
     api.warning.mockResolvedValue({ warning: { code: null } })
     api.post.mockResolvedValue({ draft: { id: 'room' } })
@@ -130,5 +132,63 @@ it.each(['mock Start', 'rookie warning'])(
         )
         expect(router.state.location).toMatchObject({ pathname: '/league', search: '?tab=picks' })
         expect(screen.queryByRole('dialog', { name: 'Start Rookie Draft?' })).toBeNull()
+    },
+)
+
+it.each([
+    ['auction', 'hidden', 'started'],
+    ['rookie', 'offline', 'started'],
+    ['auction', 'offline', 'refused'],
+] as const)(
+    '%s Start waits for return to show its %s reply: %s',
+    async (kind, interruption, result) => {
+        const auction = kind === 'auction'
+        const start = auction ? /Start auction draft,/ : startRookie
+        const reply = Promise.withResolvers<unknown>()
+        api.status = auction ? 'setup' : 'offseason'
+        api.cached.mockReturnValue({ value: lobby })
+        api.post.mockReturnValueOnce(reply.promise)
+        const router = await mount()
+        await press(start)
+        await press(auction ? 'Start Auction' : 'Start Rookie')
+        expect(api.post).toHaveBeenCalledOnce()
+
+        const visible = vi.spyOn(document, 'visibilityState', 'get')
+        const online = vi.spyOn(navigator, 'onLine', 'get')
+        const interrupt = (away: boolean) =>
+            act(async () => {
+                if (interruption === 'hidden') {
+                    visible.mockReturnValue(away ? 'hidden' : 'visible')
+                    document.dispatchEvent(new Event('visibilitychange'))
+                } else {
+                    online.mockReturnValue(!away)
+                    window.dispatchEvent(new Event(away ? 'offline' : 'online'))
+                }
+            })
+        await interrupt(true)
+        const draft = {
+            id: 'started',
+            league_id: 'league',
+            draft_type: auction ? 'auction' : 'snake',
+            status: 'in_progress',
+        }
+        await act(async () => {
+            if (result === 'refused') reply.reject(new Error('League not ready'))
+            else reply.resolve({ draft })
+        })
+        expect(router.state.location.pathname).toBe('/league')
+        expect(screen.getByRole('button', { name: start })).toHaveProperty('disabled', true)
+        await interrupt(false)
+        if (result === 'refused') {
+            expect(screen.getByText('League not ready')).toBeTruthy()
+            expect(screen.getByRole('button', { name: start })).toHaveProperty('disabled', false)
+            return
+        }
+        expect(router.state.location).toMatchObject({
+            pathname: auction ? '/draft-room' : '/rookie-draft-room',
+            search: '?draftId=started',
+        })
+        expect(screen.queryByRole('button', { name: start })).toBeNull()
+        expect(api.post).toHaveBeenCalledOnce()
     },
 )

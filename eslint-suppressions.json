@@ -171,7 +171,7 @@
   },
   "hooks/use-league-draft-controller.ts": {
     "pancake/scoped-resource": {
-      "count": 17
+      "count": 11
     }
   },
   "hooks/use-league-screen-state.ts": {
