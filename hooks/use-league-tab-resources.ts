@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readsAllowed } from '@/lib/lifecycle'
 import { useIsFocused } from '@/lib/navigation'
 import { useScreenView } from '@/hooks/use-screen-view'
-import { readScreenView , invalidateScreenViews } from '@/lib/cache/screen-cache'
+import { invalidateScreenViews, readScreenView, subscribeScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
 import { sessionOwner } from '@/lib/session-cache-registry'
 import { mergeAnnouncementActivity, type LeagueAnnouncement } from '@/lib/league-announcements'
@@ -34,30 +34,53 @@ export function useLeagueTabResources(leagueId: string | undefined, memberId: st
     snapshot.current = selected
     const [activityLoadingMore, setActivityLoadingMore] = useState(false)
     const [activityLoadMoreError, setActivityLoadMoreError] = useState<string | null>(null)
-    const request = useRef(0)
-    const pending = useRef(false)
-    useEffect(() => { request.current += 1; pending.current = false; setActivityLoadingMore(false); setActivityLoadMoreError(null) }, [view.data, leagueId, memberId])
+    const pending = useRef<(() => void) | null>(null)
+    const releasePage = useCallback(() => {
+        pending.current?.()
+        pending.current = null
+    }, [])
+    useEffect(() => {
+        setActivityLoadingMore(false)
+        setActivityLoadMoreError(null)
+        return releasePage
+    }, [view.data, leagueId, memberId, owner, tab, releasePage])
     const scopeRef = useRef(scope)
     scopeRef.current = scope
-    const refreshTab = useCallback(async (_tab: LeagueTab) => { request.current += 1; pending.current = false; const selectedScope = scopeRef.current; await refreshView(true, true, selectedScope?.params?.tab === 'history' ? { ...selectedScope.params, limit: Math.min(100, Math.max(ACTIVITY_PAGE, Math.ceil(snapshot.current.offset / ACTIVITY_PAGE) * ACTIVITY_PAGE)) } : undefined) }, [refreshView])
+    const refreshTab = useCallback(async (_tab: LeagueTab) => {
+        // Superseding a page also revokes its finally block, even if the refresh fails without replacing the rows.
+        releasePage()
+        setActivityLoadingMore(false)
+        const params = scopeRef.current?.params
+        const limit = Math.min(100, Math.max(ACTIVITY_PAGE, Math.ceil(snapshot.current.offset / ACTIVITY_PAGE) * ACTIVITY_PAGE))
+        await refreshView(true, true, params?.tab === 'history' ? { ...params, limit } : undefined)
+    }, [refreshView, releasePage])
     const ensureTab = useCallback((_tab: LeagueTab) => { void refreshView() }, [refreshView])
     const invalidateTab = useCallback((_tab: LeagueTab) => { if (leagueId) invalidateScreenViews(leagueId) }, [leagueId])
     const refreshMockRooms = useCallback(() => refreshTab('mockRooms'), [refreshTab])
     const loadMoreActivity = useCallback(async () => {
         if (!scope || !authorized || !focused || !readsAllowed() || view.refreshing || !selected.hasMore || pending.current || tab !== 'history') return
-        pending.current = true
-        const sequence = ++request.current
         const previous = snapshot.current
+        const pageScope = { ...scope, params: { ...scope.params, offset: previous.offset } }
+        // The last subscriber owns the cache's in-flight read. Release it on refresh so a retry at this offset
+        // starts a new read rather than joining the superseded one, even when the refresh fails.
+        const release = subscribeScreenView(pageScope, () => {})
+        pending.current = release
         setActivityLoadingMore(true)
         try {
-            const next = await readScreenView<LeagueView>({ ...scope, params: { ...scope.params, offset: previous.offset } }, { force: true })
-            if (request.current !== sequence || snapshot.current !== previous) return
+            const next = await readScreenView<LeagueView>(pageScope, { force: true })
+            if (pending.current !== release || snapshot.current !== previous) return
             const known = new Set(previous.rows.map(row => row.id))
             setPages({ ...previous, rows: [...previous.rows, ...(next.rows ?? []).filter(row => !known.has(row.id))], offset: next.offset ?? previous.offset, hasMore: next.hasMore ?? false })
             setActivityLoadMoreError(null)
-        } catch (cause) { if (request.current === sequence) setActivityLoadMoreError(cause instanceof Error ? cause.message : 'Could not load more activity.') }
-        finally { if (request.current === sequence) { pending.current = false; setActivityLoadingMore(false) } }
-    }, [scope, authorized, focused, selected.hasMore, tab, view.refreshing])
+        } catch (cause) {
+            if (pending.current === release) setActivityLoadMoreError(cause instanceof Error ? cause.message : 'Could not load more activity.')
+        } finally {
+            if (pending.current === release) {
+                releasePage()
+                setActivityLoadingMore(false)
+            }
+        }
+    }, [scope, authorized, focused, selected.hasMore, tab, view.refreshing, releasePage])
     const merged = useMemo(() => mergeAnnouncementActivity(selected.rows, view.data?.announcements ?? [], selected.hasMore), [selected.rows, selected.hasMore, view.data])
     const transactions = useTradeActivityAverages(leagueId, merged)
     return { settings: tab === 'settings' ? view.data : undefined, schedule: view.data?.schedule ?? [], seasons: view.data?.seasons ?? [], trades: view.data?.trades, tradeCounts: view.data?.tradeCounts, tradeSeasons: view.data?.tradeSeasons, activeDraft: view.data?.activeDraft ?? null, activeDraftLoaded: view.loaded, activeDraftError: view.error?.message ?? null, activityHasMore: selected.hasMore, activityLoadMoreError, activityLoadingMore, currentLeaguePicks: view.data?.picks ?? [], ensureTab, invalidateTab, isTabLoading: view.loading, isTabLoaded: view.loaded, isTabRefreshing: view.refreshing, isOnline: !view.offline, loadMoreActivity, mockRooms: view.data?.rooms ?? [], refreshTab, refreshMockRooms, standings: view.data?.standings ?? [], tabError: view.error?.message, transactions, waiverOrder: view.data?.waiverOrder ?? [] }
