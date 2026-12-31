@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, render, renderHook, type RenderResult, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LeagueInfo } from '@/types/app'
 import { useCommissionerAdminActions } from '@/hooks/use-commissioner-admin-actions'
@@ -433,6 +433,41 @@ describe('commissioner settings resource', () => {
             expect(onSaved).toHaveBeenCalledOnce()
         } finally {
             await act(async () => view.unmount())
+        }
+    })
+
+    // Restoring the original limit during refresh is still an edit against the just-saved limit.
+    it('keeps the editor open when the weekly add limit changes during refresh', async () => {
+        const value = league('weekly')
+        value.weekly_add_limit = 9
+        const refreshed = deferred<void>()
+        const refresh = vi.fn(() => refreshed.promise)
+        mocks.context.mockReturnValue({ currentLeague: value, isCommissioner: true, refresh })
+        mocks.getLineupSlots.mockResolvedValue([])
+        const writes = mocks.updateLeagueConfiguration.mock.calls
+        const submittedLimits = () => writes.map(([, settings]) => settings.weekly_add_limit)
+        const { result, unmount } = renderHook(useCommissionerSettingsController)
+        try {
+            await waitFor(() => expect(result.current.authorityReady).toBe(true))
+            await act(async () => result.current.updateField('weeklyAddLimit', '7'))
+            let pending!: Promise<void>
+            await act(async () => {
+                pending = result.current.save()
+            })
+            expect(refresh).toHaveBeenCalledOnce()
+            await act(async () => result.current.updateField('weeklyAddLimit', '9'))
+            await act(async () => {
+                refreshed.resolve()
+                await pending
+            })
+            expect(mocks.back).not.toHaveBeenCalled()
+            expect(result.current.draft.weeklyAddLimit).toBe('9')
+            expect(submittedLimits()).toEqual([7])
+            await act(async () => result.current.save())
+            expect(submittedLimits()).toEqual([7, 9])
+            expect(mocks.back).toHaveBeenCalledOnce()
+        } finally {
+            unmount()
         }
     })
 
