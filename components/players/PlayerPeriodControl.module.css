@@ -24,12 +24,18 @@
     color: var(--pancake-text-primary);
 }
 
-.customBlock { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-xs); }
+.customBlock {
+    composes: view from '../ui/base.module.css';
+    gap: var(--pancake-space-xs);
+    container-type: inline-size;
+}
 .dateRow { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: flex-end; gap: var(--pancake-space-xs); }
 .dateField { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
 .fieldLabel { composes: sectionLabel from '../ui/text.module.css'; }
 
 .dateInput {
+    box-sizing: border-box;
+    min-width: 0;
     height: var(--pancake-touch);
     min-height: var(--pancake-touch);
     width: 100%;
@@ -48,6 +54,18 @@
     line-height: var(--pancake-type-caption-line);
     color: var(--pancake-text-muted);
     padding-bottom: var(--pancake-space-sm);
+}
+
+/* Allow 145px per native date plus the separator, whether the period is shared or split. */
+@container (max-width: 310px) {
+    .dateRow {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .toText {
+        display: none;
+    }
 }
 
 .errorText {
