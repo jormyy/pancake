@@ -141,7 +141,10 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
           await note.fill(message)
           await note.blur()
           const memberships = '**/rest/v1/league_members?**'
-          const retry = page.getByRole('status').filter({ hasText: 'League access could not be checked' }).getByRole('button')
+          const warning = page.getByRole('status').filter({ hasText: 'League access could not be checked' })
+          const retry = warning.getByRole('button')
+          const expiration = page.getByLabel('Trade offer expiration in days', { exact: true })
+          const editor = await expiration.evaluateHandle(tradeScroller)
           try {
             await page.route(memberships, route => {
               const request = route.request()
@@ -153,8 +156,13 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
             await page.getByText('Offline · showing saved data').waitFor()
             await context.setOffline(false)
             await retry.waitFor()
-            await page.evaluate(() => window.dispatchEvent(new Event('pancake-pwa-reload', { cancelable: true })))
             const notice = page.locator('#pancake-update-notice')
+            assert.equal(await notice.count(), 0)
+            await editor.evaluate(node => { node.scrollTop = node.scrollHeight })
+            const bottom = await expiration.evaluate(field => field.getBoundingClientRect().bottom)
+            const outage = await warning.boundingBox()
+            assert.ok(outage && bottom <= outage.y, 'League Retry alone must not cover the last field')
+            await page.evaluate(() => window.dispatchEvent(new Event('pancake-pwa-reload', { cancelable: true })))
             await notice.waitFor()
             const [access, update] = await Promise.all([retry.boundingBox(), notice.boundingBox()])
             assert.ok(access && update && update.y + update.height <= access.y, 'Reload must not intercept league Retry')
@@ -162,8 +170,6 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
             await context.setOffline(false)
             await page.unroute(memberships)
           }
-          const expiration = page.getByLabel('Trade offer expiration in days', { exact: true })
-          const editor = await expiration.evaluateHandle(tradeScroller)
           const limit = await editor.evaluate((node) => { node.scrollTop = node.scrollHeight; return node.scrollTop })
           const position = () => expiration.evaluate(field => field.getBoundingClientRect().top)
           const before = await position()

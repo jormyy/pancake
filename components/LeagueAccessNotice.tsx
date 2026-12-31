@@ -21,12 +21,13 @@ function trimRetained(this: HTMLElement) {
 
 // Once the root height shrinks the browser clamps scrollTop immediately. Reserve
 // only the part already scrolled into, on that scroller, before changing it.
-function retainUsedSpace(height: number, next: number) {
-    if (!document.getElementById('pancake-update-notice')) return
+function retainUsedSpace() {
     for (const node of document.getElementsByClassName(base.noticeScroll)) {
-        if (!(node instanceof HTMLElement) || node.closest('[aria-modal="true"]')) continue
-        const used = usedScrollSpace(node, height)
-        if (used <= next || used <= (parseFloat(node.style.getPropertyValue(retained)) || 0)) continue
+        if (!(node instanceof HTMLElement) || node.scrollTop <= 0 || node.closest('[aria-modal="true"]')) continue
+        // When Retry is the last notice, the gap and any navigation clearance disappear with it.
+        const reserved = parseFloat(getComputedStyle(node).scrollPaddingBottom)
+        const used = usedScrollSpace(node, reserved)
+        if (!used || used <= (parseFloat(node.style.getPropertyValue(retained)) || 0)) continue
         node.style.setProperty(retained, `${used}px`)
         node.addEventListener('scroll', trimRetained, { passive: true })
     }
