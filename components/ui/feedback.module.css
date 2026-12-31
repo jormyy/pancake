@@ -78,6 +78,9 @@
     composes: view from './base.module.css';
     width: 100%;
     max-width: var(--pancake-layout-feedback-dialog-max-width);
+    max-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
     background-color: var(--pancake-bg-card);
     border-radius: var(--pancake-radius-2xl);
     padding: var(--pancake-space-2xl);

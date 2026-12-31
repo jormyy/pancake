@@ -88,7 +88,19 @@ export async function auditWebPanelActions({ check, env, season, target, page, p
     await drop.waitFor()
     await inspect()
     await press(drop.getByRole('button', { name: `Drop ${fixture.proposerPlayer.display_name}`, exact: true }))
-    await press(button('Drop'))
+    const question = page.getByText(`Drop ${fixture.proposerPlayer.display_name} to activate ${recovered.display_name}?`, { exact: true })
+    await question.waitFor()
+    // At 200% zoom on a 568 × 320 phone, the buttons can fit while both player names are out of reach.
+    const viewport = page.viewportSize()
+    try {
+      await page.setViewportSize({ width: 284, height: 160 })
+      await question.scrollIntoViewIfNeeded()
+      const rect = await question.boundingBox()
+      assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= page.viewportSize().height, 'The complete drop question must be reachable')
+      await press(button('Drop'))
+    } finally {
+      await page.setViewportSize(viewport)
+    }
     await wait(async () => (await roster()).find((row) => row.player_id === recovered.id)?.is_on_ir === false)
     await wait(async () => !(await roster()).some((row) => row.player_id === fixture.proposerPlayer.id))
     await page.waitForURL((url) => url.pathname === '/claim-player')
