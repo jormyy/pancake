@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { boundary } from '../helpers/screen-view-boundary'
+import { boundary, bumpView } from '../helpers/screen-view-boundary'
 import { homePayload, lineup } from '../helpers/home-view-fixture'
-import { fireEvent, render } from '@testing-library/react'
+import { act, fireEvent, render } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 
@@ -45,5 +45,17 @@ it('shows a live team without claiming the injured guard played, then drops LIVE
         fireEvent.click(page.getByRole('button', { name: /Wednesday, October 28/ }))
         await page.findByLabelText(/BOS @ TOR/)
         expect(page.queryByText('LIVE')).toBeNull()
+    } finally { page.unmount() }
+})
+
+it('shows a newly reported unfamiliar injury code on the mounted lineup', async () => {
+    const { default: Home } = await import('@/app/(tabs)/index')
+    boundary.read.mockImplementation(async () => matchup(today, boundary.version === '1' ? null : 'SUS'))
+    const page = render(<MemoryRouter><Home /></MemoryRouter>)
+    try {
+        await page.findByLabelText('Open Guard player profile')
+        expect(page.queryByText('SUS')).toBeNull()
+        await act(async () => bumpView('league', 'players', ['players']))
+        expect(page.getByText('SUS')).toBeTruthy()
     } finally { page.unmount() }
 })
