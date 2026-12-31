@@ -6394,6 +6394,19 @@ export type Database = {
             }
             Returns: undefined
           }
+        | {
+            Args: {
+              p_activate_player_id?: string
+              p_activate_roster_player_id?: string
+              p_activate_source?: string
+              p_drop_source: string
+              p_league_id: string
+              p_member_id: string
+              p_player_id: string
+              p_roster_player_id: string
+            }
+            Returns: undefined
+          }
       edit_waiver_bid_atomic: {
         Args: {
           p_bid_amount: number

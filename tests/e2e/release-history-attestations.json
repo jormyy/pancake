@@ -4390,6 +4390,55 @@
       "statementCount": 5,
       "statementsSha256": "4adbb97e2985d9c754fa714b49fd1c2477b52a3f9a4fdcbbf2ba001d8556fe1c",
       "sha256": "894c198b3bdc4a704d3bf0b77dad92db9336fe231862ab664fa7b683d434383a"
+    },
+    {
+      "name": "setup_playoff_scoring",
+      "version": "20270115102800",
+      "statementCount": 9,
+      "statementsSha256": "5d49ecc71e2db91267820db37f4fc2ddb40541a4651cb0ee78d3c1973dbb3945",
+      "sha256": "ce7f250cd36ef29a320477c24f295fed4a014c54efe79d9e336aa381c4bc3fda"
+    },
+    {
+      "name": "quick_add_drop",
+      "version": "20270115103100",
+      "statementCount": 8,
+      "statementsSha256": "5595fb17d7a135bdbc79f988d5e4655d923912663b642cb5bacb0334500098ab",
+      "sha256": "fac1cd697af81b46d54d003de5f3914fe20a8b223dee06283b67b42c977e173a"
+    },
+    {
+      "name": "live_score_precedence",
+      "version": "20270115103200",
+      "statementCount": 5,
+      "statementsSha256": "9a8a4edc7d8c8ea001080976ead987a5edfe19e743687aba2133521beff2e824",
+      "sha256": "98bd93b942e36c2542cca47eb309bd75ee6f8fc7ec2d721d01684e0b86f57c35"
+    },
+    {
+      "name": "private_lineup_pins",
+      "version": "20270115103400",
+      "statementCount": 7,
+      "statementsSha256": "3bcb7ee297403fe7976b9d5cd70fee5ee99d510371775235128b5d27464861e6",
+      "sha256": "75adec6f6862e7359dde004ba387f762147ddea6e854d5dfa7c39d5a68b3b65b"
+    },
+    {
+      "name": "waiver_ir_placement",
+      "version": "20270115103500",
+      "statementCount": 5,
+      "statementsSha256": "d433f8375edd152456609c2cc2feb53854c093dd687acb9f7fba2c2d8ce52c00",
+      "sha256": "c4de79bcfc72a59843be71368b86c560831c9f3ae962e986efc5138a70f0103c"
+    },
+    {
+      "name": "trade_settlement_isolation",
+      "version": "20270115103600",
+      "statementCount": 5,
+      "statementsSha256": "d1fd356dede3d1629e3facb1ddb784e8ea95510a2984ee4cb852588fb6c3d4c2",
+      "sha256": "35d4dbd9d2868e9bca6f0bdb093a930088d797eb8ec866068e31d8808e9a8771"
+    },
+    {
+      "name": "trade_roster_expiry",
+      "version": "20270115103700",
+      "statementCount": 8,
+      "statementsSha256": "dd681669725d40d669bd485f8247fa124f8b765a76f5eee0171dd9689e110c28",
+      "sha256": "0f2fbe841276303bff584c36724acd6d27f926b74f930a62b5a71f4344639ae1"
     }
   ]
 }
