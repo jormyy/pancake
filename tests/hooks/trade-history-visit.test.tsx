@@ -71,3 +71,18 @@ it('keeps the search and position of the kept tab, and starts a new History link
     await link('/trades?tab=history')
     expect(search()).toBe('')
 })
+
+// Entering History from Offers gives the tab a query string; the shell returns to a plain Trades address.
+it('resumes a kept search entered from the History segment, but not a new direct History visit', async () => {
+    await link('/trades?tab=history')
+    await type('Player')
+    await press('Scroll')
+    await link('/roster')
+    await link('/trades')
+    expect(search()).toBe('Player')
+    expect(screen.getByRole('status').textContent).toBe('480')
+    await link('/roster')
+    await link('/trades?tab=history')
+    expect(search()).toBe('')
+    expect(screen.getByRole('status').textContent).toBe('0')
+})

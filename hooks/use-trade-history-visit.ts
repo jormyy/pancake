@@ -1,4 +1,4 @@
-import { use, useCallback, useLayoutEffect, useMemo, useState } from 'react'
+import { use, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { TabEntryContext } from '@/contexts/kept-tab'
 import { onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
@@ -20,15 +20,24 @@ export function useTradeHistoryVisit(active: boolean, account: string | undefine
     const shownAt = active ? use(TabEntryContext) : ''
     const owner = JSON.stringify([sessionGeneration(), account, league, member])
     const key = owner + entry
-    const visit = useMemo<Visit>(() => saved?.entries.has(key) ? saved : { key, entries: new Set([key]), filters: openingHistory, offset: 0 }, [key])
+    // The shell drops ?tab=history on return. Only this mounted tab can carry that visit to a new plain entry.
+    const suspended = useRef<{ owner: string; visit: Visit } | null>(null)
+    const resume = active && account && league && member && !location.search && !location.hash && !state && suspended.current?.owner === owner
+        ? suspended.current.visit : undefined
+    const visit = useMemo<Visit>(() => resume ?? (saved?.entries.has(key) ? saved : {
+        key, entries: new Set([key]), filters: openingHistory, offset: 0,
+    }), [key, resume])
     const [edit, setEdit] = useState<{ visit: Visit; filters: HistoryFilters }>()
     const filters = edit?.visit === visit ? edit.filters : visit.filters
     useLayoutEffect(() => {
+        suspended.current = null
         if (active) {
             visit.entries.add(owner + shownAt)
             visit.filters = filters
             saved = visit
-        } else saved = undefined
+            return () => { suspended.current = { owner, visit } }
+        }
+        saved = undefined
     }, [active, visit, filters, owner, shownAt])
     const change = useCallback((next: HistoryFilters) => {
         visit.offset = 0
