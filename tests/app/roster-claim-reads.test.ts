@@ -10,7 +10,7 @@ import { WaiversSection } from '@/components/waivers/WaiversSection'
 import { memberTransactionState } from '@/tests/helpers/fixtures'
 import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'
 
-const mocks = vi.hoisted(() => ({ roster: vi.fn(), claims: vi.fn(), post: vi.fn() }))
+const mocks = vi.hoisted(() => ({ roster: vi.fn(), claims: vi.fn(), post: vi.fn(), push: vi.fn() }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: function useScreenView() {
     const [data, setData] = React.useState<Record<string, unknown>>()
     const refresh = React.useCallback(async (force = false) => {
@@ -22,7 +22,13 @@ vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: function useScreenVie
 } }))
 vi.mock('@/lib/navigation', async () => {
     const ReactModule = await import('react')
-    return { useRouter: () => ({ push: vi.fn(), setParams: vi.fn() }), useLocalSearchParams: () => ({}), useIsFocused: () => true, useFocusEffect: (callback: React.EffectCallback) => ReactModule.useEffect(callback, [callback]) }
+    return {
+        useRouter: () => ({ push: mocks.push, setParams: vi.fn() }),
+        useLocalSearchParams: () => ({}),
+        useIsFocused: () => true,
+        useFocusEffect: (callback: React.EffectCallback) =>
+            ReactModule.useEffect(callback, [callback]),
+    }
 })
 vi.mock('@/components/ui/MaterialIcons', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ default: mockHost('MaterialIcons') }) })
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))
@@ -48,7 +54,17 @@ vi.mock('@/lib/lineup', () => ({ getRosterSlotPlan: async () => ({ slots: [], as
 vi.mock('@/lib/shared/season', () => ({ getActiveSeasonId: async () => 'season' }))
 vi.mock('@/lib/league', () => ({ isTradingClosed: () => false, getMemberTransactionState: async () => memberTransactionState({ faabBalance: 100, weeklyAddLimit: 2, weeklyAddCount: 0 }) }))
 vi.mock('@/lib/format', () => ({ countLabel: String }))
-vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Page: mockHost('Page'), PageHeader: mockHost('PageHeader'), Button: mockHost('Button'), LoadingState: mockHost('LoadingState'), Card: (await import('@/components/ui/Card')).Card, usePageMetrics: () => ({ padX: 16, usableWidth: 358 }) }) })
+vi.mock('@/components/ui', async () => {
+    const { mockHost } = await import('@/tests/helpers/mock-host')
+    return {
+        Page: mockHost('Page'),
+        PageHeader: (await import('@/components/ui/Page')).PageHeader,
+        Button: mockHost('Button'),
+        LoadingState: mockHost('LoadingState'),
+        Card: (await import('@/components/ui/Card')).Card,
+        usePageMetrics: () => ({ padX: 16, usableWidth: 358 }),
+    }
+})
 vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
 vi.mock('@/components/NoLeagueState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ NoLeagueState: mockHost('NoLeagueState') }) })
 vi.mock('@/components/roster/RosterItems', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
@@ -107,8 +123,20 @@ it('refreshes only Waivers after bid, reorder and confirmed cancellation, blocki
     expect(mocks.roster).not.toHaveBeenCalled()
 })
 
-it('keeps pending claims out of the Roster screen', async () => {
-    await act(async () => { screen = render(React.createElement(RosterScreen)) })
+it('keeps the Roster shortcut inert until claims arrive, then opens Waivers', async () => {
+    const pending = Promise.withResolvers<(typeof claim)[]>()
+    mocks.claims.mockReturnValueOnce(pending.promise)
+    screen = render(React.createElement(RosterScreen))
+    const shortcut = screen.getByRole('button', { name: /waivers|pending claims/i })
+    fireEvent.click(shortcut)
+    expect(mocks.push).not.toHaveBeenCalled()
+    expect(shortcut.hasAttribute('disabled')).toBe(true)
+    expect(shortcut.textContent).toBe('Waivers')
+    expect(shortcut.getAttribute('aria-label')).toBe('Waivers')
+
+    await act(async () => pending.resolve([claim]))
+    fireEvent.click(screen.getByLabelText('1 pending claims, open Waivers'))
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/players?section=waivers')
     expect(mocks.claims).toHaveBeenCalledTimes(1)
     expect(findAllMocks(screen.baseElement, 'RosterClaimItem')).toHaveLength(0)
 })

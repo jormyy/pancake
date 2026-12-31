@@ -337,7 +337,7 @@ export default function RosterScreen() {
         allowIR: currentLeague?.status !== 'offseason',
         onChanged: refresh,
     })
-    const pendingClaimCount = data?.claims?.filter(claim => claim.status === 'pending').length ?? 0
+    const pendingClaimCount = data?.claims?.filter((claim) => claim.status === 'pending').length
     const avgMap = useMemo(() => data?.avgMap ?? EMPTY_AVG_MAP, [data?.avgMap])
     const avgStatsMap = useMemo(() => data?.avgStatsMap ?? EMPTY_STATS_MAP, [data?.avgStatsMap])
     const load = refresh
