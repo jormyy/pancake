@@ -135,6 +135,27 @@ describe('useQuickAdd IR recovery errors', () => {
         expect(mocks.addOrRequestDrop).not.toHaveBeenCalled()
         expect(probe.onChanged).not.toHaveBeenCalled()
     })
+
+    it.each(['did', 'did not'] as const)('never reoffers a drop-and-activate whose result is unknown when the roster %s load again', async outcome => {
+        const irPlayer = rosterPlayer({ id: 'roster-ir', is_on_ir: true })
+        mocks.loadGate.mockResolvedValueOnce({ roster: [irPlayer, ownRosterPlayer], ineligible: [irPlayer] })
+        mocks.resolveIR.mockRejectedValueOnce(new Error('Failed to fetch'))
+        const probe = await mount(null)
+        await act(async () => { await probe.latest.handleAdd(player) })
+        if (outcome === 'did') mocks.loadGate.mockResolvedValueOnce({ roster: [rosterPlayer({ id: 'roster-ir' })], ineligible: [] })
+        else mocks.loadGate.mockRejectedValueOnce(new Error('Failed to fetch'))
+        await act(async () => { await probe.latest.handleDropAndIRActivate(ownRosterPlayer, irPlayer) })
+
+        expect(probe.latest.irModal).toBeNull()
+        if (outcome === 'did') {
+            expect(mocks.claim).toHaveBeenCalledExactlyOnceWith(player)
+            expect(mocks.alert).not.toHaveBeenCalled()
+        } else {
+            expect(mocks.claim).not.toHaveBeenCalled()
+            expect(mocks.alert).toHaveBeenCalledExactlyOnceWith('Check your roster', 'Failed to fetch')
+            expect(probe.onChanged).toHaveBeenCalledOnce()
+        }
+    })
 })
 
 

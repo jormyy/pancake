@@ -7,6 +7,7 @@ import {
 } from '@/lib/roster'
 import { addFreeAgentOrRequestDrop, loadRosterAddGate, resolveRosterAddIRConflict, swapHealthyIrWithInjured, type IRResolution } from '@/lib/roster-add-flow'
 import { useAddLimitGate } from '@/hooks/use-add-limit-gate'
+import { useScope } from '@/hooks/use-scope'
 import { isIREligible, isTaxiEligible } from '@pancake/core'
 import { canAddToIR, hasOpenIRSlot, pickupDestinations, reportPickupError, type PickupDestination } from '@/lib/pickup'
 import { showAlert, showSuccess } from '@/lib/alert'
@@ -114,12 +115,12 @@ export function useQuickAdd({
     }, [ownerIdentity])
 
     const checkIR = useCallback(
-        async (player: QuickAddPlayer, lid: string, action: PickupAction, excludeRosterId?: string): Promise<RosterPlayer[] | null> => {
+        async (player: QuickAddPlayer, lid: string, action: PickupAction, excludeRosterId?: string, afterChange = false): Promise<RosterPlayer[] | null> => {
             if (!memberId || rosterSize == null || taxiSlots == null) return null
             const generation = generationRef.current
             const identity = ownerIdentity
             try {
-                const { roster, ineligible, taxiExitIds } = await loadRosterAddGate(memberId, lid, excludeRosterId, rosterSize, taxiSlots > 0)
+                const { roster, ineligible, taxiExitIds } = await loadRosterAddGate(memberId, lid, excludeRosterId, rosterSize, taxiSlots > 0, afterChange)
                 if (!isCurrent(generation, identity)) return null
                 taxiExits.current = taxiExitIds ?? new Set()
                 if (ineligible.length > 0 || getRosterProblems(roster, rosterSize).some(problem => problem.kind === 'over_limit')) {
@@ -204,6 +205,29 @@ export function useQuickAdd({
         await beginAdd(pendingPlayer, lid, roster)
     }, [irModal, beginAdd, explainBlock, onClaimInstead, rosterSize])
 
+    const recheckScope = useScope(memberId, leagueId)
+    // An attempted change can outdate the listed roster even when it reports a failure, because its reply may be lost.
+    // The dialog's choices include irreversible drops, so they come from the server's roster or the dialog closes.
+    const recheckResolution = useCallback(async (size: number, failure?: unknown) => {
+        if (!memberId || !leagueId) return
+        const ticket = recheckScope.latest()
+        let gate: Awaited<ReturnType<typeof loadRosterAddGate>>
+        try {
+            gate = await loadRosterAddGate(memberId, leagueId, undefined, size, false, true)
+        } catch {
+            ticket.commit(() => {
+                setIrModal(null)
+                onChanged()
+                showAlert('Check your roster', failure === undefined
+                    ? 'Your latest roster did not load. Check it before you make another change.' : getErrorMessage(failure))
+            })
+            return
+        }
+        if (!ticket.live()) return
+        if (failure !== undefined && getRosterProblems(gate.roster, size).length > 0) showAlert('Error', getErrorMessage(failure))
+        await continueAfterIRResolution(leagueId, gate.roster, gate.ineligible)
+    }, [memberId, leagueId, recheckScope, onChanged, continueAfterIRResolution])
+
     const handleAdd = useCallback(async (player: QuickAddPlayer) => {
         if (!memberId || !leagueId || activeOwnerRef.current !== ownerIdentity) return
         if (explainBlock()) return
@@ -271,7 +295,7 @@ export function useQuickAdd({
             if (!isCurrent(generation, identity)) return
             setDropPickerPlayer(null)
             onChanged()
-            const roster = await checkIR(dropPickerPlayer, leagueId, 'add')
+            const roster = await checkIR(dropPickerPlayer, leagueId, 'add', undefined, true)
             if (roster) await addFreeAgent(dropPickerPlayer, leagueId, roster)
         } catch (error) {
             if (isCurrent(generation, identity)) report(error, dropPickerPlayer)
@@ -300,9 +324,9 @@ export function useQuickAdd({
                 await continueAfterIRResolution(leagueId, result.roster, result.remaining)
             }
         } catch (error) {
-            if (isCurrent(generation, identity)) showAlert('Error', getErrorMessage(error))
+            if (isCurrent(generation, identity)) await recheckResolution(expected.rosterSize, error)
         }
-    }, [memberId, leagueId, ownerIdentity, continueAfterIRResolution, isCurrent, irModal, knownLimits, limitsStillHold])
+    }, [memberId, leagueId, ownerIdentity, continueAfterIRResolution, recheckResolution, isCurrent, irModal, knownLimits, limitsStillHold])
 
     const handleIRActivate = useCallback((activatePlayer: RosterPlayer) =>
         runIRResolution(context => resolveRosterAddIRConflict({ ...context, activatePlayer })), [runIRResolution])
@@ -330,9 +354,12 @@ export function useQuickAdd({
         const identity = ownerIdentity
         const token = Symbol('resolution-change')
         pendingDropAndAdd.current = token
+        let failure: unknown
         try {
-            if (moveToIR) await toggleIR(player.id, true)
-            else await dropPlayer(player.id)
+            try {
+                if (moveToIR) await toggleIR(player.id, true)
+                else await dropPlayer(player.id)
+            } catch (error) { failure = error }
             if (!isCurrent(generation, identity)) return
             const current = limitsRef.current
             if (!current || !sameRosterLimits(knownLimits, current)) {
@@ -342,14 +369,11 @@ export function useQuickAdd({
                 showAlert(notice.title, notice.message)
                 return
             }
-            const { roster, ineligible } = await loadRosterAddGate(memberId, leagueId, undefined, current.rosterSize)
-            if (isCurrent(generation, identity)) await continueAfterIRResolution(leagueId, roster, ineligible)
-        } catch (error) {
-            if (isCurrent(generation, identity)) showAlert('Error', getErrorMessage(error))
+            await recheckResolution(current.rosterSize, failure)
         } finally {
             if (pendingDropAndAdd.current === token) pendingDropAndAdd.current = null
         }
-    }, [memberId, leagueId, ownerIdentity, isCurrent, knownLimits, limitsStillHold, onChanged, continueAfterIRResolution])
+    }, [memberId, leagueId, ownerIdentity, isCurrent, knownLimits, limitsStillHold, onChanged, recheckResolution])
 
     return useMemo(() => ({
         adding: ownsState ? adding : null,

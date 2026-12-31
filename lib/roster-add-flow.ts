@@ -18,17 +18,23 @@ export async function loadRosterAddGate(
     excludeRosterId?: string,
     rosterSize = 20,
     includeTaxiExits = false,
+    afterChange = false,
 ): Promise<{ roster: RosterPlayer[]; ineligible: RosterPlayer[]; problems: RosterProblem[]; taxiExitIds: Set<string> }> {
+    // A saved view stays marked clean until the version check answers, so it can still list a player who was just dropped.
+    // Only the server's roster may lead to another irreversible drop.
     const cached = cleanCachedRoster(memberId, leagueId)
     let roster: RosterPlayer[]
     let taxiExitIds: Set<string>
-    if (cached?.roster) {
+    if (!afterChange && cached?.roster && getRosterProblems(cached.roster, rosterSize).length === 0) {
         roster = cached.roster
         taxiExitIds = includeTaxiExits && Array.isArray(cached.taxiExitPlayerIds)
             ? new Set(cached.taxiExitPlayerIds)
             : includeTaxiExits ? await getTaxiExitPlayerIds(memberId, leagueId) : new Set<string>()
     } else {
         [roster, taxiExitIds] = await Promise.all([getRoster(memberId, leagueId), includeTaxiExits ? getTaxiExitPlayerIds(memberId, leagueId) : Promise.resolve(new Set<string>())])
+        // This read has no asset locks, which the dialogs show and use to rule out swaps.
+        const savedRows = new Map(cached?.roster?.map(row => [row.id, row]))
+        roster = roster.map(row => ({ ...savedRows.get(row.id), ...row }))
     }
     const problems = getRosterProblems(roster, rosterSize).filter(problem => !problem.player || problem.player.id !== excludeRosterId)
     return { roster, taxiExitIds, problems, ineligible: problems.flatMap(problem => problem.player ? [problem.player] : []) }

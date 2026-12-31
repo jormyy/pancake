@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { loadRosterAddGate, resolveRosterAddIRConflict, swapHealthyIrWithInjured } from '@/lib/roster-add-flow'
+import type { RosterPlayer } from '@/lib/roster'
 import { rosterPlayer } from '../helpers/fixtures'
 
 const state = vi.hoisted(() => ({ roster: vi.fn(), activate: vi.fn(), toggleIR: vi.fn(), toggleTaxi: vi.fn(), lock: vi.fn(), taxiExits: vi.fn(), cached: undefined as unknown }))
@@ -36,6 +37,18 @@ it('uses a clean cached roster view without a fresh roster or taxi roundtrip', a
     expect([...gate.taxiExitIds]).toEqual(['taxi-out'])
     expect(state.roster).not.toHaveBeenCalled()
     expect(state.taxiExits).not.toHaveBeenCalled()
+})
+
+it.each([
+    ['the saved view is over the limit', 1, false],
+    ['a change was just made', 20, true],
+] as const)('takes the roster from the server when %s, keeping saved locks', async (_when, rosterSize, afterChange) => {
+    const locks = [{ sourceId: 'trade' }] as unknown as RosterPlayer['assetLocks']
+    const kept = rosterPlayer({ id: 'kept' })
+    state.cached = { dirty: false, value: { roster: [rosterPlayer({ id: 'dropped' }), { ...kept, assetLocks: locks }], taxiExitPlayerIds: [] } }
+    state.roster.mockResolvedValue([{ ...kept, is_on_ir: true }])
+    const gate = await loadRosterAddGate('member', 'league', undefined, rosterSize, false, afterChange)
+    expect(gate.roster).toEqual([{ ...kept, is_on_ir: true, assetLocks: locks }])
 })
 
 it('reads the roster when the cached view is dirty', async () => {
