@@ -202,7 +202,7 @@ function ActualMatchupRow({ matchup, myMemberId }: { matchup: BracketMatchup; my
     const id = `playoff-game-${matchup.id}`
     // Matchup unmounts League. Only a keyboard return to this history entry should refocus the game.
     useLayoutEffect(() => {
-        if (window.history.state?.returnPlayoffGame !== id) return
+        if (window.history?.state?.returnPlayoffGame !== id) return
         window.history.replaceState({ ...window.history.state, returnPlayoffGame: null }, '')
         if (document.activeElement === document.body) document.getElementById(id)?.focus()
     }, [id])
@@ -211,7 +211,7 @@ function ActualMatchupRow({ matchup, myMemberId }: { matchup: BracketMatchup; my
             id={id}
             className={styles.matchupRow}
             onClick={event => {
-                if (event.detail === 0) window.history.replaceState({ ...window.history.state, returnPlayoffGame: id }, '')
+                if (event.detail === 0) window.history?.replaceState({ ...window.history.state, returnPlayoffGame: id }, '')
                 router.push(`/matchup?matchupId=${matchup.id}`)
             }}
             aria-label={label}
