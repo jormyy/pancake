@@ -649,6 +649,7 @@
     "public.save_pick_price_page(uuid,jsonb,timestamp with time zone,text,text,bigint,bigint)": {"acl":["postgres|EXECUTE|false|postgres","service_role|EXECUTE|false|postgres"],"owner":"postgres"},
     "public.save_pick_slot_projections(uuid,jsonb,text,timestamp with time zone)": {"acl":["postgres|EXECUTE|false|postgres","service_role|EXECUTE|false|postgres"],"owner":"postgres"},
     "public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamp with time zone,text,text,bigint,bigint)": {"acl":["postgres|EXECUTE|false|postgres","service_role|EXECUTE|false|postgres"],"owner":"postgres"},
+    "public.save_profile_names_atomic(text,uuid,text)": {"acl":["authenticated|EXECUTE|false|postgres","postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "public.save_trade_estimate_quote(uuid,uuid,jsonb,jsonb,text)": {"acl":["postgres|EXECUTE|false|postgres","service_role|EXECUTE|false|postgres"],"owner":"postgres"},
     "public.save_trade_estimate_reanalysis(uuid,jsonb,jsonb,text)": {"acl":["postgres|EXECUTE|false|postgres","service_role|EXECUTE|false|postgres"],"owner":"postgres"},
     "public.search_players(text,text,text[],uuid,text[],text[],uuid[],uuid[],boolean,text,text,text,integer,integer,integer)": {"acl":["authenticated|EXECUTE|false|postgres","postgres|EXECUTE|false|postgres","service_role|EXECUTE|false|postgres"],"owner":"postgres"},
