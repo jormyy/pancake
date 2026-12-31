@@ -264,6 +264,34 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         expect(queue.pendingMutations()).toEqual([])
     })
 
+    it('replays a full edit then retries only the bid with the queued request ID', async () => {
+        const session = await import('@/lib/session-cache-registry')
+        session.setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const { editWaiverClaim, editWaiverBid } = await import('@/lib/waivers')
+        const send = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ ok: true }))
+            .mockRejectedValueOnce(new TypeError('Lost response')).mockResolvedValueOnce(Response.json({ ok: true }))
+        vi.stubGlobal('fetch', send)
+        const selection = { dropPlayerId: 'new-drop', bidAmount: 3, toIr: false, toTaxi: false }
+        const edit = editWaiverClaim('claim', 'member', selection, 'league')
+        const bid = editWaiverBid('claim', 'member', 7, 'league')
+        const jobs = queue.pendingMutations('user-1')
+        expect(jobs.map(job => [job.leagueId, job.memberId, job.path])).toEqual([
+            ['league', 'member', '/waivers/claims/claim/edit'], ['league', 'member', '/waivers/claims/claim/bid'],
+        ])
+        expect(send).not.toHaveBeenCalled()
+        online = true
+        await queue.replayMutations()
+        await Promise.all([edit, bid])
+        const amount = { memberId: 'member', bidAmount: 7, requestId: jobs[1].id }
+        expect(send.mock.calls.map(([url, init]) => [new URL(String(url)).pathname.split('/').at(-1),
+            new Headers(init?.headers).get('x-request-id'), JSON.parse(String(init?.body))])).toEqual([
+            ['edit', jobs[0].id, { memberId: 'member', ...selection, requestId: jobs[0].id }],
+            ['bid', jobs[1].id, amount], ['bid', jobs[1].id, amount],
+        ])
+        expect(queue.pendingMutations('user-1')).toEqual([])
+    })
+
     it('keeps same-member writes behind an unscoped cancellation saved before upgrade', async () => {
         const session = await import('@/lib/session-cache-registry')
         session.setSessionOwner('user-1')

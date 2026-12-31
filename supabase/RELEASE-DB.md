@@ -267,6 +267,12 @@ The batch requests Auto IR for every due zone before trades and claims, even for
 
 After restoring the previous worker, a forward migration can restore `public.count_due_waiver_claims` from `20261121000001_league_midnight_waivers.sql`, then drop `public.process_waiver_batch` and finally `private.due_waiver_claims`. This does not undo completed awards.
 
+### Pending waiver bids
+
+Apply `20270115100500_waiver_bid.sql` after the preceding league migrations. Verify `public.edit_waiver_bid_atomic(uuid, uuid, uuid, integer, boolean, uuid)` is executable only by `service_role` among the API roles. Deploy `api` with `verify_jwt = false` before shipping the frontend. An old API cannot serve `/waivers/claims/:id/bid`; never fall back to a full edit. If merge deploys the frontend immediately, obtain approval to stage the preceding migrations, this migration and `api` before merge rather than applying the pair above after merge.
+
+Run `tests/db/waiver-bid.sql` on the migrated local stack. Check that a queued bid keeps the full editor’s most recent drop or clear. For rollback, restore the previous frontend first and keep the compatible API while newer clients or queued bids remain. Restoring the previous API reintroduces stale drops for older clients. Only after restoring it, a forward migration may run `DROP FUNCTION public.edit_waiver_bid_atomic(uuid, uuid, uuid, integer, boolean, uuid);`. No claims or receipts need rewriting.
+
 ### Earlier league roster policy release
 
 The numbered steps below belong to the earlier league roster policy release, not to this group.

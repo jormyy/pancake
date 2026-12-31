@@ -14,10 +14,10 @@ it('sends direct IR preference in the claim body', async () => {
     await submitWaiverClaim('member', 'league', 'player', undefined, { toIr: true })
     expect(mocks.post).toHaveBeenCalledWith('/waivers/claims', expect.objectContaining({ toIr: true, dropPlayerId: null }))
 })
-it('preserves stored IR preference when an older editor changes a bid or drop', async () => {
+it('distinguishes an explicit clear with no destination change from a legacy inline bid', async () => {
     await editWaiverClaim('claim', 'member', { dropPlayerId: null, bidAmount: 5 }, 'league')
     expect(mocks.read).not.toHaveBeenCalled()
-    expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/waivers/claims/claim/edit', { memberId: 'member', dropPlayerId: null, bidAmount: 5, claimOrder: null }, { queueLeagueId: 'league' })
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/waivers/claims/claim/edit', { memberId: 'member', dropPlayerId: null, bidAmount: 5 }, { queueLeagueId: 'league' })
 })
 it('honors an explicit changed IR preference without an extra read', async () => {
     await editWaiverClaim('claim', 'member', { dropPlayerId: null, toIr: false }, 'league')

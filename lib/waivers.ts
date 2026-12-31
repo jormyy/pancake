@@ -117,10 +117,16 @@ export async function editWaiverClaim(
         memberId,
         dropPlayerId: updates.dropPlayerId,
         bidAmount: updates.bidAmount ?? 0,
-        claimOrder: updates.claimOrder ?? null,
+        ...(updates.claimOrder != null ? { claimOrder: updates.claimOrder } : {}),
         ...(updates.toIr !== undefined ? { toIr: updates.toIr } : {}),
         ...(updates.toTaxi !== undefined ? { toTaxi: updates.toTaxi } : {}),
     }, { queueLeagueId: leagueId })
+    if (generation === sessionGeneration()) notifyMemberClaimsChanged(memberId)
+}
+
+export async function editWaiverBid(claimId: string, memberId: string, bidAmount: number, leagueId: string): Promise<void> {
+    const generation = sessionGeneration()
+    await apiPost(`/waivers/claims/${claimId}/bid`, { memberId, bidAmount }, { queueLeagueId: leagueId })
     if (generation === sessionGeneration()) notifyMemberClaimsChanged(memberId)
 }
 

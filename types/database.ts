@@ -6386,6 +6386,17 @@ export type Database = {
             }
             Returns: undefined
           }
+      edit_waiver_bid_atomic: {
+        Args: {
+          p_bid_amount: number
+          p_claim_id: string
+          p_legacy_drop_player_id?: string
+          p_legacy_edit?: boolean
+          p_member_id: string
+          p_user_id: string
+        }
+        Returns: undefined
+      }
       edit_waiver_claim_atomic: {
         Args: {
           p_bid_amount?: number

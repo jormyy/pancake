@@ -80,8 +80,8 @@ it('refreshes only Waivers after bid, reorder and confirmed cancellation, blocki
     const row = () => findMock(screen.baseElement, 'RosterClaimItem')
     const queuedForLeague = { queueLeagueId: 'league' }
     expect(mocks.claims.mock.calls).toEqual([[false]])
-    await act(async () => { await row().props.onEditBid(claim, 5) })
-    expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/waivers/claims/claim/edit', expect.objectContaining({ memberId: 'member', bidAmount: 5 }), queuedForLeague)
+    await act(async () => { await row().props.onEditBid({ ...claim, dropPlayerId: 'old-drop' }, 5) })
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/waivers/claims/claim/bid', { memberId: 'member', bidAmount: 5 }, queuedForLeague)
     expect(mocks.claims.mock.calls).toEqual([[false], [true]])
     await act(async () => { row().props.onReorder('claim', 'up') })
     expect(mocks.post).toHaveBeenLastCalledWith('/waivers/claims/claim/reorder', { memberId: 'member', direction: 'up' }, queuedForLeague)

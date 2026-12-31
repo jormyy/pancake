@@ -1,4 +1,4 @@
-import { assertUuid, invokeInternalFunction, json, optionalBooleanField, optionalIntegerField, optionalUuidArrayField, optionalUuidField, readJsonObject, requireAdmin, requireUser, stringField, throwDb, uuidField, verifyOwnMember } from '../_shared/apiRuntime.ts'
+import { assertUuid, integerField, invokeInternalFunction, json, optionalBooleanField, optionalIntegerField, optionalUuidArrayField, optionalUuidField, readJsonObject, requireAdmin, requireUser, stringField, throwDb, uuidField, verifyOwnMember } from '../_shared/apiRuntime.ts'
 import { supabase } from '../_shared/supabase.ts'
 
 async function createClaim(
@@ -33,6 +33,17 @@ async function cancelClaim(userId: string, claimId: string, body: Record<string,
     p_claim_id: claimId,
     p_member_id: uuidField(body, 'memberId'),
     p_user_id: userId,
+  })
+  if (error) throwDb(error)
+}
+
+async function editBid(userId: string, claimId: string, body: Record<string, unknown>, legacy: boolean): Promise<void> {
+  const { error } = await supabase.rpc('edit_waiver_bid_atomic', {
+    p_claim_id: claimId,
+    p_member_id: uuidField(body, 'memberId'),
+    p_user_id: userId,
+    p_bid_amount: integerField(body, 'bidAmount', { min: 0 }),
+    ...(legacy ? { p_legacy_edit: true, p_legacy_drop_player_id: optionalUuidField(body, 'dropPlayerId') ?? undefined } : {}),
   })
   if (error) throwDb(error)
 }
@@ -97,12 +108,17 @@ export async function handleWaiverRoute(req: Request, path: string): Promise<Res
     return json({ ok: true })
   }
 
-  const editMatch = path.match(/^\/waivers\/claims\/([^/]+)\/edit$/)
+  const editMatch = path.match(/^\/waivers\/claims\/([^/]+)\/(edit|bid)$/)
   if (editMatch) {
     const claimId = editMatch[1]
     assertUuid(claimId, 'claimId')
     const userId = await requireUser(req)
-    await editClaim(userId, claimId, await readJsonObject(req))
+    const body = await readJsonObject(req)
+    // Queued inline saves used a null order and neither destination. The full editor sends both flags.
+    const legacyBid = editMatch[2] === 'edit' && body.claimOrder === null && 'dropPlayerId' in body
+      && 'bidAmount' in body && !('toIr' in body) && !('toTaxi' in body)
+    if (editMatch[2] === 'bid' || legacyBid) await editBid(userId, claimId, body, legacyBid)
+    else await editClaim(userId, claimId, body)
     return json({ ok: true })
   }
 

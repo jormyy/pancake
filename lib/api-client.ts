@@ -12,7 +12,7 @@ export function requestId(value?: string): string {
 
 export const guardedRpcNames = new Set([
     'set_player_slot_atomic', 'set_player_slot_moves_atomic', 'auto_set_lineup_atomic', 'auto_set_lineup_service_atomic',
-    'update_lineup_slots_atomic', 'create_waiver_claim_atomic', 'edit_waiver_claim_atomic', 'cancel_waiver_claim_atomic',
+    'update_lineup_slots_atomic', 'create_waiver_claim_atomic', 'edit_waiver_claim_atomic', 'edit_waiver_bid_atomic', 'cancel_waiver_claim_atomic',
     'reorder_waiver_claim_atomic', 'propose_trade_atomic', 'propose_multi_team_trade_atomic', 'submit_trade_offer_atomic',
     'accept_trade_atomic', 'accept_trade_with_plan_atomic', 'reject_trade_atomic', 'withdraw_trade_atomic', 'veto_trade_atomic',
     'set_trade_roster_plan_atomic', 'set_trade_taxi_destinations_atomic', 'add_trade_block_item_atomic', 'remove_trade_block_item_atomic',
@@ -25,7 +25,7 @@ export const guardedRpcNames = new Set([
 ])
 
 function guardedApiPath(path: string): boolean {
-    return /\/waivers\/claims(?:\/[^/]+\/(?:cancel|edit|reorder))?$/.test(path)
+    return /\/waivers\/claims(?:\/[^/]+\/(?:bid|cancel|edit|reorder))?$/.test(path)
         || /\/trades\/(?:propose|propose-multi|block|[^/]+\/(?:accept|reject|withdraw|veto|counter|counter-multi|edit|edit-multi|roster-plan|taxi-destinations)|block\/[^/]+\/remove)$/.test(path)
         || /\/league\/(?:roster\/(?:ir|taxi)|lineup\/auto-set-season)$/.test(path)
         || /\/draft\/[^/]+\/(?:snake-pick|auto-pick|commissioner-pick|nominate|bid|withdraw-nomination)$/.test(path)

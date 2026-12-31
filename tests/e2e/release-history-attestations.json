@@ -4215,6 +4215,13 @@
       "statementCount": 10,
       "statementsSha256": "a87c33a3584db2fdbe11e19236dc69c03517e086c740b3d3f04b580d9c0279f6",
       "sha256": "350bcb482e5bdb306c6c9188babf0bbabc54a6126fc73213ffbef805ae7409a3"
+    },
+    {
+      "name": "waiver_bid",
+      "version": "20270115100500",
+      "statementCount": 3,
+      "statementsSha256": "e520ceb45269571697b5a11d54acb45989408eab9808c0a6c80f7042de4a39d8",
+      "sha256": "4ae90ab53cc046832f3e25dc45fe215199c22ba1c296900c5bd690dd60e5897b"
     }
   ]
 }

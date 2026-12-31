@@ -196,9 +196,14 @@
       ]
     },
     {
-      "reason": "Unconfirmed, possibly live: player merges lock roster rows and then pending waiver claims (merge_players.sql:75, :124). Waiver claim edits lock the claim and then roster rows (edit_waiver_claim_atomic.sql:74, validate_waiver_claim_drop_player.sql:36). Edits take the player advisory locks first; merges do not. Fix merge_players to take the league and player advisory locks before its row locks, then rerun with --record-known.",
+      "reason": "Unconfirmed, possibly live: player merges lock roster rows and then pending waiver claims (merge_players.sql:75, :130). Waiver claim edits lock the claim and then roster rows (edit_waiver_claim_atomic.sql:74, validate_waiver_claim_drop_player.sql:36). Bid-only saves delegate to this same editor without taking any row locks first. Edits take the player advisory locks first; merges do not. Fix merge_players to take the league and player advisory locks before its row locks, then rerun with --record-known.",
       "deadlocks": [
+        "public.assign_player_nba_id_atomic(uuid,text) waits row waiver_claims <> public.edit_waiver_bid_atomic(uuid,uuid,uuid,int,boolean,uuid) waits row roster_players",
         "public.assign_player_nba_id_atomic(uuid,text) waits row waiver_claims <> public.edit_waiver_claim_atomic(uuid,uuid,uuid,uuid,int,int,boolean,boolean) waits row roster_players",
+        "public.edit_waiver_bid_atomic(uuid,uuid,uuid,int,boolean,uuid) waits row roster_players <> public.link_player_sources_atomic(text,jsonb,boolean) waits row waiver_claims",
+        "public.edit_waiver_bid_atomic(uuid,uuid,uuid,int,boolean,uuid) waits row roster_players <> public.merge_duplicate_players() waits row waiver_claims",
+        "public.edit_waiver_bid_atomic(uuid,uuid,uuid,int,boolean,uuid) waits row roster_players <> public.merge_players(uuid,uuid) waits row waiver_claims",
+        "public.edit_waiver_bid_atomic(uuid,uuid,uuid,int,boolean,uuid) waits row roster_players <> public.resolve_player_imports_atomic(text,jsonb) waits row waiver_claims",
         "public.edit_waiver_claim_atomic(uuid,uuid,uuid,uuid,int,int,boolean,boolean) waits row roster_players <> public.link_player_sources_atomic(text,jsonb,boolean) waits row waiver_claims",
         "public.edit_waiver_claim_atomic(uuid,uuid,uuid,uuid,int,int,boolean,boolean) waits row roster_players <> public.merge_duplicate_players() waits row waiver_claims",
         "public.edit_waiver_claim_atomic(uuid,uuid,uuid,uuid,int,int,boolean,boolean) waits row roster_players <> public.merge_players(uuid,uuid) waits row waiver_claims",
