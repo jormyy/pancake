@@ -3,7 +3,7 @@ import { isAuthApiError, isAuthSessionMissingError, Session } from '@supabase/su
 import { inspectAuthSession, readStoredAuthState, supabase, supabaseAuthStorageKey, localAuthChangeEvent } from '@/lib/supabase'
 import type { StoredAuthState } from '@/lib/auth-session'
 import { clearPersistentCaches } from '@/lib/persistent-cache'
-import { holdMutationReplay, retainOwnedMutations } from '@/lib/cache/mutation-queue'
+import { holdMutationReplay, retainOwnedMutations, SessionReadUnavailable } from '@/lib/cache/mutation-queue'
 import { retainEditorDrafts } from '@/lib/editor-draft'
 import { retainTradeDrafts } from '@/lib/trade-composer-draft'
 import { postPushOwner } from '@/lib/web-push-owner'
@@ -142,7 +142,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 const rejected = isAuthSessionMissingError(error)
                     || (isAuthApiError(error) && [400, 401, 403, 404].includes(error.status))
                 const checked = inspectAuthSession(current.session)
-                commit(checked.session ? checked : { session: null, status: current.status === 'expired' ? 'expired' : 'unavailable' }, false, rejected ? 'rejected' : 'pending')
+                const renewal = rejected ? 'rejected' : error instanceof SessionReadUnavailable ? 'idle' : 'pending'
+                commit(checked.session ? checked : { session: null, status: current.status === 'expired' ? 'expired' : 'unavailable' }, false, renewal)
             } finally {
                 restoring = false
 

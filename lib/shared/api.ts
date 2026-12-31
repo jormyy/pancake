@@ -152,8 +152,8 @@ export async function apiPost<T = unknown>(
         assertMutationOnline()
         if (!accountId) throw new Error('Your account changed. Please retry.')
     }
-    // A hold must not turn detached logout or push registration into a replay.
-    const owner = !options.beforeSend && !options.accessToken ? accountId : null
+    // Only detached logout carries its own token. A room or registration check is additional to admission.
+    const owner = options.accessToken ? null : accountId
     const generation = sessionGeneration()
     const interrupted = new Error('Authorization interrupted.')
     const beforeDispatch = () => {
@@ -162,12 +162,19 @@ export async function apiPost<T = unknown>(
         if (hasBlockingMutations(owner, leagueId, memberId, true)) throw interrupted
     }
     const send = () => sendApiPost<T>(path, payload, { ...options, requestId: id, expectedUserId: owner ?? options.expectedUserId }, beforeDispatch)
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
     const enqueue = (accountId: string) => {
         if (liveAction) throw new Error(liveAction.blocked)
+        if (options.beforeSend) throw new Error('Check your session and try again.')
+        // An interrupted session alone must not turn a live choice into a saved command for a later turn.
+        if (!offline && /^\/draft\/[^/]+\/(nominate|withdraw-nomination|snake-pick|commissioner-pick)$/.test(path)
+            && !hasBlockingMutations(accountId, leagueId, memberId)) {
+            throw new Error('Check the live draft and try again once your session is restored.')
+        }
         const rowIds = [...mutationRowIds(body), ...(path.match(/[0-9a-f]{8}-[0-9a-f-]{27}/gi) ?? [])]
         return withPwaMutation(`API ${path}`, send, { requestId: id, queued: { accountId, leagueId, memberId, rowIds, path, body: payload } })
     }
-    if (accountId && (typeof navigator !== 'undefined' && navigator.onLine === false || hasBlockingMutations(accountId, leagueId, memberId, !!owner))) return enqueue(accountId)
+    if (accountId && (offline || hasBlockingMutations(accountId, leagueId, memberId, !!owner))) return enqueue(accountId)
     try {
         const result = await withPwaMutation(`API ${path}`, send, { requestId: id, waitForOnline: !liveAction })
         refreshAfterMutation(path, leagueId)

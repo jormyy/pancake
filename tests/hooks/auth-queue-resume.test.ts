@@ -2,12 +2,14 @@
 import { createElement } from 'react'
 import { AuthClient, type SupportedStorage } from '@supabase/supabase-js'
 import type { Confirmed } from '@/lib/confirmed-action'
+import { nominatePlayer, withdrawNomination } from '@/lib/draft'
+import { commissionerSnakePick, makeRookieSelection, makeSnakePick } from '@/lib/rookieDraft'
 import { cancelWaiverClaim } from '@/lib/waivers'
 import { act, cleanup, render } from '@testing-library/react'
 import { afterAll, afterEach, expect, it, vi } from 'vitest'
 import { AuthProvider, useAuth } from '@/hooks/use-auth'
 import { usePendingMutations } from '@/hooks/use-pending-mutations'
-import { pendingMutations, replayMutations } from '@/lib/cache/mutation-queue'
+import { holdMutationReplay, pendingMutations, replayMutations } from '@/lib/cache/mutation-queue'
 import { clearPersistentCaches, readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { sessionGeneration, sessionOwner, setSessionOwner } from '@/lib/session-cache-registry'
 import { apiPost } from '@/lib/shared/api'
@@ -263,11 +265,15 @@ it('hides expired content during the gap and keeps the original input for valid 
     expect(state.outcomes).toHaveLength(1)
 })
 
+function authClient() {
+    return new AuthClient({ url: `${fixtureProject}/auth/v1`, storage: sdk.storage, storageKey: key,
+        autoRefreshToken: false, detectSessionInUrl: false, skipAutoInitialize: true })
+}
+
 // The SDK may be the only reader to encounter a denial. Its null and an acknowledged sign-out are not equivalent.
 it.each(['api', 'rpc', 'online'] as const)(`keeps the pending %s input when only the sender's SDK read fails`, async transport => {
     const state = await stored(transport)
-    const client = new AuthClient({ url: `${fixtureProject}/auth/v1`, storage: sdk.storage, storageKey: key,
-        autoRefreshToken: false, detectSessionInUrl: false, skipAutoInitialize: true })
+    const client = authClient()
     sdk.getSession.mockImplementation(() => client.getSession())
     const sends: string[] = []
     vi.stubGlobal('fetch', async (_: unknown, init: RequestInit) => {
@@ -449,6 +455,75 @@ it.each(['api', 'rpc', 'live'] as const)('stops an online %s retry during a hold
         expect(sends).toEqual([state.id, state.id])
         expect(state.outcomes).toEqual([{ ok: true }])
     }
+})
+
+// A turn can end while the session is being checked. A ready board does not authorize another account.
+it.each(['changed owner', 'hold during confirmation', 'push registration'])('keeps the last send guard alongside the local check: %s', async cause => {
+    const state = await stored('online')
+    state.network.onLine = true
+    const session = cause === 'changed owner' ? authSession('other') : state.owner
+    sdk.getSession.mockResolvedValue({ data: { session }, error: null })
+    const send = vi.fn(async () => Response.json({ ok: true }))
+    vi.stubGlobal('fetch', send)
+    const beforeSend = vi.fn(async () => { if (cause !== 'changed owner') holdMutationReplay(true) })
+    const request = cause === 'push registration'
+        ? apiPost('/profile/web-push/subscribe', { endpoint: 'https://push.example.test/device' }, { expectedUserId: 'owner', beforeSend })
+        : makeRookieSelection('rookie', { memberId: 'member', playerId: 'prospect', destination: 'active',
+            dropRosterPlayerIds: [], expectedOverallPick: 1, requestId: state.id, beforeSend })
+    await act(async () => { void request.then(() => state.outcomes.push('sent'), error => state.outcomes.push(error)) })
+    expect(send).not.toHaveBeenCalled()
+    expect(pendingMutations()).toEqual([])
+    expect(state.outcomes).toMatchObject([{ message: expect.stringMatching(cause === 'changed owner' ? /account changed/i : /session|pending action/i) }])
+    if (cause !== 'changed owner') expect(beforeSend).toHaveBeenCalledOnce()
+})
+
+it.each([
+    ['nomination', () => nominatePlayer('auction', 'member', 'player')],
+    ['withdrawal', () => withdrawNomination('auction', 'member', 'open')],
+    ['mock pick', () => makeSnakePick('mock', 'member', 'player')],
+    ['commissioner pick', () => commissionerSnakePick('rookie', 'member', 'player')],
+    ['nomination with SDK denial', () => nominatePlayer('auction', 'member', 'player')],
+] as const)('refuses a held online %s instead of saving a decision for a later turn', async (action, decide) => {
+    const state = await stored('online')
+    state.network.onLine = true
+    const send = vi.fn(async () => Response.json({ ok: true }))
+    vi.stubGlobal('fetch', send)
+    if (action === 'nomination with SDK denial') {
+        state.gap.count = 1
+        const client = authClient()
+        sdk.getSession.mockImplementation(() => client.getSession())
+    } else holdMutationReplay(true)
+    await act(async () => { void decide().then(() => state.outcomes.push('sent'), error => state.outcomes.push(error)) })
+    expect(pendingMutations()).toEqual([])
+    expect(state.outcomes).toMatchObject([{ message: expect.stringMatching(/draft/i) }])
+    sdk.getSession.mockResolvedValue({ data: { session: state.owner }, error: null })
+    await state.restore()
+    expect(send).not.toHaveBeenCalled()
+})
+
+it('hides the expired screen without deleting input when only the SDK renewal read fails', async () => {
+    const state = await stored('api')
+    localStorage.setItem(key, JSON.stringify(authSession('owner', Math.floor(Date.now() / 1000) - 1)))
+    const client = authClient()
+    sdk.getSession.mockImplementation(() => {
+        state.gap.count = 1
+        return client.getSession()
+    })
+    const failure = vi.spyOn(console, 'error').mockImplementation(() => {})
+    state.network.onLine = true
+    await state.changed()
+    expect(failure).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ message: 'Could not read the saved session.' }))
+    expect(state.screen.container.textContent).toBe('signed out')
+    expect(sessionOwner()).toBeNull()
+    expect(localStorage.getItem(state.disk)).not.toBeNull()
+    const sends: string[] = []
+    vi.stubGlobal('fetch', async (_: unknown, init: RequestInit) => {
+        sends.push(new Headers(init.headers).get('x-request-id')!)
+        return Response.json({ ok: true })
+    })
+    sdk.getSession.mockResolvedValue({ data: { session: state.owner }, error: null })
+    await state.restore()
+    expect(sends).toEqual([state.id])
 })
 
 // Two module instances model independent tab memory over one shared origin, including the completion proof.
