@@ -64,4 +64,30 @@ BEGIN
   END;
 END;
 $$;
+
+\ir dispatcher-support.sql
+-- Distinct request IDs bypass duplicate-request serialization. Force the second device to wait
+-- for the first insert, so a merge using a pre-lock snapshot would lose the first opt-out.
+DELETE FROM public.notification_preferences WHERE user_id=(SELECT user_ids[4] FROM idempotency_fixture);
+DO $$
+DECLARE
+  actor uuid := (SELECT user_ids[4] FROM idempotency_fixture);
+  first_pid integer := pg_temp.connect('first_device');
+  second_pid integer := pg_temp.connect('second_device');
+  command text := 'SELECT idempotency_test.apply(%L, %L, %L)';
+  patch text := 'public.save_client_settings_atomic(''notification_patch'', %L::jsonb)';
+BEGIN
+  PERFORM extensions.dblink_exec('first_device', 'BEGIN');
+  PERFORM pg_temp.ask('first_device', format(command, gen_random_uuid(), actor,
+    format(patch, jsonb_build_object('userId',actor,'events',jsonb_build_object('trade_offered',false)))));
+  PERFORM extensions.dblink_send_query('second_device', format(command, gen_random_uuid(), actor,
+    format(patch, jsonb_build_object('userId',actor,'events',jsonb_build_object('trade_countered',false)))));
+  PERFORM pg_temp.wait_until_blocked(second_pid, first_pid);
+  PERFORM extensions.dblink_exec('first_device', 'COMMIT');
+  PERFORM * FROM extensions.dblink_get_result('second_device') AS t(result jsonb);
+  PERFORM extensions.dblink_disconnect('first_device'), extensions.dblink_disconnect('second_device');
+  PERFORM pg_temp.check_rules((SELECT event_settings = '{"trade_offered":false,"trade_countered":false}'::jsonb
+    FROM public.notification_preferences WHERE user_id=actor), 'two devices keep distinct opt-outs on concurrent first saves');
+END;
+$$;
 \ir idempotency-cleanup.sql
