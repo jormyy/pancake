@@ -114,7 +114,7 @@ export function ScoreBreakdownSheet({
                                 {signedPoints(row.points)}
                             </span>
                             <div className={styles.labelCell}>
-                                <span className={cx(styles.label, styles.oneLine)}>{row.label}</span>
+                                <span className={styles.label}>{row.label}</span>
                                 <span className={styles.weight}>{`${row.weight > 0 ? '+' : ''}${row.weight} each`}</span>
                             </div>
                             <span className={cx(styles.pointsCell, (theirRow?.points ?? 0) < 0 && styles.negative)}>
