@@ -177,7 +177,12 @@ BEGIN
     PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM roster_players WHERE id=v_drop_row)
       AND EXISTS(SELECT 1 FROM roster_players WHERE league_id=f.league_id AND player_id=v_incoming AND is_on_ir=v_to_ir AND is_on_taxi=v_to_taxi),'claim '||p_slot||' '||p_case||' replaces exactly the selected slot');
     PERFORM pg_temp.check_rules((SELECT sum(add_count)=1 FROM weekly_add_counts WHERE league_id=f.league_id),'claim '||p_slot||' '||p_case||' consumes one add');
-    PERFORM pg_temp.check_rules((SELECT count(*)=2 FROM roster_transactions WHERE league_id=f.league_id),'claim '||p_slot||' '||p_case||' writes one drop and one add');
+    PERFORM pg_temp.check_rules((SELECT count(*)=2+v_to_ir::int AND bool_and(related_claim_id IS NOT DISTINCT FROM v_claim)
+      AND count(*) FILTER (WHERE player_id=v_drop AND transaction_type='waiver_drop')=1
+      AND count(*) FILTER (WHERE player_id=v_incoming AND transaction_type='waiver_add' AND acquired_to_taxi=v_to_taxi)=1
+      AND count(*) FILTER (WHERE player_id=v_incoming AND transaction_type='ir_designate')=v_to_ir::int
+      FROM roster_transactions WHERE league_id=f.league_id),
+      'claim '||p_slot||' '||p_case||' writes one drop, one add and only the actual placement');
     PERFORM pg_temp.check_rules((SELECT count(*)=CASE WHEN p_slot='taxi' THEN 1 ELSE 0 END FROM league_member_taxi_exits WHERE league_id=f.league_id AND member_id=f.member_ids[1] AND player_id=v_drop),'claim '||p_slot||' '||p_case||' records a taxi exit only for a Taxi drop');
   END IF;
 END;

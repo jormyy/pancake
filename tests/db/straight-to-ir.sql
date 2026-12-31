@@ -62,6 +62,15 @@ BEGIN
   ELSIF NOT EXISTS(SELECT 1 FROM roster_players WHERE player_id='da100000-0000-4000-8000-000000000004' AND is_on_ir=v_expected_ir AND NOT is_on_taxi) THEN
     RAISE EXCEPTION 'Wrong awarded roster destination for %',p_case;
   END IF;
+  -- Max points replays the history at tipoff, including a tip at the award instant, in time then ID order.
+  IF ARRAY(SELECT tx.transaction_type FROM roster_transactions tx
+           JOIN waiver_claims c ON c.id=tx.related_claim_id AND c.league_id=tx.league_id
+             AND c.league_season_id=tx.league_season_id AND c.member_id=tx.member_id AND c.player_id=tx.player_id
+           WHERE c.id=v_claim AND tx.occurred_at<=c.processed_at ORDER BY tx.occurred_at,tx.id)
+     IS DISTINCT FROM (CASE WHEN v_expected_fail THEN ARRAY[]::text[]
+       WHEN v_expected_ir THEN ARRAY['waiver_add','ir_designate'] ELSE ARRAY['waiver_add'] END) THEN
+    RAISE EXCEPTION 'Waiver history does not reflect the awarded slot at tipoff for %',p_case;
+  END IF;
   IF v_expected_ir AND NOT EXISTS(SELECT 1 FROM roster_players WHERE player_id='da100000-0000-4000-8000-000000000001') THEN RAISE EXCEPTION 'IR award drops an active player'; END IF;
   IF v_expected_ir THEN
     PERFORM pg_temp.expect_ir_error(format('SELECT toggle_ir_atomic(%L,true,%L)',
@@ -70,7 +79,7 @@ BEGIN
     PERFORM pg_temp.expect_ir_error(format('SELECT toggle_ir_atomic(%L,false,%L)',
       (SELECT id FROM roster_players WHERE player_id='da100000-0000-4000-8000-000000000004'),
       'da000000-0000-4000-8000-000000000001'), 'P0001', 'game has already started');
-    IF (SELECT sum(add_count) FROM weekly_add_counts WHERE member_id='da000000-0000-4000-8000-000000000003')<>1
+    IF (SELECT sum(add_count) FROM weekly_add_counts WHERE member_id='da000000-0000-4000-8000-000000000003') IS DISTINCT FROM 1
       OR (SELECT count(*) FROM roster_transactions WHERE related_claim_id=v_claim AND transaction_type='waiver_add')<>1 THEN
       RAISE EXCEPTION 'IR award loses its add count or writes duplicate transaction history';
     END IF;
