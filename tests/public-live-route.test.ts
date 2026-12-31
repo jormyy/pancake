@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { keepNewestGames, type LiveSnapshot } from '@pancake/core'
+import { liveScoreView } from '../lib/live-score-view'
 import { createLiveHandler } from '../server/live/handler'
 
 const now = Date.parse('2026-10-31T23:00:05Z')
@@ -885,12 +887,39 @@ it('retains the last valid in-progress ESPN snapshot for one game during a trans
   expect(secondBody.unavailable).toBeUndefined()
   expect(secondBody.games.find((g:{id:string})=>g.id==='espn:4002').home.score).toBe(8)
 
-  clock+=125000
+  const saved = {
+    selectedDate: date, liveStats: {}, matchup: { id: 'm', myMemberId: 'a', opponentMemberId: 'b' },
+    todaysGames: [
+      { id: 'ok', nba_game_id: '0021', game_date: date, home_team: 'BOS', away_team: 'NYK', status: 'InProgress' },
+      { id: 'missing', nba_game_id: '0022', game_date: date, home_team: 'LAL', away_team: 'GSW', status: 'InProgress' },
+    ],
+    liveBasis: [{ id: 'm', homeMemberId: 'a', awayMemberId: 'b', homePoints: 0, awayPoints: 0, finalized: false,
+      players: [
+        { playerId: 'one', memberId: 'a', team: 'BOS', espnId: '20', gameId: '0021', savedAt: 0, savedPoints: 0, starter: true },
+        { playerId: 'two', memberId: 'a', team: 'LAL', espnId: '40', gameId: '0022', savedAt: 0, savedPoints: 0, starter: true },
+      ] }],
+  } as unknown as Parameters<typeof liveScoreView>[0]
+  clock += 80000
+  const cached: LiveSnapshot = await (await handler(new Request(`http://local/api/live/${date}`))).json()
+  const poll = keepNewestGames(keepNewestGames(firstBody, secondBody), cached)
+  const held = liveScoreView(saved, poll, { points: 1 }, clock)
+  expect(held.matchup?.myPoints).toBe(13)
+  expect(held.verifiedClocks.has('missing')).toBe(true)
+
+  clock += 40000
   const expiredRes=await handler(new Request(`http://local/api/live/${date}`))
   expect(expiredRes.status).toBe(200)
   const expiredBody=await expiredRes.json()
   expect(expiredBody.games).toHaveLength(1)
   expect(expiredBody.unavailable).toEqual(['espn:4002'])
+  const merged = keepNewestGames(poll, expiredBody)
+  const view = liveScoreView(saved, merged, { points: 1 }, clock)
+  expect.soft(merged?.games.find(game => game.id === 'espn:4002')?.observedAt).toBe(now)
+  expect.soft([...view.verifiedClocks]).toEqual(['ok'])
+  expect.soft(view.matchup?.myPoints).toBe(5)
+  expect(view.liveStats.two).toBeUndefined()
+  expect(view.liveStats.one.points).toBe(5)
+  expect(view.delayed).toBe(true)
 })
 
 it('stops re-fetching settled completion-pending ESPN summaries after 30 minutes of unchanged scoreboard state until NBA recovers',async()=>{

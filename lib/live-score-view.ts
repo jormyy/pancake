@@ -8,9 +8,15 @@ type LiveHome = HomeView & { todaysGames: NBAGameRow[]; liveStats: Record<string
 export function liveScoreView(saved: LiveHome, snapshot: LiveSnapshot | readonly (LiveSnapshot | null)[] | null, settings: ScoringSettings, now: number) {
     const sources = Array.isArray(snapshot) ? snapshot.map(source => readLiveSnapshot(source, source?.date ?? saved.selectedDate, now)).filter((source): source is LiveSnapshot => source !== null)
         : [readLiveSnapshot(snapshot, saved.selectedDate, now)].filter((source): source is LiveSnapshot => source !== null)
+    const recent = (at: number | null | undefined) => at != null && at <= now + 5000 && now - at <= 120000
     const current: LiveSnapshot | null = sources.length ? { version: 1, date: saved.selectedDate,
         mode: sources.some(source => source.mode === 'database') ? 'database' : 'public',
-        capturedAt: Math.min(...sources.map(source => source.capturedAt)), games: sources.flatMap(source => source.games.map(game => ({ ...game, gameDate: source.date, observedAt: game.observedAt ?? source.capturedAt }))) } : null
+        capturedAt: Math.min(...sources.map(source => source.capturedAt)),
+        games: sources.flatMap(source => source.games
+            // The poller retains missing games; an expired, unavailable box must not replace saved points.
+            .filter(game => game.status !== 'InProgress' || !source.unavailable?.includes(game.id) || recent(game.observedAt ?? source.capturedAt))
+            .map(game => ({ ...game, gameDate: source.date, observedAt: game.observedAt ?? source.capturedAt }))),
+    } : null
     const games = [...(saved.liveGames ?? []), ...(saved.todaysGames ?? [])]
     const byNbaId = new Map<string, (typeof games)[number]>()
     const unavailable = new Set<string>()
@@ -31,7 +37,6 @@ export function liveScoreView(saved: LiveHome, snapshot: LiveSnapshot | readonly
         myPoints: saved.matchup.myMemberId === displayed.homeMemberId ? displayed.homePoints : displayed.awayPoints,
         opponentPoints: saved.matchup.opponentMemberId === displayed.homeMemberId ? displayed.homePoints : displayed.awayPoints,
     } : saved.matchup
-    const recent = (at: number | null | undefined) => at != null && at <= now + 5000 && now - at <= 120000
     const liveStats = { ...saved.liveStats }
     const onCourt = new Set(overlay.onCourt)
     for (const [id, value] of Object.entries(overlay.stats)) liveStats[id] = {

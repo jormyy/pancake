@@ -244,7 +244,7 @@ export function createSnapshotSource(now: () => number = Date.now) {
           if (state) unchanged.set(id, { key: state.key, game: prior.game, at: now() })
           games.push(prior.game)
         } else if (prior && !reversal && !finished && prior.game.status === 'InProgress' && now() - prior.at <= 120000) {
-          games.push(prior.game)
+          games.push({ ...prior.game, observedAt: prior.at })
         } else {
           failures.push(expectedNbaId ?? `espn:${event!.id}`)
         }
