@@ -1,5 +1,6 @@
 import { createContext, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { onSessionCachesCleared } from '@/lib/session-cache-registry'
+import type { ScrollMetrics, VirtualListRef } from '@/components/ui/VirtualList'
 import type { TradePicker } from '@/lib/trade-composer-draft'
 import type { TradeRosterPlan } from '@/lib/trades'
 import type { TradePage } from './use-trade-view-page'
@@ -7,6 +8,7 @@ import type { TradePage } from './use-trade-view-page'
 type Acceptance = { tradeKey: string; plan: TradeRosterPlan; scrollTop: number }
 type View = {
     scrollTop: number
+    endSpace?: number
     details?: boolean
     review?: number
     analyzerId?: string
@@ -29,14 +31,34 @@ export function useTradePlayerReturn(key: string) {
     const view = returned?.key === key ? returned.view : undefined
     useLayoutEffect(() => { if (view && last?.view === view) last = undefined }, [view])
     const top = useRef(view?.scrollTop ?? 0)
+    const [space, setSpace] = useState(view?.endSpace ?? 0)
+    const end = useRef(space)
+    const extraSpace = view ? space : 0
     const remember = (state: Partial<View>) => {
-        last = { key, view: { ...state, scrollTop: state.scrollTop ?? top.current } }
+        const focused = document.querySelector('button:focus-visible')
+        const rowId = focused?.closest('[id^="player-return-"]')?.id
+        const label = focused?.getAttribute('aria-label')
+        last = { key, view: { endSpace: end.current, profileFocus: rowId && label ? { rowId, label } : undefined,
+            ...state, scrollTop: state.scrollTop ?? top.current } }
     }
-    const track = useCallback(({ offset }: { offset: number }) => { top.current = offset }, [])
+    const track = useCallback(({ offset, viewportHeight, contentHeight }: ScrollMetrics, padding = 0) => {
+        const maximum = contentHeight - viewportHeight
+        if (!viewportHeight || offset < 0 || offset > maximum) return
+        top.current = offset
+        // Recreate only the notice space actually scrolled into. An elastic overscroll cannot grow it.
+        end.current = offset ? Math.max(0, Math.max(padding, extraSpace) - Math.floor(maximum - offset)) : 0
+        if (end.current < extraSpace) setSpace(end.current)
+    }, [extraSpace])
+    const restoreList = useCallback((list: VirtualListRef | null) => {
+        if (!list || !view) return
+        list.scrollToOffset({ offset: view.scrollTop })
+        const focus = view.profileFocus
+        if (focus) document.getElementById(focus.rowId)?.querySelector<HTMLButtonElement>(`button[aria-label="${CSS.escape(focus.label)}"]`)?.focus({ preventScroll: true })
+    }, [view])
     const restore = useCallback((node: HTMLDivElement | null) => {
         if (!node || !view?.scrollTop) return
         node.scrollTop = view.scrollTop
         top.current = node.scrollTop
     }, [view])
-    return { view, remember, restore, track }
+    return { view, remember, restore, track, restoreList, extraSpace }
 }

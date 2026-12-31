@@ -39,9 +39,9 @@ export const TradeEmptyRow = memo(function TradeEmptyRow({ item }: { item: ItemO
     return <div className={styles.emptyRow}><span className={styles.emptyText}>{item.message}</span></div>
 })
 
-export function TradeCardFrame({ first, last, children }: { first: boolean; last: boolean; children: ReactNode }) {
+export function TradeCardFrame({ id, first, last, children }: { id?: string; first: boolean; last: boolean; children: ReactNode }) {
     return (
-        <div className={cx(styles.frameOuter, last && styles.cardSpacer)}>
+        <div id={id} className={cx(styles.frameOuter, last && styles.cardSpacer)}>
             <div className={cx(styles.cardFrame, first && styles.cardFirst, last && styles.cardLast, !first && !last && styles.rowDivider)}>
                 {children}
             </div>

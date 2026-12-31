@@ -5,7 +5,7 @@ import { ScreenStatusScrollView as ScrollView, ScreenStatusOverlay, ScreenStatus
 import { DeferredContent } from '@/components/ui/DeferredContent'
 import { BeforeTradePlayer, ReturningAcceptance, useTradePlayerReturn } from '@/hooks/use-trade-player-return'
 import { TabEntryContext } from '@/contexts/kept-tab'
-import { VirtualList, type VirtualListRef } from '@/components/ui/VirtualList'
+import { VirtualList } from '@/components/ui/VirtualList'
 import { useLocalSearchParams, useRouter , useIsFocused } from '@/lib/navigation'
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -90,11 +90,8 @@ function TradesScreen() {
     const { visit, filters, change, open, fromList, revalue } = useTradeHistoryVisit(tab === 'history', user?.id, leagueId, myMemberId)
     const openTradeId = Array.isArray(params.tradeId) ? params.tradeId[0] : params.tradeId
     const entry = useContext(TabEntryContext)
-    const { view, remember, track, restore } = useTradePlayerReturn(JSON.stringify([user?.id, leagueId, myMemberId, entry, tab, openTradeId]))
+    const { view, remember, track, restore, restoreList, extraSpace } = useTradePlayerReturn(JSON.stringify([user?.id, leagueId, myMemberId, entry, tab, openTradeId]))
     const offersVisit = useMemo(() => ({ page: view?.page }), [view])
-    const restoreList = useCallback((list: VirtualListRef | null) => {
-        if (list && view?.scrollTop) list.scrollToOffset({ offset: view.scrollTop })
-    }, [view])
     const setOpenTradeId = useCallback((tradeId: string | null) => setParams({ tradeId: tradeId ?? undefined }), [setParams])
     const closeTrade = useCallback(() => fromList ? back() : setOpenTradeId(null), [back, fromList, setOpenTradeId])
     const [analyzerTrade, setAnalyzerTrade] = useState<{
@@ -321,8 +318,8 @@ function TradesScreen() {
     const renderItem = useCallback(({ item, index }: { item: TradeListItem; index: number }) => {
         const row = renderRow(item)
         if (gridColumns > 1) return row
-        return <TradeCardFrame first={cardEdges.first[index] ?? false} last={cardEdges.last[index] ?? false}>{row}</TradeCardFrame>
-    }, [cardEdges, gridColumns, renderRow])
+        return <TradeCardFrame id={tab === 'offers' && item._type === 'trade' ? `player-return-${item.trade.id}` : undefined} first={cardEdges.first[index] ?? false} last={cardEdges.last[index] ?? false}>{row}</TradeCardFrame>
+    }, [cardEdges, gridColumns, renderRow, tab])
 
     const activeTabLoading = tab === 'block' ? !blockDisplayReady || (picksLoading && picks === null)
         : tab === 'history' ? historyLoading && !historyHasData
@@ -403,7 +400,7 @@ function TradesScreen() {
         onUndoAcceptance: () => tradeActions.undoAcceptance(openTrade),
     } : null
     const list = (
-        <VirtualList ref={restoreList} onScroll={event => { statusScroll.onScroll(event); track(event) }} data={listData} keyExtractor={tradeListKey}
+        <VirtualList ref={restoreList} onScroll={event => { statusScroll.onScroll(event); track(event, statusScroll.paddingBottom) }} data={listData} keyExtractor={tradeListKey}
             key={`${tab}:${gridColumns}`}
             numColumns={gridColumns}
             contentClassName={tab === 'offers' ? styles.offers : undefined}
@@ -411,7 +408,7 @@ function TradesScreen() {
             fullSpan={item => item._type === 'header' || item._type === 'empty'}
             ItemSeparatorComponent={gridColumns > 1 ? CardGap : undefined}
             renderItem={renderItem}
-            contentContainerStyle={statusScroll.contentStyle({ paddingInline: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] })}
+            contentContainerStyle={statusScroll.contentStyle({ paddingInline: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] + (tab === 'offers' ? Math.max(0, extraSpace - statusScroll.paddingBottom) : 0) })}
             endReachedKey={tab === 'offers' && offersCursor ? `${snapshotAt}:${offersCursor.token}` : undefined}
             onEndReached={tab === 'offers' && online && !tradesError && !offersLoadMoreError && offersHaveMore && !offersLoadingMore ? loadMoreOffers : undefined}
             onEndReachedThreshold={0.4} />
