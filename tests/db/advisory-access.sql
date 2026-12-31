@@ -1,4 +1,15 @@
 BEGIN;
+-- Supabase's security linter asks for this: the API exposes everything in public, and a materialized view has no row security.
+DO $$
+DECLARE exposed text;
+BEGIN
+  SELECT string_agg(extname,', ' ORDER BY extname) INTO exposed FROM pg_extension WHERE extnamespace='public'::regnamespace;
+  IF exposed IS NOT NULL THEN RAISE EXCEPTION 'Extensions in the API schema: %',exposed; END IF;
+  SELECT string_agg(relname,', ' ORDER BY relname) INTO exposed FROM pg_class
+    WHERE relnamespace='public'::regnamespace
+      AND (relkind='m' OR relkind='v' AND NOT COALESCE(reloptions @> ARRAY['security_invoker=true'],false));
+  IF exposed IS NOT NULL THEN RAISE EXCEPTION 'Views in the API schema that skip row security: %',exposed; END IF;
+END $$;
 SELECT gen_random_uuid() AS owner_id,gen_random_uuid() AS outsider_id,gen_random_uuid() AS removed_id,
   gen_random_uuid() AS league_id,gen_random_uuid() AS season_id,gen_random_uuid() AS member_id,
   gen_random_uuid() AS removed_member,gen_random_uuid() AS player_id,gen_random_uuid() AS game_id,
