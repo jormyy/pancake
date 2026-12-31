@@ -16,7 +16,7 @@ vi.mock('@/lib/supabase', async () => {
 const team = { memberId: 'member', name: 'Oak Grove' }
 const stored = () => new Response(null, { status: 204 })
 const lockTimeout = () => Response.json({ code: '55P03', message: 'canceling statement due to lock timeout' }, { status: 500 })
-const missingFunction = () => Response.json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 })
+const missingFunction = (code = 'PGRST202') => Response.json({ code, message: 'Could not find the function' }, { status: 404 })
 const requests = () => send.mock.calls.map(([url, init]) => ({
     path: new URL(String(url)).pathname.replace('/rest/v1/', ''), body: JSON.parse(String(init?.body)),
     id: new Headers(init?.headers).get('x-request-id'),
@@ -60,9 +60,12 @@ it('refuses an offline save instead of leaving it waiting out of sight', async (
     expect(send).not.toHaveBeenCalled()
 })
 
-it('saves both names one at a time when the database lacks the function', async () => {
+it.each([
+    ['never had', 'PGRST202'],
+    ['just lost', '42883'],
+])('saves both names one at a time when the database %s the function', async (_state, code) => {
     let finishDisplayName!: (response: Response) => void
-    send.mockResolvedValueOnce(missingFunction())
+    send.mockResolvedValueOnce(missingFunction(code))
         .mockReturnValueOnce(new Promise(resolve => { finishDisplayName = resolve }))
         .mockResolvedValueOnce(stored())
     const saving = saveProfileNames('manager', 'June Maple', team)

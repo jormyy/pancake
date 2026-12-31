@@ -181,9 +181,10 @@ export async function saveProfileNames(userId: string, displayName: string, team
         const { error } = await supabase.rpc('save_profile_names_atomic', {
             p_display_name: displayName, p_member_id: team?.memberId, p_team_name: team?.name,
         })
-        // The app can reach a phone before the function reaches the database. The older writes run one
-        // at a time because together they contend for the same league rows.
-        if (error?.code === 'PGRST202') {
+        // The app can reach a phone before the function reaches the database, or outlive its removal, when
+        // the API answers 42883 until it reloads its schema. The older writes run one at a time because
+        // together they contend for the same league rows.
+        if (error?.code === 'PGRST202' || error?.code === '42883') {
             await updateProfile(userId, { display_name: displayName })
             if (!team) return
             try {
