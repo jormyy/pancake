@@ -217,7 +217,10 @@ function PlayerSearchSection({
     })
     const availabilityUpdating = supportSnapshot || playerSupportFetchLoading || playerSupportRefreshing || Boolean(playerSupportError)
     const membershipPending = !membershipValidated || !savedPlayers.verified
-    const addDisabled = preview || !membershipValidated || (online && (availabilityUpdating || (isSavedMode && membershipPending)))
+    const cleanBrowseCheck = !isSavedMode && playerSupportRefreshing && !playerSupportFetchLoading && !playerSupportError
+    const addDisabled = preview || !membershipValidated || (online && (
+        (availabilityUpdating && !cleanBrowseCheck) || (isSavedMode && membershipPending)
+    ))
     const coldSave = !isSavedMode && savedPlayers.loading && !savedPlayers.error
     const saveDisabled = !online || !membershipValidated || (!savedPlayers.verified && !coldSave) || availabilityUpdating
     const addBlockedReason = quickAdd.addBlockedReason

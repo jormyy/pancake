@@ -34,6 +34,7 @@ type Confirmation = ConfirmInput & {
 type FeedbackApi = {
     toast: (input: ToastInput) => void
     success: (message: string, title?: string) => void
+    clearSuccess: () => void
     error: (message: string, title?: string) => void
     info: (message: string, title?: string) => void
     confirm: (input: ConfirmInput) => Promise<boolean>
@@ -157,6 +158,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         () => ({
             toast,
             success: (message, title) => toast({ message, title, variant: 'success' }),
+            clearSuccess: () => setToasts(current => current.filter(item => item.variant !== 'success')),
             error: (message, title) => toast({ message, title, variant: 'error' }),
             info: (message, title) => toast({ message, title, variant: 'info' }),
             confirm,

@@ -41,7 +41,7 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
         void value.then(() => { entry.settled = true; entry.ok = true }, () => { entry.settled = true })
         primed.current = entry
     }
-    const [state, setState] = useState({ key, generation, data: initial?.value, loading: Boolean(scope && !initial), error: null as Error | null })
+    const [state, setState] = useState({ key, generation, data: initial?.value, verified: false, loading: Boolean(scope && !initial), error: null as Error | null })
     const owns = state.key === key && state.generation === generation
     const data = owns ? state.data : initial?.value
     const preview = options.savedDay && scope && data === undefined && !initial && focused && panelActive
@@ -59,7 +59,10 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
         if (!selected || !online || !admitted) return false
         const sequence = ++request.current
         const selectedKey = screenCacheKey(selected)
-        setState(previous => previous.key === selectedKey ? { ...previous, loading: true, error: null } : previous)
+        setState(previous => previous.key === selectedKey ? {
+            ...previous, loading: true, error: null,
+            verified: previous.verified && checkVersion && !force && !params,
+        } : previous)
         try {
             const requestScope = params ? { ...selected, params } : selected
             const revalidate = selected.screen === 'home' && checkVersion && !force && Boolean(cachedScreenView(requestScope))
@@ -68,10 +71,10 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
             const data = await readScreenView<T>(requestScope, { force, checkVersion: revalidate ? false : checkVersion })
             if (sequence !== request.current || current.current !== selectedKey || sessionGeneration() !== generation) return false
             if (params) saveScreenView(selected, data, cachedScreenView(requestScope)?.version ?? '0')
-            setState({ key: selectedKey, generation, data, loading: false, error: null })
+            setState({ key: selectedKey, generation, data, verified: true, loading: false, error: null })
             return true
         } catch (cause) {
-            if (sequence === request.current && current.current === selectedKey && sessionGeneration() === generation) setState(previous => ({ key: selectedKey, generation, data: previous.key === selectedKey && previous.generation === generation ? previous.data : undefined, loading: false, error: cause instanceof Error ? cause : new Error(String(cause)) }))
+            if (sequence === request.current && current.current === selectedKey && sessionGeneration() === generation) setState(previous => ({ key: selectedKey, generation, verified: false, data: previous.key === selectedKey && previous.generation === generation ? previous.data : undefined, loading: false, error: cause instanceof Error ? cause : new Error(String(cause)) }))
             return false
         }
     }, [online, generation, admitted])
@@ -88,12 +91,15 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
             const loading = Boolean(admitted && online && autoLoad)
             // An inactive screen can lose its cache slot without losing ownership of its mounted rows.
             if (!cached && shown.key === key && shown.generation === generation) return { ...shown, loading }
-            return { key, generation, data: cached?.value, loading, error: null }
+            // A retained panel can recheck the same live result. A disk snapshot or changed owner must earn verification first.
+            const verified = shown.verified && shown.key === key && shown.generation === generation
+                && online && cached?.dirty === false && cached.value === shown.data
+            return { key, generation, data: cached?.value, verified, loading, error: null }
         })
         const changed = selected.screen === 'home' && admitted && online ? deferLeagueRefresh(() => cachedScreenView(selected)?.dirty ? refresh(false, false) : true, 200) : null
         const stop = admitted && online ? subscribeScreenView(selected, () => {
             const next = cachedScreenView<T>(selected)
-            if (next && !next.dirty) setState({ key, generation, data: next.value, loading: false, error: null })
+            if (next && !next.dirty) setState({ key, generation, data: next.value, verified: true, loading: false, error: null })
             else if (next?.dirty && admitted && online) {
                 if (selected.screen === 'home') changed?.trigger()
                 else void refresh(false, false)
@@ -125,9 +131,9 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
                 const sequence = ++request.current
                 const primedTicket = scopeTicket.latest(() => current.current === key && sequence === request.current)
                 void primedRead.value.then(value => {
-                    primedTicket.commit(() => setState({ key, generation, data: value, loading: false, error: null }))
+                    primedTicket.commit(() => setState({ key, generation, data: value, verified: true, loading: false, error: null }))
                 }).catch(cause => {
-                    primedTicket.commit(() => setState({ key, generation, data: undefined, loading: false, error: cause instanceof Error ? cause : new Error(String(cause)) }))
+                    primedTicket.commit(() => setState({ key, generation, data: undefined, verified: false, loading: false, error: cause instanceof Error ? cause : new Error(String(cause)) }))
                 })
             } else void refresh(false, false)
         }
@@ -146,5 +152,10 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
     }, [key, admitted, online, generation, refresh, autoLoad, activity.active, recoveryEnabled, recoveryFailed, scopeTicket])
     if (saved) return { data: saved.value, savedDay, loading: false, refreshing: online && admitted && state.loading,
         error: owns ? state.error : null, offline: !online, loaded: true, refresh }
-    return { data, savedDay: undefined, loading: enabled && online && (owns ? state.loading && data === undefined : !initial), refreshing: owns && state.loading && data !== undefined, error: owns && state.error ? state.error : !online && data === undefined && scope ? new Error('Offline. Open this screen online first.') : null, offline: !online, loaded: data !== undefined, refresh }
+    // Player rows can stay visible while their eligibility is still loading. A clean version check is refreshing only.
+    const verified = owns && state.verified && (initial ? !initial.dirty && initial.value === data : !state.loading)
+    const awaitingSupport = scope?.screen === 'players' && !scope.params?.includePlayerIds && admitted && autoLoad
+        && data !== undefined && !verified && !(owns && state.error)
+    const loading = enabled && online && (awaitingSupport || (owns ? state.loading && data === undefined : !initial))
+    return { data, savedDay: undefined, loading, refreshing: owns && state.loading && data !== undefined, error: owns && state.error ? state.error : !online && data === undefined && scope ? new Error('Offline. Open this screen online first.') : null, offline: !online, loaded: data !== undefined, refresh }
 }

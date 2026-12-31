@@ -10,6 +10,7 @@ import { useLeagueContext } from '@/contexts/league-context'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { useRosterConfirmation } from '@/hooks/use-roster-confirmation'
 import { showAlert } from '@/lib/alert'
+import { feedbackBridge } from '@/components/ui/feedback'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
 import { Button, Card, usePageMetrics } from '@/components/ui'
 import { SectionBand } from '@/components/ui/SectionBand'
@@ -18,6 +19,7 @@ import { ScrollArea } from '@/components/ui/ScrollArea'
 import { spacing } from '@/constants/tokens'
 import styles from './WaiversSection.module.css'
 
+const clearClaimSuccess = () => feedbackBridge.api?.clearSuccess()
 const SUMMARY = { gap: spacing.lg }
 const SECTION = { overflow: 'hidden' as const }
 const EDIT_ACTION = { marginInline: spacing.lg, marginBottom: spacing.lg }
@@ -148,7 +150,9 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
         ) : <>
             <Card padding="none" elevated="none" style={SECTION}>
                 <SectionBand label={`Pending claims (${pending.length})`} />
-                {pending.length ? pending.map(renderClaim) : <span className={styles.empty}>No pending claims.</span>}
+                <BeforeTradePlayer.Provider value={clearClaimSuccess}>
+                    {pending.length ? pending.map(renderClaim) : <span className={styles.empty}>No pending claims.</span>}
+                </BeforeTradePlayer.Provider>
             </Card>
             <Card padding="none" elevated="none" style={SECTION}>
                 <SectionBand label="Recent results" />

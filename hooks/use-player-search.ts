@@ -28,11 +28,13 @@ function useSearchQuery(key: string | undefined, query: string) {
     const [visit, setVisit] = useState({ key, generation, query })
     const input = useMemo(() => ({ visit, query }), [visit, query])
     const settled = useDebouncedValue(input, 250)
-    if (visit.key !== key || visit.generation !== generation) {
+    const current = settled.visit === visit ? settled.query : visit.query
+    // Clearing also resets the starting point for typing again before the old debounce expires.
+    if (visit.key !== key || visit.generation !== generation || (!query && current)) {
         setVisit({ key, generation, query })
         return query
     }
-    return settled.visit === visit ? settled.query : visit.query
+    return current
 }
 
 function playerScoringSettings(value: unknown): ScoringSettings | null {

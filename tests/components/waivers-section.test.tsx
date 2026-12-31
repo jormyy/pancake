@@ -8,6 +8,7 @@ import Players from '@/components/screens/tabs/players'
 import { FeedbackProvider } from '@/components/ui/feedback'
 import { WaiversSection } from '@/components/waivers/WaiversSection'
 import { isPwaUpdateHeld } from '@/lib/pwa-update-guard'
+import { showAlert, showSuccess } from '@/lib/alert'
 import type { RosterView } from '@/lib/cache/view-types'
 import { memberTransactionState } from '@/tests/helpers/fixtures'
 
@@ -89,6 +90,20 @@ const pending = {
 const bid = () => screen.getByLabelText<HTMLInputElement>('Bid for Sky Harper')
 const changeBid = (value: string) => fireEvent.change(bid(), { target: { value } })
 const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+
+// At laptop width the success notice obscured the end of the dropped player's name.
+it('retires success feedback when opening an edited drop without swallowing errors', async () => {
+    const claim = { ...pending, dropPlayerId: 'drop', dropPlayerName: 'E2E Player004' }
+    render(<FeedbackProvider>{show({ data: { ...summary, claims: [claim] } })}</FeedbackProvider>)
+    act(() => {
+        showSuccess('Claim Updated', 'Your claim processes Friday.')
+        showAlert('Refresh failed', 'Check your connection.')
+    })
+    expect(screen.getByText('Claim Updated')).toBeTruthy()
+    await press('View E2E Player004 stats')
+    expect(screen.queryByText('Claim Updated')).toBeNull()
+    expect(screen.getByText('Refresh failed')).toBeTruthy()
+})
 
 async function rejectBid() {
     const data = { ...summary, claims: [pending] }
