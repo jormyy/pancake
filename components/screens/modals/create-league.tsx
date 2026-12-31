@@ -56,8 +56,12 @@ export default function CreateLeagueScreen() {
             setError('League name and team name are required.')
             return
         }
-        const budget = parseInt(auctionBudget, 10)
-        if (isNaN(budget) || budget < 100) {
+        const budget = Number(auctionBudget)
+        if (!/^\d+$/.test(auctionBudget.trim()) || !Number.isSafeInteger(budget)) {
+            setError('Enter the auction budget in whole dollars.')
+            return
+        }
+        if (budget < 100) {
             setError('Auction budget must be at least $100.')
             return
         }
