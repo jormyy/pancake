@@ -434,7 +434,8 @@ export function PlayerCompareSection({ ignoreLink = false }: { ignoreLink?: bool
         () => picker.results.players.filter((player) => player.id !== otherId),
         [picker.results.players, otherId],
     )
-    const pickerBusy = picker.results.isSnapshot || picker.results.loading || picker.results.refreshing
+    // A clean version check keeps the same verified choices. A dirty or replaced page is still loading.
+    const pickerBusy = picker.results.loading || picker.results.preview || (picker.results.isSnapshot && !picker.results.refreshing)
     const pickerDisabled = !canSearch || !online || pickerBusy || Boolean(picker.results.error)
     const scrollerRef = useRef<HTMLDivElement>(null)
     const pickerListRef = useRef<HTMLDivElement>(null)
@@ -443,6 +444,7 @@ export function PlayerCompareSection({ ignoreLink = false }: { ignoreLink?: bool
         if (
             !picking ||
             pickerDisabled ||
+            picker.results.refreshing ||
             picker.results.loadingMore
         )
             return
@@ -464,7 +466,8 @@ export function PlayerCompareSection({ ignoreLink = false }: { ignoreLink?: bool
         if (pickerListRef.current) observer.observe(pickerListRef.current)
         return () => observer.disconnect()
     }, [picking, checkPicker])
-    useLayoutEffect(checkPicker, [checkPicker, picker.results.players.length, pickerDisabled, picker.results.loadingMore])
+    // Reactivating the panel enables its controls before the cached page's refresh starts. Page on completion, not activation.
+    useLayoutEffect(checkPicker, [checkPicker, picker.results.players.length, picker.results.loading, picker.results.refreshing, picker.results.loadingMore])
 
     const sharedPeriod = useMemo<ComparePeriod>(
         () => decodePeriod(paramId(params.p)) ?? { kind: 'current' },
