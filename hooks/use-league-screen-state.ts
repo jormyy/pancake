@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
 import { parseLeagueTab, type LeagueSection } from '@/lib/league/tabs'
 
@@ -32,10 +32,13 @@ export function useLeagueScreenState() {
         refreshRooms: tabResources.refreshMockRooms,
         openDraftRoom: draft.openDraftRoom,
     })
+    const suspended = useRef(false)
     useEffect(() => {
-        const next = parseLeagueTab(params.tab)
-        setTab(next)
+        // An ordinary shell link has no section. Only a kept tab resumes; a fresh entry opens Standings.
+        if (!suspended.current || params.tab !== undefined) setTab(parseLeagueTab(params.tab))
+        suspended.current = false
     }, [params.tab])
+    useEffect(() => () => { suspended.current = true }, [])
 
     const handleTabChange = (nextTab: LeagueSection) => {
         setTab(nextTab)
