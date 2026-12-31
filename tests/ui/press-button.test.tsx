@@ -27,6 +27,36 @@ it('dims and ignores presses while disabled', () => {
     expect(control.getAttribute('aria-disabled')).toBe('true')
 })
 
+it('ignores a long press on a disabled row', () => {
+    vi.useFakeTimers()
+    const onLongPress = vi.fn()
+    render(<PressButton disabled onLongPress={onLongPress}>Player</PressButton>)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Player' }))
+    act(() => { vi.advanceTimersByTime(550) })
+    expect(onLongPress).not.toHaveBeenCalled()
+})
+
+it.each(['disabled', 'aria-disabled', 'aria-busy'] as const)(
+    'cancels a pending hold when the row becomes %s',
+    state => {
+        vi.useFakeTimers()
+        const onLongPress = vi.fn()
+        const { rerender } = render(<PressButton onLongPress={onLongPress}>Player</PressButton>)
+        const row = screen.getByRole('button', { name: 'Player' })
+        fireEvent.pointerDown(row)
+        act(() => { vi.advanceTimersByTime(200) })
+        rerender(<PressButton {...{ [state]: true }} onLongPress={onLongPress}>Player</PressButton>)
+        act(() => { vi.advanceTimersByTime(350) })
+        expect(onLongPress).not.toHaveBeenCalled()
+        fireEvent.pointerUp(row)
+
+        rerender(<PressButton onLongPress={onLongPress}>Player</PressButton>)
+        fireEvent.pointerDown(row)
+        act(() => { vi.advanceTimersByTime(500) })
+        expect(onLongPress).toHaveBeenCalledOnce()
+    },
+)
+
 it('fires a long press after the hold and swallows the click that ends it', () => {
     vi.useFakeTimers()
     const onClick = vi.fn(), onLongPress = vi.fn()
