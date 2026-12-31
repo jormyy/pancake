@@ -26,6 +26,15 @@ const jwtPayload = (value) => {
   }
 }
 
+// A migration stays in history past the credential's expiry. Report only the file, never the match.
+export const containsPrivilegedKey = (text) => {
+  if (/sb_secret_[A-Za-z0-9_-]{20,}/.test(text)) return true
+  for (const [token] of text.matchAll(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g)) {
+    if (jwtPayload(token)?.role === 'service_role') return true
+  }
+  return false
+}
+
 const isActiveServiceRoleJwt = (payload) => {
   if (!payload || payload.role !== 'service_role') return false
   return typeof payload.exp !== 'number' || payload.exp > Date.now() / 1000
