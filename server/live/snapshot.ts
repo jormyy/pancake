@@ -136,10 +136,12 @@ function scoreboardState(board: NBAGame | undefined, event: EspnEvent | undefine
 export function createSnapshotSource(now: () => number = Date.now) {
   const espn = new EspnLiveSource(now,1500)
   const unchanged = new Map<string,{ key: string; game: PublicLiveGame; at: number }>()
+  const lastValid = new Map<string,{ game: PublicLiveGame; at: number }>()
   // Remember same-day verified NBA game IDs so a transient NBA scoreboard timeout can still fetch matching NBA boxes.
   const knownNbaIds = new Map<string,{ gameId: string; home: string; away: string; at: number }>()
   return async (date: string): Promise<LiveSnapshot> => {
     for (const [id,entry] of unchanged) if (now()-entry.at > 43200000) unchanged.delete(id)
+    for (const [id,entry] of lastValid) if (now()-entry.at > 43200000) lastValid.delete(id)
     for (const [key,entry] of knownNbaIds) if (now()-entry.at > 43200000) knownNbaIds.delete(key)
     const results = await Promise.allSettled([fetchTodaysGames(1500),espn.scoreboard([date])])
     if (results.every(result => result.status === 'rejected')) throw new Error('Both public score providers are unavailable')
@@ -189,6 +191,7 @@ export function createSnapshotSource(now: () => number = Date.now) {
       const remember = (game: PublicLiveGame) => {
         if (state && game.home.score === state.home && game.away.score === state.away) unchanged.set(id,{ key: state.key, game, at: now() })
         else unchanged.delete(id)
+        lastValid.set(id, { game, at: now() })
         games.push(game)
       }
       try {
@@ -222,8 +225,15 @@ export function createSnapshotSource(now: () => number = Date.now) {
           remember(compactBox(box,board,event,now(),identities))
         } else if (nbaCompact) remember(nbaCompact)
         else throw new Error('No valid live box')
-      } catch {
-        failures.push(expectedNbaId ?? `espn:${event!.id}`)
+      } catch (error) {
+        const prior = lastValid.get(id)
+        const reversal = error instanceof Error && error.message.includes('reversal')
+        const finished = board?.gameStatus === 3 || event?.status.type.state === 'post'
+        if (prior && !reversal && !finished && prior.game.status === 'InProgress' && now() - prior.at <= 120000) {
+          games.push(prior.game)
+        } else {
+          failures.push(expectedNbaId ?? `espn:${event!.id}`)
+        }
       }
     }),8)
     if ((catalog.length || failures.length) && !games.length) throw new Error('No public game snapshot is usable')

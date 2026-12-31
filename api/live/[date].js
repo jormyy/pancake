@@ -58,6 +58,20 @@ function isRegularSeasonGameId(gameId) {
 // supabase/functions/_shared/workContext.ts
 var import_node_async_hooks = require("node:async_hooks");
 var workContext = new import_node_async_hooks.AsyncLocalStorage;
+async function withCombinedSignal(a, b, run) {
+  const signal = AbortSignal.any([a, b]);
+  const keepAlive = () => {
+    return;
+  };
+  a.addEventListener("abort", keepAlive, { once: true });
+  b.addEventListener("abort", keepAlive, { once: true });
+  try {
+    return await run(signal);
+  } finally {
+    a.removeEventListener("abort", keepAlive);
+    b.removeEventListener("abort", keepAlive);
+  }
+}
 function currentWorkContext() {
   return workContext.getStore();
 }
@@ -95,11 +109,7 @@ async function workFetch(input, init) {
       headers.set(name, value);
   }
   for (let attempt = 0;; attempt++) {
-    const response = await fetch(input, {
-      ...init,
-      headers,
-      signal: outer ? AbortSignal.any([outer, context.signal]) : context.signal
-    });
+    const response = outer ? await withCombinedSignal(outer, context.signal, (signal) => fetch(input, { ...init, headers, signal })) : await fetch(input, { ...init, headers, signal: context.signal });
     if (response.ok || !context.livePollHolder || url.origin !== databaseOrigin || !url.pathname.startsWith("/rest/v1/rpc/"))
       return response;
     const error = await response.clone().json().catch(() => ({}));
@@ -586,7 +596,7 @@ function parseEspnSummary(summary, event) {
     const team = teamCode(side.team.abbreviation);
     if (![game.homeTeam.teamTricode, game.awayTeam.teamTricode].includes(team))
       throw new Error(`ESPN ${event.id}: unexpected box side`);
-    const groups = side.statistics.filter((group) => group.names.includes("PTS"));
+    const groups = side.statistics.filter((group2) => group2.names.includes("PTS"));
     if (groups.length !== 1)
       throw new Error(`ESPN ${event.id}: ambiguous statistics`);
     const group = groups[0];
@@ -915,11 +925,15 @@ function scoreboardState(board, event) {
 function createSnapshotSource(now = Date.now) {
   const espn = new EspnLiveSource(now, 1500);
   const unchanged = new Map;
+  const lastValid = new Map;
   const knownNbaIds = new Map;
   return async (date) => {
     for (const [id, entry] of unchanged)
       if (now() - entry.at > 43200000)
         unchanged.delete(id);
+    for (const [id, entry] of lastValid)
+      if (now() - entry.at > 43200000)
+        lastValid.delete(id);
     for (const [key, entry] of knownNbaIds)
       if (now() - entry.at > 43200000)
         knownNbaIds.delete(key);
@@ -994,6 +1008,7 @@ function createSnapshotSource(now = Date.now) {
           unchanged.set(id, { key: state.key, game, at: now() });
         else
           unchanged.delete(id);
+        lastValid.set(id, { game, at: now() });
         games.push(game);
       };
       try {
@@ -1037,8 +1052,15 @@ function createSnapshotSource(now = Date.now) {
           remember(nbaCompact);
         else
           throw new Error("No valid live box");
-      } catch {
-        failures.push(expectedNbaId ?? `espn:${event.id}`);
+      } catch (error) {
+        const prior = lastValid.get(id);
+        const reversal = error instanceof Error && error.message.includes("reversal");
+        const finished = board?.gameStatus === 3 || event?.status.type.state === "post";
+        if (prior && !reversal && !finished && prior.game.status === "InProgress" && now() - prior.at <= 120000) {
+          games.push(prior.game);
+        } else {
+          failures.push(expectedNbaId ?? `espn:${event.id}`);
+        }
       }
     }), 8);
     if ((catalog.length || failures.length) && !games.length)
