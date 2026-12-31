@@ -1,14 +1,29 @@
 import { describe, expect, it } from 'vitest'
 
-// Each of the first two tests reads and parses every migration: 1 to 2 s alone, over 5 s in the full suite on a slow machine.
+// The drop check parses the whole migration history and competes with other workers in the full suite.
 const MIGRATION_SCAN_TIMEOUT_MS = 30_000
 
 describe('canonical database function sources', () => {
-    it('match the latest Supabase migration definitions', async () => {
-        const { checkFunctionSources } = await import('../scripts/check-db-function-sources.mjs')
-
-        expect(await checkFunctionSources()).toEqual([])
-    }, MIGRATION_SCAN_TIMEOUT_MS)
+    // check:db-function-sources already verifies parity across the checkout. Exercise the regressions that
+    // a matching source and regenerated catalog could both carry after a function is recreated.
+    it('requires a pinned lookup path on replacement definers and refuses inherited anonymous RPC grants', async () => {
+        const { default: checkAccess } = await import('../scripts/db-source-rules/function-access.mjs')
+        const key = 'public.get_member_transaction_state(uuid,uuid)'
+        const declaration = `CREATE OR REPLACE FUNCTION ${key} RETURNS integer LANGUAGE sql SECURITY DEFINER`
+        const definition = `${declaration} /* SET search_path = public */ AS $$ SELECT 0 $$;`
+        const definitions = new Map([[key, definition]])
+        const owner = { owner: 'postgres', acl: ['postgres|EXECUTE|false|postgres'] }
+        const members = { ...owner, acl: [...owner.acl, 'authenticated|EXECUTE|false|postgres'] }
+        expect(checkAccess({ definitions, functions: { [key]: members } })).toEqual([
+            `${key}: SECURITY DEFINER must pin search_path`,
+        ])
+        definitions.set(key, `${declaration} SET search_path = '' AS $$ SELECT 0 $$;`)
+        expect(checkAccess({ definitions, functions: { [key]: members } })).toEqual([])
+        for (const role of ['PUBLIC', 'anon']) {
+            const functions = { [key]: { ...owner, acl: [...members.acl, `${role}|EXECUTE|false|postgres`] } }
+            expect(checkAccess({ definitions, functions })).toEqual([`${key}: anonymous execution of a public RPC`])
+        }
+    })
 
     it('excludes functions whose latest migration event is a drop', async () => {
         const { latestFunctionDefinitions, latestFunctionDefinition } = await import('../scripts/check-db-function-sources.mjs')
