@@ -11,6 +11,7 @@ import { useRouter } from '@/lib/navigation'
 
 import { TradeCard } from '@/components/trades/TradeCard'
 import { TradeBlockNoteButton, TradeBlockNoteEditor } from '@/components/trades/TradeBlockNoteEditor'
+import { useTradeBlockNote } from '@/components/trades/TradeBlockNotes'
 import type { TradeTabKey } from '@/lib/trade-ui-model'
 import { cx } from '@/lib/cx'
 import { playerEligiblePositions, playerSeasonContextText } from '@/lib/player-context'
@@ -75,7 +76,7 @@ export const TradeBlockListingRow = memo(function TradeBlockListingRow({
     const positions = block.asset.kind === 'player' ? playerEligiblePositions(block.asset) : []
     const note = block.note?.trim() ?? ''
     const busy = disabled || blockBusyId === block.id
-    const [editingNote, setEditingNote] = useState(false)
+    const editor = useTradeBlockNote(block)
     return <>
         <div className={cx(styles.blockRow, !tile && styles.compactBlockRow, tile && styles.tile)}>
             {block.asset.kind === 'player' ? (
@@ -94,7 +95,7 @@ export const TradeBlockListingRow = memo(function TradeBlockListingRow({
             </>}
             <div className={styles.blockActions}>
                 {mine ? <>
-                    <TradeBlockNoteButton label={label} disabled={busy} onClick={() => setEditingNote(true)} />
+                    <TradeBlockNoteButton label={label} disabled={busy} onClick={editor.start} />
                     <button type="button" className={styles.blockAction} onClick={() => onRemove(block)}
                         disabled={busy} aria-label={`Remove ${label} from trade block`}>
                         <span className={styles.blockActionText}>Remove</span>
@@ -113,10 +114,10 @@ export const TradeBlockListingRow = memo(function TradeBlockListingRow({
                 )}
             </div>
         </div>
-        {mine && editingNote ? (
+        {mine && editor.editing ? (
             <div className={styles.blockEditorRow}>
                 <TradeBlockNoteEditor item={block} label={label} disabled={busy} onSave={onSaveNote}
-                    onClose={() => setEditingNote(false)} />
+                    edit={editor.edit} onClose={editor.close} />
             </div>
         ) : null}
     </>

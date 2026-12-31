@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { TextField } from '@/components/ui/TextField'
 import { colors, controlSize } from '@/constants/tokens'
 import type { TradeBlockItem } from '@/lib/trades'
+import type { NoteDraft } from './TradeBlockNotes'
 import styles from './TradeBlockNoteEditor.module.css'
 
 export function TradeBlockNoteButton({ label, disabled, onClick }: {
@@ -19,25 +20,31 @@ export function TradeBlockNoteButton({ label, disabled, onClick }: {
     </button>
 }
 
-export function TradeBlockNoteEditor({ item, label, disabled, onSave, onClose }: {
+export function TradeBlockNoteEditor({ item, label, disabled, edit, onSave, onClose }: {
     item: TradeBlockItem
+    edit?: { draft: NoteDraft; replace: (draft: NoteDraft) => void }
     label: string
     disabled: boolean
     onSave: (item: TradeBlockItem, note: string) => Promise<boolean | undefined>
     onClose: () => void
 }) {
-    const [note, setNote] = useState(item.note ?? '')
-    const [saving, setSaving] = useState(false)
-    useUnsentFormUpdate(note !== (item.note ?? ''), 'trade block note')
+    const [local, setLocal] = useState({ note: item.note ?? '', saving: false })
+    const { note, saving } = edit?.draft ?? local
+    const replace = edit?.replace ?? setLocal
+    useUnsentFormUpdate(!edit && note !== (item.note ?? ''), 'trade block note')
     return <div className={styles.editor}>
-        <TextField className={styles.input} value={note} onChange={setNote} maxLength={280} multiline
+        <TextField className={styles.input} value={note} onChange={value => replace({ note: value, saving: false })} maxLength={280} multiline
             readOnly={disabled || saving} aria-label={`Trade block note for ${label}`}
             placeholder="What do you want in return?" placeholderColor={colors.inputPlaceholder} />
         <div className={styles.actions}>
             <Button title="Cancel" variant="secondary" size="sm" disabled={saving} onClick={onClose} />
             <Button title="Save note" size="sm" disabled={disabled || saving} onClick={async () => {
-                setSaving(true)
-                try { if (await onSave(item, note)) onClose() } finally { setSaving(false) }
+                replace({ note, saving: true })
+                let saved = false
+                try { saved = !!(await onSave(item, note)) } finally {
+                    if (saved) onClose()
+                    else replace({ note, saving: false })
+                }
             }} />
         </div>
     </div>

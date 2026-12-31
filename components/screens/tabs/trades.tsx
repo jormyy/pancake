@@ -17,6 +17,7 @@ import styles from './trades.module.css'
 import { SegmentedControl, type SegmentOption } from '@/components/ui/SegmentedControl'
 import { ErrorBanner, Page, PageHeader, usePageMetrics } from '@/components/ui'
 import { TradeDetailsPanel } from '@/components/trades/TradeDetailsPanel'
+import { TradeBlockNotes } from '@/components/trades/TradeBlockNotes'
 import { tradeCardModel } from '@/components/trades/TradeCard'
 import { TradeNeedsCard } from '@/components/trades/TradeNeedsCard'
 import { normalizeTradeTab, TRADE_TABS, type TradeTabKey } from '@/lib/trade-ui-model'
@@ -187,6 +188,7 @@ function TradesScreen() {
     const holdReady = useRosterHoldReady(myMemberId)
     const {
         items: blockItems,
+        seasonId: blockSeasonId,
         hasData: blockHasData,
         displayReady: blockDisplayReady,
         roster: blockRoster,
@@ -448,6 +450,9 @@ function TradesScreen() {
         {resourceStatus}
     </Page>
 
+    const withBlockNotes = (rows: React.ReactNode) => tab === 'block'
+        ? <TradeBlockNotes key={blockSeasonId} listings={screenModel.myBlockItems}>{rows}</TradeBlockNotes>
+        : rows
     return <Page title="Trades">
         <PageHeader tabs={tradeTabs} />
         {!activeError && activeActionError && online ? <ErrorBanner message={`${activeActionError.replace(/[.!]?\s*$/, '.')} Tap to retry.`}
@@ -462,14 +467,14 @@ function TradesScreen() {
         {activeTabLoading && !initialOffers ? <div className={styles.loading} role="status" aria-busy>
             {tab === 'offers' ? <span className={styles.freshness}>Loading offers…</span> : null}
         </div>
-                    : gridColumns === 1 && (staticTradeList || tab === 'block' || listData.every((item) => item._type === 'empty')) ? (
+                    : withBlockNotes(gridColumns === 1 && (staticTradeList || tab === 'block' || listData.every((item) => item._type === 'empty')) ? (
                         <ScrollView ref={initialOffers ? undefined : restore} onScroll={track} contentContainerStyle={{ paddingInline: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] }}>
                             {needsHeader}
                             {listData.map((item, index) => <div key={tradeListKey(item, index)} className={styles.staticRow}>
                                 {renderItem({ item, index })}
                             </div>)}
                         </ScrollView>
-                    ) : list}
+                    ) : list)}
         </DeferredContent>
         </ReturningAcceptance.Provider>
         </BeforeTradePlayer.Provider>}
