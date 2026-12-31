@@ -88,8 +88,24 @@ export async function apiReadPost<T = unknown>(
     return sendApiPost<T>(path, JSON.stringify({ ...body, requestId: id }), { ...options, requestId: id })
 }
 
-function requiresLiveDraft(path: string): boolean {
-    return /^\/draft\/[^/]+\/(?:bid|rookie-selection)$/.test(path)
+function liveDraftPolicy(path: string) {
+    switch (/^\/draft\/[^/]+\/([^/]+)$/.exec(path)?.[1]) {
+        case 'bid':
+            return {
+                blocked: 'Resolve the pending action in this league before bidding.',
+                stale: 'Check the live draft before bidding again.',
+            }
+        case 'rookie-selection':
+            return {
+                blocked: 'Resolve the pending action before drafting.',
+                stale: 'Check the board before drafting again.',
+            }
+        case 'reset':
+            return {
+                blocked: 'Resolve the pending action before resetting the draft.',
+                stale: 'To reset the draft, confirm again in the draft room.',
+            }
+    }
 }
 
 export async function apiPost<T = unknown>(
@@ -102,7 +118,7 @@ export async function apiPost<T = unknown>(
     const accountId = options.expectedUserId ?? sessionOwner()
     const leagueId = options.queueLeagueId ?? (typeof body.leagueId === 'string' ? body.leagueId : null)
     const memberId = options.queueLeagueId && typeof body.memberId === 'string' ? body.memberId : undefined
-    const liveDraft = requiresLiveDraft(path)
+    const liveDraft = liveDraftPolicy(path)
     const sendOptions = { ...options, requestId: id }
     if (liveDraft) {
         assertMutationOnline()
@@ -111,7 +127,7 @@ export async function apiPost<T = unknown>(
     }
     const send = () => sendApiPost<T>(path, payload, sendOptions)
     if (accountId && (typeof navigator !== 'undefined' && navigator.onLine === false || hasBlockingMutations(accountId, leagueId, memberId))) {
-        if (liveDraft) throw new Error(path.endsWith('/bid') ? 'Resolve the pending action in this league before bidding.' : 'Resolve the pending action before drafting.')
+        if (liveDraft) throw new Error(liveDraft.blocked)
         const rowIds = [...mutationRowIds(body), ...(path.match(/[0-9a-f]{8}-[0-9a-f-]{27}/gi) ?? [])]
         return withPwaMutation(`API ${path}`, send, { requestId: id, queued: { accountId, leagueId, memberId, rowIds, path, body: payload } })
     }
@@ -146,7 +162,7 @@ async function sendApiPost<T>(path: string, body: string, options: ApiRequestOpt
             headers['x-request-id'] = options.requestId!
             await options.beforeSend?.()
             if (options.expectedUserId && generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
-            if (requiresLiveDraft(path)) assertMutationOnline()
+            if (liveDraftPolicy(path)) assertMutationOnline()
             res = await createMutationFetch((input, init) => fetch(input, init), sessionGeneration)(`${apiUrl()}${path}`, {
                 method: 'POST',
                 headers,
@@ -181,9 +197,9 @@ async function sendApiPost<T>(path: string, body: string, options: ApiRequestOpt
 }
 
 configureMutationReplay(async mutation => {
-    // Older clients could queue a bid or pick after its turn. Leave it for discard, never a delayed send.
-    if (requiresLiveDraft(mutation.path)) throw new RequestError(mutation.path.endsWith('/bid')
-        ? 'Check the live draft before bidding again.' : 'Check the board before drafting again.', { status: 409 })
+    // A saved confirmation can outlive its turn or the whole draft. A 409 allows discard but not retry.
+    const liveDraft = liveDraftPolicy(mutation.path)
+    if (liveDraft) throw new RequestError(liveDraft.stale, { status: 409 })
     const result = await withPwaMutation(`API ${mutation.path}`, () => sendApiPost(mutation.path, mutation.body, { requestId: mutation.id, expectedUserId: mutation.accountId }), { requestId: mutation.id })
     refreshAfterMutation(mutation.path, mutation.leagueId)
     return result
