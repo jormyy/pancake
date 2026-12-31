@@ -289,6 +289,7 @@ export const RosterPlayerItem = memo(function RosterPlayerItem({
     onLongPress,
     onToggleIR,
     allowIR = true,
+    readOnly = false,
 }: {
     item: RosterPlayer
     slotType: string
@@ -301,6 +302,7 @@ export const RosterPlayerItem = memo(function RosterPlayerItem({
     onLongPress: (item: RosterPlayer) => void
     onToggleIR: (item: RosterPlayer) => void
     allowIR?: boolean
+    readOnly?: boolean
 }) {
     const player = item.players
     const isBusy = togglingId === item.id || taxiingId === item.id || droppingId === item.id
@@ -310,13 +312,13 @@ export const RosterPlayerItem = memo(function RosterPlayerItem({
     return (
         <div className={styles.wrap}><RosterPlayerRow item={item} avgFpts={avgFpts} avgMinutes={avgMinutes}
             leading={<><RosterSlotTag slotType={slotType} /><PendingMutationBadge rowId={player.id} /></>}
-            onClick={() => onClick(item)} onLongPress={locks.length ? undefined : () => onLongPress(item)} actions={<>
+            onClick={() => onClick(item)} onLongPress={readOnly || locks.length ? undefined : () => onLongPress(item)} actions={<>
             {(onIr || allowIR && isIREligible(player.injury_status)) ? (
                 <div className={styles.rowActions}>
                     <PressButton
                         className={styles.rosterActionTarget}
                         onClick={() => onToggleIR(item)}
-                        disabled={isBusy || locks.length > 0}
+                        disabled={isBusy || readOnly || locks.length > 0}
                         role="button"
                         aria-label={`${onIr ? 'Activate' : 'Move'} ${player.display_name}${onIr ? '' : ' to IR'}`}
                     >
@@ -361,6 +363,7 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
     avgMinutes,
     onClick,
     onToggleTaxi,
+    readOnly = false,
 }: {
     item: RosterPlayer
     taxiingId: string | null
@@ -368,10 +371,12 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
     avgMinutes?: number | null
     onClick: (item: RosterPlayer) => void
     onToggleTaxi: (item: RosterPlayer) => void
+    readOnly?: boolean
 }) {
     const player = item.players
 
     const locks = readAssetLocks(item)
+    const disabled = readOnly || taxiingId === item.id || locks.length > 0
     return (
         <div className={styles.wrap}><div className={styles.row}>
             <PressButton
@@ -389,10 +394,10 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
             <PressButton
                 className={styles.rosterActionTarget}
                 onClick={() => onToggleTaxi(item)}
-                disabled={taxiingId === item.id || locks.length > 0}
+                disabled={disabled}
                 role="button"
                 aria-label={`Activate ${player.display_name}`}
-                aria-disabled={taxiingId === item.id || locks.length > 0}
+                aria-disabled={disabled}
             >
                 <div className={cx(styles.rosterAction, styles.taxiButtonActive)}>
                     <span className={cx(styles.actionButtonText, styles.actionButtonTextActive)}>Activate</span>

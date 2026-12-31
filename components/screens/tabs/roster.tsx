@@ -131,6 +131,7 @@ function RosterTablePlayerItem({
     onToggleIR,
     allowIR,
     onToggleTaxi,
+    readOnly,
 }: {
     item: RosterPlayer
     section: RosterSlotSection
@@ -143,9 +144,10 @@ function RosterTablePlayerItem({
     onToggleIR: (item: RosterPlayer) => void
     allowIR: boolean
     onToggleTaxi: (item: RosterPlayer) => void
+    readOnly: boolean
 }) {
     const locks = readAssetLocks(item)
-    const actionDisabled = isBusy || locks.length > 0
+    const actionDisabled = isBusy || readOnly || locks.length > 0
     const positions = item.players.eligible_positions?.length
         ? item.players.eligible_positions
         : item.players.position
@@ -158,7 +160,7 @@ function RosterTablePlayerItem({
             <AssetSelectionRow component={PressButton} locks={locks}
                 className={styles.rosterTableOpen}
                 onClick={() => onClick(item)}
-                onLongPress={onLongPress && !locks.length ? () => onLongPress(item) : undefined}
+                onLongPress={onLongPress && !readOnly && !locks.length ? () => onLongPress(item) : undefined}
                 disabled={isBusy}
                 disabledOpacity={1}
                 label={`Open ${item.players.display_name}`}
@@ -219,7 +221,7 @@ export default function RosterScreen() {
     const [togglingId, setTogglingId] = useState<string | null>(null)
     const [taxiingId, setTaxiingId] = useState<string | null>(null)
     const [droppingId, setDroppingId] = useState<string | null>(null)
-    const [sheetPlayerRaw, setSheetPlayer] = useState<RosterPlayer | null>(null)
+    const [sheetPlayerId, setSheetPlayerId] = useState<string | null>(null)
     const [activationPendingRaw, setActivationPending] = useState<{ rosterPlayerId: string; source: 'ir' | 'taxi'; limits: RosterLimits } | null>(null)
     const [activationSaving, setActivationSaving] = useState(false)
     const [irSwapPendingRaw, setIrSwapPending] = useState<{ injuredRosterPlayerId: string; limits: RosterLimits } | null>(null)
@@ -240,7 +242,6 @@ export default function RosterScreen() {
 
     const [stateOwnerIdentity, setStateOwnerIdentity] = useState(ownerIdentity)
     const ownsActionState = stateOwnerIdentity === ownerIdentity
-    const sheetPlayer = ownsActionState ? sheetPlayerRaw : null
     const activationPending = ownsActionState ? activationPendingRaw : null
     const irSwapPending = ownsActionState ? irSwapPendingRaw : null
 
@@ -250,7 +251,7 @@ export default function RosterScreen() {
         setTogglingId(null)
         setTaxiingId(null)
         setDroppingId(null)
-        setSheetPlayer(null)
+        setSheetPlayerId(null)
         setActivationPending(null)
         setActivationSaving(false)
         setIrSwapPending(null)
@@ -265,6 +266,8 @@ export default function RosterScreen() {
     const rosterView = useScreenView<RosterView>(user?.id && current?.id && leagueId
         ? screenScope('roster', leagueId, current.id, {}, user.id) : null, true, { savedDay: true })
     const refreshRosterView = rosterView.refresh
+    // A roster saved on an earlier day can be read and left, but its rows must not decide a change to today's.
+    const readOnly = Boolean(rosterView.savedDay)
     const data = useMemo(() => rosterView.data ? rosterViewData(rosterView.data) : null, [rosterView.data])
     const lineupPrefetched = useRef(false)
     // Each visit to a kept Roster prefetches again, as a new page would.
@@ -294,7 +297,7 @@ export default function RosterScreen() {
         rows: RosterPlayer[] | null
         afterDrop?: boolean
     }>()
-    const checked = verified?.scope === dropScope && verified.saved === savedRoster ? verified.rows : undefined
+    const checked = !readOnly && verified?.scope === dropScope && verified.saved === savedRoster ? verified.rows : undefined
     const roster = checked ?? savedRoster
     const unresolvedDrop = checked === null && verified?.afterDrop === true
     const verifyRoster = useCallback(async (ticket: ScopeTicket, afterDrop = false) => {
@@ -309,9 +312,9 @@ export default function RosterScreen() {
     }, [memberId, leagueId, savedRoster, dropScope])
     // A forced screen refresh can join a read started before the drop. Only direct reads supply trim choices.
     useEffect(() => {
-        if (!online || droppingId || checked !== undefined || !getRosterProblems(savedRoster, limits?.rosterSize ?? null).length) return
+        if (readOnly || !online || droppingId || checked !== undefined || !getRosterProblems(savedRoster, limits?.rosterSize ?? null).length) return
         void verifyRoster(dropScope.latest())
-    }, [online, droppingId, checked, savedRoster, limits, verifyRoster, dropScope])
+    }, [readOnly, online, droppingId, checked, savedRoster, limits, verifyRoster, dropScope])
     const limitsRef = useRef(limits)
     limitsRef.current = limits
     const limitsStillHold = useCallback((expected: RosterLimits) => {
@@ -667,9 +670,11 @@ export default function RosterScreen() {
     const trimBusyId = droppingId ?? togglingId ?? taxiingId
 
     const handleOpenRosterPlayer = useCallback((item: RosterPlayer) => {
-        setSheetPlayer(item)
+        setSheetPlayerId(item.id)
     }, [])
 
+    // An open sheet follows its row, so today's reply cannot leave it offering yesterday's choices.
+    const sheetPlayer = ownsActionState ? roster.find(item => item.id === sheetPlayerId) ?? null : null
     const { tradingClosed } = useTradeWindow(currentLeague, sheetPlayer ? current?.id : undefined)
     const sheetActions = useMemo<RosterSheetAction[]>(() => {
         if (!sheetPlayer) return []
@@ -677,7 +682,7 @@ export default function RosterScreen() {
         const name = item.players.display_name
 
         const run = (action: () => void) => () => {
-            setSheetPlayer(null)
+            setSheetPlayerId(null)
             action()
         }
         const actions: RosterSheetAction[] = [{
@@ -696,9 +701,9 @@ export default function RosterScreen() {
                 onClick: run(() => push(`/(modals)/lineup?playerId=${encodeURIComponent(item.players.id)}`)),
             })
         }
-        if (rosterLocation(item) === 'taxi') {
+        if (!readOnly && rosterLocation(item) === 'taxi') {
             actions.push({ key: 'taxi', label: 'Activate from taxi squad', icon: 'arrow-upward', onClick: run(() => { void handleToggleTaxi(item) }) })
-        } else {
+        } else if (!readOnly) {
             if (rosterLocation(item) === 'ir' || currentLeague?.status !== 'offseason' && isIREligible(item.players.injury_status)) {
                 actions.push({
                     key: 'ir',
@@ -711,7 +716,7 @@ export default function RosterScreen() {
         if (!tradingClosed) {
             actions.push({ key: 'trade', label: 'Propose a trade', icon: 'swap-horiz', onClick: run(() => push('/(modals)/propose-trade')) })
         }
-        actions.push({
+        if (!readOnly) actions.push({
             key: 'drop',
             disabled: false,
             label: 'Drop player',
@@ -721,7 +726,7 @@ export default function RosterScreen() {
             onClick: run(() => handleDropPrompt(item)),
         })
         return actions
-    }, [sheetPlayer, push, rosterOverflow, currentLeague, tradingClosed, handleToggleIR, handleToggleTaxi, handleDropPrompt])
+    }, [sheetPlayer, readOnly, push, rosterOverflow, currentLeague, tradingClosed, handleToggleIR, handleToggleTaxi, handleDropPrompt])
 
     const renderRosterContent = useCallback((item: RosterListItem) => {
         if (item._isHeader) {
@@ -733,7 +738,7 @@ export default function RosterScreen() {
                             label={starters ? 'Starters' : 'Bench'}
                             tone={starters ? 'starters' : 'default'}
                             detail={<span className={styles.bandHint}>
-                                {starters ? `${startersFilled}/${lineup.starters.length}${rosterView.savedDay ? '' : ' · today'}` : `${benchFilled}/${benchCapacity}`}
+                                {starters ? `${startersFilled}/${lineup.starters.length}${readOnly ? '' : ' · today'}` : `${benchFilled}/${benchCapacity}`}
                             </span>}
                         />
                         {showRosterTable && (starters || lineup.starters.length === 0) ? <RosterTableHeader /> : null}
@@ -784,6 +789,7 @@ export default function RosterScreen() {
                         onToggleIR={handleToggleIR}
                     allowIR={currentLeague?.status !== 'offseason'}
                         onToggleTaxi={handleToggleTaxi}
+                        readOnly={readOnly}
                     />
                 )
             }
@@ -795,6 +801,7 @@ export default function RosterScreen() {
                     avgMinutes={avgStatsMap.get((item as RosterPlayer).players.id)?.avg_minutes_played}
                     onClick={handleOpenRosterPlayer}
                     onToggleTaxi={handleToggleTaxi}
+                    readOnly={readOnly}
                 />
             )
         }
@@ -813,6 +820,7 @@ export default function RosterScreen() {
                     onToggleIR={handleToggleIR}
                     allowIR={currentLeague?.status !== 'offseason'}
                     onToggleTaxi={handleToggleTaxi}
+                    readOnly={readOnly}
                 />
             )
         }
@@ -829,11 +837,12 @@ export default function RosterScreen() {
                 onLongPress={handleDropPrompt}
                 onToggleIR={handleToggleIR}
                 allowIR={currentLeague?.status !== 'offseason'}
+                readOnly={readOnly}
             />
         )
     }, [
         showRosterTable, avgMap, avgStatsMap, taxi, taxiSlots, ir.length, irSlots, lineup.starters.length,
-        startersFilled, benchFilled, benchCapacity, rosterView.savedDay,
+        startersFilled, benchFilled, benchCapacity, readOnly,
         togglingId, taxiingId, droppingId,
         currentLeague?.status, current, handleOpenRosterPlayer,
         handleToggleIR, handleToggleTaxi, handleDropPrompt,
@@ -966,12 +975,12 @@ export default function RosterScreen() {
                 avgFpts={sheetPlayer ? avgMap.get(sheetPlayer.players.id) : undefined}
                 stats={sheetPlayer ? avgStatsMap.get(sheetPlayer.players.id) : undefined}
                 actions={sheetActions}
-                onClose={() => setSheetPlayer(null)}
+                onClose={() => setSheetPlayerId(null)}
             />
 
-            {rosterLegality.modalProps.visible ? <IRResolutionModal {...rosterLegality.modalProps} /> : null}
+            {rosterLegality.modalProps.visible && !readOnly ? <IRResolutionModal {...rosterLegality.modalProps} /> : null}
             <ActivationOverflowModal
-                pending={activationPending}
+                pending={readOnly ? null : activationPending}
                 myLineup={activationRoster}
                 irSlots={irSlots}
                 rosterSize={rosterSize}
@@ -983,7 +992,7 @@ export default function RosterScreen() {
                 onCancel={() => { if (!activationSaving) setActivationPending(null) }}
             />
             <IRSwapModal
-                injuredPlayer={irSwapInjuredPlayer}
+                injuredPlayer={readOnly ? null : irSwapInjuredPlayer}
                 irPlayers={ir}
                 irSlots={irSlots}
                 saving={irSwapSaving}
