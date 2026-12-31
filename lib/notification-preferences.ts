@@ -14,7 +14,7 @@ export type NotificationPreferences = {
     events?: Partial<Record<NotificationEvent, boolean>>
 }
 
-type PreferenceChanges = Partial<NotificationPreferences>
+export type PreferenceChanges = Partial<NotificationPreferences>
 
 export function notificationPreferenceChanges(before: NotificationPreferences, after: NotificationPreferences): PreferenceChanges {
     const changes: PreferenceChanges = {}
@@ -56,18 +56,18 @@ function retryVisibleChanges(failed: PreferenceChanges, shown: PreferenceChanges
     return patch
 }
 
-export function createNotificationPreferenceWriter(
-    write: (changes: PreferenceChanges) => Promise<void>,
+export function createNotificationPreferenceWriter<T>(
+    write: (changes: PreferenceChanges) => Promise<T>,
 ) {
-    let queue: Promise<void> = Promise.resolve()
+    let queue: Promise<T | void> = Promise.resolve()
     let failed: PreferenceChanges | undefined
     return {
-        enqueue(changes: PreferenceChanges, shown: PreferenceChanges = changes): Promise<void> {
+        enqueue(changes: PreferenceChanges, shown: PreferenceChanges = changes): Promise<T> {
             const previous = queue
-            const task: Promise<void> = withPwaMutation('notification preferences', () => previous.catch(() => undefined).then(async () => {
+            const task: Promise<T> = withPwaMutation('notification preferences', () => previous.catch(() => undefined).then(async () => {
                 const patch = failed ? retryVisibleChanges(failed, shown, changes) : changes
                 failed = undefined
-                try { await write(patch) }
+                try { return await write(patch) }
                 catch (error) {
                     if (queue !== task) failed = patch
                     throw error
@@ -104,17 +104,27 @@ export function storeOfflineNotificationPreferences(userId: string, changes: Pre
     }, id)
     // The queue publishes synchronously only after saving the entry; its Promise waits for the server.
     const admitted = mutationBadgeSnapshot().some(job => job.accountId === userId && job.id === id)
-    return { admitted, completion }
+    return { admitted, completion: completion.then(() => changes) }
 }
 
 export async function updateNotificationPreferences(
     userId: string,
     changes: PreferenceChanges,
-): Promise<void> {
+): Promise<PreferenceChanges> {
     return withPwaMutation('updateNotificationPreferences', async () => {
         const { error } = await supabase.rpc('save_client_settings_atomic', notificationPatch(userId, changes))
         if (error) throw error
+        return changes
     })
+}
+
+export function applyNotificationChanges(base: NotificationPreferences, changes: PreferenceChanges) {
+    let next: NotificationPreferences = { ...base, ...changes, categories: base.categories, events: { ...base.events, ...changes.events } }
+    for (const key of Object.keys(changes.categories ?? {}) as NotificationCategory[]) {
+        const enabled = changes.categories?.[key]
+        if (enabled !== undefined) next = setNotificationCategory(next, key, enabled)
+    }
+    return next
 }
 
 export { notificationEvents, notificationCategories }

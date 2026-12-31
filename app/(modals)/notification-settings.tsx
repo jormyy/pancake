@@ -22,10 +22,10 @@ export default function NotificationSettingsScreen() {
     const { preferences, profileLoaded, profileError, retryProfile, setPreferences } = useProfileResource(user?.id, 'preferences')
     const owner = `${user?.id ?? ''}:${sessionGeneration()}`
     const state = useRef({ owner, preferences, writer: createNotificationPreferenceWriter(
-        next => user ? updateNotificationPreferences(user.id, next) : Promise.resolve(),
+        next => user ? updateNotificationPreferences(user.id, next) : Promise.resolve(undefined),
     ) })
     if (state.current.owner !== owner) state.current = { owner, preferences, writer: createNotificationPreferenceWriter(
-        next => user ? updateNotificationPreferences(user.id, next) : Promise.resolve(),
+        next => user ? updateNotificationPreferences(user.id, next) : Promise.resolve(undefined),
     ) }
     state.current.preferences = preferences
     const activeOwner = useRef<string | null>(owner)
@@ -40,18 +40,18 @@ export default function NotificationSettingsScreen() {
         const { admitted, completion } = isOnline()
             ? { admitted: true, completion: session.writer.enqueue(changes, next) }
             : storeOfflineNotificationPreferences(user.id, changes)
-        const saved = completion.then(() => true, error => {
-            if (activeOwner.current !== session.owner) return false
+        const saved = completion.catch(error => {
+            if (activeOwner.current !== session.owner) return undefined
             if (admitted && state.current.preferences === next) void retryProfile()
             const message = getErrorMessage(error)
             if (message === 'Unknown settings kind.') showAlert('Notification change not saved', 'Please try again in a few minutes.')
             else showAlert('Error', message)
-            return false
+            return undefined
         })
         // A denied device write must never become part of the next edit or its cached success.
         if (!admitted) return
         session.preferences = next
-        setPreferences(next, saved)
+        setPreferences(next, { changes, saved })
     }
     return (
         <>

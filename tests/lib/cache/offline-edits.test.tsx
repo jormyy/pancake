@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
+import { Activity } from 'react'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { createClient } from '@supabase/supabase-js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { storedDraftYear } from '@/lib/picks'
 import { fixtureProject } from '../../helpers/auth-session'
 
-const device = vi.hoisted(() => ({ owner: 'manager', onLine: false, rpc: vi.fn(), rejectNote: false }))
+const device = vi.hoisted(() => ({ owner: 'manager', onLine: false, rpc: vi.fn(), rejectNote: false, rejectOffer: false }))
 vi.mock('@/lib/supabase', () => ({ supabase: {
     rpc: device.rpc,
     auth: { getSession: async () => ({ data: { session: { user: { id: device.owner }, access_token: 'fixture' } } }) },
@@ -34,6 +35,7 @@ const send: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input.toString(), fixtureProject).pathname
     const body = JSON.parse(String(init?.body))
     sent.push({ path, body, id: new Headers(init?.headers).get('x-request-id') })
+    if (device.rejectOffer && body.p_settings?.events?.trade_offered === false) return Response.json({ message: 'Refused' }, { status: 409 })
     if (device.rejectNote && body.note) return Response.json({ message: 'Retry later' }, { status: 429 })
     return Response.json({ ok: true, tradeBlockItemId: 'listing' })
 }
@@ -76,7 +78,7 @@ function refuseWrite(field: string) {
 }
 
 beforeEach(() => {
-    device.onLine = device.rejectNote = false
+    device.onLine = device.rejectNote = device.rejectOffer = false
     vi.stubGlobal('navigator', device)
     vi.stubGlobal('fetch', send)
 })
@@ -159,6 +161,70 @@ it.each(['trade_offered', 'trade_countered'])('does not show or cache a refused 
     view.unmount()
     await open('alerts')
     expect(positions()).toEqual(expected)
+})
+
+// Sharing a cached profile does not make an earlier optimistic switch part of a later receipt.
+it.each(['refused after close', 'discarded after close', 'refused while open'])('keeps only the confirmed alert fields when the first edit is %s', async mode => {
+    const queue = await start()
+    const view = await open('alerts')
+    tap(offer)
+    tap(counter)
+    const [first, second] = queue.pendingMutations()
+    if (mode !== 'refused while open') view.unmount()
+    if (mode === 'discarded after close') queue.discardMutation(first.id)
+    else device.rejectOffer = true
+    device.onLine = true
+    await act(async () => queue.replayMutations())
+    expect(sent.map(request => request.id)).toEqual(device.rejectOffer ? [first.id, second.id] : [second.id])
+    if (device.rejectOffer) {
+        expect(queue.pendingMutations()).toMatchObject([{ id: first.id, permanent: true }])
+        await act(async () => queue.discardMutation(first.id))
+    }
+    if (mode !== 'refused while open') await open('alerts')
+    expect([checked(offer), checked(counter)]).toEqual(['true', 'false'])
+})
+
+it('keeps both confirmed fields when a pre-save profile replaces the cache during replay', async () => {
+    const queue = await start()
+    const view = await open('alerts')
+    tap(offer)
+    tap(counter)
+    profile = { ...profile }
+    device.onLine = true
+    await act(async () => queue.replayMutations())
+    expect([checked(offer), checked(counter)]).toEqual(['false', 'false'])
+    view.unmount()
+    await open('alerts')
+    expect([checked(offer), checked(counter)]).toEqual(['false', 'false'])
+})
+
+it.each(['saved', 'refused', 'membership changed'])('releases only the originating Trade Block row when a hidden write is %s', async mode => {
+    await start()
+    device.onLine = true
+    const reply = Promise.withResolvers<Response>()
+    vi.stubGlobal('fetch', () => reply.promise)
+    const { useTradeBlock } = await import('@/hooks/use-trade-block')
+    let actions!: ReturnType<typeof useTradeBlock>
+    function Block({ team }: { team: string }) {
+        actions = useTradeBlock(team, `league-${team}`)
+        return null
+    }
+    const show = (team: string, hidden = false) => <Activity mode={hidden ? 'hidden' : 'visible'}><Block team={team} /></Activity>
+    const view = render(show('member'))
+    let saving!: Promise<unknown>
+    await act(async () => { saving = mode === 'saved' ? actions.addPick(pick('own', 2)) : actions.setNote(listing, 'Seeking a center') })
+    expect(actions.busyId).toBe(mode === 'saved' ? 'own' : 'listing')
+    if (mode === 'membership changed') {
+        view.rerender(show('second'))
+        expect.soft(actions.busyId).toBeNull()
+    } else view.rerender(show('member', true))
+    await act(async () => {
+        reply.resolve(mode === 'refused' ? Response.json({ message: 'No longer listed' }, { status: 409 }) : Response.json({ tradeBlockItemId: 'listing' }))
+        await saving
+    })
+    view.rerender(show('member'))
+    expect(actions.busyId).toBeNull()
+    expect(actions.actionError).toBeNull()
 })
 
 it('shows a refused second listing immediately and keeps both original rows in place', async () => {

@@ -35,12 +35,13 @@ export function useTradeBlock(memberId: string, leagueId: string, canMutate = tr
     const avgMap = data?.avgMap ?? EMPTY_AVG_MAP
     const avgStatsMap = data?.avgStatsMap ?? EMPTY_STATS_MAP
     const items = useMemo(() => withTradeBlockStats(view.data?.items ?? [], avgMap, avgStatsMap), [view.data, avgMap, avgStatsMap])
-    const [action, setAction] = useState<{ owner: string | null | undefined; busyId: string | null; error: string | null }>({ owner, busyId: null, error: null })
+    const membership = JSON.stringify([owner, leagueId, memberId])
+    const [action, setAction] = useState<{ membership: string; busyId: string | null; error: string | null }>()
     const scope = useScope(owner, memberId, leagueId)
     const enabled = useRef(canMutate)
     enabled.current = canMutate
     const queue = useRef(Promise.resolve())
-    const refresh = useCallback(() => { setAction(previous => ({ ...previous, error: null })); return refreshView(true) }, [refreshView])
+    const refresh = useCallback(() => { setAction(previous => previous?.error ? undefined : previous); return refreshView(true) }, [refreshView])
     const jobs = useSyncExternalStore(subscribeMutations, mutationBadgeSnapshot, mutationBadgeSnapshot)
     const pending = useMemo(() => pendingBlockRows(jobs, owner, memberId), [jobs, owner, memberId])
     const mutate = useCallback((target: BlockTarget, operation: () => Promise<unknown>) => {
@@ -54,7 +55,10 @@ export function useTradeBlock(memberId: string, leagueId: string, canMutate = tr
             if (!ticket.live() || !enabled.current || (!isOnline() && owner !== sessionOwner())) return false
             // The same handler can run twice before React sees the first queued row.
             if (pendingBlockRows(pendingMutations(owner), owner, memberId)(target)) return false
-            if (!offline) setAction({ owner, busyId: id, error: null })
+            const busy = { membership, busyId: id, error: null }
+            if (!offline) setAction(busy)
+            // Activity suspends the feedback scope when the tab hides, not the submitted write.
+            const release = () => setAction(current => current === busy ? undefined : current)
             try {
                 await operation()
                 if (!ticket.live()) return false
@@ -64,20 +68,20 @@ export function useTradeBlock(memberId: string, leagueId: string, canMutate = tr
                 if (!ticket.live()) return false
                 const error = cause instanceof Error ? cause.message : 'Could not update trade block.'
                 if (offline) showAlert('Trade Block change not saved', error)
-                else ticket.commit(() => setAction({ owner, busyId: null, error }))
+                else ticket.commit(() => setAction(current => current === busy ? { membership, busyId: null, error } : current))
                 return false
             } finally {
-                if (!offline) ticket.commit(() => setAction(previous => ({ ...previous, busyId: null })))
+                if (!offline) release()
             }
         }
         if (offline) return run()
         const task = queue.current.then(run)
         queue.current = task.then(() => {})
         return task
-    }, [owner, memberId, pending, scope, refresh])
+    }, [owner, memberId, membership, pending, scope, refresh])
     const addPlayer = useCallback((player: RosterPlayer) => mutate(player.players.id, () => addTradeBlockItem({ memberId, leagueId, playerId: player.players.id })).then(() => {}), [memberId, leagueId, mutate])
     const addPick = useCallback((pick: TradePickItem) => mutate(pick.pickId, () => addTradeBlockItem({ memberId, leagueId, pickId: pick.pickId })).then(() => {}), [memberId, leagueId, mutate])
     const removeItem = useCallback((item: TradeBlockItem) => mutate(item, () => removeTradeBlockItem(item.id, memberId)).then(() => {}), [memberId, mutate])
     const setNote = useCallback((item: TradeBlockItem, note: string) => item.memberId === memberId ? mutate(item, () => addTradeBlockItem({ memberId, leagueId, note, playerId: item.asset.kind === 'player' ? item.asset.playerId : null, pickId: item.asset.kind === 'pick' ? item.asset.pickId : null })) : Promise.resolve(false), [memberId, leagueId, mutate])
-    return { items, pending, seasonId: view.data?.context?.seasonId, picks: view.data?.picks ?? [], hasData: view.loaded, displayReady: view.loaded || Boolean(view.error), roster: (data?.roster ?? []).filter(player => isTradeableRosterPlayer(player, options.allowInactive ?? false)), avgMap, avgStatsMap, loading: view.loading, refreshing: view.refreshing, error: view.error?.message ?? null, actionError: action.owner === owner ? action.error : null, busyId: action.owner === owner ? action.busyId : null, refresh, addPlayer, addPick, removeItem, setNote }
+    return { items, pending, seasonId: view.data?.context?.seasonId, picks: view.data?.picks ?? [], hasData: view.loaded, displayReady: view.loaded || Boolean(view.error), roster: (data?.roster ?? []).filter(player => isTradeableRosterPlayer(player, options.allowInactive ?? false)), avgMap, avgStatsMap, loading: view.loading, refreshing: view.refreshing, error: view.error?.message ?? null, actionError: action?.membership === membership ? action.error : null, busyId: action?.membership === membership ? action.busyId : null, refresh, addPlayer, addPick, removeItem, setNote }
 }
