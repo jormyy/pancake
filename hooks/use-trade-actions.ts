@@ -2,7 +2,12 @@ import { tradeAcceptanceSummary } from '@/components/trades/acceptance-summary'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { acceptTrade, getTradeRosterPreview, undoTradeAcceptance, setTradeRosterPlan, setTradeTaxiDestinations, rejectTrade, vetoTrade, withdrawTrade, type Trade, type TradeRosterPlan } from '@/lib/trades'
 import { confirmAction, showAlert } from '@/lib/alert'
+import { readScreenView } from '@/lib/cache/screen-cache'
+import { screenScope } from '@/lib/cache/screen-scope'
+import type { TradesView } from '@/lib/cache/view-types'
+import { offerSection } from '@/lib/trade-offers'
 import type { TradeVetoMode } from '@/types/app'
+import type { LeagueMemberRole } from '@/types/database'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { isOnline } from '@/lib/lifecycle'
 import { useScope } from '@/hooks/use-scope'
@@ -16,6 +21,8 @@ export function useTradeActions({
     onAcceptanceUndone,
     beforeAccept,
     onRosterError,
+    tradeVetoMode,
+    vetoContext,
     enabled = true,
 }: {
     memberId: string
@@ -27,6 +34,7 @@ export function useTradeActions({
     onAcceptanceUndone?: (trade: Trade) => void
     enabled?: boolean
     tradeVetoMode?: TradeVetoMode
+    vetoContext?: { accountId: string; role: LeagueMemberRole; openTradeId?: string }
     tradeVetoWindowHours?: number
 }) {
     const enabledRef = useRef(enabled)
@@ -44,7 +52,7 @@ export function useTradeActions({
 
     const runTerminalAction = useCallback(async (
         tradeId: string,
-        operation: (tradeId: string, memberId: string) => Promise<void>,
+        operation: (tradeId: string, memberId: string) => Promise<void | false>,
         fallbackMessage: string,
         options: { onComplete?: () => void | Promise<unknown>; onError?: (error: unknown) => Promise<boolean> } = {},
     ) => {
@@ -53,7 +61,7 @@ export function useTradeActions({
         mutationInFlight.current = true
         setBusyTradeId(tradeId)
         try {
-            await operation(tradeId, memberId)
+            if (await operation(tradeId, memberId) === false) return
             ticket.commit(() => { void Promise.resolve().then(options.onComplete ?? onAction).catch(() => undefined) })
         } catch (error) {
             if (ticket.live()) {
@@ -140,10 +148,37 @@ export function useTradeActions({
                 },
             }), 'Undo acceptance')
     }, [onAcceptanceUndone, onAction, runTerminalAction])
+    const vetoScope = useScope(leagueId, memberId, vetoContext, tradeVetoMode, enabled)
     const veto = useCallback((tradeId: string) => {
-        confirmAction('Veto Trade', 'Are you sure you want to veto this accepted trade?',
-            () => runTerminalAction(tradeId, vetoTrade, 'Could not veto trade.'), 'Veto')
-    }, [runTerminalAction])
+        if (!vetoContext || !enabled || !tradeVetoMode || tradeVetoMode === 'disabled') return
+        const { role, accountId } = vetoContext
+        const isCommissioner = role !== 'manager'
+        if (tradeVetoMode === 'commissioner' && !isCommissioner) return
+        const ticket = vetoScope.latest()
+        const confirm = () => {
+            if (!ticket.live()) return
+            return runTerminalAction(tradeId, async () => {
+                // A promotion can turn the same POST into a final veto without the open screen hearing about it.
+                const { context, trades } = await readScreenView<TradesView>(screenScope('trades', leagueId, memberId,
+                    { tab: 'offers', offerDecisions: true, offerId: tradeId, limit: 1 }, accountId), { force: true })
+                if (!ticket.live() || !isOnline()) return false
+                const trade = trades.find(row => row.id === tradeId)
+                if (context?.memberId !== memberId || context.leagueId !== leagueId || context.member?.role !== role ||
+                    context.league?.trade_veto_mode !== tradeVetoMode || !trade ||
+                    offerSection(trade, memberId, { tradeVetoMode, isCommissioner }) !== 'vetoableTrades') {
+                    showAlert('Trade decision changed', 'Nothing was sent. Review the latest offer and your role.')
+                    return
+                }
+                await vetoTrade(tradeId, memberId)
+            }, isCommissioner ? 'Could not veto trade.' : 'Could not cast vote.')
+        }
+        if (isCommissioner) {
+            const title = role === 'co_commissioner' ? 'co-commissioner' : 'commissioner'
+            confirmAction('Veto this trade now?', `Your veto as ${title} ends this trade immediately. It is not a vote and cannot be undone.`, confirm, 'Veto now')
+        } else {
+            confirmAction('Vote to veto this trade?', 'Your vote counts toward the league’s veto threshold. Reaching it ends the trade permanently.', confirm, 'Cast vote')
+        }
+    }, [enabled, leagueId, memberId, runTerminalAction, tradeVetoMode, vetoContext, vetoScope])
 
     return {
         accept,

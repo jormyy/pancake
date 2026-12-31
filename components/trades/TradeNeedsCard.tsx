@@ -8,12 +8,14 @@ import styles from './TradeNeedsCard.module.css'
 
 export function TradeNeedsCard({
     counts,
+    memberVote = false,
     saved = false,
     proposeDisabled,
     proposeLabel = 'Propose trade',
     onPropose,
 }: {
     counts?: OfferCounts
+    memberVote?: boolean
     saved?: boolean
     proposeDisabled: boolean
     proposeLabel?: string
@@ -21,7 +23,8 @@ export function TradeNeedsCard({
 }) {
     const rows = counts ? [
         { count: counts.incoming, label: counts.incoming === 1 ? 'offer to answer' : 'offers to answer' },
-        { count: counts.vetoes, label: counts.vetoes === 1 ? 'veto available' : 'vetoes available' },
+        { count: counts.vetoes, label: memberVote ? (counts.vetoes === 1 ? 'trade to vote on' : 'trades to vote on')
+            : counts.vetoes === 1 ? 'veto available' : 'vetoes available' },
         { count: counts.fixes, label: counts.fixes === 1 ? 'roster fix' : 'roster fixes' },
     ].filter(row => row.count > 0) : []
     const total = rows.reduce((sum, row) => sum + row.count, 0)

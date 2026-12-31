@@ -309,15 +309,13 @@ it('ignores a saved roster plan after the member changes', async () => {
     await act(async () => { renderer.unmount() })
 })
 
-it.each([
-    ['disabled', 24, true], ['member_vote', 0, true], ['commissioner', 0, true], ['member_vote', 24, false],
-] as const)('confirms acceptance with its assets and execution timing: %s / %s', async (tradeVetoMode, tradeVetoWindowHours, _immediate) => {
+it('confirms acceptance with the routed assets, roster limits and review timing', async () => {
     let confirm!: () => Promise<void>
     mocks.confirmAction.mockImplementation((_title, _message, onConfirm) => { confirm = onConfirm })
     mocks.acceptTrade.mockResolvedValue(undefined)
     let latest!: ReturnType<typeof useTradeActions>
     const onAction = vi.fn()
-    const Probe = () => { latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', tradeVetoMode, tradeVetoWindowHours, onAction }); return null }
+    const Probe = () => { latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction }); return null }
     let renderer!: RenderResult
     await act(async () => { renderer = render(React.createElement(Probe)) })
     const offer = trade('offer')

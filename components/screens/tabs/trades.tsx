@@ -38,6 +38,7 @@ import { useTradeHistoryVisit } from '@/hooks/use-trade-history-visit'
 import { useScope } from '@/hooks/use-scope'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { screenScope } from '@/lib/cache/screen-scope'
+import type { ViewContext } from '@/lib/cache/screen-cache'
 import { useTradeHistoryFeed } from '@/hooks/use-trade-history-feed'
 import { useOfferClock } from '@/hooks/use-offer-clock'
 import { offerSection, replyLabel } from '@/lib/trade-offers'
@@ -78,7 +79,7 @@ function TradesScreen() {
     const { push, setParams, back } = useRouter()
     const params = useLocalSearchParams<{ tab?: string | string[]; tradeId?: string | string[]; league?: string | string[] }>()
     const { user } = useAuth()
-    const { current, currentLeague, memberships, loading: leagueLoading, isCommissioner, online } = useLeagueContext()
+    const { current, currentLeague, memberships, loading: leagueLoading, online } = useLeagueContext()
     const focused = useIsFocused()
     const myMemberId = current?.id ?? ''
     const leagueId = currentLeague?.id ?? ''
@@ -164,8 +165,15 @@ function TradesScreen() {
         }
         void load()
     }, [viewingOffers, online, expired, expiry, snapshotAt, tradesError, load])
-    const tradeVetoMode = offerContext ? offerContext.league?.trade_veto_mode : currentLeague?.trade_veto_mode
-    const commissioner = offerContext ? ['commissioner', 'co_commissioner'].includes(offerContext.member?.role ?? '') : isCommissioner
+    function vetoRules(context?: ViewContext) {
+        const role = context ? context.member?.role : current?.role
+        const isCommissioner = role === 'commissioner' || role === 'co_commissioner'
+        const owned = !context || (context.memberId === myMemberId && context.leagueId === leagueId)
+        if (!owned || (!isCommissioner && role !== 'manager')) return { isCommissioner: false }
+        return { role, isCommissioner, tradeVetoMode: context ? context.league?.trade_veto_mode : currentLeague?.trade_veto_mode } as const
+    }
+    const listRules = vetoRules(offerContext)
+    const { tradeVetoMode, isCommissioner: commissioner } = listRules
     const decisionsDisabled = !online || (tab === 'offers' ? tradesSnapshot || Boolean(tradesError) || expired : Boolean(historyError))
     const visitScope = useScope(user?.id, leagueId, myMemberId, tab, openTradeId)
     const confirmed = useCallback(() => {
@@ -175,17 +183,6 @@ function TradesScreen() {
     }, [visitScope, load, openTradeId, setOpenTradeId])
     const limits = useMemo(() => rosterLimits(currentLeague), [currentLeague])
     const rosterLegality = useRosterLegality({ memberId: myMemberId, leagueId, limits, allowIR: currentLeague?.status !== 'offseason', onChanged: load })
-    const tradeActions = useTradeActions({
-        onRosterError: rosterLegality.report,
-        memberId: myMemberId,
-        leagueId,
-        onAction: confirmed,
-        onRosterPlanSaved: updateRosterPlan,
-        onAcceptanceUndone: clearMyAcceptance,
-        enabled: !decisionsDisabled,
-        tradeVetoMode: currentLeague?.trade_veto_mode,
-        tradeVetoWindowHours: currentLeague?.trade_veto_window_hours,
-    })
     const holdReady = useRosterHoldReady(myMemberId)
     const {
         items: blockItems,
@@ -251,11 +248,24 @@ function TradesScreen() {
         ? screenScope('trade-details', leagueId, myMemberId, { tradeId: openTradeId, cardOnly: true }, user.id) : null, Boolean(link))
     const linked = detail.data?.trade
     const outsidePage = Boolean(viewingOffers && openTradeId && !listed && offersHaveMore && offerCounts && (!pendingLeague || pendingLeague === leagueId))
-    const alertOffer = useScreenView<{ trades: Trade[] }>(outsidePage && user && leagueId && myMemberId
+    const alertOffer = useScreenView<{ trades: Trade[]; context: ViewContext }>(outsidePage && user && leagueId && myMemberId
         ? screenScope('trades', leagueId, myMemberId, { tab: 'offers', offerDecisions: true, offerId: openTradeId, limit: 1 }, user.id) : null, outsidePage)
     const target = alertOffer.data?.trades.find(trade => trade.id === openTradeId)
-    const openTrade = listed ?? (target && offerSection(target, myMemberId, { tradeVetoMode, isCommissioner: commissioner, now })
+    const rules = target && !listed ? vetoRules(alertOffer.data?.context) : listRules
+    const openTrade = listed ?? (target && offerSection(target, myMemberId, { ...rules, now })
         ? target : linked && linked.status !== 'pending' ? linked : null)
+    const tradeActions = useTradeActions({
+        onRosterError: rosterLegality.report,
+        memberId: myMemberId,
+        leagueId,
+        onAction: confirmed,
+        onRosterPlanSaved: updateRosterPlan,
+        onAcceptanceUndone: clearMyAcceptance,
+        enabled: !decisionsDisabled,
+        tradeVetoMode: rules.tradeVetoMode,
+        vetoContext: viewingOffers && user && rules.role && (!openTradeId || openTrade) && !alertOffer.error && !alertOffer.refreshing
+            ? { accountId: user.id, role: rules.role, openTradeId } : undefined,
+    })
     const ownedAnalyzerTrade = revalue ? openTrade : analyzerTrade === undefined && view?.analyzerId
         ? trades.find(trade => trade.id === view.analyzerId) : localAnalyzerTrade
     const openTradeDetails = useCallback((trade: Trade) => {
@@ -357,6 +367,7 @@ function TradesScreen() {
     const needsCard = tab === 'offers' && offersHaveData ? (
         <TradeNeedsCard
             counts={expired ? undefined : offerCounts}
+            memberVote={tradeVetoMode === 'member_vote' && !commissioner}
             saved={!online || !!tradesError || tradesSnapshot}
             proposeDisabled={!online || tradingClosed}
             proposeLabel={!online ? 'Offline' : tradingClosed ? 'Locked' : 'Propose trade'}
@@ -375,8 +386,8 @@ function TradesScreen() {
         myMemberId,
         tab,
         holdReady,
-        tradeVetoMode,
-        isCommissioner: commissioner,
+        tradeVetoMode: rules.tradeVetoMode,
+        isCommissioner: rules.isCommissioner,
     } : null
     const detailActions = openTrade ? {
         acting: tradeActions.busyTradeId !== null || decisionsDisabled || !!alertOffer.error || alertOffer.refreshing,

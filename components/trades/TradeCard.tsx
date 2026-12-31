@@ -91,7 +91,7 @@ export function tradeCardModel({ trade, myMemberId, tab, holdReady = false, trad
             ? `${participants.filter((participant) => participant.acceptedAt != null).length}/${participants.length} teams accepted`
             : null,
         trade.version > 1 ? `Version ${trade.version}` : null,
-        alreadyVetoed ? 'Your veto is recorded' : null,
+        alreadyVetoed ? 'Your vote is recorded' : null,
     ].filter((part): part is string => part != null)
     return {
         opponentName,
@@ -107,6 +107,7 @@ export function tradeCardModel({ trade, myMemberId, tab, holdReady = false, trad
         canReject,
         canEdit,
         canVeto,
+        vetoLabel: isCommissioner ? 'Veto now' : 'Vote to veto',
         isProposer,
     }
 }
@@ -262,8 +263,8 @@ export function TradeActionButtons({
     if (model.canVeto) {
         buttons.push({
             key: 'veto',
-            label: 'Veto',
-            a11y: `Veto trade between ${trade.proposerTeamName} and ${trade.recipientTeamName}`,
+            label: model.vetoLabel,
+            a11y: `${model.vetoLabel}: trade between ${trade.proposerTeamName} and ${trade.recipientTeamName}`,
             onClick: actions.onVeto,
         })
     }
