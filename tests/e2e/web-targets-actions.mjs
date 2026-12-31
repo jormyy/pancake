@@ -96,6 +96,16 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
         await writeFile(path.join(artifactDir, 'actions.json'), `${JSON.stringify(results, null, 2)}\n`)
         console.log(JSON.stringify(result))
       }
+      const showHeldUpdate = async () => {
+        await page.evaluate(() => window.dispatchEvent(new Event('pancake-pwa-reload', { cancelable: true })))
+        const notice = page.locator('#pancake-update-notice')
+        // DOM insertion precedes the first ResizeObserver delivery that extends the scroll range.
+        await notice.evaluate(node => new Promise(resolve => {
+          const observer = new ResizeObserver(() => { observer.disconnect(); resolve(true) })
+          observer.observe(node)
+        }))
+        return notice
+      }
       const tradeScroller = (field) => {
         let node = field.parentElement
         while (node && getComputedStyle(node).overflowY !== 'auto') node = node.parentElement
@@ -118,9 +128,7 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
           }
           // The held notice used to intercept the last field even at the editor's scroll limit.
           const before = await atEnd()
-          await page.evaluate(() => window.dispatchEvent(new Event('pancake-pwa-reload', { cancelable: true })))
-          const notice = page.locator('#pancake-update-notice')
-          await notice.waitFor()
+          const notice = await showHeldUpdate()
           assert.equal(await notice.getByRole('button').isDisabled(), true)
           assert.equal(await expiration.evaluate(field => field.getBoundingClientRect().bottom), before, 'Showing the notice moved the draft')
           const bottom = await atEnd()
@@ -156,14 +164,12 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
             await page.getByText('Offline · showing saved data').waitFor()
             await context.setOffline(false)
             await retry.waitFor()
-            const notice = page.locator('#pancake-update-notice')
-            assert.equal(await notice.count(), 0)
+            assert.equal(await page.locator('#pancake-update-notice').count(), 0)
             await editor.evaluate(node => { node.scrollTop = node.scrollHeight })
             const bottom = await expiration.evaluate(field => field.getBoundingClientRect().bottom)
             const outage = await warning.boundingBox()
             assert.ok(outage && bottom <= outage.y, 'League Retry alone must not cover the last field')
-            await page.evaluate(() => window.dispatchEvent(new Event('pancake-pwa-reload', { cancelable: true })))
-            await notice.waitFor()
+            const notice = await showHeldUpdate()
             const [access, update] = await Promise.all([retry.boundingBox(), notice.boundingBox()])
             assert.ok(access && update && update.y + update.height <= access.y, 'Reload must not intercept league Retry')
           } finally {
