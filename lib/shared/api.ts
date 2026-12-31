@@ -105,6 +105,11 @@ function liveDraftPolicy(path: string) {
                 blocked: 'Resolve the pending action before resetting the draft.',
                 stale: 'To reset the draft, confirm again in the draft room.',
             }
+        case 'stop':
+            return {
+                blocked: 'Resolve the pending action before stopping the draft.',
+                stale: 'To stop the draft, confirm again in the draft room.',
+            }
     }
 }
 

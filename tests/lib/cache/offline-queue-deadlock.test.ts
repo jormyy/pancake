@@ -330,12 +330,17 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         expect(queue.hasBlockingMutations()).toBe(false)
     })
 
-    it('does not defer a draft reset until a failed mock join is discarded', async () => {
+    const draftCommands = [
+        { action: 'reset', command: 'resetDraft', draftId: 'auction' },
+        { action: 'stop', command: 'stopDraft', draftId: 'rookie' },
+    ] as const
+
+    it.each(draftCommands)('does not queue $action behind a failed mock join', async (row) => {
         const { setSessionOwner } = await import('@/lib/session-cache-registry')
         setSessionOwner('user-1')
         const queue = await import('@/lib/cache/mutation-queue')
         const { joinMockDraftRoom } = await import('@/lib/mockDraftRooms')
-        const { resetDraft } = await import('@/lib/draft')
+        const draft = await import('@/lib/draft')
         const send = vi
             .fn<typeof fetch>()
             .mockResolvedValueOnce(Response.json({ error: 'Unavailable' }, { status: 503 }))
@@ -351,47 +356,51 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         expect(join.status).toBe('failed')
         expect(join.permanent).toBeFalsy()
 
-        const reset = resetDraft('auction')
+        const attempt = draft[row.command](row.draftId)
         expect(queue.pendingMutations()).toEqual([join])
-        await expect(reset).rejects.toThrow(/pending action/i)
+        await expect(attempt).rejects.toThrow(/pending action/i)
         queue.discardMutation(join.id)
         await queue.replayMutations()
         expect(send).toHaveBeenCalledOnce()
         expect(queue.pendingMutations()).toEqual([])
     })
 
-    it('requires a new live draft reset after reconnect or a lost response', async () => {
+    it.each(draftCommands)('requires a fresh $action after a disconnect', async (row) => {
         const { setSessionOwner } = await import('@/lib/session-cache-registry')
         setSessionOwner('user-1')
         const queue = await import('@/lib/cache/mutation-queue')
-        const { resetDraft } = await import('@/lib/draft')
+        const draft = await import('@/lib/draft')
+        const run = () => draft[row.command](row.draftId)
         const send = vi
             .fn<typeof fetch>()
             .mockRejectedValueOnce(new TypeError('Connection lost'))
             .mockResolvedValueOnce(Response.json({ ok: true }))
         vi.stubGlobal('fetch', send)
-        const offline = resetDraft('auction')
+        const offline = run()
         expect(queue.pendingMutations()).toEqual([])
         await expect(offline).rejects.toThrow('Connect to the internet')
         online = true
         await queue.replayMutations()
         expect(send).not.toHaveBeenCalled()
 
-        await expect(resetDraft('auction')).rejects.toThrow('Connection lost')
+        await expect(run()).rejects.toThrow('Connection lost')
         await queue.replayMutations()
         expect(send).toHaveBeenCalledOnce()
-        await resetDraft('auction')
+        await run()
         expect(send).toHaveBeenCalledTimes(2)
         expect(send).toHaveBeenLastCalledWith(
-            expect.stringMatching(/\/draft\/auction\/reset$/),
+            expect.stringMatching(new RegExp(`/draft/${row.draftId}/${row.action}$`)),
             expect.objectContaining({ method: 'POST' }),
         )
         expect(queue.pendingMutations()).toEqual([])
     })
 
-    it.each(['pending', 'failed'])(
-        'refuses a previously saved %s draft reset without losing the next mock join',
-        async (status) => {
+    const savedCommands = draftCommands.flatMap((command) =>
+        ['pending', 'failed'].map((status) => ({ ...command, status })),
+    )
+    it.each(savedCommands)(
+        'refuses a previously saved $status draft $action without losing the next mock join',
+        async ({ action, draftId, status }) => {
             const { setSessionOwner } = await import('@/lib/session-cache-registry')
             setSessionOwner('user-1')
             const queue = await import('@/lib/cache/mutation-queue')
@@ -407,7 +416,7 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
                         accountId: 'user-1',
                         leagueId: null,
                         rowIds: [],
-                        path: '/draft/auction/reset',
+                        path: `/draft/${draftId}/${action}`,
                         status,
                         body: JSON.stringify({ requestId: id }),
                         error: status === 'failed' ? 'Unavailable' : null,
@@ -430,7 +439,7 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
                     id,
                     permanent: true,
                     status: 'failed',
-                    error: expect.stringMatching(/reset/i),
+                    error: `To ${action} the draft, confirm again in the draft room.`,
                 }),
             ])
             expect(queue.hasBlockingMutations()).toBe(false)
