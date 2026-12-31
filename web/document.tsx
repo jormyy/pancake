@@ -214,6 +214,8 @@ const POINTER_FOCUS_SCRIPT = `
 })();
 `
 const FOCUS_CSS = 'input:focus,textarea:focus{outline:none;}html[data-pointer] :focus{outline:none;}'
+// Leave the worker's update hold intact, but never cover a modal action or its warning.
+const UPDATE_NOTICE_CSS = 'body:has([aria-modal="true"]) #pancake-update-notice{display:none!important}'
 const SHELL_GEOMETRY_CSS = `.pbs-side .pbs-league{height:68px;flex-shrink:0}.pbs-side .pbs-league-name{font-family:${fontFamily.displayMedium};line-height:${typeScale.body.lineHeight}px}.pbs-side .pbs-league-meta{line-height:${typeScale.small.lineHeight}px}.pbs-brand-title{font-family:${fontFamily.display}}`
 const SCROLL_VIEW_RESET_CSS = '#root,body,html{height:100%}body{overflow:hidden}#root{display:flex}'
 // The page reset the app's layout is drawn against.
@@ -267,6 +269,7 @@ export function Document({ pathname, assets }: { pathname: string; assets: Docum
                 <style dangerouslySetInnerHTML={{ __html: SHELL_GEOMETRY_CSS }} />
                 <style dangerouslySetInnerHTML={{ __html: AUTH_SCAFFOLD_CSS }} />
                 <style dangerouslySetInnerHTML={{ __html: FOCUS_CSS }} />
+                <style dangerouslySetInnerHTML={{ __html: UPDATE_NOTICE_CSS }} />
                 <script dangerouslySetInnerHTML={{ __html: POINTER_FOCUS_SCRIPT }} />
                 <link rel="icon" href="/favicon.ico" />
                 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
