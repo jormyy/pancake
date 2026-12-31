@@ -1,10 +1,11 @@
 .slotTag {
     composes: view from '../ui/base.module.css';
-    width: var(--pancake-touch);
+    width: var(--pancake-space-4xl);
+    margin-inline: var(--pancake-space-sm);
     min-height: var(--pancake-layout-roster-tag-height);
     align-items: center;
     justify-content: center;
-    border-radius: var(--pancake-radius-xs);
+    border-radius: var(--pancake-radius-sm);
 }
 
 .slotTagText {
