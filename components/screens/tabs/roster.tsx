@@ -263,7 +263,7 @@ export default function RosterScreen() {
     }, [ownerIdentity])
 
     const rosterView = useScreenView<RosterView>(user?.id && current?.id && leagueId
-        ? screenScope('roster', leagueId, current.id, {}, user.id) : null)
+        ? screenScope('roster', leagueId, current.id, {}, user.id) : null, true, { savedDay: true })
     const refreshRosterView = rosterView.refresh
     const data = useMemo(() => rosterView.data ? rosterViewData(rosterView.data) : null, [rosterView.data])
     const lineupPrefetched = useRef(false)
@@ -733,7 +733,7 @@ export default function RosterScreen() {
                             label={starters ? 'Starters' : 'Bench'}
                             tone={starters ? 'starters' : 'default'}
                             detail={<span className={styles.bandHint}>
-                                {starters ? `${startersFilled}/${lineup.starters.length} · today` : `${benchFilled}/${benchCapacity}`}
+                                {starters ? `${startersFilled}/${lineup.starters.length}${rosterView.savedDay ? '' : ' · today'}` : `${benchFilled}/${benchCapacity}`}
                             </span>}
                         />
                         {showRosterTable && (starters || lineup.starters.length === 0) ? <RosterTableHeader /> : null}
@@ -833,7 +833,7 @@ export default function RosterScreen() {
         )
     }, [
         showRosterTable, avgMap, avgStatsMap, taxi, taxiSlots, ir.length, irSlots, lineup.starters.length,
-        startersFilled, benchFilled, benchCapacity,
+        startersFilled, benchFilled, benchCapacity, rosterView.savedDay,
         togglingId, taxiingId, droppingId,
         currentLeague?.status, current, handleOpenRosterPlayer,
         handleToggleIR, handleToggleTaxi, handleDropPrompt,

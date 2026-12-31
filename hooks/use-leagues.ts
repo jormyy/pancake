@@ -1,4 +1,5 @@
 import { fetchUserLeagues } from '@/lib/league'
+import { rememberLeagueTimezone } from '@/lib/league-timezones'
 import { useAuth } from '@/hooks/use-auth'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import type { LeagueMembership } from '@/types/app'
@@ -39,10 +40,12 @@ export function useLeagues() {
     const onlineRef = useRef(online)
     onlineRef.current = online
     const wasOnlineRef = useRef(online)
-    const cachedMemberships = useMemo(
-        () => userId ? readPersistentCache<LeagueMembership[]>(cacheKeyForUser(userId)) ?? [] : [],
-        [userId],
-    )
+    const cachedMemberships = useMemo(() => {
+        const saved = userId ? readPersistentCache<LeagueMembership[]>(cacheKeyForUser(userId)) ?? [] : []
+        // The first offline render must use the league day even for locks and forms without a display fallback.
+        for (const { leagues } of saved) rememberLeagueTimezone(leagues.id, leagues.timezone)
+        return saved
+    }, [userId])
     const [resource, setResource] = useState<LeagueResource>({
         userId,
         memberships: cachedMemberships,

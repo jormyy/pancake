@@ -1,4 +1,5 @@
-import { Activity, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { SavedScreenTab, useSavedScreenDay } from '@/contexts/saved-screen-day'
+import { Activity, type SyntheticEvent, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { UNSAFE_LocationContext as LocationContext, useLocation, useOutlet, type Location } from 'react-router'
 import { onPrepareTab, TabEntryContext, TabHoldsContext } from '@/contexts/kept-tab'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -6,6 +7,12 @@ import { useAuth } from '@/hooks/use-auth'
 import styles from './KeptTabs.module.css'
 
 type Tab = { pathname: string; outlet: ReactElement | null; holds: Set<object> }
+
+// `inert` also removes the list from accessibility and touch scrolling. Stop actions, not scroll gestures.
+function blockAction(event: SyntheticEvent) {
+    event.preventDefault()
+    event.stopPropagation()
+}
 
 const TAB_PATHS = ['/', '/roster', '/players', '/trades', '/league']
 
@@ -15,6 +22,7 @@ const TAB_PATHS = ['/', '/roster', '/players', '/trades', '/league']
  * subscribes to nothing, and its page still sees the location it was left at.
  */
 export function KeptTabs() {
+    const saved = useSavedScreenDay()
     const outlet = useOutlet()
     const { pathname } = useLocation()
     const { user } = useAuth()
@@ -34,12 +42,19 @@ export function KeptTabs() {
         <div ref={host} className={styles.tabs}>
             {kept.tabs.map(tab => {
                 const active = tab.pathname === pathname
+                const readOnly = active && saved?.tab === pathname
                 return (
                     <div key={tab.pathname} className={active ? styles.tab : styles.aside} aria-hidden={!active} data-tab={tab.pathname}>
                         <Activity mode={active ? 'visible' : 'hidden'}>
-                            <div ref={keepLayout} className={styles.page}>
+                            <div ref={keepLayout} className={styles.page} aria-disabled={readOnly || undefined}
+                                onClickCapture={readOnly ? blockAction : undefined}
+                                onPointerDownCapture={readOnly ? blockAction : undefined}
+                                onKeyDownCapture={readOnly ? event => event.stopPropagation() : undefined}
+                                onSubmitCapture={readOnly ? blockAction : undefined}>
                                 <TabLocation active={active}>
-                                    <TabHoldsContext.Provider value={tab.holds}>{tab.outlet}</TabHoldsContext.Provider>
+                                    <SavedScreenTab value={tab.pathname}>
+                                        <TabHoldsContext.Provider value={tab.holds}>{tab.outlet}</TabHoldsContext.Provider>
+                                    </SavedScreenTab>
                                 </TabLocation>
                             </div>
                         </Activity>

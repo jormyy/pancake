@@ -1,10 +1,11 @@
+import { SavedScreenTab, useShownDay } from '@/contexts/saved-screen-day'
 import { useLeagueDay } from '@/hooks/use-league-day'
 import { leagueTimezone } from '@/lib/league-timezones'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { useIsFocused } from '@/lib/navigation'
 import { usePanelActivity } from '@/contexts/panel-activity'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { cachedScreenView, invalidateScreenView, invalidateScreenViews, readScreenView, revalidateScreenVersion, saveScreenView, screenCacheKey, subscribeScreenView, type ScreenScope, type ViewContext } from '@/lib/cache/screen-cache'
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { cachedScreenView, previousScreenDay, subscribeScreenContext, invalidateScreenView, invalidateScreenViews, readScreenView, revalidateScreenVersion, saveScreenView, screenCacheKey, subscribeScreenView, type ScreenScope, type ViewContext } from '@/lib/cache/screen-cache'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { deferLeagueRefresh, listenForLeagueChanges } from '@/lib/league-changes'
@@ -13,8 +14,11 @@ import { useScope } from '@/hooks/use-scope'
 import { homeHintAffects } from '@pancake/core'
 import { onLifecycle } from '@/lib/lifecycle'
 
-export function useScreenView<T>(scope: ScreenScope | null, enabled = true, options: { autoLoad?: boolean; publicLive?: boolean } = {}) {
-    useLeagueDay(leagueTimezone(scope?.leagueId))
+const noSubscription = () => () => {}
+
+export function useScreenView<T>(scope: ScreenScope | null, enabled = true, options: { autoLoad?: boolean; publicLive?: boolean; savedDay?: boolean } = {}) {
+    const day = useLeagueDay(leagueTimezone(scope?.leagueId))
+    const tab = useContext(SavedScreenTab)
     const focused = useIsFocused()
     const panelActive = usePanelActivity()
     const activity = useBrowserReadActivity()
@@ -40,6 +44,12 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
     const [state, setState] = useState({ key, generation, data: initial?.value, loading: Boolean(scope && !initial), error: null as Error | null })
     const owns = state.key === key && state.generation === generation
     const data = owns ? state.data : initial?.value
+    const preview = options.savedDay && scope && data === undefined && !initial && focused && panelActive
+        && scope.params?.date === day && tab === (scope.screen === 'home' ? '/' : `/${scope.screen}`)
+    const saved = useSyncExternalStore(preview ? subscribeScreenContext : noSubscription,
+        () => preview ? previousScreenDay<T>(scope) : undefined, () => undefined)
+    const savedDay = saved?.scope.params?.date as string | undefined
+    useShownDay(tab, savedDay)
     const recoveryEnabled = enabled && focused && panelActive && online && autoLoad
     const recoveryFailed = useLiveViewRecovery(scope, data, recoveryEnabled, generation, options.publicLive)
     const previousActivity = useRef({ key, generation, active: activity.active, recoveryEnabled })
@@ -134,5 +144,7 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
             stopLifecycle()
         }
     }, [key, admitted, online, generation, refresh, autoLoad, activity.active, recoveryEnabled, recoveryFailed, scopeTicket])
-    return { data, loading: enabled && online && (owns ? state.loading && data === undefined : !initial), refreshing: owns && state.loading && data !== undefined, error: owns && state.error ? state.error : !online && data === undefined && scope ? new Error('Offline. Open this screen online first.') : null, offline: !online, loaded: data !== undefined, refresh }
+    if (saved) return { data: saved.value, savedDay, loading: false, refreshing: online && admitted && state.loading,
+        error: owns ? state.error : null, offline: !online, loaded: true, refresh }
+    return { data, savedDay: undefined, loading: enabled && online && (owns ? state.loading && data === undefined : !initial), refreshing: owns && state.loading && data !== undefined, error: owns && state.error ? state.error : !online && data === undefined && scope ? new Error('Offline. Open this screen online first.') : null, offline: !online, loaded: data !== undefined, refresh }
 }

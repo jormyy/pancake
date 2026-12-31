@@ -310,6 +310,32 @@ export function cachedScreenView<T>(scope: ScreenScope): ScreenEnvelope<T> | und
     return entries.get(key) as ScreenEnvelope<T> | undefined
 }
 
+// A miss in cachedScreenView has already restored this screen's saved siblings. Keep the prior key
+// separate: action inputs, version checks and partial responses must only see the requested day.
+export function previousScreenDay<T>(scope: ScreenScope): ScreenEnvelope<T> | undefined {
+    const { accountId, leagueId, memberId, screen, params } = scope
+    if (!leagueId || !memberId || accountId !== sessionOwner() || typeof params?.date !== 'string') return
+    const mainTab = (screen === 'home' || screen === 'roster') && Object.keys(params).length === 1
+    if (!mainTab && !(screen === 'league' && params.tab === 'results')) return
+    const latest = latestScreenContext(accountId, leagueId)
+    if (!latest?.seasonId || latest.memberId !== memberId || latest.leagueId !== leagueId) return
+    let best: ScreenEnvelope<unknown> | undefined
+    let newest = ''
+    for (const [key, entry] of entries) {
+        if (entry.scope.screen !== screen || entry.scope.seasonId !== latest.seasonId) continue
+        const date = entry.scope.params?.date
+        if (typeof date !== 'string' || date <= newest || date >= params.date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
+        if (key !== screenCacheKey({ ...scope, params: { ...params, date } })) continue
+        const view = entry.value as { context?: ViewContext; selectedDate?: string } | null
+        const context = view?.context
+        if (context?.today !== date || context.leagueId !== leagueId || context.memberId !== memberId || context.seasonId !== latest.seasonId) continue
+        if (screen === 'home' && view?.selectedDate !== date) continue
+        best = entry
+        newest = date
+    }
+    return best as ScreenEnvelope<T> | undefined
+}
+
 function publish(key: string): void {
     for (const listener of listeners.get(key) ?? []) listener()
 }

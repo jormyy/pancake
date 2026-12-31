@@ -40,7 +40,7 @@ export function useLeagueTabResources(leagueId: string | undefined, memberId: st
     const focused = useIsFocused()
     const tab = activeTab === 'bracket' ? 'results' : activeTab === 'picks' ? 'draftBoard' : activeTab === 'draft' ? 'mockRooms' : activeTab
     const scope = owner && leagueId && memberId ? screenScope(tab === 'schedule' ? 'league-schedule' : 'league', leagueId, memberId, tab === 'schedule' ? {} : { tab, limit: ACTIVITY_PAGE }, owner) : null
-    const view = useScreenView<LeagueView>(scope, authorized && focused)
+    const view = useScreenView<LeagueView>(scope, authorized && focused, { savedDay: activeTab === 'results' })
     const refreshView = view.refresh
     const entry = tab === 'history' ? use(TabEntryContext) : undefined
     const identity = JSON.stringify([sessionGeneration(), owner, leagueId, memberId, tab, scope?.params?.date])

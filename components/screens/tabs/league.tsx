@@ -255,7 +255,7 @@ function LeaguePage({ owner, screen, locks }: {
                 {phone && screen.tab === 'results' ? <LeagueMoreCard phone onSelect={screen.handleTabChange} /> : null}
                 {primary || screen.tab === 'settings' ? (
                     <LeaguePlayoffs
-                        standings={screen.standings}
+                        standings={screen.tab === 'bracket' ? screen.standings : []}
                         playoffEntrants={screen.currentLeague?.playoff_entrants}
                         renderPanel={screen.tab === 'bracket' ? renderPanel : null}
                         retryStandings={screen.retryCurrentTab}

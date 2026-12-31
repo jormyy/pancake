@@ -1,3 +1,5 @@
+import { useSavedScreenDay } from '@/contexts/saved-screen-day'
+import { formatLeagueDate } from '@/lib/timezone'
 import { useRef } from 'react'
 import { useMeasuredHeightVar } from '@/hooks/use-measured-height-var'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -36,14 +38,16 @@ function retainUsedSpace() {
 export function LeagueAccessNotice() {
     const { memberships, membershipError, online, refresh } = useLeagueContext()
     const overlay = useRef<HTMLDivElement>(null)
-    const visible = memberships.length > 0 && (!online || !!membershipError)
+    const saved = useSavedScreenDay()
+    const date = saved ? ` · ${formatLeagueDate(saved.date)}` : ''
+    const visible = memberships.length > 0 && (!online || !!membershipError || !!saved)
     useMeasuredHeightVar(overlay, '--pancake-league-notice-height', visible, retainUsedSpace)
     if (!visible) return null
     return (
         <div ref={overlay} className={styles.overlay} role="status" aria-live="polite">
-            {online ? <ErrorBanner message="League access could not be checked. Tap to retry." onRetry={() => { void refresh() }} /> : (
+            {online && membershipError ? <ErrorBanner message={`League access could not be checked. Tap to retry.${date}`} onRetry={() => { void refresh() }} /> : (
                 <div className={styles.notice}>
-                    <span className={styles.text}>Offline · showing saved data</span>
+                    <span className={styles.text}>{online ? 'Showing saved data' : 'Offline · showing saved data'}{date}</span>
                 </div>
             )}
         </div>
