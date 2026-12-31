@@ -144,7 +144,7 @@ const finalizeMatchupsWithHomeWins = async (admin, rows, label) => {
 }
 
 const ensurePlayoffSeasonWeeks = async (admin, resources, seasonYear, playoffStartWeek) => {
-  const requiredWeeks = Array.from({ length: 3 }, (_, index) => playoffStartWeek + index)
+  const requiredWeeks = Array.from({ length: playoffStartWeek + 2 }, (_, index) => index + 1)
   const { data: existing, error: lookupError } = await admin
     .from('season_weeks')
     .select('week_number')
@@ -253,31 +253,32 @@ export const setupBrowserPlayoffLeague = async (env, season) => {
   if (membersError) throw new Error(`league members lookup: ${membersError.message}`)
   if ((members ?? []).length !== 10) throw new Error(`expected 10 members, got ${(members ?? []).length}`)
 
-  const regularSeasonRows = []
-  for (const [index, member] of members.entries()) {
-    const wins = members.length - index
-    for (let win = 0; win < wins; win += 1) {
-      const opponentOffset = (win % (members.length - 1)) + 1
-      const opponent = members[(index + opponentOffset) % members.length]
-      regularSeasonRows.push({
-        league_id: league.id,
-        league_season_id: currentSeason.id,
-        week_number: 100 + index * 20 + win,
-        matchup_type: 'regular_season',
-        home_member_id: member.id,
-        away_member_id: opponent.id,
-        home_points: 200 - index,
-        away_points: 50 + index,
-        home_max_possible_points: 220 - index,
-        away_max_possible_points: 70 + index,
-        winner_member_id: member.id,
-        is_finalized: true,
-        finalized_at: new Date().toISOString(),
-      })
+  // Only games before the playoff boundary count for seeding. Use the saved calendar, including skipped weeks.
+  const { error: scheduleError } = await admin.rpc('replace_regular_season_matchups_atomic', {
+    p_league_id: league.id,
+    p_league_season_id: currentSeason.id,
+  })
+  if (scheduleError) throw new Error(`regular-season schedule: ${scheduleError.message}`)
+  const regularSeasonRows = await fetchPlayoffRows(admin, league.id, currentSeason.id, 'regular_season')
+  if (!regularSeasonRows.length) throw new Error('expected a regular season before the playoffs')
+  const points = (memberId) => 140 - 3 * members.findIndex(member => member.id === memberId)
+  const { error: matchupError } = await admin.from('matchups').upsert(regularSeasonRows.map(row => {
+    const home = points(row.home_member_id)
+    const away = points(row.away_member_id)
+    return {
+      ...row,
+      league_id: league.id,
+      league_season_id: currentSeason.id,
+      home_points: home,
+      away_points: away,
+      home_max_possible_points: home + 20,
+      away_max_possible_points: away + 20,
+      winner_member_id: home > away ? row.home_member_id : row.away_member_id,
+      is_finalized: true,
+      finalized_at: new Date().toISOString(),
     }
-  }
-  const { error: matchupError } = await admin.from('matchups').insert(regularSeasonRows)
-  if (matchupError) throw new Error(`regular-season fixture insert: ${matchupError.message}`)
+  }))
+  if (matchupError) throw new Error(`regular-season results: ${matchupError.message}`)
 
   const { error: statusError } = await admin
     .from('leagues')
