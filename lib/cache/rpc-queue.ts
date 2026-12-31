@@ -1,6 +1,7 @@
 import { configureMutationReplay, hasBlockingMutations, queueMutation, mutationRowIds } from '@/lib/cache/mutation-queue'
 import { guardedRpcNames, requestId } from '@/lib/api-client'
-import { sessionOwner } from '@/lib/session-cache-registry'
+import { confirmNotificationPreferences } from '@/lib/notification-preferences'
+import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { refreshScreenVersions } from '@/lib/cache/screen-cache'
 import { RequestError } from '@/lib/shared/errors'
 import { releaseQueuedRpcHold, withPwaMutation } from '@/lib/shared/pwa-mutation'
@@ -19,6 +20,7 @@ function rpcLeagueId(body: Record<string, unknown>): string | null {
 export function queuedRpcFetch(fetcher: typeof fetch, origin: string, publicKey: string): typeof fetch {
     const expectedOrigin = new URL(origin).origin
     configureMutationReplay(async (job, beforeDispatch) => withPwaMutation(`RPC ${job.path}`, async () => {
+        const generation = sessionGeneration()
         const { supabase } = await import('@/lib/supabase')
         const { data: { session } } = await supabase.auth.getSession()
         if (session?.user.id !== job.accountId) throw new Error('Your account changed. Please retry.')
@@ -35,6 +37,10 @@ export function queuedRpcFetch(fetcher: typeof fetch, origin: string, publicKey:
                 if (typeof parsed.code === 'string') code = parsed.code
             } catch {}
             throw new RequestError(message, { code, status: response.status })
+        }
+        if (generation === sessionGeneration() && sessionOwner() === job.accountId) {
+            try { confirmNotificationPreferences(job) }
+            catch (error) { console.error('Could not refresh notification settings.', error) }
         }
         void refreshScreenVersions(job.leagueId ?? undefined).catch(() => undefined)
         return { body, status: response.status, headers: [...response.headers] } satisfies SavedResponse

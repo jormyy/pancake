@@ -1,40 +1,50 @@
 // @vitest-environment happy-dom
-import { Activity, createContext, useContext } from 'react'
+import { Activity, createContext, useCallback, useContext, useSyncExternalStore } from 'react'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { createClient } from '@supabase/supabase-js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { storedDraftYear } from '@/lib/picks'
 import { fixtureProject } from '../../helpers/auth-session'
 
-const device = vi.hoisted(() => ({ owner: 'manager', onLine: false, rpc: vi.fn(), reply: vi.fn(), rejectNote: false, rejectOffer: false }))
+const device = vi.hoisted(() => ({ owner: 'manager', onLine: false, token: Promise.resolve('fixture'), rpc: vi.fn(), read: vi.fn(), reply: vi.fn(), rejectNote: false, rejectOffer: false }))
 vi.mock('@/lib/supabase', () => ({ supabase: {
     rpc: device.rpc,
-    auth: { getSession: async () => ({ data: { session: { user: { id: device.owner }, access_token: 'fixture' } } }) },
+    auth: { getSession: async () => ({ data: { session: { user: { id: device.owner }, access_token: await device.token } } }) },
 } }))
 vi.mock('@/lib/cache/screen-cache', async original => ({
     ...await original<typeof import('@/lib/cache/screen-cache')>(), refreshScreenVersions: async () => {}, invalidateScreenViews() {},
 }))
-vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: device.owner } }) }))
+const Owner = createContext('manager')
+vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: useContext(Owner) } }) }))
 vi.mock('@/components/WebPushSettings', () => ({ WebPushSettings: () => null }))
 vi.mock('@/hooks/use-roster-hold-ready', () => ({ useRosterHoldReady: () => true }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
     current: member, currentLeague: { id: 'league', status: 'active' }, memberships: [member], online: device.onLine,
 }) }))
-vi.mock('@/hooks/use-screen-view', () => ({ useScreenView(scope: { screen: string } | null) {
-    const current = useContext(Replacement) ?? profile
-    return { loaded: true, refresh: async () => true,
-        data: scope?.screen === 'profile' ? current : scope?.screen === 'trade-block' ? block : undefined }
-} }))
+vi.mock('@/hooks/use-screen-view', async () => {
+    const { cachedScreenView, subscribeScreenView } = await import('@/lib/cache/screen-cache')
+    return { useScreenView(scope: import('@/lib/cache/screen-cache').ScreenScope | null) {
+        const owner = scope?.screen === 'profile' ? scope.accountId : null
+        const subscribe = useCallback((listener: () => void) => owner
+            ? subscribeScreenView({ accountId: owner, screen: 'profile' }, listener) : () => {}, [owner])
+        const data = useSyncExternalStore(
+            subscribe,
+            () => scope?.screen === 'profile' ? cachedScreenView(scope)?.value : scope?.screen === 'trade-block' ? block : undefined,
+        )
+        return { loaded: true, refresh: async () => true, data }
+    } }
+})
 
 const member = { id: 'member', team_name: 'Owls', role: 'manager' }
 const pick = (pickId: string, round: number) => ({ kind: 'pick' as const, pickId, seasonYear: storedDraftYear(2027), round, originalTeamName: 'Owls' })
 const listing = { id: 'listing', memberId: 'member', teamName: 'Owls', updatedAt: '', note: 'Looking for guards', asset: pick('listed', 1) }
 const block = { context: { seasonId: 'season' }, items: [listing], picks: [pick('own', 2), pick('acquired', 3)], roster: [], avgMap: {}, avgStatsMap: {} }
 let profile: { profile: { id: string }; preferences: import('@/lib/notification-preferences').NotificationPreferences }
-const Replacement = createContext<typeof profile | null>(null)
+let primed: typeof profile | undefined
 const sent: { path: string; body: Record<string, unknown>; id: string | null }[] = []
 const send: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input.toString(), fixtureProject).pathname
+    if (path.endsWith('/view_profile')) return device.read()
     const body = JSON.parse(String(init?.body))
     const id = new Headers(init?.headers).get('x-request-id')
     sent.push({ path, body, id })
@@ -46,6 +56,7 @@ const send: typeof fetch = async (input, init) => {
 async function start(owner = 'manager', token = Promise.resolve('fixture')) {
     vi.resetModules()
     device.owner = owner
+    device.token = token
     const session = await import('@/lib/session-cache-registry')
     session.setSessionOwner(owner)
     const { queuedRpcFetch } = await import('@/lib/cache/rpc-queue')
@@ -61,16 +72,21 @@ async function start(owner = 'manager', token = Promise.resolve('fixture')) {
     return import('@/lib/cache/mutation-queue')
 }
 
-async function open(view: 'alerts' | 'block') {
+async function open(view: 'alerts' | 'block', notice = false) {
+    const { OfflineMutationNotice } = await import('@/components/OfflineMutationNotice')
     const { createMemoryRouter, RouterProvider } = await import('react-router')
     const { FeedbackProvider } = await import('@/components/ui/feedback')
     const { default: Screen } = view === 'alerts' ? await import('@/app/(modals)/notification-settings') : await import('@/components/screens/tabs/trades')
     const router = createMemoryRouter([{ path: '*', element: <Screen /> }], { initialEntries: [view === 'alerts' ? '/notifications' : '/trades?tab=block'] })
-    const tree = (value: typeof profile | null) => <Replacement value={value}>
-        <FeedbackProvider><RouterProvider router={router} useTransitions={false} /></FeedbackProvider>
-    </Replacement>
-    const mounted = render(tree(null))
-    return { ...mounted, replaceProfile: (next: typeof profile) => mounted.rerender(tree(next)) }
+    const { saveScreenView } = await import('@/lib/cache/screen-cache')
+    const replaceProfile = (next: typeof profile) => {
+        saveScreenView({ accountId: next.profile.id, screen: 'profile' }, next, '0')
+        primed = next
+    }
+    if (view === 'alerts' && primed !== profile) replaceProfile(profile)
+    const tree = () => <Owner value={device.owner}><FeedbackProvider>{notice && <OfflineMutationNotice />}<RouterProvider router={router} useTransitions={false} /></FeedbackProvider></Owner>
+    const mounted = render(tree())
+    return { ...mounted, replaceProfile: (next: typeof profile) => act(() => { replaceProfile(next); mounted.rerender(tree()) }) }
 }
 
 function refuseWrite(field: string) {
@@ -101,6 +117,7 @@ beforeEach(() => {
 })
 afterEach(() => {
     cleanup()
+    device.read.mockReset()
     device.reply.mockReset()
     device.rpc.mockReset()
     sent.length = 0
@@ -113,20 +130,23 @@ const tap = (label: string) => fireEvent.click(screen.getByLabelText(label))
 const checked = (label: string) => screen.getByLabelText(label).getAttribute('aria-checked')
 const list = (round: number) => `List 2027 Round ${round} pick on trade block`
 
-it.each(['success', 'network', '503', 'inverse', 'online'])('saves All notifications in tap order across a held first response: %s', async outcome => {
+// A Profile round trip must not give the second visit another path around a held save.
+it.each(['success', 'network', '503', 'inverse', 'online', 'return before second',
+    ...['success', 'network', '503'].flatMap(result => [`Back ${result}`, `Back inverse ${result}`]),
+])('saves All notifications in tap order across a held first response: %s', async outcome => {
     const queue = await start()
     device.onLine = true
-    const initial = outcome !== 'inverse'
+    const initial = !outcome.includes('inverse')
     profile = { ...profile, preferences: { ...profile.preferences, masterEnabled: initial } }
-    const view = await open('alerts')
+    let view = await open('alerts')
     const master = 'All notifications'
     const first = Promise.withResolvers<void>()
     const receipts = new Map<string, boolean>()
     device.reply.mockImplementation(async (id, body) => {
         if (sent.length === 1) {
             await first.promise
-            if (outcome === 'network') throw new TypeError('Connection lost')
-            if (outcome === '503') return new Response(null, { status: 503 })
+            if (outcome.endsWith('network')) throw new TypeError('Connection lost')
+            if (outcome.endsWith('503')) return new Response(null, { status: 503 })
         }
         // A retry with the same request ID returns the original receipt without another write.
         if (!receipts.has(id)) receipts.set(id, body.p_settings.masterEnabled)
@@ -134,14 +154,23 @@ it.each(['success', 'network', '503', 'inverse', 'online'])('saves All notificat
     })
     await act(async () => { tap(master) })
     expect(sent).toHaveLength(1)
-    tap(master)
+    if (outcome !== 'return before second') tap(master)
+    if (outcome.startsWith('Back') || outcome === 'return before second') {
+        view.unmount()
+        profile = { ...profile }
+        view = await open('alerts')
+        if (outcome === 'return before second') {
+            expect.soft(checked(master)).toBe('false')
+            tap(master)
+        }
+    }
     if (outcome !== 'online') {
         device.onLine = false
         act(() => { window.dispatchEvent(new Event('offline')) })
     }
     tap(master)
     expect(checked(master)).toBe(String(!initial))
-    if (!device.onLine) expect(queue.pendingMutations().map(job => JSON.parse(job.body).p_settings.masterEnabled).at(-1)).toBe(!initial)
+    expect.soft(queue.pendingMutations().map(job => JSON.parse(job.body).p_settings.masterEnabled)).toEqual([!initial, initial, !initial])
     await act(async () => first.resolve())
     await act(async () => {
         device.onLine = true
@@ -156,6 +185,147 @@ it.each(['success', 'network', '503', 'inverse', 'online'])('saves All notificat
     await open('alerts')
     expect(checked(master)).toBe(String(!initial))
     expect(checked(offer)).toBe(String(!initial))
+})
+
+it('reflects Retry saved action on the still-open switch after a 429', async () => {
+    const queue = await start()
+    await open('alerts', true)
+    const master = 'All notifications'
+    device.reply.mockReturnValueOnce(Response.json({ message: 'Slow down' }, { status: 429 }))
+    tap(master)
+    device.onLine = true
+    await act(async () => queue.replayMutations())
+    expect(checked(master)).toBe('true')
+    await act(async () => { tap('Retry saved action'); await queue.replayMutations() })
+    expect(queue.pendingMutations()).toEqual([])
+    expect(sent.map(r => r.id)).toEqual([sent[0].id, sent[0].id])
+    expect(checked(master)).toBe('false')
+})
+
+it('makes an online tap durable without holding up a live pick or nomination', async () => {
+    const queue = await start()
+    const { apiPost } = await import('@/lib/shared/api')
+    device.onLine = true
+    await open('alerts', true)
+    const save = Promise.withResolvers<Response>()
+    device.reply.mockReturnValueOnce(save.promise)
+    await act(async () => { tap(offer) })
+    // Inserting the offline banner here moves a second stationary click off the switch.
+    expect.soft(screen.queryByText(/action pending/)).toBeNull()
+    const actions = ['snake-pick', 'nominate', 'rookie-selection']
+    const results = Promise.allSettled(actions.map(action => apiPost(`/draft/room/${action}`, { memberId: 'member', playerId: 'player' })))
+    await act(async () => { await Promise.resolve() })
+    expect.soft(sent.slice(1).map(r => r.path.split('/').at(-1)).sort()).toEqual(actions.sort())
+    expect.soft(queue.pendingMutations().map(job => job.id)).toEqual([sent[0].id])
+    expect.soft(queue.hasBlockingMutations()).toBe(true)
+    let team!: Promise<unknown>
+    act(() => {
+        team = queue.queueMutation({ accountId: 'manager', transport: 'rpc', leagueId: null, rowIds: ['member'],
+            path: '/rest/v1/rpc/save_client_settings_atomic', body: JSON.stringify({ p_kind: 'team', p_settings: { memberId: 'member', teamName: 'Owls' } }) })
+    })
+    expect.soft(screen.queryByText('1 action pending')).not.toBeNull()
+    await expect(apiPost('/draft/room/rookie-selection', { memberId: 'member', playerId: 'player' })).rejects.toThrow(/pending action/)
+    await act(async () => { save.resolve(Response.json({ ok: true })); await team })
+    expect((await results).every(result => result.status === 'fulfilled')).toBe(true)
+})
+
+// Model the taps independently of the RPCs. The server recognizes duplicate request IDs, not switch values.
+it.each(Array.from({ length: 18 }, (_, i) => i + 1))('orders generated alert visits and replies (seed %i)', async seed => {
+    let state = seed
+    const pick = (n: number) => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) >>> 12) % n
+    const master = 'All notifications'
+    const taps = Array.from({ length: 3 }, () => [master, master, master, offer, counter][pick(5)])
+    const back = 1 + pick(2), disconnect = 1 + pick(2)
+    const outcome = ['success', 'lost', '503', '409', 'network'][pick(5)]
+    const restart = pick(4) === 0, quota = pick(3)
+    if (pick(2)) taps.push(...Array.from({ length: 3 }, () => [master, offer, counter][pick(3)]))
+    const initial = { masterEnabled: true, trade_offered: true, trade_countered: true }
+    type Patch = { masterEnabled?: boolean; events?: Partial<typeof initial> }
+    const project = (patches: Patch[]) => patches.reduce((row, { masterEnabled, events }) => ({
+        ...row, masterEnabled: masterEnabled ?? row.masterEnabled, ...events,
+    }), initial)
+    const expected: Patch[] = []
+    const receipts = new Map<string, Patch>()
+    const stored = { ...initial }
+    const held = Promise.withResolvers<void>()
+    let queue = await start()
+    device.onLine = true
+    let view = await open('alerts', true)
+    device.reply.mockImplementation(async (id, { p_settings: { userId: _user, ...patch } }) => {
+        const first = sent.length === 1
+        const commit = () => {
+            if (receipts.has(id)) return
+            if (patch.masterEnabled !== undefined) stored.masterEnabled = patch.masterEnabled
+            Object.assign(stored, patch.events)
+            receipts.set(id, patch)
+        }
+        if (first) {
+            if (restart || outcome === 'lost') commit()
+            await held.promise
+            if (!restart && outcome === '409') return Response.json({ message: 'Refused change' }, { status: 409 })
+            if (outcome === '503') return new Response(null, { status: 503 })
+            if (outcome === 'lost' || outcome === 'network') throw new TypeError('Connection lost')
+        }
+        commit()
+        return Response.json({ ok: true })
+    })
+    for (const [i, label] of taps.entries()) {
+        if (i === back || i === 4) {
+            view.unmount()
+            profile = { ...profile }
+            view = await open('alerts', true)
+        }
+        if (i === 3) {
+            device.onLine = true
+            act(() => { window.dispatchEvent(new Event('online')) })
+        }
+        if (i === disconnect || i === 5) {
+            device.onLine = false
+            act(() => { window.dispatchEvent(new Event('offline')) })
+        }
+        if (quota !== 0 && i === quota) {
+            const storage = window.localStorage
+            refuseWrite('masterEnabled')
+            await act(async () => { tap(master) })
+            vi.stubGlobal('localStorage', storage)
+            expect.soft(screen.queryByText(/Could not save your pending action/)).not.toBeNull()
+        }
+        const before = project(expected)
+        const choice = before.masterEnabled ? label : master
+        const field = choice === offer ? 'trade_offered' : 'trade_countered'
+        expected.push(choice === master ? { masterEnabled: !before.masterEnabled } : { events: { [field]: !before[field] } })
+        await act(async () => { tap(choice) })
+    }
+    const ids = queue.pendingMutations().map(job => job.id)
+    expect.soft(new Set(ids).size).toBe(taps.length)
+    if (restart) {
+        // The first commit's reply arrives only after the new page has replayed the same ID.
+        view.unmount()
+        const session = await import('@/lib/session-cache-registry')
+        session.setSessionOwner(null)
+        session.clearSessionCaches(true)
+        queue = await start()
+        view = await open('alerts', true)
+        expect.soft(checked(master)).toBe(String(project(expected).masterEnabled))
+    } else await act(async () => held.resolve())
+    device.onLine = true
+    await act(async () => queue.replayMutations())
+    if (restart) await act(async () => held.resolve())
+    if (outcome === '409' && !restart) {
+        expect.soft(screen.queryByLabelText('Discard saved action')).not.toBeNull()
+        await act(async () => queue.discardMutation(ids.shift()!))
+        expected.shift()
+    }
+    expect.soft([...receipts.values()]).toEqual(expected)
+    expect.soft([...receipts.keys()]).toEqual(ids)
+    expect.soft(sent.every(r => r.body.p_kind === 'notification_patch' && r.id)).toBe(true)
+    expect.soft(queue.pendingMutations()).toEqual([])
+    const last = project(expected)
+    expect.soft(stored).toEqual(last)
+    expect.soft([master, offer, counter].map(checked)).toEqual([
+        last.masterEnabled, last.masterEnabled && last.trade_offered, last.masterEnabled && last.trade_countered,
+    ].map(String))
+    view.unmount()
 })
 
 // The reconnect read can start before either receipt and finish in between them.
@@ -173,14 +343,24 @@ it.each(['saved', 'refused', 'account changed'])('keeps only the waiting manager
     })
     expect(sent).toHaveLength(1)
     expect.soft(switches()).toEqual(['false', 'false', 'true'])
+    // A different device turned off Accepted. The reconnect read started before our first receipt.
+    const older = { ...profile, preferences: { ...profile.preferences, events: { trade_accepted: false } } }
+    const late = Promise.withResolvers<Response>()
+    const { readScreenView } = await import('@/lib/cache/screen-cache')
+    device.read.mockReturnValueOnce(late.promise).mockImplementation(() => Response.json({ ...profile,
+        preferences: { ...profile.preferences, events: { trade_accepted: false, trade_offered: false } },
+    }))
+    const refresh = readScreenView({ accountId: device.owner, screen: 'profile' })
+    await act(async () => { await Promise.resolve() })
+    expect(device.read).toHaveBeenCalledOnce()
     await act(async () => first.resolve(Response.json({ ok: true })))
     expect(sent).toHaveLength(2)
-    // A different device also turned off Accepted. No local write touched it.
-    const older = { ...profile, preferences: { ...profile.preferences, events: { trade_accepted: false } } }
-    view.replaceProfile(older)
+    await act(async () => { late.resolve(Response.json(older)); await refresh })
     expect.soft(switches()).toEqual(['false', 'false', 'false'])
     if (result === 'account changed') {
         device.owner = 'other'
+        const session = await import('@/lib/session-cache-registry')
+        act(() => session.setSessionOwner(device.owner))
         view.replaceProfile({ ...profile, profile: { id: 'other' } })
         expect.soft(switches()).toEqual(['true', 'true', 'true'])
     }
@@ -199,7 +379,7 @@ it.each(['saved', 'refused', 'account changed'])('keeps only the waiting manager
     }
 })
 
-// A reload discards the SDK lookup and the writer's Promise chain. Neither can own an offline edit.
+// A reload can discard an unfinished SDK lookup. It must not own a switch edit.
 it.each(['after restart', 'without restart'])('keeps both offline alert opt-outs in order %s', async mode => {
     const token = Promise.withResolvers<string>()
     let queue = await start('manager', token.promise)
@@ -248,6 +428,27 @@ it('never hands an alert edit to the account that finishes a delayed token looku
     expect(queue.pendingMutations('manager')).toHaveLength(1)
 })
 
+it('forgets held online taps at sign-out before dispatch, even after the same account signs back in', async () => {
+    const token = Promise.withResolvers<string>()
+    const queue = await start('manager', token.promise)
+    const { clearPersistentCaches } = await import('@/lib/persistent-cache')
+    const { setSessionOwner } = await import('@/lib/session-cache-registry')
+    device.onLine = true
+    const view = await open('alerts')
+    await act(async () => { tap(offer); tap(counter) })
+    expect.soft(queue.pendingMutations()).toHaveLength(2)
+    view.unmount()
+    clearPersistentCaches()
+    setSessionOwner(null)
+    setSessionOwner('manager')
+    token.resolve('fixture')
+    await queue.replayMutations()
+    const restored = await start()
+    await restored.replayMutations()
+    expect(restored.pendingMutations()).toEqual([])
+    expect(sent).toEqual([])
+})
+
 it.each(['trade_offered', 'trade_countered'])('does not show or cache a refused %s alongside the other saved opt-out', async refused => {
     const queue = await start()
     const view = await open('alerts')
@@ -294,6 +495,7 @@ it('keeps both confirmed fields when a pre-save profile replaces the cache durin
     tap(offer)
     tap(counter)
     profile = { ...profile }
+    view.replaceProfile(profile)
     device.onLine = true
     await act(async () => queue.replayMutations())
     expect([checked(offer), checked(counter)]).toEqual(['false', 'false'])

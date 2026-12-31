@@ -1,8 +1,9 @@
 import { notificationEvents, notificationCategories, notificationEnabled, type NotificationCategory, type NotificationEvent } from '@/supabase/functions/_shared/notificationsPreferences'
 import { requestId } from '@/lib/api-client'
-import { mutationBadgeSnapshot, mutationRowIds, queueMutation } from '@/lib/cache/mutation-queue'
+import { mutationBadgeSnapshot, mutationRowIds, queueMutation, type QueuedMutation } from '@/lib/cache/mutation-queue'
+import { isOnline } from '@/lib/lifecycle'
 import { withPwaMutation } from '@/lib/shared/pwa-mutation'
-import { supabase } from '@/lib/supabase'
+import { cachedScreenView, invalidateScreenView, saveScreenView } from '@/lib/cache/screen-cache'
 
 export type NotificationPreferences = {
     tradeEnabled: boolean
@@ -14,7 +15,7 @@ export type NotificationPreferences = {
     events?: Partial<Record<NotificationEvent, boolean>>
 }
 
-export type PreferenceChanges = Partial<NotificationPreferences>
+type PreferenceChanges = Partial<NotificationPreferences>
 
 export function notificationPreferenceChanges(before: NotificationPreferences, after: NotificationPreferences): PreferenceChanges {
     const changes: PreferenceChanges = {}
@@ -35,73 +36,6 @@ export function notificationPreferenceChanges(before: NotificationPreferences, a
     return changes
 }
 
-function retryVisibleChanges(failed: PreferenceChanges, shown: PreferenceChanges, changes: PreferenceChanges): PreferenceChanges {
-    // A background return can replace a pending choice before its save fails. A later tap
-    // must not retry an opt-in the person no longer sees, even under a new request ID.
-    const patch = { ...changes }
-    if (failed.masterEnabled !== undefined && failed.masterEnabled === shown.masterEnabled) {
-        patch.masterEnabled ??= failed.masterEnabled
-    }
-    // The master switch disables the category controls without changing their positions.
-    // A legacy activity opt-out, however, makes even a stored-on category appear off.
-    const displayed = preferenceRow({ ...DEFAULT_NOTIFICATION_PREFERENCES, ...shown, masterEnabled: true })
-    for (const key of Object.keys(failed.categories ?? {}) as NotificationCategory[]) {
-        const value = failed.categories?.[key]
-        if (value === notificationEnabled(displayed, key)) patch.categories = { [key]: value, ...patch.categories }
-    }
-    for (const key of Object.keys(failed.events ?? {}) as NotificationEvent[]) {
-        const value = failed.events?.[key]
-        if (value !== undefined && value === shown.events?.[key]) patch.events = { [key]: value, ...patch.events }
-    }
-    return patch
-}
-
-type Admission<T> = { admitted: boolean; completion: Promise<T> }
-
-export function createNotificationPreferenceWriter<T>(
-    write: (changes: PreferenceChanges, id: string) => Promise<T>,
-) {
-    const pending = new Map<string, { patch: PreferenceChanges; transfer: (save: Admission<T>) => void }>()
-    let queue: Promise<T | void> = Promise.resolve()
-    let failed: PreferenceChanges | undefined
-    return {
-        enqueue(changes: PreferenceChanges, shown: PreferenceChanges = changes): Promise<T> {
-            const previous = queue
-            // Hold updates only until the RPC settles or device storage takes over. The
-            // caller still needs the eventual server receipt, not just local admission.
-            const task: Promise<T> = withPwaMutation('notification preferences', id => new Promise<Admission<T>>((resolve, reject) => {
-                const job = { patch: changes, transfer: resolve }
-                pending.set(id, job)
-                void previous.catch(() => undefined).then(async () => {
-                    if (!pending.has(id)) return
-                    try {
-                        job.patch = failed ? retryVisibleChanges(failed, shown, changes) : changes
-                        failed = undefined
-                        const receipt = await write(job.patch, id)
-                        resolve({ admitted: true, completion: Promise.resolve(receipt) })
-                    } catch (error) {
-                        if (pending.has(id) && queue !== task) failed = job.patch
-                        reject(error)
-                    } finally { pending.delete(id) }
-                })
-            })).then(save => save.completion)
-            queue = task
-            return task
-        },
-        enqueueOffline(changes: PreferenceChanges, store: (patch: PreferenceChanges, id: string) => Admission<T>): Admission<T> {
-            // Even the in-flight RPC can join replay on a lost reply. Reserve its original
-            // receipt and every waiting tap first, or an older choice can land last.
-            for (const [id, job] of pending) {
-                const saved = store(job.patch, id)
-                if (!saved.admitted) return saved
-                pending.delete(id)
-                job.transfer(saved)
-            }
-            return store(changes, requestId())
-        },
-    }
-}
-
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
     tradeEnabled: true,
     waiverEnabled: true,
@@ -112,37 +46,49 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
     events: {},
 }
 
-function notificationPatch(userId: string, changes: PreferenceChanges) {
-    return { p_kind: 'notification_patch', p_settings: { userId, ...changes } }
+const settingsPath = '/rest/v1/rpc/save_client_settings_atomic'
+
+export function notificationJobPreferences(job: QueuedMutation, userId: string, base: NotificationPreferences): NotificationPreferences | undefined {
+    if (job.accountId !== userId || job.transport !== 'rpc' || job.path !== settingsPath) return
+    let body: { p_kind?: string; p_settings?: PreferenceChanges & { userId?: string } }
+    try { body = JSON.parse(job.body) } catch { return }
+    if (body?.p_settings?.userId !== userId) return
+    const { masterEnabled, categories, events, tradeEnabled, waiverEnabled, draftEnabled, activityEnabled } = body.p_settings
+    if (body.p_kind === 'notifications') {
+        if (typeof tradeEnabled !== 'boolean' || typeof waiverEnabled !== 'boolean'
+            || typeof draftEnabled !== 'boolean' || typeof activityEnabled !== 'boolean') return
+        return { tradeEnabled, waiverEnabled, draftEnabled, activityEnabled, masterEnabled: masterEnabled ?? true,
+            categories: categories ?? {}, events: events ?? {} }
+    }
+    if (body.p_kind === 'notification_patch') {
+        return applyNotificationChanges(base, { ...(typeof masterEnabled === 'boolean' && { masterEnabled }), categories, events })
+    }
 }
 
-export function storeOfflineNotificationPreferences(userId: string, changes: PreferenceChanges, id = requestId()) {
-    // The SDK can wait for a token across a reload or account switch. Use the existing
-    // RPC replay envelope before that lookup, while the tap still owns the session.
-    const body = notificationPatch(userId, changes)
+// A Retry or a cold replay has no waiting component. Patch only a confirmed cached profile,
+// then fence off older profile reads and recheck for changes made by another device.
+export function confirmNotificationPreferences(job: QueuedMutation) {
+    if (job.path !== settingsPath) return
+    const scope = { accountId: job.accountId, screen: 'profile' } as const
+    const cached = cachedScreenView<{ preferences: NotificationPreferences }>(scope)
+    const preferences = notificationJobPreferences(job, job.accountId, cached?.value.preferences ?? DEFAULT_NOTIFICATION_PREFERENCES)
+    if (!preferences) return
+    if (cached) saveScreenView(scope, { ...cached.value, preferences }, cached.version)
+    invalidateScreenView(scope)
+}
+
+export function updateNotificationPreferences(userId: string, changes: PreferenceChanges, id = requestId()) {
+    // Persist before any SDK lookup. First send, guarded retry and replay all use this one envelope.
+    const body = { p_kind: 'notification_patch', p_settings: { userId, ...changes } }
     const completion = queueMutation<unknown>({
         accountId: userId, leagueId: null, transport: 'rpc', rowIds: mutationRowIds(body),
-        path: '/rest/v1/rpc/save_client_settings_atomic', body: JSON.stringify(body),
-    }, id)
-    // The queue publishes synchronously only after saving the entry; its Promise waits for the server.
+        path: settingsPath, body: JSON.stringify(body),
+    }, id, { independent: isOnline() })
     const admitted = mutationBadgeSnapshot().some(job => job.accountId === userId && job.id === id)
-    return { admitted, completion: completion.then(() => changes) }
+    return { admitted, completion }
 }
 
-export async function updateNotificationPreferences(
-    userId: string,
-    changes: PreferenceChanges,
-    id = requestId(),
-): Promise<PreferenceChanges> {
-    return withPwaMutation('updateNotificationPreferences', async () => {
-        const { error } = await supabase.rpc('save_client_settings_atomic', notificationPatch(userId, changes))
-            .setHeader('x-request-id', id)
-        if (error) throw error
-        return changes
-    }, { requestId: id })
-}
-
-export function applyNotificationChanges(base: NotificationPreferences, changes: PreferenceChanges) {
+function applyNotificationChanges(base: NotificationPreferences, changes: PreferenceChanges) {
     let next: NotificationPreferences = { ...base, ...changes, categories: base.categories, events: { ...base.events, ...changes.events } }
     for (const key of Object.keys(changes.categories ?? {}) as NotificationCategory[]) {
         const enabled = changes.categories?.[key]
@@ -189,6 +135,7 @@ export function setNotificationCategory(
 
 export async function publishLeagueAnnouncement(leagueId: string, body: string, requestId: string): Promise<void> {
     await withPwaMutation('league announcement', async () => {
+        const { supabase } = await import('@/lib/supabase')
         const { error } = await supabase.rpc('notif_publish_announcement_atomic', { p_league_id: leagueId, p_body: body, p_request_id: requestId })
         if (error) throw error
     })

@@ -7,8 +7,7 @@ import { WebPushSettings } from '@/components/WebPushSettings'
 import { ErrorBanner, usePageMetrics } from '@/components/ui'
 import { ModalScreen } from '@/components/ui/ModalScreen'
 import { useGoBack } from '@/components/ui/useGoBack'
-import { createNotificationPreferenceWriter, notificationPreferenceChanges, storeOfflineNotificationPreferences, updateNotificationPreferences, type NotificationPreferences } from '@/lib/notification-preferences'
-import { isOnline } from '@/lib/lifecycle'
+import { notificationPreferenceChanges, updateNotificationPreferences, type NotificationPreferences } from '@/lib/notification-preferences'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { showAlert } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
@@ -19,40 +18,30 @@ export default function NotificationSettingsScreen() {
     const { user } = useAuth()
     const back = useGoBack('/profile')
     const { padX } = usePageMetrics()
-    const { preferences, profileLoaded, profileError, retryProfile, setPreferences } = useProfileResource(user?.id, 'preferences')
-    const owner = `${user?.id ?? ''}:${sessionGeneration()}`
-    const state = useRef({ owner, preferences, writer: createNotificationPreferenceWriter(
-        (next, id) => user ? updateNotificationPreferences(user.id, next, id) : Promise.resolve(undefined),
-    ) })
-    if (state.current.owner !== owner) state.current = { owner, preferences, writer: createNotificationPreferenceWriter(
-        (next, id) => user ? updateNotificationPreferences(user.id, next, id) : Promise.resolve(undefined),
-    ) }
-    state.current.preferences = preferences
+    const { preferences, profileLoaded, profileError, retryProfile } = useProfileResource(user?.id, 'preferences')
+    const generation = sessionGeneration()
+    const owner = `${user?.id ?? ''}:${generation}`
+    const shown = useRef(preferences)
+    shown.current = preferences
     const activeOwner = useRef<string | null>(owner)
-    activeOwner.current = owner
-    useEffect(() => () => { activeOwner.current = null }, [])
+    useEffect(() => {
+        activeOwner.current = owner
+        return () => { activeOwner.current = null }
+    }, [owner])
     function change(update: (current: NotificationPreferences) => NotificationPreferences) {
-        if (!user || !profileLoaded) return
-        const session = state.current
-        const previous = session.preferences
-        const next = update(previous)
-        const changes = notificationPreferenceChanges(previous, next)
-        const online = isOnline()
-        const { admitted, completion } = online
-            ? { admitted: true, completion: session.writer.enqueue(changes, next) }
-            : session.writer.enqueueOffline(changes, (patch, id) => storeOfflineNotificationPreferences(user.id, patch, id))
-        const saved = completion.catch(error => {
-            if (activeOwner.current !== session.owner) return undefined
-            if (admitted && state.current.preferences === next) void retryProfile()
+        if (!user || !profileLoaded || activeOwner.current !== owner) return
+        const next = update(shown.current)
+        const changes = notificationPreferenceChanges(shown.current, next)
+        const { admitted, completion } = updateNotificationPreferences(user.id, changes)
+        // Two taps can share a render, but a refused device write must never enter the next edit.
+        if (admitted) shown.current = next
+        void completion.catch(error => {
+            if (activeOwner.current !== owner || sessionGeneration() !== generation) return
+            if (admitted) void retryProfile()
             const message = getErrorMessage(error)
             if (message === 'Unknown settings kind.') showAlert('Notification change not saved', 'Please try again in a few minutes.')
             else showAlert('Error', message)
-            return undefined
         })
-        // A denied device write must never become part of the next edit or its cached success.
-        if (!admitted) return
-        session.preferences = next
-        setPreferences(next, { changes, saved, offline: !online })
     }
     return (
         <>

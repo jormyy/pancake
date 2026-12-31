@@ -5,13 +5,17 @@ import { labelOf, press, pressables } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMockByProps } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ProfileScreen from '@/components/screens/tabs/profile'
+import * as resources from '@/hooks/use-profile-resource'
+import { queuedRpcFetch } from '@/lib/cache/rpc-queue'
+import { discardMutation, pendingMutations } from '@/lib/cache/mutation-queue'
+import { clearScreenViews } from '@/lib/cache/screen-cache'
+import { fixtureProject } from '../helpers/auth-session'
 import NotificationSettingsScreen from '@/app/(modals)/notification-settings'
 
 const mocks = vi.hoisted(() => ({
     userId: 'user', memberId: 'member', teamName: 'Team', serverTeam: 'Team', platform: 'web',
     retryProfile: vi.fn(), refresh: vi.fn(),
     receiveProfile: null as null | ((profile: { display_name: string; username: string; avatar_url: null }) => void),
-    updatePreferences: vi.fn(),
     getPreferences: vi.fn(),
     teamRenders: [] as { memberId: string; value: unknown }[],
     pickImage: vi.fn(), uploadAvatar: vi.fn(),
@@ -43,8 +47,9 @@ vi.mock('@/hooks/use-profile-resource', () => ({ useProfileResource: function us
     }
 } }))
 vi.mock('@/lib/auth', () => ({ saveProfileNames: mocks.saveNames, signOut: vi.fn(), uploadAvatar: mocks.uploadAvatar }))
-vi.mock('@/lib/supabase', () => ({ supabase: {} }))
-vi.mock('@/lib/notification-preferences', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/notification-preferences')>(), updateNotificationPreferences: mocks.updatePreferences }))
+vi.mock('@/lib/supabase', () => ({ supabase: {
+    auth: { getSession: async () => ({ data: { session: { user: { id: 'user' }, access_token: 'fixture' } } }) },
+} }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionGeneration: () => 1, sessionOwner: () => 'user', onSessionCachesCleared: vi.fn() }))
 vi.mock('@/lib/alert', () => ({ showAlert: mocks.alert, showSuccess: mocks.success, confirmAction: vi.fn() }))
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => vi.fn() }))
@@ -269,34 +274,38 @@ it('hides old league form text before the membership effect runs', async () => {
 
 it.each([[false, false], [true, false], [false, true], [true, true]])(
     'reconciles queued preferences when saves succeed as %s then %s', async (firstSucceeds, secondSucceeds) => {
-        mocks.platform = 'ios'
-        await act(async () => { screen.rerender(React.createElement(NotificationSettingsScreen)) })
-        const setting = (category: string) => pressables(screen.baseElement)
-            .find(node => labelOf(node) === `All ${category.toLowerCase()} notifications`)!
-        const persisted = { ...mocks.preferences }
-        mocks.getPreferences.mockImplementation(async () => ({ ...persisted }))
-        let finishFirst!: () => void
-        let finishSecond!: () => void
-        mocks.updatePreferences.mockImplementationOnce((_owner, value) => new Promise<void>((resolve, reject) => {
-            finishFirst = () => {
-                if (firstSucceeds) { Object.assign(persisted, value); resolve() }
-                else reject(new Error('First save failed'))
-            }
-        })).mockImplementationOnce((_owner, value) => new Promise<void>((resolve, reject) => {
-            finishSecond = () => {
-                if (secondSucceeds) { Object.assign(persisted, value); resolve() }
-                else reject(new Error('Second save failed'))
-            }
-        }))
-        await act(async () => { await press(setting('Trades')); press(setting('Waivers')) })
-        expect(mocks.updatePreferences).toHaveBeenCalledTimes(1)
-        expect(setting('Trades').getAttribute('aria-checked')).toBe('false')
-        expect(setting('Waivers').getAttribute('aria-checked')).toBe('false')
-        await act(async () => { finishFirst(); await Promise.resolve() })
-        expect(mocks.updatePreferences).toHaveBeenCalledTimes(2)
-        await act(async () => { finishSecond(); await Promise.resolve() })
-        expect(setting('Trades').getAttribute('aria-checked')).toBe(String(!(firstSucceeds || secondSucceeds)))
-        expect(setting('Waivers').getAttribute('aria-checked')).toBe(String(!secondSucceeds))
+        const real = await vi.importActual<typeof resources>('@/hooks/use-profile-resource')
+        const resource = vi.spyOn(resources, 'useProfileResource').mockImplementation(real.useProfileResource)
+        clearScreenViews()
+        const first = Promise.withResolvers<Response>(), second = Promise.withResolvers<Response>()
+        const send = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+        queuedRpcFetch(send, fixtureProject, 'public')
+        const stored = { ...mocks.preferences }
+        vi.stubGlobal('fetch', async () => Response.json({ profile: mocks.profile, preferences: stored }))
+        const reply = (ok: boolean) => ok ? Response.json({ ok }) : Response.json({ message: 'Refused' }, { status: 409 })
+        try {
+            await act(async () => { screen.rerender(React.createElement(NotificationSettingsScreen)) })
+            const setting = (category: string) => pressables(screen.baseElement)
+                .find(node => labelOf(node) === `All ${category.toLowerCase()} notifications`)!
+            await act(async () => { await press(setting('Trades')); press(setting('Waivers')) })
+            expect(send).toHaveBeenCalledOnce()
+            expect(setting('Trades').getAttribute('aria-checked')).toBe('false')
+            expect(setting('Waivers').getAttribute('aria-checked')).toBe('false')
+            if (firstSucceeds) stored.tradeEnabled = false
+            await act(async () => first.resolve(reply(firstSucceeds)))
+            expect(send).toHaveBeenCalledTimes(2)
+            // A refused category cannot be smuggled into the second save under a fresh request ID.
+            expect(JSON.parse(send.mock.calls[1][1].body).p_settings.categories).toEqual({ waiver: false })
+            if (secondSucceeds) stored.waiverEnabled = false
+            await act(async () => second.resolve(reply(secondSucceeds)))
+            expect(setting('Trades').getAttribute('aria-checked')).toBe(String(!firstSucceeds))
+            expect(setting('Waivers').getAttribute('aria-checked')).toBe(String(!secondSucceeds))
+        } finally {
+            await act(async () => screen.unmount())
+            resource.mockRestore()
+            vi.unstubAllGlobals()
+            for (const job of pendingMutations()) discardMutation(job.id)
+        }
     },
 )
 

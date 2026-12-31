@@ -5,7 +5,7 @@ const { rpc, from, upload, prepare, complete, signIn } = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/supabase', () => ({ supabase: {
     rpc, from, storage: { from: () => ({ upload, getPublicUrl: () => ({ data: { publicUrl: 'http://localhost/avatar.png' } }) }) },
-    auth: { signInWithPassword: signIn },
+    auth: { signInWithPassword: signIn, getSession: async () => ({ data: { session: { user: { id: 'owner' }, access_token: 'fixture' } } }) },
 } }))
 vi.mock('@/lib/web-push', () => ({ prepareWebPushLogin: prepare, completeWebPushLogin: complete }))
 
@@ -13,7 +13,12 @@ import { isPwaUpdateHeld } from '@/lib/pwa-update-guard'
 import { addFreeAgent, getRoster } from '@/lib/roster'
 import { signIn as logIn, uploadAvatar } from '@/lib/auth'
 import { setLineupOptimizerEnabled } from '@/lib/lineup/optimizerSettings'
-import { createNotificationPreferenceWriter } from '@/lib/notification-preferences'
+import { setSessionOwner } from '@/lib/session-cache-registry'
+import { replayMutations } from '@/lib/cache/mutation-queue'
+import { queuedRpcFetch } from '@/lib/cache/rpc-queue'
+import { enumerableStorage } from '../helpers/enumerable-storage'
+import { fixtureProject } from '../helpers/auth-session'
+import { updateNotificationPreferences } from '@/lib/notification-preferences'
 
 function deferred<T>() {
     let resolve!: (value: T) => void
@@ -91,19 +96,27 @@ describe('direct client write update protection', () => {
     })
 
     it('protects queued preference intent before its write starts', async () => {
-        const first = deferred<void>(), second = deferred<void>()
+        const values = new Map<string, string>()
+        Object.assign(window, { localStorage: enumerableStorage({
+            getItem: (key: string) => values.get(key) ?? null,
+            setItem: (key: string, value: string) => values.set(key, value),
+            removeItem: (key: string) => values.delete(key),
+        }, () => [...values.keys()]) })
+        setSessionOwner('owner')
+        const first = deferred<Response>(), second = deferred<Response>()
         const write = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
-        const writer = createNotificationPreferenceWriter(write)
-        const preferences = { tradeEnabled: true, waiverEnabled: true, draftEnabled: true, activityEnabled: true }
-        const a = writer.enqueue(preferences), b = writer.enqueue(preferences)
+        queuedRpcFetch(write, fixtureProject, 'public')
+        await replayMutations()
+        const a = updateNotificationPreferences('owner', { masterEnabled: false })
+        const b = updateNotificationPreferences('owner', { masterEnabled: true })
         expect(isPwaUpdateHeld()).toBe(true)
         await vi.waitFor(() => expect(write).toHaveBeenCalledOnce())
-        first.resolve()
-        await a
+        first.resolve(Response.json({ ok: true }))
+        await a.completion
         expect(isPwaUpdateHeld()).toBe(true)
         await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2))
-        second.resolve()
-        await b
+        second.resolve(Response.json({ ok: true }))
+        await b.completion
         expect(isPwaUpdateHeld()).toBe(false)
     })
 

@@ -56,7 +56,7 @@ export function holdMutationReplay(next: boolean): void {
 }
 
 const listeners = new Set<() => void>()
-const waiters = new Map<string, { promise: Promise<unknown>; resolve: (value: unknown) => void; reject: (error: Error) => void }>()
+const waiters = new Map<string, { promise: Promise<unknown>; independent: boolean; resolve: (value: unknown) => void; reject: (error: Error) => void }>()
 
 function saveCompletions(): boolean {
     if (typeof window === 'undefined') return true
@@ -585,11 +585,18 @@ export function pendingMutations(accountId = sessionOwner()): QueuedMutation[] {
     return mutationSnapshot().filter(job => job.accountId === accountId)
 }
 
+// Only local online saves opt in. A refusal, Retry or restored job is ordinary pending work.
+export function isIndependentSave(job: QueuedMutation): boolean {
+    return job.status === 'pending' && waiters.get(job.id)?.independent === true
+}
+
 export function hasBlockingMutations(accountId = sessionOwner(), leagueId?: string | null, memberId?: string, checkAdmission = false): boolean {
     if (checkAdmission && held) return true
     const partition = leagueId === undefined ? undefined : partitionKey(leagueId)
     return pendingMutations(accountId).some(job =>
-        isBlockingMutation(job) && (partition === undefined || partitionKey(job.leagueId) === partition
+        // An independent online write still counts for sign-out and remains ordered during replay.
+        !(checkAdmission && isIndependentSave(job))
+        && isBlockingMutation(job) && (partition === undefined || partitionKey(job.leagueId) === partition
             || (!job.leagueId && memberId && job.rowIds.includes(memberId))),
     )
 }
@@ -614,7 +621,7 @@ export function configureMutationReplay(send: Sender, transport: 'api' | 'rpc' =
     void replayMutations()
 }
 
-export function queueMutation<T>(input: MutationInput, id?: string): Promise<T> {
+export function queueMutation<T>(input: MutationInput, id?: string, options?: { independent?: boolean }): Promise<T> {
     const selectedId = requestId(id)
     if (input.accountId !== sessionOwner()) return Promise.reject(new Error('Your account changed. Please retry.'))
     const waiting = waiters.get(selectedId)
@@ -626,7 +633,7 @@ export function queueMutation<T>(input: MutationInput, id?: string): Promise<T> 
     let resolve!: (value: unknown) => void
     let reject!: (error: Error) => void
     const promise = new Promise<unknown>((done, fail) => { resolve = done; reject = fail })
-    waiters.set(selectedId, { promise, resolve, reject })
+    waiters.set(selectedId, { promise, resolve, reject, independent: options?.independent === true })
     cleanStorage()
     const previous = read()
     const job: QueuedMutation = previous.find(item => item.id === selectedId && item.accountId === input.accountId)

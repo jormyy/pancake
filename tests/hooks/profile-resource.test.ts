@@ -6,6 +6,10 @@ import { DEFAULT_NOTIFICATION_PREFERENCES, type NotificationPreferences } from '
 import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useProfileResource } from '@/hooks/use-profile-resource'
+import { fixtureProject } from '../helpers/auth-session'
+import { createMutationFetch } from '@/lib/api-client'
+import { queuedRpcFetch } from '@/lib/cache/rpc-queue'
+import { discardMutation, pendingMutations } from '@/lib/cache/mutation-queue'
 import { clearScreenViews, saveScreenView } from '@/lib/cache/screen-cache'
 
 const state = vi.hoisted(() => ({ owner: 'a', generation: 0, read: vi.fn(), rpc: vi.fn(), alert: vi.fn() }))
@@ -16,7 +20,6 @@ vi.mock('@/components/WebPushSettings', () => ({ WebPushSettings: () => null }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => state.owner, sessionGeneration: () => state.generation, onSessionCachesCleared: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: {
-    rpc: (...args: unknown[]) => ({ setHeader: () => state.rpc(...args) }),
     auth: { getSession: async () => ({ data: { session: { user: { id: state.owner }, access_token: state.owner } } }) },
 } }))
 const profile = (id: string) => ({ id, username: id, display_name: id, avatar_url: null, created_at: '' })
@@ -35,9 +38,18 @@ beforeEach(() => {
     state.owner = 'a'; state.generation += 1; state.read.mockReset(); clearScreenViews(); snapshots.length = 0
     state.alert.mockReset(); state.rpc.mockReset()
     state.read.mockImplementation(async (id: string) => payload(id))
+    queuedRpcFetch(createMutationFetch(async (input, init) => {
+        const { error } = await state.rpc(String(input).split('/').at(-1), JSON.parse(String(init?.body)))
+        return error ? Response.json(error, { status: 409 }) : new Response(null, { status: 204 })
+    }), fixtureProject, 'public')
     vi.stubGlobal('fetch', vi.fn(async (_input: string, init: RequestInit) => new Response(JSON.stringify(await state.read(init.headers && new Headers(init.headers).get('Authorization')?.replace('Bearer ', ''))))))
 })
-afterEach(async () => { if (renderer) await act(async () => renderer?.unmount()); renderer = undefined; vi.unstubAllGlobals() })
+afterEach(async () => {
+    if (renderer) await act(async () => renderer?.unmount())
+    renderer = undefined
+    for (const job of pendingMutations()) discardMutation(job.id)
+    vi.unstubAllGlobals()
+})
 
 describe('profile view ownership and readiness', () => {
     it.each(['profile', 'preferences'] as const)('does not restore a stale sibling patch when updating %s after refresh', async field => {
@@ -93,9 +105,9 @@ describe('profile view ownership and readiness', () => {
                 p_kind: 'notification_patch', p_settings: { userId: 'a', masterEnabled: false },
             })
             await act(async () => renderer!.unmount())
-            state.read.mockReturnValueOnce(read.promise)
+            state.read.mockClear().mockReturnValueOnce(read.promise)
             await open()
-            expect(state.read).toHaveBeenCalledTimes(2)
+            expect(state.read).toHaveBeenCalledOnce()
             await tap('Trades: New offer')
             expect(saved.masterEnabled).toBe(false)
             expect(state.rpc).toHaveBeenCalledOnce()
@@ -118,24 +130,28 @@ describe('profile view ownership and readiness', () => {
     })
 
     it.each(['rejected after return', 'reply lost after another device opted out', 'still visible', 'legacy activity off after return'] as const)(
-        'retries only failed alert edits still on screen: %s', async scenario => {
+        'never copies a failed or already committed opt-in into the next patch: %s', async scenario => {
             vi.stubGlobal('requestAnimationFrame', undefined)
             const first = Promise.withResolvers<{ error: { message: string } }>()
             const legacy = scenario === 'legacy activity off after return'
-            let offered = false
+            let offered = false, countered = true
             state.read.mockImplementation(async () => ({ profile: profile('a'), preferences: {
-                ...DEFAULT_NOTIFICATION_PREFERENCES, events: { trade_offered: offered },
+                ...DEFAULT_NOTIFICATION_PREFERENCES, events: { trade_offered: offered, trade_countered: countered },
                 // Older activity opt-outs could leave an individual category stored as on.
                 ...(legacy && { activityEnabled: false, categories: { matchup: true } }),
             } }))
-            state.rpc.mockReturnValueOnce(first.promise).mockResolvedValue({ error: null })
+            const retry = scenario === 'still visible'
+            state.rpc.mockReturnValueOnce(first.promise).mockImplementation(async (_name, { p_settings }) => {
+                if (p_settings.events.trade_countered === false) countered = false
+                if (retry && p_settings.events.trade_offered) offered = true
+                return { error: null }
+            })
             await act(async () => { renderer = renderDetached(React.createElement(NotificationSettingsScreen)) })
             const firstChoice = () => renderer!.getByLabelText(legacy ? 'All matchups notifications' : 'Trades: New offer')
             const counter = () => renderer!.getByLabelText('Trades: Counteroffer')
             await act(async () => { fireEvent.click(firstChoice()) })
             expect(firstChoice().getAttribute('aria-checked')).toBe('true')
             const lost = scenario === 'reply lost after another device opted out'
-            const retry = scenario === 'still visible'
             if (!retry) {
                 const visibility = vi.spyOn(document, 'visibilityState', 'get')
                 const show = async (value: DocumentVisibilityState) => {
@@ -153,18 +169,19 @@ describe('profile view ownership and readiness', () => {
                         offered = false
                     }
                     await show('visible')
-                    expect(firstChoice().getAttribute('aria-checked')).toBe('false')
+                    // The durable tap still owns the switch until its refusal or receipt.
+                    expect(firstChoice().getAttribute('aria-checked')).toBe('true')
                 } finally { visibility.mockRestore() }
             }
             await act(async () => { fireEvent.click(counter()) })
             expect(state.rpc).toHaveBeenCalledOnce()
             await act(async () => {
-                if (lost) first.reject(new TypeError('Connection lost'))
+                if (lost || retry) first.reject(new TypeError('Connection lost'))
                 else first.resolve({ error: { message: 'Change refused' } })
             })
-            expect(state.rpc).toHaveBeenCalledTimes(2)
-            expect(state.rpc.mock.calls[1][1].p_settings).toEqual({ userId: 'a', events: retry
-                ? { trade_offered: true, trade_countered: false } : { trade_countered: false } })
+            expect(state.rpc).toHaveBeenCalledTimes(lost || retry ? 3 : 2)
+            if (lost || retry) expect(state.rpc.mock.calls[1]).toEqual(state.rpc.mock.calls[0])
+            expect(state.rpc.mock.calls.at(-1)![1].p_settings).toEqual({ userId: 'a', events: { trade_countered: false } })
             expect(firstChoice().getAttribute('aria-checked')).toBe(String(retry))
             expect(counter().getAttribute('aria-checked')).toBe('false')
         },
