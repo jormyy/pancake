@@ -166,9 +166,11 @@ for (const first of [0, 1]) for (const holds of [50, 0]) {
   })
 }
 
-// Only the two-for-one deal makes room for the higher bidder. An early award
-// permanently gives the other team the player, even if the trade settles later.
-async function withCompetingBids(count: number, check: (day: string, awards: () => Promise<string>) => Promise<void>) {
+// Only Auto IR or the two-for-one deal makes room for the higher bidder. A later
+// run cannot reverse a premature award, even after it clears the roster spot.
+async function withCompetingBids(
+  preparation: 'trade' | 'Auto IR', count: number, check: (day: string, awards: () => Promise<string>) => Promise<void>,
+) {
   assert.equal(await sql('SELECT count(*) FROM leagues'), '0', 'The worker drains globally; use an empty isolated stack')
   const support = await Deno.readTextFile(new URL('./rules-support.sql', import.meta.url))
   const tag = crypto.randomUUID()
@@ -181,28 +183,38 @@ async function withCompetingBids(count: number, check: (day: string, awards: () 
       BEGIN
         WITH inserted AS (
           INSERT INTO players(first_name,last_name,position,eligible_positions)
-            SELECT '${tag}', i::text, 'PG', ARRAY['PG'] FROM generate_series(1,5) i RETURNING id,last_name
+            SELECT '${tag}', i::text, 'PG', ARRAY['PG'] FROM generate_series(1,7) i RETURNING id,last_name
         ) SELECT array_agg(id ORDER BY last_name) INTO ids FROM inserted;
         FOR i IN 1..${count} LOOP
           SELECT * INTO f FROM pg_temp.rules_fixture(2, 9655);
-          UPDATE leagues SET name='${tag}', timezone='${zones[0]}', roster_size=3, waiver_mode='faab',
+          UPDATE leagues SET name='${tag}', timezone='${zones[0]}', roster_size=5, ir_slots=1, waiver_mode='faab',
             faab_starting_budget=100, trade_veto_mode='commissioner', trade_veto_window_hours=24 WHERE id=f.league_id;
           INSERT INTO roster_players(league_id,league_season_id,member_id,player_id,acquired_via)
-            SELECT f.league_id,f.season_id,f.member_ids[1],id,'draft' FROM unnest(ids[1:3]) id
-            UNION ALL SELECT f.league_id,f.season_id,f.member_ids[2],ids[4],'draft';
-          deal := public.propose_trade_atomic(f.league_id,f.season_id,f.member_ids[1],f.member_ids[2],ids[1:2],ids[4:4],'{}','{}');
-          PERFORM public.accept_trade_with_plan_atomic(deal,f.member_ids[2],f.user_ids[2],'{}','{}','{}');
-          UPDATE trades SET veto_window_expires_at=now()-interval '1 minute' WHERE id=deal;
-          PERFORM public.create_waiver_claim_atomic(f.league_id,f.member_ids[1],ids[5],NULL,f.user_ids[1],50);
-          PERFORM public.create_waiver_claim_atomic(f.league_id,f.member_ids[2],ids[5],NULL,f.user_ids[2],1);
+            SELECT f.league_id,f.season_id,f.member_ids[1],id,'draft' FROM unnest(ids[1:5]) id
+            UNION ALL SELECT f.league_id,f.season_id,f.member_ids[2],ids[6],'draft';
+          IF ${preparation === 'Auto IR'} THEN
+            UPDATE players SET injury_status='Out', injury_expected_return=(current_date+30)::text WHERE id=ids[1];
+            UPDATE lineup_optimizer_settings SET enabled=false WHERE league_id=f.league_id;
+            INSERT INTO lineup_optimizer_settings(league_id,league_season_id,member_id,enabled)
+              VALUES(f.league_id,f.season_id,f.member_ids[1],true)
+              ON CONFLICT ON CONSTRAINT lineup_optimizer_settings_pkey DO UPDATE SET enabled=true;
+          ELSE
+            deal := public.propose_trade_atomic(f.league_id,f.season_id,f.member_ids[1],f.member_ids[2],ids[1:2],ids[6:6],'{}','{}');
+            PERFORM public.accept_trade_with_plan_atomic(deal,f.member_ids[2],f.user_ids[2],'{}','{}','{}');
+            UPDATE trades SET veto_window_expires_at=now()-interval '1 minute' WHERE id=deal;
+          END IF;
+          PERFORM public.create_waiver_claim_atomic(f.league_id,f.member_ids[1],ids[7],NULL,f.user_ids[1],50);
+          PERFORM public.create_waiver_claim_atomic(f.league_id,f.member_ids[2],ids[7],NULL,f.user_ids[2],1);
           UPDATE waiver_claims SET process_date='${day}', submitted_at=('${day}'::timestamp AT TIME ZONE '${zones[0]}') - interval '1 hour'
             WHERE league_id=f.league_id;
         END LOOP;
       END $$;
       COMMIT;`)
-    await check(day, () => sql(`SELECT t.status,c.bid_amount,c.status,r.member_id=c.member_id,b.balance,
+    await check(day, () => sql(`SELECT coalesce(t.status::text, CASE WHEN EXISTS (
+        SELECT 1 FROM roster_players WHERE league_id=c.league_id AND is_on_ir) THEN 'on IR' ELSE 'active' END),
+        c.bid_amount,c.status,r.member_id=c.member_id,b.balance,
         (SELECT count(*) FROM roster_transactions WHERE related_claim_id=c.id AND transaction_type='waiver_add')
-      FROM waiver_claims c JOIN trades t ON t.league_id=c.league_id
+      FROM waiver_claims c LEFT JOIN trades t ON t.league_id=c.league_id
       JOIN faab_balances b ON b.member_id=c.member_id AND b.league_season_id=c.league_season_id
       LEFT JOIN roster_players r ON r.league_id=c.league_id AND r.player_id=c.player_id
       ORDER BY c.league_id,c.bid_amount DESC`))
@@ -211,11 +223,12 @@ async function withCompetingBids(count: number, check: (day: string, awards: () 
   }
 }
 
-const highBidWins = 'completed|50|succeeded|t|50|1\ncompleted|1|failed_priority|f|100|0'
+const highBidWins = (ready: string) => `${ready}|50|succeeded|t|50|1\n${ready}|1|failed_priority|f|100|0`
+const pending = (state: string) => `${state}|50|pending||100|0\n${state}|1|pending||100|0`
 const statementTimeout = () => Response.json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 })
 
-for (const fault of ['503', 'statement timeout', 'dropped connection', 'lost reply after commit']) {
-  Deno.test(`nightly trades: ${fault} leaves both bids pending until the next run`, () => withCompetingBids(1, async (day, awards) => {
+for (const fault of ['503', 'statement timeout', 'dropped connection', 'lost reply after commit', 'missing RPC']) {
+  Deno.test(`nightly trades: ${fault} leaves both bids pending until the next run`, () => withCompetingBids('trade', 1, async (day, awards) => {
     const fetch = globalThis.fetch
     let attempts = 0
     let batches = 0
@@ -223,6 +236,7 @@ for (const fault of ['503', 'statement timeout', 'dropped connection', 'lost rep
       const path = new URL(input instanceof Request ? input.url : input).pathname
       if (path.endsWith('/process_waiver_batch')) batches++
       if (path.endsWith('/process_due_accepted_trades_atomic') && ++attempts === 1) {
+        if (fault === 'missing RPC') return fetch(`${api}rest/v1/rpc/missing_settlement`, init)
         if (fault === '503') return new Response('Service unavailable', { status: 503 })
         if (fault === 'statement timeout') return statementTimeout()
         if (fault === 'lost reply after commit') await (await fetch(input, init)).arrayBuffer()
@@ -238,13 +252,12 @@ for (const fault of ['503', 'statement timeout', 'dropped connection', 'lost rep
     const trade = fault === 'lost reply after commit' ? 'completed' : 'accepted'
     assert.deepEqual({ status: response.status, attempts, batches, interrupted, recovered, replay: await awards() }, {
       status: 500, attempts: 1, batches: 1,
-      interrupted: `${trade}|50|pending||100|0\n${trade}|1|pending||100|0`,
-      recovered: highBidWins, replay: highBidWins,
+      interrupted: pending(trade), recovered: highBidWins('completed'), replay: highBidWins('completed'),
     })
   }))
 }
 
-Deno.test('nightly trades: a rolled-back batch splits before awarding the higher bids', () => withCompetingBids(5, async (day, awards) => {
+Deno.test('nightly trades: a rolled-back batch splits before awarding the higher bids', () => withCompetingBids('trade', 5, async (day, awards) => {
   const fetch = globalThis.fetch
   const limits: number[] = []
   globalThis.fetch = async (input, init) => {
@@ -258,5 +271,52 @@ Deno.test('nightly trades: a rolled-back batch splits before awarding the higher
   }
   await runWorker(zones[0], day).finally(() => { globalThis.fetch = fetch })
   assert.deepEqual(limits, [50, 2, 2, 1])
-  assert.equal(await awards(), Array(5).fill(highBidWins).join('\n'))
+  assert.equal(await awards(), Array(5).fill(highBidWins('completed')).join('\n'))
 }))
+
+// Drop a real request after Deno writes it. A close before the first byte
+// can be retried by the HTTP client instead of reaching the worker.
+async function failRequest(fetch: typeof globalThis.fetch, fault: 'disconnect' | 'HTTP 500') {
+  using listener = Deno.listen({ hostname: '127.0.0.1', port: 0 })
+  const response = fetch(`http://127.0.0.1:${listener.addr.port}/`, { method: 'POST' })
+  using connection = await listener.accept()
+  await connection.read(new Uint8Array(1024))
+  if (fault === 'HTTP 500') {
+    const reply = 'HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\nContent-Length: 5\r\n\r\nerror'
+    await connection.write(new TextEncoder().encode(reply))
+  }
+  return response
+}
+
+for (const rpc of ['get_nightly_auto_ir_members', 'auto_manage_ir_service']) {
+  for (const fault of ['disconnect', 'HTTP 500', 'missing RPC']) {
+    Deno.test(`nightly Auto IR: ${rpc} ${fault} never awards the $1 bid`, () => withCompetingBids('Auto IR', 1, async (day, awards) => {
+      const fetch = globalThis.fetch
+      let attempts = 0
+      let batches = 0
+      globalThis.fetch = async (input, init) => {
+        const path = new URL(input instanceof Request ? input.url : input).pathname
+        if (path.endsWith('/process_waiver_batch')) batches++
+        if (path.endsWith(`/${rpc}`)) {
+          attempts++
+          if (fault === 'HTTP 500' || (fault === 'disconnect' && attempts === 1)) return failRequest(fetch, fault)
+          if (fault === 'missing RPC') return fetch(`${api}rest/v1/rpc/missing_auto_ir`, init)
+        }
+        return fetch(input, init)
+      }
+      const response = await invokeWorker(zones[0], day).finally(() => { globalThis.fetch = fetch })
+      const first = await awards()
+      await runWorker(zones[0], day)
+      const retry = await awards()
+      assert.equal(await runWorker(zones[0], day), 0)
+      const winner = highBidWins('on IR')
+      const recoveredInRun = fault === 'disconnect'
+      assert.deepEqual({ status: response.status, attempts, first, retry, replay: await awards() }, {
+        status: recoveredInRun ? 200 : 500,
+        attempts: recoveredInRun ? 2 : fault === 'HTTP 500' ? 5 : 1,
+        first: recoveredInRun ? winner : pending('active'), retry: winner, replay: winner,
+      })
+      if (!recoveredInRun) assert.equal(batches, 1)
+    }))
+  }
+}

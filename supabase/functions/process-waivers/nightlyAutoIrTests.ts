@@ -39,7 +39,7 @@ async function run(handler: Handler, fixture: Fixture) {
     if (name === 'auto_manage_ir_service') {
       const body = await request.json()
       members.push(body.p_member_id)
-      return fixture.manage?.(body.p_member_id) ?? Response.json({ moves: [] })
+      return fixture.manage?.(body.p_member_id) ?? Response.json({ moves: [], skipped: [], notices: [] })
     }
     if (name === 'count_due_waiver_claims') return Response.json(0)
     return Response.json([])
@@ -84,15 +84,21 @@ export function registerNightlyAutoIrTests(handler: Handler) {
     })
   }
 
-  Deno.test('nightly Auto IR retries a lock timeout and a transient skipped move, but not a permanent refusal', async () => {
+  Deno.test('nightly Auto IR retries HTTP 500, a lock timeout and a transient skipped move, but not a roster refusal', async () => {
+    let lists = 0
     let attempts = 0
     const result = await run(handler, {
-      list: () => Response.json([member('first'), member('second'), member('third')]),
+      list: () => ++lists === 1 ? new Response('Server error', { status: 500 })
+        : Response.json([member('first'), member('second'), member('third')]),
       manage: id => {
         if (id === 'first' && ++attempts === 1) return timeout()
         if (id === 'first' && attempts === 2) return Response.json({ skipped: [{ playerId: 'out', reason: 'conflict', sqlstate: '40001' }] })
         if (id === 'second') return Response.json({ code: 'P0001', message: 'Roster rule' }, { status: 400 })
-        return Response.json({ skipped: [{ playerId: 'locked', reason: 'game_started', sqlstate: 'P0001' }] })
+        return Response.json({ skipped: [
+          { playerId: 'locked', reason: 'game_started', sqlstate: 'P0001' },
+          { playerId: 'reserved', reason: 'reserved' },
+          { playerId: 'held', reason: 'trade capacity', sqlstate: 'PT409' },
+        ] })
       },
     })
     assert.deepEqual(result.members, ['first', 'first', 'first', 'second', 'third'])
@@ -100,7 +106,30 @@ export function registerNightlyAutoIrTests(handler: Handler) {
     assert.equal(result.processed, 1)
   })
 
+  Deno.test('nightly Auto IR does not treat a failed SQL call inside a move as a roster refusal', async () => {
+    const result = await run(handler, {
+      manage: () => Response.json({ skipped: [{ playerId: 'out', reason: 'undefined function', sqlstate: '42883' }] }),
+    })
+    assert.equal(result.status, 500)
+    assert.deepEqual(result.members, ['first'])
+    assert.ok(!result.calls.includes('process_due_accepted_trades_atomic'))
+  })
+
   for (const step of ['list', 'member']) {
+    for (const fault of ['missing RPC', 'missing result']) {
+      Deno.test(`nightly Auto IR stops before trades or claims on ${step} ${fault}`, async () => {
+        const fail = () => fault === 'missing RPC'
+          ? Response.json({ code: 'PGRST202', message: 'Missing RPC' }, { status: 404 })
+          : Response.json(null)
+        const result = await run(handler, step === 'list' ? { list: fail } : { manage: fail })
+        assert.equal(result.status, 500)
+        assert.equal(result.pages.length, 1)
+        assert.equal(result.members.length, step === 'list' ? 0 : 1)
+        assert.equal(result.calls.filter(call => call === 'process_waiver_batch').length, 1)
+        assert.ok(!result.calls.includes('process_due_accepted_trades_atomic'))
+      })
+    }
+
     Deno.test(`nightly Auto IR leaves claims pending after repeated ${step} timeouts and prepares again on replay`, async () => {
       const failed = await run(handler, step === 'list'
         ? { list: () => Response.json({ code: '57014', message: 'statement timeout' }, { status: 500 }) }
@@ -118,11 +147,11 @@ export function registerNightlyAutoIrTests(handler: Handler) {
     })
   }
 
-  Deno.test('nightly Auto IR stops before retrying a roster move if lease renewal fails during backoff', async () => {
+  Deno.test('nightly Auto IR stops before retrying a disconnected move if lease renewal fails during backoff', async () => {
     let waiting = false
     let renewals = 0
     const failed = await run(handler, {
-      manage: () => { waiting = true; return timeout() },
+      manage: () => { waiting = true; throw new TypeError('error sending request: connection closed before message completed') },
       renew: () => { if (waiting && ++renewals === 2) throw new Error('Work lease lost') },
     })
     assert.equal(failed.status, 500)

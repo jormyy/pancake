@@ -375,41 +375,9 @@ for (const missing of ['settlement', 'scan']) {
   })
 }
 
-Deno.test('claims still run when the nightly Auto IR and settlement RPCs are unavailable', async () => {
-  const nativeFetch = globalThis.fetch
-  const nativeError = console.error
-  const errors: unknown[][] = []
-  console.error = (...args) => { errors.push(args) }
-  let claims = 0
-  globalThis.fetch = async input => {
-    const name = new URL(input instanceof Request ? input.url : input).pathname.split('/').at(-1)!
-    if (name === 'get_nightly_auto_ir_members') {
-      return Response.json({ code: 'PGRST202', message: 'Could not find the function public.get_nightly_auto_ir_members' }, { status: 404 })
-    }
-    if (name === 'process_due_accepted_trades_atomic') {
-      return Response.json({ code: 'PGRST202', message: 'Could not find the function public.process_due_accepted_trades_atomic' }, { status: 404 })
-    }
-    if (name === 'process_waiver_batch') {
-      if (claims++ === 0) return Response.json([{ prepare_timezone: 'America/Los_Angeles', prepare_day: '2026-12-14' }])
-      return Response.json(claims === 2 ? [{ processed: true }] : [])
-    }
-    if (name === 'count_due_waiver_claims') return Response.json(0)
-    if (name === 'process_roster_floor_service') return Response.json({ leagues: [] })
-    return Response.json([])
-  }
-  try {
-    const response = await handler(new Request('http://localhost', {
-      method: 'POST',
-      body: JSON.stringify({ timezone: 'America/Los_Angeles', date: '2026-12-14' }),
-      headers: { 'x-internal-function-token': 'waiver-internal-test', 'content-type': 'application/json' },
-    }))
-    assert.equal(response.status, 200)
-    assert.deepEqual(await response.json(), { ok: true, processed: 1, rosterFloor: { leagues: [] } })
-    assert.deepEqual(errors.map(args => args[0]), [
-      '[process-waivers] nightly Auto IR teams unavailable',
-      '[process-waivers] nightly trades unavailable',
-    ])
-  } finally { globalThis.fetch = nativeFetch; console.error = nativeError }
+Deno.test('a missing trade settlement RPC stops the drain before claims', async () => {
+  const result = await nightlyTrades(() => Response.json({ code: 'PGRST202', message: 'Missing RPC' }, { status: 404 }), () => ['due'])
+  assert.deepEqual(result, { status: 500, events: ['settle'] })
 })
 
 Deno.test('a roster-floor drain prepares every due midnight before trades and rechecks between batches', async () => {
@@ -434,7 +402,10 @@ Deno.test('a roster-floor drain prepares every due midnight before trades and re
     if (name === 'get_nightly_auto_ir_members') return Response.json([
       { league_id: args.p_timezone, league_season_id: 'season', member_id: 'team' },
     ])
-    if (name === 'auto_manage_ir_service') order.push(args.p_league_id)
+    if (name === 'auto_manage_ir_service') {
+      order.push(args.p_league_id)
+      return Response.json({ moves: [], skipped: [], notices: [] })
+    }
     if (name === 'process_due_accepted_trades_atomic') order.push('trades')
     if (name === 'count_due_waiver_claims') return Response.json(0)
     if (name === 'settle_latest_waiver_runs' || name === 'process_roster_floor_service') order.push(name)

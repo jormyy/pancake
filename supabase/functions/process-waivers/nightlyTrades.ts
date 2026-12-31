@@ -50,7 +50,6 @@ export async function prepareNightlyTrades(timezones: string[]): Promise<void> {
     if (error) {
       if (status === 404 && error.code === 'PGRST202') {
         console.error('[process-waivers] nightly trades unavailable', { timezones, error: error.message })
-        return
       }
       // SQLSTATE 57014 confirms rollback. A transport error can hide a
       // committed batch, so leave this run unprepared rather than replay it.
