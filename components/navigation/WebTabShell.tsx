@@ -412,7 +412,10 @@ function MobileBottomNav() {
                     <button
                         key={item.href}
                         type="button"
-                        onPointerDown={() => prepareTab(item.href)}
+                        onPointerDown={event => {
+                            // Revealing a kept page during a touch can suppress the click in installed iOS apps.
+                            if (event.pointerType !== 'touch') prepareTab(item.href)
+                        }}
                         onClick={() => { if (!atDestination) router.dismissTo(item.href) }}
                         className={styles.bottomNavItem}
                         role="link"
