@@ -1,6 +1,6 @@
 .slotTag {
     composes: view from '../ui/base.module.css';
-    width: var(--pancake-space-4xl);
+    width: var(--pancake-matchup-row-compact-slot-width);
     margin-inline: var(--pancake-space-sm);
     min-height: var(--pancake-layout-roster-tag-height);
     align-items: center;
