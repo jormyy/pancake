@@ -82,8 +82,13 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
     const generation = sessionGeneration()
     const owner = JSON.stringify([generation, options.ownerId, currentMemberId, leagueId, scope?.params?.date, statsDate, includePlayerIds !== undefined])
     const period = JSON.stringify([seasonYear, statsDays])
-    const last = useRef<{ owner: string; key: string; period: string; view: SearchView; rows: PlayerRow[]; window: boolean } | null>(null)
-    const prior = scope && last.current?.owner === owner ? last.current : null
+    type Result = { owner: string; key: string; period: string; view: SearchView; rows: PlayerRow[]; window: boolean }
+    const last = useRef<Result | null>(null)
+    // A profile unmounts the tab and can change the Saved key. Only restore a projection source, never seed the new key.
+    const savedVisit = includePlayerIds ? memoryKey : undefined
+    const [remembered, remember] = useRememberedState<Result | null>(savedVisit, 'savedResult', null)
+    const candidate = last.current ?? (savedVisit && options.enabled !== false ? remembered : null)
+    const prior = scope && candidate?.owner === owner ? candidate : null
     const previous = prior?.view
     const unknownDraftAge = draftAgeBefore !== null && previous?.players.some(row => !row.draft_age)
     const unknownGames = playingFilter !== 'all' && !previous?.weekDays?.some(day => day.date === previous.context.today)
@@ -159,8 +164,9 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
         if (!key || last.current?.owner !== owner) last.current = null
         if (!preview && !typing && key && view.data) {
             last.current = { owner, key, period, view: view.data, rows: players, window: statsDays !== null }
+            if (savedVisit && (remembered?.key !== key || remembered.view !== view.data)) remember(last.current)
         }
-    }, [key, owner, period, preview, typing, view.data, players, statsDays])
+    }, [key, owner, period, preview, typing, view.data, players, statsDays, savedVisit, remembered, remember])
     const support = useMemo(() => display ? playerSupportData(display) : null, [display])
     const totalsSnapshot = useMemo<PlayerTotalsSnapshot>(() => ({ key: JSON.stringify([JSON.stringify([options.ownerId, currentMemberId, leagueId]), leagueId, players[0]?.stats_season_year ?? seasonYear ?? currentSeasonYear()]), rows: new Map(players.map(player => [player.id, { row: totals.get(player.id) ?? null, readAt: Date.now() }])) }), [players, totals, options.ownerId, currentMemberId, leagueId, seasonYear])
     const activeFilterCount = useMemo(() => activePlayerFilterCount({ query, position, selectedTeams, playingFilter, availabilityFilter, defaultAvailability, rookiesOnly, draftAgeBefore, health, sortMode, seasonYear, statsDays }), [query, position, selectedTeams, playingFilter, availabilityFilter, defaultAvailability, rookiesOnly, draftAgeBefore, health, sortMode, seasonYear, statsDays])
