@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115100500",
+  "candidateVersion": "20270115100600",
   "common": {
     "functions": [
       {
@@ -3082,8 +3082,24 @@
       "sha256": "350bcb482e5bdb306c6c9188babf0bbabc54a6126fc73213ffbef805ae7409a3"
     },
     {
+      "filename": "20270115100200_playoff_entry.sql",
+      "sha256": "5547a221ad75d6cb53329e18e9a5674ea7908d33685b9e26cf7f60c00f268e4c"
+    },
+    {
+      "filename": "20270115100300_setup_schedule_transitions.sql",
+      "sha256": "4ba1fcfb47b8adf585e2255f07fe35c90c1a055936af1e015ef3239f4a657604"
+    },
+    {
+      "filename": "20270115100400_manual_season_advance.sql",
+      "sha256": "8b4e267cee3971b2b6d16f2be583ce2d90e33c812d112856e437445d5dd700c5"
+    },
+    {
       "filename": "20270115100500_waiver_bid.sql",
       "sha256": "4ae90ab53cc046832f3e25dc45fe215199c22ba1c296900c5bd690dd60e5897b"
+    },
+    {
+      "filename": "20270115100600_overnight_forecast_starts.sql",
+      "sha256": "0f963a59d06a8af3b1ccfc840aa2d59b76017fad057f280a1ea7aa807a37432c"
     }
   ],
   "preMigration": {

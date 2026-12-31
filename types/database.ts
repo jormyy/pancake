@@ -1905,6 +1905,7 @@ export type Database = {
           regular_season_start: string | null
           rookie_draft_scheduled_at: string | null
           season_year: number
+          setup_preview: boolean
           skipped_weeks: number[]
         }
         ComputedFields: never
@@ -1923,6 +1924,7 @@ export type Database = {
           regular_season_start?: string | null
           rookie_draft_scheduled_at?: string | null
           season_year: number
+          setup_preview?: boolean
           skipped_weeks?: number[]
         }
         Update: {
@@ -1940,6 +1942,7 @@ export type Database = {
           regular_season_start?: string | null
           rookie_draft_scheduled_at?: string | null
           season_year?: number
+          setup_preview?: boolean
           skipped_weeks?: number[]
         }
         Relationships: [

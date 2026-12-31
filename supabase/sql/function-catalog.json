@@ -338,6 +338,7 @@
     "private.retain_trade_estimate_quotes(timestamp with time zone)": {"acl":["postgres|EXECUTE|false|postgres","service_role|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.retain_work_items(timestamp with time zone)": {"acl":["postgres|EXECUTE|false|postgres","service_role|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.revoke_deleted_profile_web_push()": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
+    "private.roll_setup_league_season(uuid,integer)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.roll_setup_league_seasons(timestamp with time zone)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.rookie_class_players(integer)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.rookie_class_reconciliation(integer)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},

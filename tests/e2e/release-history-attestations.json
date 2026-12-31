@@ -4217,11 +4217,39 @@
       "sha256": "350bcb482e5bdb306c6c9188babf0bbabc54a6126fc73213ffbef805ae7409a3"
     },
     {
+      "name": "playoff_entry",
+      "version": "20270115100200",
+      "statementCount": 5,
+      "statementsSha256": "0f4ec42460ecbcee84f5a13041582b6b0abc93e6e6fc9d586dafff027fe61047",
+      "sha256": "5547a221ad75d6cb53329e18e9a5674ea7908d33685b9e26cf7f60c00f268e4c"
+    },
+    {
+      "name": "setup_schedule_transitions",
+      "version": "20270115100300",
+      "statementCount": 11,
+      "statementsSha256": "c7aade7f89f2f94fa54e1c299a770b2d79a84e176fdcb3e99237244e9c643a3e",
+      "sha256": "4ba1fcfb47b8adf585e2255f07fe35c90c1a055936af1e015ef3239f4a657604"
+    },
+    {
+      "name": "manual_season_advance",
+      "version": "20270115100400",
+      "statementCount": 5,
+      "statementsSha256": "46f457ebabede10578e3856cdae3e482b7787c9ea6192a96f13c5a85701cbdc7",
+      "sha256": "8b4e267cee3971b2b6d16f2be583ce2d90e33c812d112856e437445d5dd700c5"
+    },
+    {
       "name": "waiver_bid",
       "version": "20270115100500",
       "statementCount": 3,
       "statementsSha256": "e520ceb45269571697b5a11d54acb45989408eab9808c0a6c80f7042de4a39d8",
       "sha256": "4ae90ab53cc046832f3e25dc45fe215199c22ba1c296900c5bd690dd60e5897b"
+    },
+    {
+      "name": "overnight_forecast_starts",
+      "version": "20270115100600",
+      "statementCount": 12,
+      "statementsSha256": "98f2e526fc9d9f14ab722db7a521f8abec9f70bbba1383ba4f3b9be0ed351e5d",
+      "sha256": "0f963a59d06a8af3b1ccfc840aa2d59b76017fad057f280a1ea7aa807a37432c"
     }
   ]
 }
