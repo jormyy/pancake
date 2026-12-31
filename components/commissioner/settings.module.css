@@ -130,7 +130,11 @@
     padding: 0;
 }
 
-.scoreInputWide { flex: 1; }
+.timezoneRow { composes: row; flex-wrap: wrap; }
+.timezoneRow .rowLabel { min-width: min-content; }
+
+/* Reserve the default America/Los_Angeles value before sharing space with the label. */
+.scoreInputWide { flex: 1; min-width: min(100%, 12em); }
 
 .segmentRow { composes: view from '../ui/base.module.css'; flex-direction: row; gap: var(--pancake-space-sm); }
 .segmentRowCompact { width: 100%; }
@@ -194,6 +198,7 @@
     font-size: var(--pancake-type-title-size);
     line-height: var(--pancake-type-title-line);
     flex: 1;
+    min-width: 0;
     min-height: var(--pancake-touch);
     border: var(--pancake-border-thin) solid var(--pancake-border-light);
     border-radius: var(--pancake-radius-md);

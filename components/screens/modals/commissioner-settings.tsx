@@ -122,7 +122,7 @@ export default function CommissionerSettingsScreen() {
 
                     <span className={styles.sectionTitle} role="heading" aria-level={2}>Timezone</span>
                     <div className={styles.card}>
-                        <div className={styles.row}>
+                        <div className={styles.timezoneRow}>
                             <span className={styles.rowLabel}>League timezone</span>
                             <TextField
                                 className={cx(styles.scoreInput, styles.scoreInputWide)}
@@ -135,7 +135,7 @@ export default function CommissionerSettingsScreen() {
                                 onChange={value => updateField('timezone', value)}
                             />
                         </div>
-                        <span className={styles.actionDescription}>Waivers run at midnight in this timezone.</span>
+                        <span className={styles.settingHint}>Waivers run at midnight in this timezone.</span>
                     </div>
                     <NotificationAnnouncementComposer />
                     <span className={styles.sectionTitle} role="heading" aria-level={2}>Scoring</span>
