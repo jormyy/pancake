@@ -600,6 +600,25 @@ try {
     await findNextStatsGame(storedGame.game_date) === null,
     'CDN ingestion excludes the incomplete non-CDN game',
   )
+  await query(supabase.from('nba_games').update({ nba_game_id: storedGame.nba_game_id }).eq('id', games[0]))
+  providerPhase = 'recovered'
+  const starter = recoveryPlayers.find(player => player.statistics.points === 100)
+  starter.played = 0
+  const advance = () => query(supabase.rpc('apply_season_boundary_after_grace', {
+    p_league_id: league, p_league_season_id: season, p_action: 'advance',
+  }))
+  await assert.rejects(() => syncScores(league), (error: unknown) =>
+    error instanceof AggregateError && error.errors.some(failure => /DNP/.test(failure.message)))
+  check((await readSemis()).every((m: any) => !m.is_finalized && !m.winner_member_id),
+    'a scoring DNP leaves semifinal winners undecided')
+  check(!(await advance()).applied, 'a scoring DNP cannot advance the bracket')
+
+  starter.played = 1
+  await syncScores(league)
+  check((await advance()).applied, 'the corrected final unblocks advancement')
+  const final = await query(supabase.from('matchups').select('home_member_id,away_member_id')
+    .eq('league_season_id', season).eq('matchup_type', 'playoff_final').single())
+  assert.deepEqual(new Set([final.home_member_id, final.away_member_id]), homeMembers)
   reachedAssertions = true
   console.log(
     JSON.stringify({

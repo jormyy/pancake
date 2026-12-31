@@ -7,12 +7,13 @@ const nbaIds = [1,2].map((n) => 700000000 + crypto.getRandomValues(new Uint32Arr
 const gameId = crypto.randomUUID()
 let year = 0, gameKey = '', ownsSeason = false
 const jobsOwned: string[] = []
-let mode: 'valid' | 'partial' | 'empty-team' | 'missing-stat' | 'provider-failure' = 'valid'
+let mode: 'valid' | 'partial' | 'empty-team' | 'missing-stat' | 'scoring-dnp' | 'provider-failure' = 'valid'
 let corrected = false
 const numeric = ['assists','blocks','fieldGoalsAttempted','fieldGoalsMade','foulsPersonal','freeThrowsAttempted','freeThrowsMade','plusMinusPoints','points','reboundsDefensive','reboundsOffensive','reboundsTotal','steals','threePointersAttempted','threePointersMade','turnovers']
 const payload = () => {
   const players = playerIds.map((_, i) => ({ personId: nbaIds[i], name: `Synthetic ${token} ${i}`, played: '1', statistics: mode === 'partial' ? {minutes:'PT30M00.00S'} : {...Object.fromEntries(numeric.map(k=>[k,0])),minutes:'PT30M00.00S',points:corrected?30+i:20+i} }))
   if(mode === 'missing-stat') delete (players[1].statistics as any).reboundsTotal
+  if(mode === 'scoring-dnp') players[1].played = '0'
   return {meta:{time:new Date().toISOString()},game:{gameId:gameKey,gameStatus:3,gameEt:`${year-1}-10-15T19:00:00`,homeTeam:{teamTricode:'XCH',score:corrected?30:20,players:[players[0]]},awayTeam:{teamTricode:'XCA',score:corrected?31:21,players:mode==='empty-team'?[]:[players[1]]}}}
 }
 const provider = Deno.serve({hostname:'127.0.0.1',port:0,onListen(){}},request=>{
@@ -84,7 +85,7 @@ try{
     }finally{await jobs.releaseBackfillJob(jobId,claimToken)}
    }
    if(source==='cdn-enum')await jobs.markBackfillGameFailed(jobId,source,year,gameKey,'Synthetic retry fixture',gameId)
-   for(const [index,failureMode] of (['partial','empty-team','missing-stat','provider-failure'] as const).entries()){
+   for(const [index,failureMode] of (['partial','empty-team','missing-stat','scoring-dnp','provider-failure'] as const).entries()){
     const before=await read();mode=failureMode;writes.length=0
     await run(source==='cdn-enum'||index>0)
     const after=await read(),ledger=await q(supabase.from('backfill_game_attempts').select('status,last_error').eq('job_id',jobId).eq('game_key',gameKey).single())

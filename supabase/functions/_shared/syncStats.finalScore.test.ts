@@ -109,6 +109,32 @@ Deno.test('the final checks each available team point total without requiring op
   throws(validate, /132.*134/)
 })
 
+Deno.test('unversioned finals require DNP lines to be idle even without team totals', async () => {
+  const idle = { ...statistics, minutes: 'PT00M00.00S' }
+  const submit = (played: number | string | undefined, changes: Record<string, number | string>) =>
+    exercise({ gameStatus: 3, homePlayers: [{ ...player(1, 0), played, statistics: { ...idle, ...changes } }] })
+
+  for (const [played, changes, dnp] of [
+    [0, {}, true], ['0', { minutes: '' }, true], [undefined, { minutes: '' }, true],
+    [1, {}, false], ['1', { points: 1 }, false], [undefined, { assists: 1 }, false],
+  ] as const) {
+    const { result, rpc } = await submit(played, changes)
+    deepStrictEqual(result.failures, [])
+    const { p_stats } = rpc.at(-1)!.body as { p_stats: { did_not_play: boolean }[] }
+    equal(p_stats[0].did_not_play, dnp)
+  }
+
+  for (const [played, changes] of [
+    [0, { minutes: 'PT01M00.00S' }], ['0', { minutes: 'PT00M00.10S' }],
+    ['0', { points: 1 }], [0, { assists: 1 }], [0, { plusMinusPoints: -2 }],
+    [undefined, { minutes: '', reboundsTotal: 1 }],
+  ] as const) {
+    const { result, rpc } = await submit(played, changes)
+    equal(result.failures.length, 1)
+    deepStrictEqual(names(rpc), ['assert_nba_game_unambiguous'])
+  }
+})
+
 Deno.test('an incomplete final box saves no score', async () => {
   const { result, rpc } = await exercise({ gameStatus: 3, gameStatusText: 'Final', homeScore: 110, awayScore: 103, homePlayers: [] })
   equal(result.failures.length, 1)

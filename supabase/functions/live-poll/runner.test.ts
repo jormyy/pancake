@@ -163,19 +163,27 @@ Deno.test('a final stat write retries its captured game after the attempt stamp'
   })
 })
 
-Deno.test('a final missing one basket keeps polling without saving until the corrected box arrives', async () => {
+Deno.test('a final with missing points or a scoring DNP keeps polling until the corrected box arrives', async () => {
   const box: { game: NBABoxScore } = JSON.parse(await Deno.readTextFile('tests/fixtures/identity/boxscore-0022400768.json'))
   const incomplete = structuredClone(box)
   const line = incomplete.game.homeTeam.players.find(player => player.personId === 1630559)!.statistics
   line.points -= 2
   line.fieldGoalsMade--
+  const contradictory = structuredClone(box)
+  const starter = contradictory.game.homeTeam.players.find(player => player.personId === 1630559)!
+  assert.equal(starter.statistics.minutes, 'PT31M53.00S')
+  assert.equal(starter.statistics.points, 22)
+  starter.played = '0'
   const players = [...box.game.homeTeam.players, ...box.game.awayTeam.players]
   await withDatabase(async calls => {
-    const pending = await ingestTick(holder)
-    assert.deepEqual(calls.filter(name => name.startsWith('save_') || name === 'resolve_player_imports_atomic'), [])
-    assert.match(pending.failures[0], /130.*132/)
-    assert.deepEqual(pending.importedGameIds, [])
-    assert.equal(pending.keepRunning, true)
+    for (const failure of [/130.*132/, /DNP.*1630559/]) {
+      const pending = await ingestTick(holder)
+      assert.deepEqual(calls.filter(name => name.startsWith('save_') || name === 'resolve_player_imports_atomic'), [])
+      assert.match(pending.failures[0], failure)
+      assert.deepEqual(pending.importedGameIds, [])
+      assert.equal(pending.lines, 0)
+      assert.equal(pending.keepRunning, true)
+    }
 
     const corrected = await ingestTick(holder)
     assert.deepEqual(corrected.failures, [])
@@ -188,7 +196,7 @@ Deno.test('a final missing one basket keeps polling without saving until the cor
       id: holder, nba_game_id: box.game.gameId, status: 'InProgress', needs_stats: true, needs_scoreboard: false,
       game_date: '2025-02-10', season_year: 2025, week_number: 1, home_team: 'LAL', away_team: 'UTA',
     }])
-    if (name === 'boxscore_0022400768.json') return Response.json(count === 1 ? incomplete : box)
+    if (name === 'boxscore_0022400768.json') return Response.json([incomplete, contradictory, box][count - 1])
     if (name === 'league_seasons') return Response.json([])
     if (name === 'assert_nba_game_unambiguous') return Response.json(null)
     if (name === 'resolve_player_imports_atomic') return Response.json({ stale_draft_numbers_cleared: 0,
