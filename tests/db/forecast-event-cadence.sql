@@ -49,7 +49,13 @@ INSERT INTO public.roster_players(league_id,league_season_id,member_id,player_id
   SELECT league_id,season_id,member_ids[2],center,'draft' FROM cadence;
 SELECT pg_temp.forecast_step('roster',1);
 UPDATE public.players SET injury_status='Questionable' WHERE id=(SELECT center FROM cadence);
+SELECT set_config('request.jwt.claim.sub',user_ids[1]::text,true) FROM cadence;
+SELECT pg_temp.check_rules(private.matchup_forecast_refresh_pending(matchup)
+  AND (public.view_home(league_id,member_ids[1],jsonb_build_object('matchupId',matchup,'date',today))#>>'{forecast,stale}')::boolean,
+  'an injury alone marks the cached forecast stale before dispatch') FROM cadence;
 SELECT pg_temp.forecast_step('injury',1);
+SELECT pg_temp.check_rules((SELECT count(*)=1 AND min(available_at)>now() FROM private.forecast_refresh_requests
+  WHERE matchup_id=c.matchup),'the injury leaves only one future matchup deadline') FROM cadence c;
 UPDATE public.nba_games SET status='InProgress',started_at=now(),live_stats_elapsed_seconds=25 WHERE id=(SELECT game FROM cadence);
 SELECT pg_temp.forecast_step('start',1);
 INSERT INTO public.player_game_stats(player_id,game_id,season_year,game_date,points,field_goals_made,field_goals_attempted)

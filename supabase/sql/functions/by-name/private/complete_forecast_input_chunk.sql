@@ -23,7 +23,22 @@ BEGIN
     END IF;
     SELECT * INTO requested FROM private.forecast_refresh_requests
       WHERE scope=candidate.scope AND available_at<=now() FOR UPDATE SKIP LOCKED;
-    EXIT WHEN FOUND;
+    CONTINUE WHEN NOT FOUND;
+    IF candidate.scope='availability:'||candidate.matchup_id THEN
+      -- Fold the one-shot signal into the regular deadline before reading inputs. Leave
+      -- it pending if a scorer or another chunk owns that deadline, even if it is parked.
+      SELECT * INTO requested FROM private.forecast_refresh_requests
+        WHERE scope='matchup:'||candidate.matchup_id FOR UPDATE SKIP LOCKED;
+      IF NOT FOUND THEN
+        INSERT INTO private.forecast_refresh_requests(scope,league_id,matchup_id)
+          SELECT 'matchup:'||candidate.matchup_id,candidate.league_id,candidate.matchup_id
+          WHERE NOT EXISTS(SELECT 1 FROM private.forecast_refresh_requests WHERE scope='matchup:'||candidate.matchup_id)
+          ON CONFLICT DO NOTHING RETURNING * INTO requested;
+        CONTINUE WHEN NOT FOUND;
+      END IF;
+      DELETE FROM private.forecast_refresh_requests WHERE scope=candidate.scope;
+    END IF;
+    EXIT;
   END LOOP;
   IF requested.scope IS NULL THEN RETURN jsonb_build_object('processed',0,'remaining',false); END IF;
   IF requested.matchup_id IS NOT NULL THEN

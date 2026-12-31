@@ -63,7 +63,9 @@ export function liveFixture() {
   const users = [ids.user0, ids.user1]
   const members = [ids.member0, ids.member1]
   const stats = (points) => quote(JSON.stringify(players.map((player_id) => ({ player_id, game_id: ids.game, points, minutes_played: 6, did_not_play: false }))))
+  // The forecast triggers use Eastern dates. After UTC midnight the database's next day can still be a future week.
   must(`BEGIN;
+    SET LOCAL TIME ZONE 'America/New_York';
     INSERT INTO public.season_weeks(season_year,week_number,week_start,week_end) VALUES(${year},1,current_date,current_date+6);
     INSERT INTO auth.users(id,email,raw_user_meta_data) VALUES ${users.map((id, index) =>
       `(${quote(id)},${quote(`${id}@example.invalid`)},jsonb_build_object('username',${quote(tag + index)}))`).join(',')};

@@ -17,9 +17,18 @@ const queue = (build) => ({
 const cases = [
   live({
     name: 'live stat save while the injury worker holds a player row',
-    holds: (f) => [`UPDATE public.players SET injury_status='Out' WHERE id=${quote(f.players[0])}`],
+    // Park the fixture's initial wakeup so only the committed stat save can bring it forward.
+    before: (f) => `UPDATE private.forecast_refresh_requests SET available_at=now()+interval '1 hour' WHERE matchup_id=${quote(f.ids.matchup)}`,
+    // Keep the minute job from consuming the wakeup before the independent read below.
+    holds: (f) => [`SELECT pg_advisory_xact_lock(hashtext('work-dispatcher'));
+      UPDATE public.players SET injury_status='Out' WHERE id=${quote(f.players[0])}`],
     run: (f) => `SELECT public.save_live_game_stats_atomic(${quote(f.ids.game)},${quote(f.provider)},${f.stats(11)}::jsonb,400)`,
+    after: (f) => `SELECT count(*), EXISTS(SELECT 1 FROM private.forecast_refresh_requests
+      WHERE matchup_id=${quote(f.ids.matchup)} AND available_at<=now())
+      FROM public.player_game_stats WHERE game_id=${quote(f.ids.game)} AND points=11`,
+    expectAfter: '2|t',
     fix: {
+      forecast_refresh_requests: 'keep player availability and live scoring on independent matchup requests until the forecast worker processes them.',
       players: 'a points-only stat change must not lock public.players. Recount careers in private.recount_changed_player_careers only when an appearance or player-game identity changes. History: 32e76a43 fixed this after production live-poll lock timeouts.',
       matchup_forecast_queue: FORECAST_QUEUE_FIX,
     },

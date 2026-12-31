@@ -272,7 +272,8 @@ BEGIN
       'inputRevision',cached.input_revision,'validUntil',cached.valid_until,
       'stale',COALESCE(queued.dirty,false) OR cached.valid_until<=now() OR EXISTS(
         SELECT 1 FROM private.forecast_refresh_requests requested
-        WHERE requested.scope IN('all','league:'||p_league_id,'matchup:'||matchup.id) AND requested.available_at<=now()))
+        WHERE requested.scope IN('all','league:'||p_league_id,'matchup:'||matchup.id,'availability:'||matchup.id)
+          AND requested.available_at<=now()))
     FROM public.matchup_forecasts cached
     LEFT JOIN private.matchup_forecast_queue queued ON queued.matchup_id=cached.matchup_id
     WHERE cached.matchup_id=matchup.id)

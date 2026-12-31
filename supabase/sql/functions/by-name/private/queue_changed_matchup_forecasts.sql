@@ -56,8 +56,10 @@ BEGIN
     RETURN NEW;
   END IF;
 
+  -- Even a no-op ON CONFLICT update locks the row. A player update must not hold the
+  -- request live scoring writes, and either transaction can still roll back independently.
   INSERT INTO private.forecast_refresh_requests AS request(scope,league_id,matchup_id,available_at)
-  SELECT 'matchup:'||m.id,m.league_id,m.id,now()
+  SELECT CASE WHEN target_player IS NULL THEN 'matchup:' ELSE 'availability:' END||m.id,m.league_id,m.id,now()
   FROM public.matchups m JOIN public.league_seasons s ON s.id=m.league_season_id AND s.is_current
   JOIN public.leagues l ON l.id=m.league_id AND l.deleted_at IS NULL
   JOIN public.season_weeks w ON w.season_year=s.season_year AND w.week_number=m.week_number
