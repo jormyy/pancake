@@ -56,7 +56,7 @@
   },
   "components/screens/player/[id].tsx": {
     "pancake/scoped-resource": {
-      "count": 6
+      "count": 5
     }
   },
   "components/IRResolutionModal.tsx": {
