@@ -11,9 +11,9 @@ import { rosterPlayer } from '../helpers/fixtures'
 import { findAllByLabel, findByLabel, labelOf, press, pressables, textHosts } from '../helpers/dom-tree'
 
 vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: ({ children, visible, ...props }: React.PropsWithChildren<{ visible: boolean }>) => visible ? React.createElement(mockHost('Sheet'), props, children) : null }) })
-const resolution = (props: React.ComponentProps<typeof IRResolutionModal>) => React.createElement(FeedbackProvider, {
-    children: React.createElement(IRResolutionModal, props),
-})
+const resolution = (props: React.ComponentProps<typeof IRResolutionModal>) => React.createElement(
+    FeedbackProvider, null, React.createElement(IRResolutionModal, props),
+)
 let screen: RenderResult
 const taxi = rosterPlayer({ id: 'taxi', is_on_taxi: true })
 taxi.players = { ...taxi.players, display_name: 'Taxi A', years_exp: 2, career_regular_season_games: 65, injury_status: 'Out' }

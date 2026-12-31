@@ -76,7 +76,7 @@ afterEach(async () => { await act(async () => screen?.unmount()); vi.useRealTime
 
 it('refreshes only Waivers after bid, reorder and confirmed cancellation, blocking repeats until refresh', async () => {
     const section = React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })
-    await act(async () => { screen = render(React.createElement(FeedbackProvider, { children: section })) })
+    await act(async () => { screen = render(React.createElement(FeedbackProvider, null, section)) })
     const row = () => findMock(screen.baseElement, 'RosterClaimItem')
     const queuedForLeague = { queueLeagueId: 'league' }
     expect(mocks.claims.mock.calls).toEqual([[false]])

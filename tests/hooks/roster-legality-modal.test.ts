@@ -26,7 +26,7 @@ eligible.players = { ...eligible.players, display_name: 'Eligible', injury_statu
 
 const Probe = ({ limits }: { limits: RosterLimits | null }) => {
     latest = useRosterLegality({ memberId: 'member', leagueId: 'league', limits, onChanged: state.changed })
-    return React.createElement(FeedbackProvider, { children: React.createElement(IRResolutionModal, latest.modalProps) })
+    return React.createElement(FeedbackProvider, null, React.createElement(IRResolutionModal, latest.modalProps))
 }
 
 const labels = () => pressables(screen.baseElement).map(node => node.getAttribute('aria-label') ?? '')

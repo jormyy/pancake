@@ -143,9 +143,9 @@ it('shows pending and finished Waivers claims without a history control', async 
     expect(text).not.toContain('What happened?')
 })
 
-const waivers = (active = true) => React.createElement(FeedbackProvider, {
-    children: React.createElement(WaiversSection, { active, onFindPlayer: vi.fn() }),
-})
+const waivers = (active = true) => React.createElement(
+    FeedbackProvider, null, React.createElement(WaiversSection, { active, onFindPlayer: vi.fn() }),
+)
 const click = async (label: string) => act(async () => { fireEvent.click(screen.getByLabelText(label)) })
 
 it('queues nothing offline until the named cancellation is confirmed and sends it once on reconnect', async () => {

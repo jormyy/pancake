@@ -17,9 +17,9 @@ vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('
 vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: mockHost('Sheet') }) })
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => null }))
 
-const modal = (props: React.ComponentProps<typeof IRResolutionModal>) => React.createElement(FeedbackProvider, {
-    children: React.createElement(IRResolutionModal, props),
-})
+const modal = (props: React.ComponentProps<typeof IRResolutionModal>) => React.createElement(
+    FeedbackProvider, null, React.createElement(IRResolutionModal, props),
+)
 
 it('returns to the remaining IR player after the first full-roster activation', async () => {
     const player = rosterPlayer().players
@@ -89,7 +89,7 @@ it('does not carry a direct Drop confirmation over to a different pickup with th
         quickAdd = useQuickAdd({ memberId: 'member', leagueId: 'league', limits, onChanged: vi.fn() })
         return React.createElement(QuickAddModals, { quickAdd, memberId: 'member', limits })
     }
-    const screen = render(React.createElement(FeedbackProvider, { children: React.createElement(Probe) }))
+    const screen = render(React.createElement(FeedbackProvider, null, React.createElement(Probe)))
     try {
         await act(async () => quickAdd.handleClaim({ id: 'first', display_name: 'Pickup' }))
         fireEvent.click(screen.getByLabelText('Drop Player A'))
