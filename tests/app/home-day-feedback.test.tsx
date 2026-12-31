@@ -16,7 +16,7 @@ it.each([[390, 844, false], [1440, 900, false], [1440, 1200, true]] as const)('p
     vi.setSystemTime(new Date('2026-10-27T14:00:00Z'))
     vi.doMock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({}) }))
     const { default: Home } = await import('@/app/(tabs)/index')
-    const initial = homePayload('2026-10-27')
+    const initial = { ...homePayload('2026-10-27'), teamMatchups: { BOS: { opponent: 'NYK', isHome: true, statusLabel: 'Q3 4:15' } } }
     initial.weekDays.push({ ...initial.weekDays[0], date: '2026-10-28', dayLabel: 'W', dateNum: 28, isToday: false })
     const guard = lineup('Jrue Holiday').bench[0]
     const starters = ['PG', 'SG', 'G', 'SF', 'PF', 'F', 'C', 'UTIL', 'UTIL', 'UTIL'].map((slotType, i) => ({ slotType, player: i ? null : guard }))
@@ -36,6 +36,7 @@ it.each([[390, 844, false], [1440, 900, false], [1440, 1200, true]] as const)('p
         const reserve = await screen.findByLabelText('Open Derrick White player profile')
         expect(commits[0]).toBe(benchVisible)
         expect(screen.getByLabelText('Open Jrue Holiday player profile')).toBeTruthy()
+        const opponent = screen.getAllByLabelText('BOS vs NYK Q3 4:15')[0]
         expect(width).toHaveBeenCalled()
         width.mockClear()
         fireEvent.click(wednesday)
@@ -47,8 +48,13 @@ it.each([[390, 844, false], [1440, 900, false], [1440, 1200, true]] as const)('p
         const previous = reserve.closest<HTMLElement>('[inert]')
         expect(previous).not.toBeNull()
         expect(previous?.style.visibility).not.toBe('hidden')
+        expect(screen.getAllByLabelText('BOS vs NYK Previous')[0]).toBe(opponent)
+        expect(screen.queryByText('Q3 4:15')).toBeNull()
         expect(screen.getByTestId('matchup-daily-total-left').textContent).toBe('—')
-        await act(async () => next.resolve({ ...initial, selectedDate: '2026-10-28', myLineup: lineup('Jaylen Brown') }))
+        await act(async () => next.resolve({ ...initial, selectedDate: '2026-10-28', myLineup: lineup('Jaylen Brown'),
+            teamMatchups: { BOS: { opponent: 'TOR', isHome: false, statusLabel: 'Final' } } }))
+        expect(screen.getAllByLabelText('BOS @ TOR Final').length).toBeGreaterThan(0)
+        expect(screen.queryByLabelText('BOS vs NYK Previous')).toBeNull()
         expect(screen.getByLabelText('Open Jaylen Brown player profile').closest('[inert]')).toBeNull()
         expect(screen.queryByLabelText('Open Derrick White player profile')).toBeNull()
     } finally { screen.unmount(); vi.doUnmock('@/lib/navigation') }

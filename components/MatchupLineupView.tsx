@@ -17,10 +17,9 @@ type DetailsRow = { myPlayer: LineupPlayer | null; oppPlayer: LineupPlayer | nul
 const LoadingDay = createContext(false)
 const noTeams = new Set<string>()
 const noStats = new Map<string, LiveStatLine>()
-const noMatchups = new Map<string, MatchupGame>()
 
 export function LineupForDay({ children, failed, gamesReady = true }: { children: ReactNode; failed: boolean; gamesReady?: boolean }) {
-    // The retained tree is inert, but must also withdraw all date-dependent values before the new day paints.
+    // The retained lineup is inert. Label its opponents as previous and withdraw clocks, projections and totals.
     const waiting = !failed && (!children || !gamesReady)
     return <LoadingDay value={waiting}>
         <DeferredContent ready={!waiting} style={{ flex: 'none', minHeight: 0 }}
@@ -76,6 +75,8 @@ export function MatchupLineupView({
     projections?: Map<string, number>
 }) {
     const loadingDay = useContext(LoadingDay)
+    const opponents = loadingDay ? new Map(Array.from(teamMatchups, ([team, { opponent, isHome }]) =>
+        [team, { opponent, isHome, statusLabel: 'Previous' }] as const)) : teamMatchups
     const { width } = useWindowDimensions()
     const compactTextWidth = compact ? compactPlayerTextWidth(width) : undefined
     const starters = myLineup.starters.filter(slot => slot.player).length
@@ -129,7 +130,7 @@ export function MatchupLineupView({
                                         liveTeams={loadingDay ? noTeams : liveTeams}
                                         onCourt={loadingDay ? undefined : onCourt}
                                         scoringSettings={scoringSettings}
-                                        teamMatchups={loadingDay ? noMatchups : teamMatchups}
+                                        teamMatchups={opponents}
                                         timezone={timezone}
                                         compact={compact}
                                         compactTextWidth={compactTextWidth}
