@@ -16,6 +16,7 @@ import { applyVisiblePlayerTotals, type PlayerRow, type VisiblePlayerTotals } fr
 import type { OwnedEntry } from '@/lib/roster'
 import { previewPlayers, type SearchView } from '@/lib/player-search-preview'
 import { useLeagueDay } from '@/hooks/use-league-day'
+import { useSessionGeneration } from '@/hooks/use-session-generation'
 import { currentSeasonYear } from '@/lib/shared/season'
 import { activePlayerFilterCount, type PlayerAvailabilityFilter, type PlayerPlayingFilter, type PlayerSearchHealthFilter } from '@/lib/player-search-state'
 import { PLAYER_SEARCH_SORT_OPTIONS, readPlayerSort, savePlayerSort, compareDynastyPlayers, type PlayerSearchSortDir, type PlayerSearchSortMode } from '@/lib/player-search-sort'
@@ -123,7 +124,7 @@ function usePlayerView(scope: ScreenScope | null, enabled: boolean, rowActions: 
 
 function useSearchQuery(key: string | undefined, query: string) {
     // Each visit starts at its restored text, even if we return to the same key within 250 ms.
-    const generation = sessionGeneration()
+    const generation = useSessionGeneration()
     const [visit, setVisit] = useState({ key, generation, query })
     const input = useMemo(() => ({ visit, query }), [visit, query])
     const settled = useDebouncedValue(input, 250)
