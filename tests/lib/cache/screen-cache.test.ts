@@ -70,6 +70,18 @@ describe('versioned screen cache', () => {
         expect(cachedScreenView(scope)).toBeUndefined()
         expect(mocks.fetch).not.toHaveBeenCalled()
     })
+    it('answers a forced Players read from after it was asked for, not with the read under way', async () => {
+        const players: ScreenScope = { ...scope, screen: 'players' }
+        const before = Promise.withResolvers<Response>()
+        mocks.fetch.mockReturnValueOnce(before.promise).mockResolvedValue(Response.json({ players: ['after'] }))
+        const first = readScreenView(players)
+        await vi.waitFor(() => expect(mocks.fetch).toHaveBeenCalledOnce())
+        const forced = readScreenView(players, { force: true })
+        before.resolve(Response.json({ players: ['before'] }))
+        expect(await forced).toEqual({ players: ['after'] })
+        expect(await first).toEqual({ players: ['after'] })
+        expect(mocks.fetch).toHaveBeenCalledTimes(2)
+    })
     it('expires stale connected authority and shares the resulting HTTP proof', async () => {
         const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
         try {

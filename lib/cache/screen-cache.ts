@@ -931,8 +931,8 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
     const existing = joinableRead(key)
     const offers = scope.screen === 'trades' && scope.params?.tab === 'offers'
     if (existing) {
-        // A confirmed action or expiry may have overtaken the read already in flight.
-        if (offers && options.force) revisions.set(key, (revisions.get(key) ?? 0) + 1)
+        // A confirmed action, an expiry or a live change may have overtaken the read already in flight.
+        if ((offers || scope.screen === 'players') && options.force) revisions.set(key, (revisions.get(key) ?? 0) + 1)
         return existing as Promise<T>
     }
     const requestEpoch = epoch

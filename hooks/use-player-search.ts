@@ -29,6 +29,7 @@ type PlayerTotalsSnapshot = { key: string; rows: Map<string, { row: VisiblePlaye
 // Claim unmounts the tab. Only the exact in-memory page that finished a check may
 // carry that check across Back; a restored copy or a replacement has no proof.
 type ActionPage = ScreenEnvelope<SearchView>
+type ReadOptions = NonNullable<Parameters<typeof readScreenView>[1]>
 const verifiedPages = new WeakMap<ActionPage, { generation: number; revision: string | null; checkedAt: number; continuity: number; visit: object }>()
 // Hidden Activity trees have no listeners, so an interruption must also expire
 // proofs for pages whose component is currently detached.
@@ -49,9 +50,8 @@ function currentPage(page: ActionPage, generation: number) {
 
 // React can batch a refresh into a single render. Only the read itself knows
 // which page it checked; neither a loading transition nor a publication does.
-async function readPlayerPage<T>(visit: object, generation: number, scope: ScreenScope, options: Parameters<typeof readScreenView>[1] = {}) {
-    const { leagueId, memberId } = scope
-    if (!leagueId || !memberId) throw new Error('Your account or league changed. Please retry.')
+// Undefined means a change landed during the read, so its rows and roster facts may not belong together.
+async function readCheckedPage<T>(visit: object, generation: number, scope: ScreenScope, leagueId: string, memberId: string, options: ReadOptions) {
     const started = continuity
     const before = cachedScreenView<SearchView>(scope)
     const revision = leagueSnapshotRevision(leagueId, 'support', memberId)
@@ -69,13 +69,11 @@ async function readPlayerPage<T>(visit: object, generation: number, scope: Scree
         }) : true,
     ])
     const page = cachedScreenView<SearchView>(scope)
-    if (!page || page.value !== rows || started !== continuity || page.dirty) throw new Error('Player results changed. Please refresh.')
+    if (!page || page.value !== rows || started !== continuity || page.dirty) return
     // A watch update can overtake the first Saved reply before it reaches the cache.
     const version = leagueVersionSnapshot(leagueId)
     if (!confirmed || version.needsVerification || compareLeagueVersions(page.version, version.version) < 0) await revalidateScreenVersion(scope)
-    if (!currentPage(page, generation) || revision !== leagueSnapshotRevision(leagueId, 'support', memberId)) {
-        throw new Error('Player results changed. Please refresh.')
-    }
+    if (!currentPage(page, generation) || revision !== leagueSnapshotRevision(leagueId, 'support', memberId)) return
     // The cache can reuse a live hint without a network check. That fast path
     // must not restart the freshness window on every short visit.
     const previous = verifiedPages.get(page)
@@ -84,9 +82,28 @@ async function readPlayerPage<T>(visit: object, generation: number, scope: Scree
     return rows
 }
 
+// A drop or an add sends its own live updates, often while the next screen is already reading.
+const REREAD_AFTER_MS = [0, 150, 450]
+
+async function readPlayerPage<T>(visit: object, generation: number, latest: () => boolean, scope: ScreenScope, options: ReadOptions = {}) {
+    const { leagueId, memberId } = scope
+    if (!leagueId || !memberId) throw new Error('Your account or league changed. Please retry.')
+    for (let reads = 0; ; reads += 1) {
+        const rows = await readCheckedPage<T>(visit, generation, scope, leagueId, memberId, reads ? { ...options, force: true } : options)
+        if (rows !== undefined) return rows
+        const wait = REREAD_AFTER_MS[reads]
+        if (wait) await new Promise(resolve => setTimeout(resolve, wait))
+        if (wait === undefined || !latest() || generation !== sessionGeneration() || !readsAllowed()) throw new Error('Player results changed. Please refresh.')
+    }
+}
+
 function usePlayerView(scope: ScreenScope | null, enabled: boolean, rowActions: boolean, generation: number) {
     const visit = useRef({})
-    const read = useCallback<typeof readScreenView>((...args) => readPlayerPage(visit.current, generation, ...args), [generation])
+    const reads = useRef(0)
+    const read = useCallback<typeof readScreenView>((...args) => {
+        const turn = reads.current += 1
+        return readPlayerPage(visit.current, generation, () => turn === reads.current, ...args)
+    }, [generation])
     const view = useScreenView<SearchView>(scope, enabled, { read: rowActions ? read : undefined })
     const { offline, refresh } = view
     const key = scope && screenCacheKey(scope)

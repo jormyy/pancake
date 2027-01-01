@@ -93,6 +93,46 @@ it.each(['players', 'saved'])('recovers a cold %s check rejected before the play
     expect(remove()).toHaveProperty('disabled', false)
 })
 
+// Dropping a player and going straight to Players sends the drop's own live update while the players are being read.
+it.each(['players', 'saved'])('reads %s again by itself when a live change lands during the read', async section => {
+    setLeagueChangesConnected('league', true)
+    notifyLeagueChange('league', { topic: 'version', version: '1', scopes: null, changes: [] })
+    const replies = [Promise.withResolvers<Response>(), Promise.withResolvers<Response>()]
+    const read = vi.fn(() => replies[read.mock.calls.length - 1].promise)
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new URL(url).pathname.endsWith('/version') ? version() : read()))
+    await mount(section)
+    expect(read).toHaveBeenCalledOnce()
+    await act(async () => notifyLeagueChange('league', { topic: 'roster', scopes: null }))
+    await act(async () => { replies[0].resolve(Response.json(searchPayload(['one']))) })
+    expect(read).toHaveBeenCalledTimes(2)
+    // The first answer may be from before the change, so nothing may act on it.
+    expect(screen.queryByLabelText('Claim Player A')?.hasAttribute('disabled') ?? true).toBe(true)
+    await act(async () => { replies[1].resolve(Response.json(searchPayload(['one']))) })
+    expect(screen.queryByLabelText('Refresh player data')).toBeNull()
+    expect(claim()).toHaveProperty('disabled', false)
+    expect(remove()).toHaveProperty('disabled', false)
+})
+
+it('stops reading and offers Retry when every read is overtaken, without turning actions on', async () => {
+    setLeagueChangesConnected('league', true)
+    notifyLeagueChange('league', { topic: 'version', version: '1', scopes: null, changes: [] })
+    let busy = true
+    const read = vi.fn(async () => {
+        if (busy) notifyLeagueChange('league', { topic: 'roster', scopes: null })
+        return Response.json(searchPayload(['one']))
+    })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new URL(url).pathname.endsWith('/version') ? version() : read()))
+    await mount('players')
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(read).toHaveBeenCalledTimes(4)
+    expect(claim()).toHaveProperty('disabled', true)
+    expect(remove()).toHaveProperty('disabled', true)
+    busy = false
+    await act(async () => { fireEvent.click(screen.getByLabelText('Refresh player data')) })
+    expect(read).toHaveBeenCalledTimes(5)
+    expect(claim()).toHaveProperty('disabled', false)
+})
+
 it.each(['players', 'saved'])('keeps a check or Retry behind every blocked %s action across mixed interruptions', async section => {
     let seed = section === 'players' ? 119 : 273
     const random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296
