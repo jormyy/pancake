@@ -1,0 +1,151 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { KeptTabs } from '@/components/navigation/KeptTabs'
+import Players from '@/components/screens/tabs/players'
+import { usePlayerSearch } from '@/hooks/use-player-search'
+import { invalidateScreenViews, saveScreenView } from '@/lib/cache/screen-cache'
+import { screenScope } from '@/lib/cache/screen-scope'
+import { notifyLeagueChange, setLeagueChangesConnected } from '@/lib/league-changes'
+import { applyLeagueVersion, seedLeagueVersion } from '@/lib/league-version'
+import { announceRejoin } from '@/lib/lifecycle'
+import { setSessionOwner } from '@/lib/session-cache-registry'
+import { rosterPlayer } from '../helpers/fixtures'
+import { searchPayload } from '../helpers/search-view-fixture'
+
+const write = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/supabase', () => ({ supabase: {
+    auth: { getSession: async () => ({ data: { session: { user: { id: 'account' } } } }) },
+    from: () => ({
+        select() { return this }, eq() { return this }, order() { return this },
+        limit: async () => ({ data: [{ player_id: 'one' }] }),
+    }),
+    rpc: write,
+} }))
+vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'account' } }) }))
+vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
+    current: { id: 'member' }, currentLeague: { id: 'league', roster_size: 20, ir_slots: 2, taxi_slots: 0 },
+    memberships: [{}], online: true, membershipValidated: true,
+}) }))
+
+const claim = () => screen.getByLabelText('Claim Player A')
+const remove = () => screen.getByLabelText('Remove Player A from saved list')
+const version = vi.fn<() => Promise<Response>>()
+let router: ReturnType<typeof createMemoryRouter> | undefined
+
+beforeEach(() => {
+    vi.useFakeTimers()
+    setSessionOwner('account')
+    applyLeagueVersion('league', { version: '1', changes: [] })
+    saveScreenView(screenScope('roster', 'league', 'member'), { roster: [rosterPlayer()], taxiExitPlayerIds: [] }, '1')
+    write.mockReset().mockResolvedValue({ data: false })
+    version.mockReset()
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new URL(url).pathname.endsWith('/version')
+        ? version() : Response.json(searchPayload(['one']))))
+})
+afterEach(() => {
+    cleanup()
+    router?.dispose()
+    router = undefined
+    setSessionOwner(null)
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+})
+
+async function open(section: string) {
+    const tabs = createMemoryRouter([
+        { element: <KeptTabs />, children: [{ path: '/', element: <div /> }, { path: '/players', element: <Players /> }] },
+        { path: '/claim-player', element: <div /> },
+    ], { initialEntries: [`/players?section=${section}`] })
+    router = tabs
+    await act(async () => { render(<RouterProvider router={tabs} useTransitions={false} />) })
+    expect(claim()).toHaveProperty('disabled', false)
+    expect(remove()).toHaveProperty('disabled', false)
+    const check = Promise.withResolvers<Response>()
+    version.mockReturnValue(check.promise)
+    const finish = (current: string) => act(async () => { check.resolve(Response.json({ version: current, changes: [] })) })
+    return { tabs, finish }
+}
+
+it.each(['home', 'hidden', 'offline', 'rejoin'])('blocks stale row presses until the check after %s finishes', async event => {
+    if (event === 'home' || event === 'hidden') {
+        setLeagueChangesConnected('league', true)
+        notifyLeagueChange('league', { topic: 'version', version: '1', changes: [], scopes: null })
+    }
+    const { tabs, finish } = await open(event === 'hidden' ? 'players' : 'saved')
+    if (event === 'home' || event === 'offline') {
+        await act(async () => { await tabs.navigate('/') })
+        if (event === 'offline') {
+            const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+            window.dispatchEvent(new Event('offline'))
+            network.mockRestore()
+            window.dispatchEvent(new Event('online'))
+        } else await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+        await act(async () => { await tabs.navigate('/players') })
+    } else if (event === 'hidden') {
+        const visibility = vi.spyOn(document, 'visibilityState', 'get')
+        visibility.mockReturnValue('hidden')
+        await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+        notifyLeagueChange('league', { topic: 'version', version: '2', changes: [], scopes: null })
+        visibility.mockRestore()
+        await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    } else {
+        // Deliver the press before React can commit the disabled button.
+        await act(async () => {
+            announceRejoin()
+            vi.advanceTimersByTime(250)
+            fireEvent.click(remove())
+        })
+        expect(write).not.toHaveBeenCalled()
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+    expect(version).toHaveBeenCalled()
+    await act(async () => { fireEvent.click(remove()); fireEvent.click(claim()) })
+    expect(write).not.toHaveBeenCalled()
+    expect(tabs.state.location.pathname).toBe('/players')
+    expect(claim()).toHaveProperty('disabled', true)
+    if (event === 'hidden') {
+        vi.mocked(fetch).mockResolvedValueOnce(Response.json(searchPayload([])))
+        await finish('2')
+        expect(screen.queryByLabelText('Claim Player A')).toBeNull()
+        return
+    }
+    await finish('1')
+    expect(remove()).toHaveProperty('disabled', false)
+    await act(async () => { fireEvent.click(claim()) })
+    expect(tabs.state.location.pathname).toBe('/claim-player')
+})
+
+it.each(['players', 'saved'])('keeps painted %s rows while a replacement awaits version confirmation', async section => {
+    const { finish } = await open(section)
+    const row = screen.getByLabelText('Open Player A')
+    seedLeagueVersion('league', '2')
+    await act(async () => { invalidateScreenViews('league', page => page.scope.screen === 'players') })
+    expect(version).toHaveBeenCalled()
+    expect(screen.queryByText('Loading players…')).toBeNull()
+    expect(screen.getByLabelText('Open Player A')).toBe(row)
+    expect(claim()).toHaveProperty('disabled', true)
+    expect(remove()).toHaveProperty('disabled', true)
+    await finish('2')
+    expect(claim()).toHaveProperty('disabled', false)
+    await act(async () => { fireEvent.click(remove()) })
+    expect(write).toHaveBeenCalledWith('notif_set_player_watch_atomic', expect.objectContaining({ p_player_id: 'one', p_enabled: false }))
+})
+
+it('does not certify a replacement when a different page finishes loading', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json(searchPayload(['one'], true)))
+    const { result } = renderHook(() => usePlayerSearch('league', new Map(), new Set(), 'member', { ownerId: 'account', rowActions: true }))
+    await act(async () => {})
+    expect(result.current.results.actionsPending).toBe(false)
+    const tail = Promise.withResolvers<Response>()
+    vi.mocked(fetch).mockReturnValueOnce(tail.promise)
+    let loading!: Promise<void>
+    await act(async () => { loading = result.current.results.loadMore() })
+    const { p_params } = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))
+    const scope = screenScope('players', 'league', 'member', p_params)
+    await act(async () => { saveScreenView(scope, searchPayload(['other']), '1') })
+    await act(async () => { tail.resolve(Response.json(searchPayload(['two']))); await loading })
+    expect(result.current.results.players.map(row => row.id)).toEqual(['other'])
+    expect(result.current.results.actionsPending).toBe(true)
+})
