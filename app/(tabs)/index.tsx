@@ -201,7 +201,7 @@ export default function HomeScreen() {
                 settings={scoringSettings}
             />
 
-            <MatchupPlayerSheet player={previewPlayer} leagueId={league?.id} onClose={() => setPreviewPlayer(null)}
+            <MatchupPlayerSheet player={previewPlayer} lineups={[myLineup, oppLineup]} leagueId={league?.id} onClose={() => setPreviewPlayer(null)}
                 onOpenPage={player => router.push({ pathname: '/player/[id]', params: { id: player.playerId } })} />
 
         </Page>

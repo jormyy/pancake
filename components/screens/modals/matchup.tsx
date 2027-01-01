@@ -84,7 +84,7 @@ export default function OtherMatchupScreen() {
             <ScoreBreakdownSheet visible={details !== null} onClose={() => setDetails(null)} slotType={details?.slotType ?? ''}
                 mine={{ player: details?.myPlayer ?? null, stats: details?.myPlayer ? liveSnapshot.liveStats.get(details.myPlayer.playerId) : undefined }}
                 theirs={{ player: details?.oppPlayer ?? null, stats: details?.oppPlayer ? liveSnapshot.liveStats.get(details.oppPlayer.playerId) : undefined }} settings={settings} />
-            <MatchupPlayerSheet player={previewPlayer} leagueId={league?.id} onClose={() => setPreviewPlayer(null)}
+            <MatchupPlayerSheet player={previewPlayer} lineups={[myLineup, oppLineup]} leagueId={league?.id} onClose={() => setPreviewPlayer(null)}
                 onOpenPage={player => router.push({ pathname: '/player/[id]', params: { id: player.playerId } })} />
         </Page>
     )

@@ -4,6 +4,7 @@ import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import type { ComponentProps } from 'react'
 
+import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { Sheet } from '@/components/ui/Sheet'
 import { colors, controlSize } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
@@ -58,17 +59,23 @@ export function PlayerPreviewSheet({
     player,
     avgFpts,
     stats,
+    averages = 'ready',
+    onRetryAverages,
     actions,
     onClose,
 }: {
     player: PlayerPreview | null
     avgFpts?: number
     stats?: RosterAverage
+    averages?: 'ready' | 'loading' | 'failed'
+    onRetryAverages?: () => void
     actions: RosterSheetAction[]
     onClose: () => void
 }) {
     const locks = player?.locks ?? []
     const status = player?.status ?? null
+    const line = averages === 'ready' ? `${formatAvgPoints(avgFpts ?? 0)} FP · ${formatStat(stats?.avg_minutes_played ?? 0)} mins`
+        : averages === 'loading' ? 'Loading averages…' : '— FP · — mins'
 
     return (
         <Sheet visible={player != null} onClose={onClose} title={player?.name ?? 'Player'}>
@@ -77,16 +84,17 @@ export function PlayerPreviewSheet({
                     <div className={styles.identity}>
                         <PlayerRowContent locks={locks} name={player.name} nbaId={player.nbaId} team={player.team} positions={player.positions}
                             birthdate={player.birthdate} yearsExp={player.yearsExp} careerGames={player.careerGames} injuryStatus={player.injuryStatus} onTaxi={player.onTaxi}
-                            stats={`${formatAvgPoints(avgFpts ?? 0)} FP · ${formatStat(stats?.avg_minutes_played ?? 0)} mins${status ? ` · ${status}` : ''}`} />
+                            stats={`${line}${status ? ` · ${status}` : ''}`} />
                     </div>
-                    <div className={styles.statGrid}>
+                    <div className={styles.statGrid} aria-busy={averages === 'loading'}>
                         {statCells(avgFpts, stats).map(([label, value]) => (
                             <div key={label} className={styles.statCell}>
-                                <span className={cx(styles.statValue, label === 'FP' && styles.statValueStrong)}>{value}</span>
+                                <span className={cx(styles.statValue, label === 'FP' && styles.statValueStrong)}>{averages === 'ready' ? value : '—'}</span>
                                 <span className={styles.statLabel}>{label}</span>
                             </div>
                         ))}
                     </div>
+                    {averages === 'failed' && onRetryAverages ? <ErrorBanner message="Failed to load player averages. Tap to retry." onRetry={onRetryAverages} /> : null}
 
                     <div className={styles.actions}>
                         {actions.map((action, index) => {
