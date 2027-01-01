@@ -939,7 +939,7 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
         if (!current() || !auth || auth.userId !== scope.accountId) throw new Error('Your account changed. Please retry.')
         let value!: T
         let version: string
-        let scheduleRetries = 0
+        let retries = 0
         for (;;) {
             const revision = revisions.get(key) ?? 0
             const startVersion = scope.leagueId ? leagueVersionSnapshot(scope.leagueId).version : '0'
@@ -978,15 +978,17 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
             if (scope.screen === 'league-schedule') {
                 if (typeof published !== 'string' || !/^\d+$/.test(published)) throw new Error('Could not read the schedule version.')
                 version = published
-            } else if (scope.screen === 'home' && typeof published === 'string' && /^\d+$/.test(published)
-                && compareLeagueVersions(published, version) > 0) version = published
+            } else if (scope.screen === 'home' && typeof published === 'string' && /^\d+$/.test(published)) version = published
 
             const stale = scope.leagueId && screenAffected(scope, leagueVersionSnapshot(scope.leagueId), version, value)
             if (!stale && revision === (revisions.get(key) ?? 0)) break
-            if (scope.screen === 'league-schedule') {
+            const older = stale && compareLeagueVersions(version, startVersion) < 0
+            if (scope.screen === 'league-schedule' || older) {
                 // Two lower HTTP observations can confirm a cursor reset. Never cache a known stale reply as current.
-                if (++scheduleRetries > 2) throw new Error('The schedule changed while loading. Please retry.')
-                if (stale && compareLeagueVersions(version, startVersion) < 0) {
+                // One late Home reply is usually just late, so it is read again before those observations start.
+                const spare = scope.screen === 'home' ? 1 : 0
+                if (++retries > 2 + spare) throw new Error(spare ? 'Could not load this screen.' : 'The schedule changed while loading. Please retry.')
+                if (older && retries > spare) {
                     await checkVersion(scope, true)
                     if (!current()) throw new Error('Your account or league changed. Please retry.')
                 }

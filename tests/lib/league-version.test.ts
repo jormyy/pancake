@@ -163,6 +163,36 @@ it.each(['7', '8'])('checks a leading Schedule cursor and bounds stale reads whe
     expect(versions.leagueVersionSnapshot('league').version).toBe(confirmed)
 })
 
+// Home saved a reply from before the version already known as current.
+it.each([
+    ['is late once', ['7', '8'], '8', '8', 0],
+    ['follows a cursor that went back', ['7', '7', '7', '7'], '7', '7', 2],
+    ['stays behind', ['7', '7', '7', '7'], '8', undefined, 2],
+] as const)('never saves a Home reply older than the known version when it %s', async (_name, replies, confirmed, saved, checked) => {
+    const cache = await import('@/lib/cache/screen-cache')
+    const home = { accountId: 'account', leagueId: 'league', memberId: 'member', screen: 'home' as const, params: { date: '2026-11-02' } }
+    const view = (version: string) => ({ context: { version }, selectedDate: '2026-11-02', matchup: { id: 'matchup' } })
+    versions.seedLeagueVersion('league', '8')
+    let reads = 0
+    let checks = 0
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.endsWith('/rpc/view_home') && reads < replies.length) return Response.json(view(replies[reads++]))
+        if (url.includes('/version?league=league&since=8')) { checks += 1; return Response.json({ version: confirmed, changes: [] }) }
+        throw new Error(`Unexpected request ${url}`)
+    }))
+    const reading = cache.readScreenView(home)
+    if (saved) {
+        expect(await reading).toEqual(view(saved))
+        expect(cache.cachedScreenView(home)).toMatchObject({ version: saved, dirty: false, value: view(saved) })
+    } else {
+        await expect(reading).rejects.toThrow('Could not load this screen.')
+        expect(cache.cachedScreenView(home)).toBeUndefined()
+    }
+    expect(reads).toBe(replies.length)
+    expect(checks).toBe(checked)
+})
+
 it('returns the current version when an older HTTP response arrives after realtime', async () => {
     let release!: (response: Response) => void
     const request = vi.fn(() => new Promise<Response>(resolve => { release = resolve }))
