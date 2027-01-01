@@ -107,7 +107,7 @@ describe('My deadlines reads on League Settings focus', () => {
         expect(view.result.current.failed).toBe(false)
         expect(view.result.current.data).toBeUndefined()
         expect(view.result.current.status).toBe('Updating…')
-        await act(async () => vi.advanceTimersByTimeAsync(1_500))
+        await act(async () => vi.advanceTimersByTimeAsync(2_000))
         expect(view.result.current.failed).toBe(true)
         expect(view.result.current.data).toBeNull()
         expect(view.result.current.status).toBe('Could not verify deadlines.')
@@ -169,7 +169,7 @@ describe('My deadlines reads on League Settings focus', () => {
             expect(peer.result.current.status).toBe('Updating…')
             expect(peer.result.current.failed).toBe(false)
 
-            await act(async () => vi.advanceTimersByTimeAsync(1_499))
+            await act(async () => vi.advanceTimersByTimeAsync(1_999))
             expect(boundary.read).toHaveBeenCalledTimes(2)
             await act(async () => vi.advanceTimersByTimeAsync(1))
             expect(boundary.read).toHaveBeenCalledTimes(3)
@@ -177,7 +177,7 @@ describe('My deadlines reads on League Settings focus', () => {
             expect(peer.result.current.status).toBe('Updating…')
             expect(peer.result.current.failed).toBe(false)
 
-            await act(async () => vi.advanceTimersByTimeAsync(3_000))
+            await act(async () => vi.advanceTimersByTimeAsync(4_000))
             expect(boundary.read).toHaveBeenCalledTimes(4)
             expect(peer.result.current.data?.adds?.count).toBe('8 of 8')
             expect(peer.result.current.status).toBeNull()
@@ -208,6 +208,187 @@ describe('My deadlines reads on League Settings focus', () => {
         } finally { owner.unmount() }
     })
 
+    // A persistently stale server view must back off cleanly and stop with Retry after three minutes rather than polling forever.
+    it('uses growing backoff for stale views, stops with Retry after three minutes, and wakes immediately on focus', async () => {
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+        vi.setSystemTime(new Date('2027-02-04T18:00:00Z'))
+        state.league = { ...state.league, weekly_add_limit: 7 }
+        const start = Date.now()
+        const staleReadTimes: number[] = []
+        let allowFresh = false
+        boundary.read.mockImplementationOnce(async () => snapshot(0, 'season', { limit: 7 }))
+            .mockImplementation(async () => {
+                staleReadTimes.push(Date.now() - start)
+                return snapshot(0, 'season', { limit: 8, stale: !allowFresh })
+            })
+        const view = renderHook(() => useMyDeadlines(settings()))
+        try {
+            await act(async () => vi.advanceTimersByTimeAsync(0))
+            expect(view.result.current.data?.adds?.count).toBe('7 of 7')
+
+            state.league = { ...state.league, weekly_add_limit: 8 }
+            view.rerender()
+            await act(async () => vi.advanceTimersByTimeAsync(0))
+            expect(view.result.current.status).toBe('Updating…')
+            expect(view.result.current.failed).toBe(false)
+
+            await act(async () => vi.advanceTimersByTimeAsync(119_999))
+            expect(staleReadTimes).toEqual([0, 2_000, 6_000, 14_000, 30_000, 60_000])
+            expect(view.result.current.status).toBe('Updating…')
+            expect(view.result.current.failed).toBe(false)
+
+            await act(async () => vi.advanceTimersByTimeAsync(1))
+            expect(staleReadTimes).toEqual([0, 2_000, 6_000, 14_000, 30_000, 60_000, 120_000])
+            expect(view.result.current.status).toBe('Updating…')
+            expect(view.result.current.failed).toBe(false)
+
+            await act(async () => vi.advanceTimersByTimeAsync(60_000))
+            expect(staleReadTimes).toEqual([0, 2_000, 6_000, 14_000, 30_000, 60_000, 120_000, 180_000])
+            expect(view.result.current.failed).toBe(true)
+            expect(view.result.current.data).toBeNull()
+            expect(view.result.current.status).toBe('Could not verify deadlines.')
+
+            await act(async () => vi.advanceTimersByTimeAsync(600_000))
+            expect(staleReadTimes).toHaveLength(8)
+
+            allowFresh = true
+            await act(async () => {
+                window.dispatchEvent(new Event('focus'))
+                await vi.advanceTimersByTimeAsync(0)
+            })
+            expect(view.result.current.data?.adds?.count).toBe('8 of 8')
+            expect(view.result.current.status).toBeNull()
+            expect(view.result.current.failed).toBe(false)
+
+            // Reconnect during a long stale gap must wake immediately instead of waiting out the timer.
+            allowFresh = false
+            state.league = { ...state.league, weekly_add_limit: 9 }
+            view.rerender()
+            await act(async () => vi.advanceTimersByTimeAsync(0))
+            expect(view.result.current.status).toBe('Updating…')
+            const readsBeforeOffline = staleReadTimes.length
+            act(() => { boundary.online = false; window.dispatchEvent(new Event('offline')) })
+            await act(async () => vi.advanceTimersByTimeAsync(10_000))
+            expect(staleReadTimes).toHaveLength(readsBeforeOffline)
+            allowFresh = true
+            await act(async () => {
+                boundary.online = true
+                window.dispatchEvent(new Event('online'))
+                await vi.advanceTimersByTimeAsync(0)
+            })
+            expect(staleReadTimes).toHaveLength(readsBeforeOffline + 1)
+            expect(view.result.current.data?.adds?.count).toBe('8 of 8')
+            expect(view.result.current.status).toBeNull()
+        } finally { view.unmount() }
+    })
+
+    // Expired cutoffs must withdraw retained deadlines even while a post-save read is still in flight.
+    it('withdraws retained deadlines at their server cutoff while a post-save read is still in flight', async () => {
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+        vi.setSystemTime(new Date('2027-02-08T04:59:59Z'))
+        const inFlight = held<ReturnType<typeof snapshot>>()
+        const postCutoff = snapshot(0, 'season', { limit: 6 })
+        postCutoff.transactionState.addLimitResetsAt = '2027-02-15T05:00:00Z'
+        boundary.read
+            .mockResolvedValueOnce(snapshot(5, 'season', { limit: 5 }))
+            .mockReturnValueOnce(inFlight.promise)
+            .mockResolvedValueOnce(postCutoff)
+        const view = renderHook(() => useMyDeadlines(settings()))
+        try {
+            await act(async () => vi.advanceTimersByTimeAsync(0))
+            expect(view.result.current.data?.adds?.count).toBe('0 of 5')
+
+            state.league = { ...state.league, weekly_add_limit: 6 }
+            view.rerender()
+            expect(view.result.current.data?.adds?.count).toBe('0 of 5')
+            expect(view.result.current.status).toBe('Updating…')
+
+            await act(async () => vi.advanceTimersByTimeAsync(1_000))
+            expect(view.result.current.data).toBeUndefined()
+            expect(view.result.current.status).toBe('Updating…')
+            expect(view.result.current.failed).toBe(false)
+
+            await act(async () => {
+                inFlight.resolve(snapshot(5, 'season', { limit: 5 }))
+                await vi.advanceTimersByTimeAsync(0)
+            })
+            expect(boundary.read).toHaveBeenCalledTimes(3)
+            expect(view.result.current.data?.adds?.count).toBe('6 of 6')
+            expect(view.result.current.status).toBeNull()
+        } finally { view.unmount() }
+    })
+
+    // Reverting a league setting back to its earlier value while the first check is in flight must stay Updating until a post-revert read completes.
+    it('never shows a reverted rule value as current before a post-revert check completes', async () => {
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+        vi.setSystemTime(new Date('2027-02-04T18:00:00Z'))
+        state.league = { ...state.league, weekly_add_limit: 7 }
+        const preRevert = held<ReturnType<typeof snapshot>>()
+        const postRevert = held<ReturnType<typeof snapshot>>()
+        boundary.read
+            .mockResolvedValueOnce(snapshot(0, 'season', { limit: 7 }))
+            .mockReturnValueOnce(preRevert.promise)
+            .mockReturnValueOnce(postRevert.promise)
+        const view = renderHook(() => useMyDeadlines(settings()))
+        try {
+            await act(async () => vi.advanceTimersByTimeAsync(0))
+            expect(view.result.current.data?.adds?.count).toBe('7 of 7')
+            expect(view.result.current.status).toBeNull()
+
+            state.league = { ...state.league, weekly_add_limit: 8 }
+            view.rerender()
+            expect(view.result.current.status).toBe('Updating…')
+            await act(async () => vi.advanceTimersByTimeAsync(0))
+            expect(boundary.read).toHaveBeenCalledTimes(2)
+
+            state.league = { ...state.league, weekly_add_limit: 7 }
+            view.rerender()
+            expect(view.result.current.status).toBe('Updating…')
+            expect(view.result.current.data?.adds?.count).toBe('7 of 7')
+            expect(view.result.current.failed).toBe(false)
+
+            await act(async () => {
+                preRevert.resolve(snapshot(0, 'season', { limit: 8 }))
+                await vi.advanceTimersByTimeAsync(0)
+            })
+            expect(boundary.read).toHaveBeenCalledTimes(3)
+            expect(view.result.current.status).toBe('Updating…')
+
+            await act(async () => {
+                postRevert.resolve(snapshot(0, 'season', { limit: 7 }))
+                await vi.advanceTimersByTimeAsync(0)
+            })
+            expect(view.result.current.data?.adds?.count).toBe('7 of 7')
+            expect(view.result.current.status).toBeNull()
+            expect(view.result.current.failed).toBe(false)
+        } finally { view.unmount() }
+    })
+
+    // Replacing the league object with identical deadline rules must not restart the effect or reset stale backoff.
+    it('ignores shallow league object replacements without extra reads or resetting stale backoff', async () => {
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+        vi.setSystemTime(new Date('2027-02-04T18:00:00Z'))
+        state.league = { ...state.league, weekly_add_limit: 7 }
+        boundary.read
+            .mockResolvedValueOnce(snapshot(0, 'season', { limit: 7 }))
+            .mockResolvedValue(snapshot(0, 'season', { limit: 8, stale: true }))
+        const view = renderHook(() => useMyDeadlines(settings()))
+        try {
+            await act(async () => vi.advanceTimersByTimeAsync(0))
+            state.league = { ...state.league, weekly_add_limit: 8 }
+            view.rerender()
+            await act(async () => vi.advanceTimersByTimeAsync(14_000))
+            expect(boundary.read).toHaveBeenCalledTimes(5)
+
+            state.league = { ...state.league }
+            view.rerender()
+            await act(async () => vi.advanceTimersByTimeAsync(15_999))
+            expect(boundary.read).toHaveBeenCalledTimes(5)
+            await act(async () => vi.advanceTimersByTimeAsync(1))
+            expect(boundary.read).toHaveBeenCalledTimes(6)
+        } finally { view.unmount() }
+    })
+
     // Expired cutoffs and real errors during stale waiting must still withdraw old deadlines and stop background timers.
     it('withdraws expired or failed deadlines during stale waiting and cancels timers on unmount', async () => {
         vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
@@ -235,7 +416,7 @@ describe('My deadlines reads on League Settings focus', () => {
             expect(view.result.current.status).toBe('Updating…')
             expect(view.result.current.failed).toBe(false)
 
-            await act(async () => vi.advanceTimersByTimeAsync(3_000))
+            await act(async () => vi.advanceTimersByTimeAsync(4_000))
             expect(view.result.current.failed).toBe(true)
             expect(view.result.current.data).toBeNull()
             expect(view.result.current.status).toBe('Could not verify deadlines.')
