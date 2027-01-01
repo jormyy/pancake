@@ -63,3 +63,14 @@ it.each<[string, Where, Parameters<typeof tap>[1]?]>([
     tap(where, how)
     expect(picked).not.toHaveBeenCalled()
 })
+
+it.each(['was taken away by the system', 'never began here'])('stops a click whose press %s', how => {
+    render(<Screen />)
+    const pick = document.getElementById('pick')!
+    if (how.includes('system')) {
+        fireEvent.pointerDown(pick, { pointerId: 2, width: 20, height: 20 })
+        fireEvent.pointerCancel(pick, { pointerId: 2 })
+    }
+    fireEvent.click(pick, { detail: 1 })
+    expect(picked).not.toHaveBeenCalled()
+})

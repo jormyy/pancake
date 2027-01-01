@@ -67,9 +67,9 @@ export function usePressGuard() {
         const press = ended.current === undefined ? [...held.current.values()].at(-1) : ended.current
         ended.current = undefined
         const control = controlAt(event.target)
-        if (!press || !control) return
-        const unchanged = [...press.controls].every(([each, then]) => reads(each, press.beside) === then)
-        if (press.controls.get(control) && unchanged) return
+        if (press === null || !control) return
+        const unchanged = press && [...press.controls].every(([each, then]) => reads(each, press.beside) === then)
+        if (unchanged && press.controls.get(control)) return
         event.preventDefault()
         event.stopPropagation()
     }, [])
