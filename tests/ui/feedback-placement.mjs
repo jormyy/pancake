@@ -38,7 +38,8 @@ async function journey(browser, engine, size) {
   const toggle = page.getByRole('switch', { name: 'All trades notifications' })
   let step = 'sign in'
   const check = (ok, what) => { if (!ok) failures.push(`${engine} ${size.width} ${step}: ${what}`) }
-  // A failed save is held here until its message is wanted, possibly on another screen.
+  // A failed save is held here until its message is wanted. Its own retries are then answered at once.
+  let released = false
   let held
   let answer = route => route.abort()
   try {
@@ -48,17 +49,16 @@ async function journey(browser, engine, size) {
     await page.getByPlaceholder('Your password').fill(state.password)
     await button('Sign In').tap()
     await openSettings()
-    await page.route('**/rest/v1/rpc/save_client_settings_atomic*', route => { held = route })
+    await page.route('**/rest/v1/rpc/save_client_settings_atomic*', route => released ? answer(route) : void (held = route))
 
     step = 'three failed saves'
     await fail()
     await release()
-    const resting = await boxes()
     await gone()
-    for (const again of [false, false, true]) {
+    const resting = await boxes()
+    for (let i = 0; i < 3; i++) {
       await fail()
       await release()
-      if (!again) { await discard.tap(); await discard.waitFor({ state: 'hidden' }) }
     }
     await one()
     check(await boxes() === resting, 'a message moved the screen')
@@ -76,33 +76,32 @@ async function journey(browser, engine, size) {
     await page.waitForFunction(([x, y]) => !document.elementFromPoint(x, y)?.closest('[role="alert"]'), [spot.x, spot.y])
     check(Date.now() - closed < 1500, `the place under Dismiss stayed blocked for ${Date.now() - closed} ms`)
 
-    step = 'arrival over a filter sheet'
+    step = 'over a filter sheet'
     await gone()
     await fail()
+    await release()
     await players()
     await button('Show filters').tap()
     const sheet = page.getByRole('dialog', { name: 'Filters' })
     await sheet.waitFor()
     await page.waitForTimeout(400)
-    await arrivesWithoutMoving()
-    await closes()
+    await closesWithoutMoving()
     check(await sheet.isVisible(), 'Dismiss closed the sheet')
     await page.keyboard.press('Escape')
     await sheet.waitFor({ state: 'hidden' })
 
-    step = 'arrival over a confirm dialog'
+    step = 'over a confirm dialog'
     await gone()
     await openSettings()
-    await discard.tap()
     await fail()
+    await release()
     await players()
     await page.getByRole('tab', { name: 'Waivers', exact: true }).tap()
-    await button('Cancel').first().tap()
-    const question = page.getByRole('dialog')
+    await page.getByRole('button', { name: /^Cancel\b/ }).first().tap()
+    const question = page.getByRole('dialog', { name: /^Cancel claim/ })
     await question.waitFor()
     await page.waitForTimeout(700)
-    await arrivesWithoutMoving()
-    await closes()
+    await closesWithoutMoving()
     check(await question.isVisible(), 'Dismiss answered the question')
     await page.keyboard.press('Escape')
     await question.waitFor({ state: 'hidden' })
@@ -110,7 +109,6 @@ async function journey(browser, engine, size) {
     step = 'full-screen dialog'
     await gone()
     await openSettings()
-    await discard.tap()
     await fail()
     await release()
     await page.evaluate(() => {
@@ -126,7 +124,6 @@ async function journey(browser, engine, size) {
     step = 'long server error'
     await gone()
     answer = route => route.fulfill({ status: 400, json: { code: 'P0001', message: LONG } })
-    await discard.tap()
     await fail()
     await release()
     check((await page.getByRole('alert').filter({ has: dismiss }).innerText()).includes(LONG), 'the long error is not all in an alert')
@@ -150,11 +147,18 @@ async function journey(browser, engine, size) {
     await page.getByRole('tab', { name: 'Waivers', exact: true }).waitFor()
   }
   async function fail() {
+    // A saved action that already failed holds back the next save, so it is discarded first.
+    if (await discard.isVisible()) { await discard.tap(); await discard.waitFor({ state: 'hidden' }) }
     held = undefined
+    released = false
     await toggle.tap()
-    while (!held) await page.waitForTimeout(50)
+    for (let waited = 0; !held; waited += 50) {
+      assert.ok(waited < 10_000, 'the toggle sent no save')
+      await page.waitForTimeout(50)
+    }
   }
   async function release() {
+    released = true
     await answer(held)
     await dismiss.first().waitFor()
     await page.waitForTimeout(700)
@@ -165,12 +169,13 @@ async function journey(browser, engine, size) {
     const targets = await page.locator('[role="navigation"] a:visible, [role="tab"]:visible, [role="dialog"] button:visible, button[aria-label="Open menu"]:visible').all()
     return JSON.stringify(await Promise.all(targets.map(target => target.boundingBox())))
   }
-  async function arrivesWithoutMoving() {
-    const before = await boxes()
-    await release()
-    check(await boxes() === before, 'the message moved the dialog or the screen')
+  // The screen stands the same with the message over it and without.
+  async function closesWithoutMoving() {
     await one()
     await usable()
+    const during = await boxes()
+    await closes()
+    check(await boxes() === during, 'the message had moved the dialog or the screen')
   }
   async function center(target) {
     const box = await target.boundingBox()
