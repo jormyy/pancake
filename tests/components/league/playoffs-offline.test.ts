@@ -382,3 +382,75 @@ it('retries Standings when Standings fails online before Playoffs loads', async 
     })
     expect(screen.getByRole('button', { name: 'Open Alpha Team 1 versus Alpha Team 4' })).toBeTruthy()
 })
+
+// Try Again on Playoffs reloads Standings when Standings failed even if an older cached Standings copy exists.
+it('reloads Standings on Try Again when Standings failed despite an existing cached copy', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+        publishStandings('season-a')
+        state.tabErr = 'Could not refresh standings.'
+        state.read.mockRejectedValueOnce(new Error('timeout'))
+        const page = mountLeague()
+        await act(async () => {})
+
+        expect(screen.getByText("Couldn't load the bracket")).toBeTruthy()
+        const retry = screen.getByRole('button', { name: 'Try Again' })
+        state.read.mockResolvedValueOnce(semifinalsBracket('Fresh'))
+        await act(async () => { fireEvent.click(retry) })
+
+        expect(state.retryTab).toHaveBeenCalledTimes(1)
+        await act(async () => {
+            state.tabErr = undefined
+            page.rerender()
+        })
+        expect(screen.getByRole('button', { name: 'Open Fresh Team 1 versus Fresh Team 4' })).toBeTruthy()
+    } finally {
+        consoleError.mockRestore()
+    }
+})
+
+// When the server confirms the season changed, drop the old season's games immediately and reload Standings.
+it('drops old season games and reloads Standings when the server reports a season rollover', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+        publishStandings('season-a')
+        const page = mountLeague()
+        await act(async () => {})
+        expect(screen.getByRole('button', { name: 'Open Alpha Team 1 versus Alpha Team 4' })).toBeTruthy()
+
+        await act(async () => { page.setOffline(true) })
+        expect(screen.getByRole('button', { name: 'Open Alpha Team 1 versus Alpha Team 4' })).toBeTruthy()
+
+        state.read.mockRejectedValueOnce(new Error('The current season changed.'))
+        await act(async () => { page.setOffline(false) })
+
+        expect(screen.queryByRole('button', { name: /Alpha Team 1/ })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Could not refresh the bracket.' })).toBeNull()
+        expect(screen.getByText("Couldn't load the bracket")).toBeTruthy()
+        expect(state.retryTab).toHaveBeenCalledTimes(1)
+
+        // Going offline before Standings updates must never restore the old season's games or claim saved data.
+        await act(async () => { page.setOffline(true) })
+        expect(screen.queryByRole('button', { name: /Alpha Team 1/ })).toBeNull()
+        expect(screen.queryByText('Offline. Showing saved Playoffs data.')).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Try Again' })).toBeNull()
+        expect(screen.getByText("You're offline. Reconnect to load Playoffs.")).toBeTruthy()
+
+        // Reconnecting while Standings still holds the old season retries and loads the new season once Standings updates.
+        state.read.mockRejectedValueOnce(new Error('The current season changed.'))
+        await act(async () => { page.setOffline(false) })
+        expect(state.retryTab).toHaveBeenCalledTimes(2)
+
+        const retry = screen.getByRole('button', { name: 'Try Again' })
+        state.read.mockResolvedValueOnce(semifinalsBracket('SeasonB'))
+        await act(async () => {
+            fireEvent.click(retry)
+            publishStandings('season-b')
+            page.rerender()
+        })
+        expect(state.retryTab).toHaveBeenCalledTimes(3)
+        expect(screen.getByRole('button', { name: 'Open SeasonB Team 1 versus SeasonB Team 4' })).toBeTruthy()
+    } finally {
+        consoleError.mockRestore()
+    }
+})

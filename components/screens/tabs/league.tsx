@@ -298,7 +298,7 @@ function LeaguePage({ owner, screen, locks }: {
                         standings={screen.tab === 'bracket' ? screen.standings : []}
                         playoffEntrants={screen.currentLeague?.playoff_entrants}
                         renderPanel={screen.tab === 'bracket' ? renderBracketPanel : null}
-                        retryStandings={screen.retryCurrentTab}
+                        retryStandings={screen.tab === 'bracket' || screen.tab === 'results' ? screen.retryCurrentTab : undefined}
                         online={screen.isOnline}
                         standingsError={screen.tab === 'bracket' ? Boolean(screen.tabErr && !screen.isTabLoading) : false}
                     />

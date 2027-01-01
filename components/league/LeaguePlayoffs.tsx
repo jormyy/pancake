@@ -118,13 +118,16 @@ export function LeaguePlayoffs({ standings, playoffEntrants, renderPanel, retryS
     // Only the unavailable state can survive a standalone remount. Never restore results or seeds from disk.
     const emptyKey = !adjacent && owner && !rows?.length ? `pancake:bracket-empty:v2:${owner}` : null
     const [resource, setResource] = useState<{
-        key: string | null; bracket: PlayoffBracket | null; status: LoadStatus
+        key: string | null; bracket: PlayoffBracket | null; status: LoadStatus; seasonChanged?: boolean
     }>(() => ({ key: resourceKey, bracket: null, status: emptyKey && readPersistentCache(emptyKey) === true ? 'ready' : 'loading' }))
     const [refreshError, setRefreshError] = useState(false)
     const [refreshing, setRefreshing] = useState(false)
     const requestRef = useRef(0)
+    const retryStandingsRef = useRef(retryStandings)
+    retryStandingsRef.current = retryStandings
     const owned = resourceKey !== null && resource.key === resourceKey
     const ready = owned && resource.status === 'ready'
+    const seasonStale = owned && Boolean(resource.seasonChanged)
     const bracket = ready ? resource.bracket : null
     const unavailable = !ready && (
         isOffline
@@ -176,9 +179,12 @@ export function LeaguePlayoffs({ standings, playoffEntrants, renderPanel, retryS
             } catch (e) {
                 if (requestRef.current !== requestId || !isCurrent(generation)) return
                 console.error(e)
-                setRefreshError(true)
-                setResource(previous => previous.key === resourceKey && previous.status === 'ready'
-                    ? previous : { key: resourceKey, bracket: null, status: 'error' })
+                // Server confirmed a season rollover: drop the old season's games immediately and reload Standings.
+                const seasonChanged = e instanceof Error && e.message === 'The current season changed.'
+                setRefreshError(!seasonChanged)
+                setResource(previous => !seasonChanged && previous.key === resourceKey && previous.status === 'ready'
+                    ? previous : { key: resourceKey, bracket: null, status: 'error', seasonChanged })
+                if (seasonChanged) retryStandingsRef.current?.()
             } finally {
                 if (requestRef.current === requestId && isCurrent(generation)) setRefreshing(false)
             }
@@ -212,7 +218,7 @@ export function LeaguePlayoffs({ standings, playoffEntrants, renderPanel, retryS
                         onAction={isOffline ? undefined : () => {
                             if (membershipError) void refresh()
                             else {
-                                if (!source) retryStandings?.()
+                                if (!source || standingsError || seasonStale) retryStandings?.()
                                 setAttempt(value => value + 1)
                             }
                         }}
