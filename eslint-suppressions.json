@@ -26,7 +26,7 @@
   },
   "components/screens/modals/propose-trade.tsx": {
     "pancake/scoped-resource": {
-      "count": 23
+      "count": 22
     }
   },
   "components/screens/modals/team-roster.tsx": {

@@ -35,7 +35,7 @@ import { BeforeTradePlayer, ReturningPicker, useTradePlayerReturn } from '@/hook
 import { useScrollAnchor } from '@/hooks/use-scroll-anchor'
 import { isMultiTeamTradeSubmittable } from '@/lib/multi-team-trade-state'
 import type { TradeComposerMember } from '@/lib/trade-ui-model'
-import { confirmAction, showAlert, showSuccess } from '@/lib/alert'
+import { confirmAction, showAlert } from '@/lib/alert'
 import { decide, type Decision } from '@/lib/decision'
 import { getErrorMessage, RequestError } from '@/lib/shared/errors'
 import { getLeagueMembers } from '@/lib/league'
@@ -143,13 +143,13 @@ export default function ProposeTradeScreen() {
         return () => { disposed = true }
     }, [ownerIdentity, leagueId, online, membersAttempt])
     const formOwnerRef = useRef(ownerIdentity)
-    const writeEpoch = useRef(0)
     const writeDecision = useRef<Decision>(undefined)
     const tradePrefillKey = useRef<string | null>(null)
     const activeOwnerRef = useRef(ownerIdentity)
     activeOwnerRef.current = ownerIdentity
     const mountedRef = useRef(false)
     const submissionRef = useRef<{ ownerIdentity: string; token: symbol } | null>(null)
+    const askingToLeave = useRef(false)
     const retainedAttemptRef = useRef<{ ownerIdentity: string; intent: string; send: () => Promise<void> } | null>(null)
     const routePrefillKeyRef = useRef<string | null>(null)
     const analyzerDraftKeyRef = useRef<string | null>(null)
@@ -461,10 +461,6 @@ export default function ProposeTradeScreen() {
     const rosterPreviews = previewInput === legalityInput ? checkedTeams : []
     const ownRosterPreview = rosterPreviews.find(team => team.memberId === myMemberId)
 
-    const leave = () => {
-        if (items.length === 0) finish()
-        else confirmAction('Discard this trade?', 'The players and picks you picked will be cleared.', finish, 'Discard')
-    }
     const tradeAnalysis = useDynastyTradeAnalysis({
         debounceMs: 300,
         openedWithTerms: sourceTradeId !== null,
@@ -575,8 +571,18 @@ export default function ProposeTradeScreen() {
         : pickUnavailable || (composer.assetsReady && !composer.selectedAssetsAvailable) ? 'unavailable'
         : undefined
 
+    const leave = () => {
+        // A trade being sent can no longer be discarded. It goes on, and its result is told on the next screen.
+        if (submissionRef.current) { back(); return }
+        if (items.length === 0) { finish(); return }
+        askingToLeave.current = true
+        const ask = (title: string, message: string, confirm: string) =>
+            confirmAction(title, message, finish, confirm, true, () => { askingToLeave.current = false })
+        if (retainedAttempt) ask('Leave this trade?', 'It may already have been sent. Check your offers before you send it again.', 'Leave')
+        else ask('Discard this trade?', 'The players and picks you picked will be cleared.', 'Discard')
+    }
     const handleSubmit = useCallback(async () => {
-        if (!canAct() || !ownerIdentity || !ownsOwner(ownerIdentity) || submissionRef.current || !canSubmit) return
+        if (!canAct() || !ownerIdentity || !ownsOwner(ownerIdentity) || submissionRef.current || askingToLeave.current || !canSubmit) return
         const submission = { ownerIdentity, token: Symbol('trade-submission') }
         submissionRef.current = submission
         setSubmitting(true)
@@ -610,7 +616,6 @@ export default function ProposeTradeScreen() {
                     return
                 }
             }
-            writeEpoch.current = generation
             writeDecision.current = decision
             let attempt = retainedAttemptRef.current
             if (attempt?.ownerIdentity !== ownerIdentity || attempt.intent !== intent) attempt = null
@@ -626,8 +631,7 @@ export default function ProposeTradeScreen() {
                     return seasonId
                 }
                 const guarded = <Args extends unknown[], Result>(write: (...args: Args) => Promise<Result>) => async (...args: Args) => {
-                    // Leaving does not take back Send. A form still on screen may have found that its facts changed.
-                    if (!writeDecision.current?.stands() || (isCurrent(writeEpoch.current) && !canAct())) throw new Error('Return to this trade and try again.')
+                    if (!writeDecision.current?.stands()) throw new Error('Return to this trade and try again.')
                     if (!retainedAttemptRef.current) {
                         if (closedRef.current) throw new Error('Trading is closed in this league.')
                         // Validation and season reads cannot create an offer. Only a write can lose its reply.
@@ -678,10 +682,10 @@ export default function ProposeTradeScreen() {
                 attempt = { ownerIdentity, intent, send }
             }
             await attempt.send()
+            const successCopy = tradeComposerSuccessCopy(mode)
+            decision.done(successCopy.title, successCopy.message)
             if (!here()) return
             retainedAttemptRef.current = null
-            const successCopy = tradeComposerSuccessCopy(mode)
-            showSuccess(successCopy.title, successCopy.message)
             finish()
         } catch (error) {
             if (!here()) decision.fail(error)

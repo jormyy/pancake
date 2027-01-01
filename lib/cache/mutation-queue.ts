@@ -601,6 +601,11 @@ export function pendingMutations(accountId = sessionOwner()): QueuedMutation[] {
     return mutationSnapshot().filter(job => job.accountId === accountId)
 }
 
+/** An action on its way can no longer be taken back. */
+export function isSendingMutation(accountId = sessionOwner()): boolean {
+    return pendingMutations(accountId).some(job => sending.has(job.id))
+}
+
 export function hasBlockingMutations(accountId = sessionOwner(), leagueId?: string | null, memberId?: string, checkAdmission = false): boolean {
     if (checkAdmission && held) return true
     const partition = leagueId === undefined ? undefined : partitionKey(leagueId)

@@ -641,24 +641,62 @@ describe('propose trade async ownership', () => {
         expect(mocks.showAlert).not.toHaveBeenCalled()
     })
 
-    it('does not show success or navigate after submission outlives the modal', async () => {
-        const submission = deferred<void>()
-        mocks.write.mockReturnValue(submission.promise)
-        let renderer!: RenderResult
-        await act(async () => { renderer = render(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
-        const submit = findByTestId(renderer.baseElement, 'trade-submit')
-        let pending!: Promise<void>
-        await act(async () => { await press(submit); await Promise.resolve() })
+    const openSend = async (params: Record<string, string>) => {
+        mocks.params = { recipientMemberId: 'member-b', ...params }
+        const reply = deferred<string>()
+        mocks.write.mockReturnValueOnce(reply.promise)
+        const view = await act(async () => render(React.createElement(ProposeTradeScreen)))
+        await act(async () => { await press(findByTestId(view.baseElement, 'trade-submit')) })
         await afterLegalityCheck()
-        await act(async () => { pending = press(findByTestId(renderer.baseElement, 'trade-confirm-submit')); await Promise.resolve() })
-        await act(async () => { renderer.unmount() })
-        await act(async () => { submission.resolve(); await pending })
+        const button = (label: string) => act(async () => { fireEvent.click(findByLabel(view.baseElement, label)) })
+        return { view, reply, button, send: () => act(async () => { fireEvent.click(findByTestId(view.baseElement, 'trade-confirm-submit')) }) }
+    }
 
-        expect(mocks.showSuccess).not.toHaveBeenCalled()
-        expect(mocks.back).not.toHaveBeenCalled()
+    it.each([['new offer', {}], ['edit', { editTradeId: 'sent' }], ['counter', { counterTradeId: 'received' }]] as [string, Record<string, string>][])(
+        'leaves without asking to discard a %s being sent, then tells its result once', async (_kind, params) => {
+            for (const sent of [true, false]) {
+                vi.mocked(mocks.confirmAction).mockClear(); mocks.back.mockClear(); mocks.write.mockClear()
+                const { view, reply, button, send } = await openSend(params)
+                await send()
+                expect(mocks.write).toHaveBeenCalledOnce()
+                await button('Close trade review')
+                await button('Cancel trade proposal')
+                expect(mocks.confirmAction).not.toHaveBeenCalled()
+                expect(mocks.back).toHaveBeenCalledOnce()
+                view.unmount()
+                await act(async () => { if (sent) reply.resolve('offer'); else reply.reject(new Error('Trading is closed.')) })
+                expect(mocks.showSuccess.mock.calls).toEqual([['Sent', 'Trade sent.']])
+                expect(mocks.showAlert.mock.calls.map(call => call[1])).toEqual(sent ? [] : ['Trading is closed.'])
+                expect(mocks.write).toHaveBeenCalledOnce()
+                expect(mocks.back).toHaveBeenCalledOnce()
+            }
+        })
+
+    it('sends nothing while it asks to discard, and sends again once that is declined', async () => {
+        const { view, button } = await openSend({})
+        const confirm = reactPropsOf(findByTestId(view.baseElement, 'trade-confirm-submit')).onClick
+        await button('Close trade review')
+        await button('Cancel trade proposal')
+        expect(mocks.confirmAction.mock.calls.map(call => call[0])).toEqual(['Discard this trade?'])
+        await act(async () => { void confirm() })
+        expect(mocks.write).not.toHaveBeenCalled()
+        mocks.confirmAction.mock.calls[0][5]()
+        await act(async () => { void confirm() })
+        expect(mocks.write).toHaveBeenCalledOnce()
+        view.unmount()
     })
 
-    it('does not complete a prior owner submission after league identity changes', async () => {
+    it('does not offer to discard a trade that may already have been sent', async () => {
+        const { view, reply, button, send } = await openSend({})
+        await send()
+        await act(async () => { reply.reject(new Error('Reply lost')) })
+        await button('Close trade review')
+        await button('Cancel trade proposal')
+        expect(mocks.confirmAction.mock.calls.map(call => [call[0], call[3]])).toEqual([['Leave this trade?', 'Leave']])
+        view.unmount()
+    })
+
+    it('tells a sent trade without leaving the league opened meanwhile', async () => {
         const submission = deferred<void>()
         mocks.write.mockReturnValue(submission.promise)
         let renderer!: RenderResult
@@ -685,7 +723,7 @@ describe('propose trade async ownership', () => {
         await act(async () => { renderer.rerender(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
         await act(async () => { submission.resolve(); await pending })
 
-        expect(mocks.showSuccess).not.toHaveBeenCalled()
+        expect(mocks.showSuccess).toHaveBeenCalledOnce()
         expect(mocks.back).not.toHaveBeenCalled()
         await act(async () => { renderer.unmount() })
     })

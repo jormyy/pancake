@@ -17,7 +17,7 @@ import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup'
 import { Button, ErrorBanner, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
 import { showAlert, showSuccess, confirmAction } from '@/lib/alert'
 import { decide } from '@/lib/decision'
-import { hasBlockingMutations } from '@/lib/cache/mutation-queue'
+import { hasBlockingMutations, isSendingMutation } from '@/lib/cache/mutation-queue'
 import { errorCode, getErrorMessage } from '@/lib/shared/errors'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { useGoBack } from '@/components/ui/useGoBack'
@@ -179,7 +179,7 @@ export default function ProfileScreen() {
         function confirmDiscard() {
             confirmAction(
                 'Sign out',
-                'Signing out will discard your unsent actions.',
+                `Signing out will discard your unsent actions.${isSendingMutation(ownerId) ? ' One is being sent now and may still go through.' : ''}`,
                 () => finishSignOut(true),
                 'Sign out',
             )

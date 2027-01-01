@@ -165,6 +165,19 @@ it('clears the cancellation only after confirming the warning, even on return to
     expect(sent).toEqual([])
 })
 
+it('says that an action already being sent may still go through', async () => {
+    const reply = Promise.withResolvers<object>()
+    configureMutationReplay(async (job, beforeDispatch) => { beforeDispatch(); sent.push(job); return reply.promise })
+    openProfile()
+    const { result } = queueCancellation()
+    vi.stubGlobal('navigator', { ...navigator, onLine: true })
+    void replayMutations()
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    await decide(`${warning} One is being sent now and may still go through.`, 'Cancel')
+    await act(async () => reply.resolve({}))
+    expect(await result).toBeUndefined()
+})
+
 it('keeps the ordinary decision when only another account has unsent work', async () => {
     setSessionOwner('other')
     const { job } = queueCancellation()
