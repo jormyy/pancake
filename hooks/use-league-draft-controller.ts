@@ -184,6 +184,11 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
     const visit = mutationGenerationRef.current
     const openDraftRoom = useCallback((draftId: string, draftType: string) => {
         if (!leagueId || mutationGenerationRef.current !== visit) return
+        // A Join still looking for its room would open it on top of this one.
+        if (pendingJoinReads.current.size) {
+            for (const release of pendingJoinReads.current) release()
+            setDraftLoadingOwner(null)
+        }
         push({
             pathname: draftType === 'snake' ? '/(modals)/rookie-draft-room' : '/(modals)/draft-room',
             params: { draftId },
@@ -231,7 +236,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
     }
 
     const handleJoinDraftRoom = async () => {
-        if (!leagueId || !admissionRef.current()) return
+        if (!leagueId || !admissionRef.current() || pendingJoinReads.current.size) return
         const capturedLeagueId = leagueId
         const generation = mutationGenerationRef.current
         const permits = admissionRef.current
@@ -253,6 +258,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
                 showAlert('No active draft found')
                 return
             }
+            pendingJoinReads.current.delete(release)
             openDraftRoom(draft.id, draft.draftType)
         } catch (error) {
             if (canRead()) {

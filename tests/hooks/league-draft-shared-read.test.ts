@@ -237,6 +237,26 @@ it('shares a retry after current readers receive a query failure', async () => {
     expect(launcher.draftError).toBeNull()
 })
 
+// PANC-624: both presses opened the room, so browser Back from it showed it again.
+it('opens the room once when Join is pressed again before the button locks', async () => {
+    await mount()
+    await resolveRead(0, row('displayed'))
+    await act(async () => { void controller.handleJoinDraftRoom(); void controller.handleJoinDraftRoom() })
+    await resolveRead(1, row('current'))
+    expect(boundary.push).toHaveBeenCalledExactlyOnceWith({ pathname: '/(modals)/draft-room', params: { draftId: 'current' } })
+    expect(controller.draftLoading).toBe(false)
+})
+
+it('stays in the room opened while Join was still looking for its own', async () => {
+    await mount()
+    await resolveRead(0, row('displayed'))
+    await act(async () => { void controller.handleJoinDraftRoom() })
+    await act(async () => { controller.openDraftRoom('mock', 'auction') })
+    await resolveRead(1, row('current'))
+    expect(boundary.push).toHaveBeenCalledExactlyOnceWith({ pathname: '/(modals)/draft-room', params: { draftId: 'mock' } })
+    expect(controller.draftLoading).toBe(false)
+})
+
 it('refuses former-session actions before a parent can rerender', async () => {
     await mount()
     setSessionOwner('replacement')
