@@ -67,12 +67,17 @@ function activate(form: AuthDocumentElement, path: string, focused: string, hold
     form.addEventListener('compositionstart', () => { startup.composing = true })
     form.addEventListener('compositionend', () => { startup.composing = false; startup.resume?.() })
     form.addEventListener('pointerdown', event => { if (event.button === 0) startup.pressing = true })
-    button.addEventListener('keydown', event => { if (event.key === ' ') startup.pressing = true })
+    button.addEventListener('keydown', event => {
+        if (event.key === ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) startup.pressing = true
+    })
     const endPress = () => { startup.pressing = false; startup.resume?.() }
-    window.addEventListener('keyup', event => { if (event.key === ' ') endPress() }, { signal })
+    // Option held at release changes the key, not the code.
+    window.addEventListener('keyup', event => { if (event.key === ' ' || event.code === 'Space') endPress() }, { signal })
     window.addEventListener('pointerup', endPress, { signal })
     window.addEventListener('pointercancel', endPress, { signal })
     window.addEventListener('contextmenu', endPress, { signal })
+    // WebKit ends a native drag with neither pointerup nor pointercancel.
+    window.addEventListener('dragstart', endPress, { signal })
     window.addEventListener('blur', endPress, { signal })
     window.addEventListener('pagehide', cancel, { signal })
     window.addEventListener('popstate', cancel, { signal })

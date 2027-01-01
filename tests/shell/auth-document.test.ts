@@ -139,3 +139,46 @@ it('keeps a press spanning the route mount on its original button', async () => 
     expect(await within(screen.container).findByText('Please fill in all fields.')).toBeDefined()
     expect(form.isConnected).toBe(false)
 })
+
+// WebKit ends a native drag with neither pointerup nor pointercancel, so dragstart is the last event of the press.
+it.each([
+    { route: 'sign-in', when: 'before the app mounts' },
+    { route: 'sign-up', when: 'before the app mounts' },
+    { route: 'sign-in', when: 'while the mounted app waits' },
+    { route: 'sign-up', when: 'while the mounted app waits' },
+])('hands one submit over on $route after a drag $when', async ({ route, when }) => {
+    const form = open(route)
+    const link = form.querySelector('a')!
+    const request = route === 'sign-in' ? auth.signIn : auth.signUp
+    request.mockReturnValue(new Promise(() => {}))
+    fireEvent.keyDown(complete(form), { key: 'Enter' })
+    fireEvent.pointerDown(link)
+    if (when === 'before the app mounts') fireEvent.dragStart(link)
+    mount(route)
+    if (when === 'while the mounted app waits') {
+        expect(form.isConnected).toBe(true)
+        fireEvent.dragStart(link)
+    }
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
+    expect(form.isConnected).toBe(false)
+})
+
+it.each(['ctrlKey', 'metaKey', 'altKey'])('does not hold the handoff for Space with %s on the submit button', modifier => {
+    const form = open('sign-in')
+    fireEvent.keyDown(form.querySelector('button')!, { key: ' ', code: 'Space', [modifier]: true })
+    fireEvent.keyDown(complete(form), { key: 'Enter' })
+    auth.signIn.mockReturnValue(new Promise(() => {}))
+    mount('sign-in')
+    expect(auth.signIn).toHaveBeenCalledOnce()
+})
+
+it('ends a Space press when Option changes the character before release', () => {
+    const form = open('sign-in')
+    const button = form.querySelector('button')!
+    fireEvent.keyDown(button, { key: ' ', code: 'Space' })
+    fireEvent.keyUp(button, { key: '\u00a0', code: 'Space', altKey: true })
+    fireEvent.keyDown(complete(form), { key: 'Enter' })
+    auth.signIn.mockReturnValue(new Promise(() => {}))
+    mount('sign-in')
+    expect(auth.signIn).toHaveBeenCalledOnce()
+})
