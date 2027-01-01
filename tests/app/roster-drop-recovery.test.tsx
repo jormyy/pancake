@@ -193,7 +193,7 @@ it.each(['claim', 'roster'] as const)(
         expect(screen.queryByText('Resolve roster')).toBeNull()
         expect(writes).toEqual([])
         if (path === 'claim') {
-            expect(source.claim.mock.calls).toEqual([[{ force: false }], [{ force: true }]])
+            expect(source.claim.mock.calls).toEqual([[{ force: true }], [{ force: true }]])
         }
     },
 )
@@ -295,7 +295,7 @@ it('does not reopen the claim resolution from a delayed editor refresh after the
     await open('claim')
     await click('Drop Jordan')
     await click('Drop')
-    expect(source.claim.mock.calls).toEqual([[{ force: false }], [{ force: true }]])
+    expect(source.claim.mock.calls).toEqual([[{ force: true }], [{ force: true }]])
     await click('Submit waiver claim')
     expect(screen.queryByText('Resolve roster')).toBeNull()
     expect(screen.queryByLabelText('Drop Alex')).toBeNull()

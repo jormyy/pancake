@@ -1,7 +1,7 @@
 import { AssetSelectionRow } from '@/components/roster/LockedAssetNotice'
 import { useWebViewport } from '@/hooks/use-web-viewport'
 import { assetLockReason, readAssetLocks } from '@/lib/locked-assets'
-import { cachedScreenView, readScreenView, subscribeScreenView } from '@/lib/cache/screen-cache'
+import { cachedScreenView, readScreenView, subscribeScreenView, type ScreenScope } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
 import type { ClaimEditorView } from '@/lib/cache/view-types'
 import { clearEditorDraft, readEditorDraft, saveEditorDraft } from '@/lib/editor-draft'
@@ -56,6 +56,11 @@ const FILL = { flex: 1 }
 
 type ClaimSnapshot = { taxiExitIds?: string[]; player: Awaited<ReturnType<typeof getPlayer>>; roster: RosterPlayer[]; priority: number | null; clearsAt: string | null; transactionState: MemberTransactionState | null }
 
+function cleanSavedClaim(scope: ScreenScope): ClaimEditorView | undefined {
+    const saved = cachedScreenView<ClaimEditorView>(scope)
+    return saved && !saved.dirty ? saved.value : undefined
+}
+
 export default function ClaimPlayerScreen() {
     const recoveryReady = useRef(false)
     useEffect(() => holdPwaUpdate('claim editor', () => recoveryReady.current), [])
@@ -84,8 +89,8 @@ export default function ClaimPlayerScreen() {
     useEffect(() => () => {
         if (draftOwnerRef.current) clearEditorDraft('claim', draftOwnerRef.current.scope)
     }, [])
-    const savedView = userId && memberId && leagueId && playerId ? cachedScreenView<ClaimEditorView>(screenScope('claim-editor', leagueId, memberId, { playerId, claimId }, userId))?.value : undefined
-    const [initialCache] = useState<ClaimSnapshot | null>(() => savedView ? { player: savedView.player, roster: savedView.roster, priority: savedView.priority, clearsAt: savedView.clearsAt, transactionState: savedView.transactionState, taxiExitIds: savedView.taxiExitIds } : readPersistentCache<ClaimSnapshot>(cacheKey))
+    const [initialCache] = useState<ClaimSnapshot | null>(() => (userId && memberId && leagueId && playerId
+        ? cleanSavedClaim(screenScope('claim-editor', leagueId, memberId, { playerId, claimId }, userId)) : undefined) ?? readPersistentCache<ClaimSnapshot>(cacheKey))
     const [loadError, setLoadError] = useState<string | null>(null)
     const [player, setPlayer] = useState<ClaimSnapshot['player'] | null>(initialCache?.player ?? null)
     const [myRoster, setMyRoster] = useState<RosterPlayer[]>(initialCache?.roster ?? [])
@@ -98,6 +103,7 @@ export default function ClaimPlayerScreen() {
     const [bidInput, setBidInput] = useState('0')
     const [savedProcessDate, setSavedProcessDate] = useState<string | null>(null)
     const [loading, setLoading] = useState(!initialCache)
+    const [openedOnSaved, setOpenedOnSaved] = useState(false)
     const [selectedDrop, setSelectedDrop] = useState<RosterPlayer | null>(null)
     const bodyScrollRef = useRef<HTMLDivElement>(null)
     const dropSectionRef = useRef<HTMLDivElement>(null)
@@ -145,57 +151,72 @@ export default function ClaimPlayerScreen() {
         const generation = capture()
         setLoading(true)
         setLoadError(null)
+        setOpenedOnSaved(false)
         blockActions()
+        function show(view: ClaimEditorView) {
+            const seasonId = view.context.seasonId
+            setPlayer(view.player)
+            setClearsAt(view.clearsAt)
+            setMyRoster(view.roster)
+            setTaxiExitIds(new Set(view.taxiExitIds))
+            setPriority(view.priority)
+            setTransactionState(view.transactionState)
+            setSelectedDrop(previous => previous ? view.roster.find(row => row.id === previous.id) ?? null : null)
+            const claim = claimId ? view.claims.find(item => item.id === claimId && item.playerId === playerId && item.status === 'pending') : null
+            if (claimId && !claim) throw new Error('This pending claim is no longer available.')
+            if (!seasonId) throw new Error('No active season is available.')
+            setSavedProcessDate(claim?.processDate ?? null)
+            const scope = JSON.stringify([userId, leagueId, seasonId, memberId, playerId, claimId ?? null, ...(dropPlayerId ? [dropPlayerId, destination] : [])])
+            if (initializedForm.current === scope) return
+            const draft = readEditorDraft('claim', scope, isClaimDraft)
+            setBidInput(draft?.bid ?? String(claim?.bidAmount ?? 0))
+            const drop = view.roster.find(row => row.players.id === (draft ? draft.dropPlayerId : claim?.dropPlayerId ?? dropPlayerId)) ?? null
+            if (dropPlayerId && !draft && !claim && !drop) throw new Error('The selected drop player is no longer on your roster.')
+            setSelectedDrop(drop)
+            const toIr = draft ? draft.toIr : claim ? Boolean(claim.toIr) : dropPlayerId ? destination === 'ir' : null
+            const toTaxi = draft ? draft.toTaxi : claim ? Boolean(claim.toTaxi) : dropPlayerId ? destination === 'taxi' : null
+            setIRChoice(toIr === null ? null : { owner: ownerKey, value: toIr })
+            setTaxiChoice(toTaxi === null ? null : { owner: ownerKey, value: toTaxi })
+            setDraftOwner({ key: ownerKey, scope, seasonId })
+            initializedForm.current = scope
+        }
         async function load() {
             if (!memberId || !userId || !playerId || !leagueId) {
                 if (claimLoadSeqRef.current === requestId && ownerRef.current === owner && isCurrent(generation)) setLoading(false)
                 return
             }
-            const requestedPlayerId = playerId
-            const requestedLeagueId = leagueId
+            const scope = screenScope('claim-editor', leagueId, memberId, { playerId, claimId }, userId)
+            // A new claim fills in from a clean saved view, often the one its button just read, and starts its trade-hold check
+            // on it. Submit still waits for a server read, because an injury, a passed deadline or a late live change can leave
+            // the saved view marked clean. An edit fills in only once its own terms are read.
+            const saved = !claimId && loadAttempt === 0 ? cleanSavedClaim(scope) : undefined
+            if (saved) {
+                try {
+                    show(saved)
+                    setOpenedOnSaved(true)
+                } catch {
+                    // The read below decides.
+                }
+            }
             try {
-                const view = await readScreenView<ClaimEditorView>(screenScope('claim-editor', requestedLeagueId, memberId, { playerId: requestedPlayerId, claimId }, userId), { force: loadAttempt > 0 })
-                const { player: p, roster, priority: prio, transactionState: txState, clearsAt: waiverEnds, members, claims } = view
-                const exits = new Set(view.taxiExitIds)
-                const seasonId = view.context.seasonId
+                const view = await readScreenView<ClaimEditorView>(scope, { force: !claimId || loadAttempt > 0 })
                 if (claimLoadSeqRef.current !== requestId || ownerRef.current !== owner || !isCurrent(generation)) return
-                if (!members.some(member => member.id === memberId && member.user_id === userId)) {
+                if (!view.members.some(member => member.id === memberId && member.user_id === userId)) {
                     setLoadError('You no longer belong to this league.')
                     return
                 }
-                writePersistentCache<ClaimSnapshot>(cacheKey, { player: p, roster, priority: prio, clearsAt: waiverEnds, transactionState: txState, taxiExitIds: [...exits] })
-                setPlayer(p)
-                setClearsAt(waiverEnds)
-                setMyRoster(roster)
-                setTaxiExitIds(exits)
-                setPriority(prio)
-                setTransactionState(txState)
-                setSelectedDrop(previous => previous ? roster.find(row => row.id === previous.id) ?? null : null)
-                const claim = claimId ? claims.find(item => item.id === claimId && item.playerId === playerId && item.status === 'pending') : null
-                if (claimId && !claim) throw new Error('This pending claim is no longer available.')
-                if (!seasonId) throw new Error('No active season is available.')
-                setSavedProcessDate(claim?.processDate ?? null)
-                const scope = JSON.stringify([userId, requestedLeagueId, seasonId, memberId, playerId, claimId ?? null, ...(dropPlayerId ? [dropPlayerId, destination] : [])])
-                if (initializedForm.current !== scope) {
-                    const draft = readEditorDraft('claim', scope, isClaimDraft)
-                    setBidInput(draft?.bid ?? String(claim?.bidAmount ?? 0))
-                    const drop = roster.find(row => row.players.id === (draft ? draft.dropPlayerId : claim?.dropPlayerId ?? dropPlayerId)) ?? null
-                    if (dropPlayerId && !draft && !claim && !drop) throw new Error('The selected drop player is no longer on your roster.')
-                    setSelectedDrop(drop)
-                    const toIr = draft ? draft.toIr : claim ? Boolean(claim.toIr) : dropPlayerId ? destination === 'ir' : null
-                    const toTaxi = draft ? draft.toTaxi : claim ? Boolean(claim.toTaxi) : dropPlayerId ? destination === 'taxi' : null
-                    setIRChoice(toIr === null ? null : { owner: ownerKey, value: toIr })
-                    setTaxiChoice(toTaxi === null ? null : { owner: ownerKey, value: toTaxi })
-                    setDraftOwner({ key: ownerKey, scope, seasonId })
-                    initializedForm.current = scope
-                }
+                writePersistentCache<ClaimSnapshot>(cacheKey, { player: view.player, roster: view.roster, priority: view.priority, clearsAt: view.clearsAt, transactionState: view.transactionState, taxiExitIds: view.taxiExitIds })
+                show(view)
                 markReady(generation)
             } catch (e) {
                 if (claimLoadSeqRef.current !== requestId || ownerRef.current !== owner || !isCurrent(generation)) return
                 console.error(e)
                 setLoadError(CLAIM_REFRESH_ERROR)
             } finally {
-                if (claimLoadSeqRef.current === requestId && ownerRef.current === owner && isCurrent(generation)) setLoading(false)
+                if (claimLoadSeqRef.current === requestId && ownerRef.current === owner && isCurrent(generation)) {
+                    setLoading(false)
+                    setOpenedOnSaved(false)
+                }
             }
         }
         void load()
@@ -242,7 +263,7 @@ export default function ClaimPlayerScreen() {
         dropPlayerIds: selectedDrop ? [selectedDrop.players.id] : [],
         toIr,
         toTaxi,
-        enabled: claimReady,
+        enabled: claimReady || (openedOnSaved && online && !!limits),
     })
     const refreshError = loadError ?? (holdCheck.failed ? CLAIM_REFRESH_ERROR : null)
 

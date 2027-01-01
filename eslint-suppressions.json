@@ -11,7 +11,7 @@
   },
   "components/screens/modals/claim-player.tsx": {
     "pancake/scoped-resource": {
-      "count": 19
+      "count": 7
     }
   },
   "components/screens/modals/create-league.tsx": {

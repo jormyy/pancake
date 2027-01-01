@@ -3,7 +3,7 @@ import { loadRosterAddGate, resolveRosterAddIRConflict, swapHealthyIrWithInjured
 import type { RosterPlayer } from '@/lib/roster'
 import { rosterPlayer } from '../helpers/fixtures'
 
-const state = vi.hoisted(() => ({ roster: vi.fn(), activate: vi.fn(), toggleIR: vi.fn(), toggleTaxi: vi.fn(), lock: vi.fn(), taxiExits: vi.fn(), cached: undefined as unknown }))
+const state = vi.hoisted(() => ({ roster: vi.fn(), activate: vi.fn(), toggleIR: vi.fn(), toggleTaxi: vi.fn(), lock: vi.fn(), taxiExits: vi.fn(), view: vi.fn(), discard: vi.fn(), cached: undefined as unknown }))
 vi.mock('@/lib/roster', () => ({
     getRoster: state.roster,
     activateRosterPlayerWithOverflow: state.activate,
@@ -16,7 +16,7 @@ vi.mock('@/lib/roster-locks', () => ({ getRosterStatusChangeLockMessage: state.l
 vi.mock('@/lib/shared/season', () => ({ currentSeasonYear: () => 2026 }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => 'account' }))
 vi.mock('@/lib/cache/screen-scope', () => ({ screenScope: () => ({ screen: 'roster', accountId: 'account', leagueId: 'league', memberId: 'member', seasonId: null, params: {} }) }))
-vi.mock('@/lib/cache/screen-cache', () => ({ cachedScreenView: () => state.cached, readScreenView: vi.fn() }))
+vi.mock('@/lib/cache/screen-cache', () => ({ cachedScreenView: () => state.cached, readScreenView: state.view, invalidateScreenView: state.discard }))
 
 const healthyIr = rosterPlayer({ id: 'ir', is_on_ir: true })
 const injured = rosterPlayer({ id: 'injured' })
@@ -57,6 +57,29 @@ it('reads the roster when the cached view is dirty', async () => {
     const gate = await loadRosterAddGate('member', 'league', undefined, 20)
     expect(gate.roster.map(player => player.players.id)).toEqual(['player-a'])
     expect(state.roster).toHaveBeenCalledExactlyOnceWith('member', 'league')
+})
+
+it.each([
+    ['keeps', rosterPlayer({ id: 'active' }), 0],
+    ['discards', rosterPlayer({ id: 'healthy-on-ir', is_on_ir: true }), 1],
+])('takes a claim\'s roster from one server read, and %s that read for the form by whether the roster is legal', async (_label, row, discards) => {
+    state.cached = { dirty: true, value: { roster: [] } }
+    state.view.mockResolvedValue({ roster: [row], taxiExitIds: ['taxi-out'] })
+    const gate = await loadRosterAddGate('member', 'league', undefined, 20, true, false, 'target')
+    expect(gate).toMatchObject({ roster: [row], ineligible: discards ? [row] : [], taxiExitIds: new Set(['taxi-out']) })
+    expect(state.view).toHaveBeenCalledExactlyOnceWith(expect.anything(), { force: true })
+    expect(state.discard).toHaveBeenCalledTimes(discards)
+    expect(state.roster).not.toHaveBeenCalled()
+    expect(state.taxiExits).not.toHaveBeenCalled()
+})
+
+it('does not take a claim\'s roster from the saved form while offline', async () => {
+    vi.stubGlobal('navigator', { onLine: false })
+    state.cached = { dirty: true, value: { roster: [] } }
+    state.roster.mockRejectedValue(new Error('offline'))
+    await expect(loadRosterAddGate('member', 'league', undefined, 20, false, false, 'target')).rejects.toThrow('offline')
+    expect(state.view).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
 })
 
 it('does not write when limits are already stale', async () => {

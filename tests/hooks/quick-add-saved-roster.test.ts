@@ -64,6 +64,12 @@ function write(name: string, apply: () => void) {
     return json(null)
 }
 
+async function readRoster(body: (rows: RosterPlayer[]) => unknown) {
+    rosterReads += 1
+    if (holdRosterRead && (!holdRosterRead.afterWrite || writes.length)) await holdRosterRead.pending
+    return rosterReadFails && (rosterReadFails === true || writes.length) ? json({ message: 'Roster unavailable' }, 400) : json(body(server))
+}
+
 async function network(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const { pathname } = new URL(input instanceof Request ? input.url : String(input))
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
@@ -86,10 +92,9 @@ async function network(input: RequestInfo | URL, init?: RequestInit): Promise<Re
     if (pathname.endsWith('/league_seasons')) return json({ id: 'season' })
     if (pathname.endsWith('/roster_players')) {
         if (String(input).includes('locked_until_slate_end')) return json([{ locked_until_slate_end: false }])
-        rosterReads += 1
-        if (holdRosterRead && (!holdRosterRead.afterWrite || writes.length)) await holdRosterRead.pending
-        return rosterReadFails && (rosterReadFails === true || writes.length) ? json({ message: 'Roster unavailable' }, 400) : json(server.map(row => ({ ...row, member_id: 'member' })))
+        return readRoster(rows => rows.map(row => ({ ...row, member_id: 'member' })))
     }
+    if (pathname.endsWith('/rpc/view_claim_editor')) return readRoster(roster => ({ context: { seasonId: 'season' }, roster, taxiExitIds: [] }))
     return json([])
 }
 

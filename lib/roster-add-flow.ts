@@ -1,6 +1,6 @@
-import { cachedScreenView, readScreenView } from '@/lib/cache/screen-cache'
+import { cachedScreenView, invalidateScreenView, readScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
-import type { PlayerView, RosterView } from '@/lib/cache/view-types'
+import type { ClaimEditorView, PlayerView, RosterView } from '@/lib/cache/view-types'
 import { sessionOwner } from '@/lib/session-cache-registry'
 import { currentSeasonYear } from '@/lib/shared/season'
 import { assertReadActive } from '@/lib/shared/read-admission'
@@ -19,6 +19,7 @@ export async function loadRosterAddGate(
     rosterSize = 20,
     includeTaxiExits = false,
     afterChange = false,
+    claimPlayerId?: string,
 ): Promise<{ roster: RosterPlayer[]; ineligible: RosterPlayer[]; problems: RosterProblem[]; taxiExitIds: Set<string> }> {
     // A saved view stays marked clean until the version check answers, so it can still list a player who was just dropped.
     // Only the server's roster may lead to another irreversible drop.
@@ -30,6 +31,14 @@ export async function loadRosterAddGate(
         taxiExitIds = includeTaxiExits && Array.isArray(cached.taxiExitPlayerIds)
             ? new Set(cached.taxiExitPlayerIds)
             : includeTaxiExits ? await getTaxiExitPlayerIds(memberId, leagueId) : new Set<string>()
+    } else if (claimPlayerId && !afterChange && navigator.onLine !== false) {
+        // The claim form can be drawn from this same read. Offline it would answer with the saved roster instead of the server's.
+        const scope = screenScope('claim-editor', leagueId, memberId, { playerId: claimPlayerId })
+        const view = await readScreenView<ClaimEditorView>(scope, { force: true })
+        roster = view.roster
+        taxiExitIds = new Set(includeTaxiExits ? view.taxiExitIds : [])
+        // Fixing a problem changes this roster, and the reply that says so can be lost.
+        if (getRosterProblems(roster, rosterSize).length > 0) invalidateScreenView(scope)
     } else {
         [roster, taxiExitIds] = await Promise.all([getRoster(memberId, leagueId), includeTaxiExits ? getTaxiExitPlayerIds(memberId, leagueId) : Promise.resolve(new Set<string>())])
         // This read has no asset locks, which the dialogs show and use to rule out swaps.

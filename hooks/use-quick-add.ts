@@ -123,7 +123,7 @@ export function useQuickAdd({
             const generation = generationRef.current
             const identity = ownerIdentity
             try {
-                const { roster, ineligible, taxiExitIds } = await loadRosterAddGate(memberId, lid, excludeRosterId, rosterSize, taxiSlots > 0, afterChange)
+                const { roster, ineligible, taxiExitIds } = await loadRosterAddGate(memberId, lid, excludeRosterId, rosterSize, taxiSlots > 0, afterChange, action === 'claim' ? player.id : undefined)
                 if (!isCurrent(generation, identity)) return null
                 taxiExits.current = taxiExitIds ?? new Set()
                 if (ineligible.length > 0 || getRosterProblems(roster, rosterSize).some(problem => problem.kind === 'over_limit')) {

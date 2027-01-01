@@ -11,6 +11,8 @@ const api = vi.hoisted(() => ({ lock: vi.fn(), drop: vi.fn(), roster: vi.fn() })
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/roster-locks', () => ({ getRosterStatusChangeLockMessage: api.lock }))
 vi.mock('@/lib/roster', () => ({ dropForResolution: api.drop, getRoster: api.roster }))
+vi.mock('@/lib/session-cache-registry', async original => ({ ...await original<object>(), sessionOwner: () => 'account' }))
+vi.mock('@/lib/cache/screen-cache', async original => ({ ...await original<object>(), readScreenView: async () => ({ roster: await api.roster(), taxiExitIds: [] }) }))
 
 it('keeps a waiting update out of the gap between Drop approval, the lock check and activation', async () => {
     const reserve = rosterPlayer({ id: 'ir', is_on_ir: true })
