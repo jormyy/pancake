@@ -19,8 +19,8 @@ vi.mock('@/components/ui', async () => ({ ...await import('@/components/ui/Butto
 const h = React.createElement
 const routes = ['sign-in', 'sign-up'] as const
 const markup = (pathname: string) => renderToStaticMarkup(h(MemoryRouter, null, h(AuthDocumentForm, { pathname })))
-function open(route: string) {
-    window.history.replaceState(null, '', `/${route}`)
+function open(route: string, address = `/${route}`) {
+    window.history.replaceState(null, '', address)
     document.body.innerHTML = markup(`/${route}`)
     const form = document.getElementById('pancake-auth-document')!
     expect(form.hasAttribute('inert')).toBe(true)
@@ -65,6 +65,18 @@ it.each(routes)('reserves the real form outside the lazy root on %s', route => {
     expect(isPwaUpdateHeld()).toBe(true)
     screen.unmount()
     expect(isPwaUpdateHeld()).toBe(false)
+})
+
+// Bug: /sign-in/ and /sign-up/ serve the same page, but the app passes no auth route there, so the form stayed on top for good.
+it.each(routes)('leaves no overlay on /%s/ and the form below it works', route => {
+    open(route, `/${route}/`)
+    const screen = render(h(MemoryRouter, null, h(AuthHydrationFrame, { route: null }, h(route === 'sign-in' ? SignIn : SignUp))))
+    expect(document.getElementById('pancake-auth-document')).toBeNull()
+    complete(screen.container)
+    const button = screen.getByRole('button')
+    expect(button.closest('[inert]')).toBeNull()
+    fireEvent.click(button)
+    expect(route === 'sign-in' ? auth.signIn : auth.signUp).toHaveBeenCalledOnce()
 })
 
 it('does not add an auth document to authenticated routes', () => {
