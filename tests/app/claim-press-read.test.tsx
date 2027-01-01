@@ -382,3 +382,13 @@ it('ignores a press that began while a control was off, or on another control', 
     fireEvent.click(dropRow('A'), release)
     expect(dropRow('A').getAttribute('aria-selected')).toBe('true')
 })
+
+it('takes a tap just outside a control, which Safari moves onto it', async () => {
+    await openForm('new claim')
+    vi.spyOn(dropRow('A'), 'getBoundingClientRect').mockReturnValue(new DOMRect(12, 300, 366, 60))
+    const finger = { width: 20, height: 20, clientX: 200, clientY: 363 }
+    fireEvent.pointerDown(dropRow('A').parentElement!, finger)
+    fireEvent.pointerUp(dropRow('A').parentElement!, finger)
+    fireEvent.click(dropRow('A'), { detail: 1 })
+    expect(dropRow('A').getAttribute('aria-selected')).toBe('true')
+})

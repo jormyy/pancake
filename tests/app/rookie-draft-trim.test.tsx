@@ -189,6 +189,19 @@ it('keeps a mouse press dragged out of the list and back before release', async 
     expect(room.post).toHaveBeenCalledOnce()
 })
 
+// WebKit sends a tap's click under another pointer id, and Safari moves a tap just outside a button onto it.
+it.each(['on a rookie, clicked under another id', 'just below a rookie'])('takes a tap %s', async where => {
+    const { choice, touch, release } = await holdRetryThroughRecovery(true)
+    await release()
+    vi.spyOn(choice, 'getBoundingClientRect').mockReturnValue(new DOMRect(12, 300, 366, 60))
+    const pressed = where.startsWith('on') ? choice : choice.parentElement!
+    const finger = { ...touch, clientX: 200, clientY: pressed === choice ? 330 : 363 }
+    fireEvent.pointerDown(pressed, finger)
+    fireEvent.pointerUp(pressed, finger)
+    await act(async () => { fireEvent(choice, new PointerEvent('click', { ...finger, pointerId: 1, pointerType: 'mouse', bubbles: true, detail: 1 })) })
+    expect(room.post).toHaveBeenCalledOnce()
+})
+
 it('replaces an open selection with Trim when the final pick expires without leaving the room', async () => {
     vi.useFakeTimers()
     const prospect = { ...players[1].players, taxi_eligible: true, draft_overall_pick: 1 }

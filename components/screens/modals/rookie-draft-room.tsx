@@ -1,4 +1,4 @@
-import { type PointerEvent, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { RookiePickRow, rookiePickRowStyles } from '@/components/league/draft-room/RookiePickRow'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
@@ -20,6 +20,7 @@ import { Sheet } from '@/components/ui/Sheet'
 import sheetList from '@/components/ui/sheetList.module.css'
 import { Button } from '@/components/ui/Button'
 import { useRosterConfirmation } from '@/hooks/use-roster-confirmation'
+import { usePressGuard } from '@/hooks/use-press-guard'
 import { showSuccess } from '@/lib/alert'
 import { countLabel, formatCountdown } from '@/lib/format'
 
@@ -38,12 +39,6 @@ import { LoadingState } from '@/components/ui/LoadingState'
 import { partitionRoster, planRookiePlacement, rosterLimits, type RosterLimits } from '@/lib/roster-capacity'
 import type { RosterPlayer } from '@/lib/roster'
 
-function primaryButton(event: PointerEvent) {
-    if (!event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return null
-    const button = event.target.closest('button')
-    return button?.disabled ? null : button
-}
-
 export default function RookieDraftRoomScreen() {
     const { draftId } = useLocalSearchParams<{ draftId: string }>()
     const { current, currentLeague, isCommissioner, online } = useLeagueContext()
@@ -54,11 +49,7 @@ export default function RookieDraftRoomScreen() {
 
     const isDesktop = width >= breakpoints.desktop && !compactLandscape
     const myMemberId = current?.id
-    // Each finger or mouse can authorize only its own click, so one cannot cancel or complete another's press.
-    const presses = useRef(new Map<number, { button: HTMLButtonElement; released: boolean }>())
-    const dropFinishedPresses = () => {
-        for (const [pointerId, press] of presses.current) if (press.released) presses.current.delete(pointerId)
-    }
+    const pressGuard = usePressGuard()
 
     const {
         state,
@@ -306,32 +297,7 @@ export default function RookieDraftRoomScreen() {
                         accessory={<SettingsToggle on={draftToTaxi} />}
                     />
                 ) : null}
-                <div className={cx(styles.body, isDesktop && styles.bodyDesktop)}
-                    onPointerDownCapture={event => {
-                        dropFinishedPresses()
-                        const button = primaryButton(event)
-                        if (button) presses.current.set(event.pointerId, { button, released: false })
-                        else presses.current.delete(event.pointerId)
-                    }}
-                    onPointerUpCapture={event => {
-                        dropFinishedPresses()
-                        // A mouse can reach the recovered player while the Retry finger is still down.
-                        const press = presses.current.get(event.pointerId)
-                        if (press && press.button === primaryButton(event)) press.released = true
-                        else presses.current.delete(event.pointerId)
-                    }}
-                    onPointerCancelCapture={event => { presses.current.delete(event.pointerId) }}
-                    onClickCapture={event => {
-                        const button = event.target instanceof Element && event.target.closest('button')
-                        // Older browsers send a MouseEvent without a pointer ID.
-                        const clicked = 'pointerId' in event.nativeEvent ? event.nativeEvent.pointerId : undefined
-                        const authorized = [...presses.current].some(([pointerId, press]) =>
-                            press.released && press.button === button && (clicked === undefined || clicked === pointerId))
-                        dropFinishedPresses()
-                        // Keyboard and assistive clicks have no press.
-                        if (!event.detail) return
-                        if (button && (!authorized || button.disabled)) event.stopPropagation()
-                    }}>
+                <div className={cx(styles.body, isDesktop && styles.bodyDesktop)} {...pressGuard}>
                     <div className={cx(styles.topDraftPanel, compactLandscape && styles.topDraftPanelCompact)}>
                         <div className={cx(styles.banner, compactLandscape && styles.bannerCompact, isDone && styles.bannerDone, isPaused && styles.bannerPaused)}>
                             {isDone ? (

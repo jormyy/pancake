@@ -31,6 +31,7 @@ import { addLimitSummary, claimRosterProblems, pickupDestinations, reportPickupE
 import { blockedActionProps } from '@/lib/a11y'
 import { useAddLimitGate } from '@/hooks/use-add-limit-gate'
 import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
+import { usePressGuard } from '@/hooks/use-press-guard'
 import { useScope } from '@/hooks/use-scope'
 import { RosterHoldWarning } from '@/components/roster/RosterHoldWarning'
 import { breakpoints, colors, layout, spacing } from '@/constants/tokens'
@@ -58,8 +59,6 @@ const FILL = { flex: 1 }
 const FULL_ROSTER_NOTE = 'Your active roster is full. Without a drop, this claim goes through only if a spot opens before it processes.'
 
 type ClaimSnapshot = { taxiExitIds?: string[]; player: Awaited<ReturnType<typeof getPlayer>>; roster: RosterPlayer[]; priority: number | null; clearsAt: string | null; transactionState: MemberTransactionState | null }
-
-const buttonAt = (target: EventTarget) => target instanceof Element ? target.closest('button') : null
 
 function cleanSavedClaim(scope: ScreenScope): ClaimEditorView | undefined {
     const saved = cachedScreenView<ClaimEditorView>(scope)
@@ -120,8 +119,7 @@ export default function ClaimPlayerScreen() {
     const [selectedDrop, setSelectedDrop] = useState<RosterPlayer | null>(null)
     const shown = useRef<ShownChoices | null>(null)
     const [undone, setUndone] = useState<UndoneChoice | null>(null)
-    // The button a press began on, null when it was off or there was none, undefined once the press is over.
-    const pressed = useRef<Element | null | undefined>(undefined)
+    const pressGuard = usePressGuard()
     const bodyScrollRef = useRef<HTMLDivElement>(null)
     const dropSectionRef = useRef<HTMLDivElement>(null)
     const firstDropIdRef = useRef<string | null>(null)
@@ -654,19 +652,7 @@ export default function ClaimPlayerScreen() {
     return (
         <>
             <ScreenFrame className={styles.container}>
-                <div className={styles.flex1} aria-busy={loading && !stalled}
-                    onPointerDownCapture={event => {
-                        const button = buttonAt(event.target)
-                        // A screen reader's press has no size, and WebKit can send it with the wrong target.
-                        pressed.current = event.width === 0 && event.height === 0 ? undefined : button?.disabled ? null : button
-                    }}
-                    onPointerCancelCapture={() => { pressed.current = undefined }}
-                    onClickCapture={event => {
-                        const began = pressed.current
-                        pressed.current = undefined
-                        // A press counts only on the button it began on, and only if that was on then. Keyboard clicks have no press.
-                        if (event.detail > 0 && began !== undefined && began !== buttonAt(event.target)) event.stopPropagation()
-                    }}>
+                <div className={styles.flex1} aria-busy={loading && !stalled} {...pressGuard}>
                 {renderScreenHeader()}
                 {refreshError ? (
                     <button type="button" onClick={() => loadError || stalled ? setLoadAttempt(value => value + 1) : void holdCheck.recheck()} aria-label="Retry waiver claim load" className={styles.loadRetry}>
