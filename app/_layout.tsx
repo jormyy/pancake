@@ -26,11 +26,22 @@ export default function RootLayout() {
     )
 }
 
-function signInDestination(state: unknown) {
-    if (!state || typeof state !== 'object' || !('requestedPath' in state) || typeof state.requestedPath !== 'string') return '/'
-    const [path] = state.requestedPath.split(/[?#]/, 1)
-    if (path === '/sign-in' || path === '/sign-up' || path === '/+not-found' || path === '/player/[id]') return '/'
-    return STATIC_DOCUMENTS.some(page => page.pathname === path) || /^\/player\/[\w-]+$/.test(path) ? state.requestedPath : '/'
+const TAB_HELD_ACCOUNT = 'pancake:tab-held-account'
+
+/** A tab whose storage cannot be read counts as used: its history may hold someone else's pages. */
+function tabHeldAccount() {
+    try { return sessionStorage.getItem(TAB_HELD_ACCOUNT) !== null } catch { return true }
+}
+
+function openedFromHistory() {
+    return (performance.getEntriesByType('navigation') as PerformanceNavigationTiming[])[0]?.type === 'back_forward'
+}
+
+function resumableAddress(address: unknown) {
+    if (typeof address !== 'string') return null
+    const [path] = address.split(/[?#]/, 1)
+    if (path === '/sign-in' || path === '/sign-up' || path === '/+not-found' || path === '/player/[id]') return null
+    return STATIC_DOCUMENTS.some(page => page.pathname === path) || /^\/player\/[\w-]+$/.test(path) ? address : null
 }
 
 function RootContent() {
@@ -50,18 +61,29 @@ function RootContent() {
     useEffect(() => { setNavigationMounted(true) }, [])
 
     useEffect(() => {
+        // A new session marks the tab only once it has left the form, which must still find the link that opened it.
+        if (session ? inAuthGroup : restorationStatus === 'missing') return
+        // Full storage loses the mark; openedFromHistory still refuses this tab's earlier pages.
+        try { sessionStorage.setItem(TAB_HELD_ACCOUNT, '1') } catch {}
+    }, [session, inAuthGroup, restorationStatus])
+
+    useEffect(() => {
         if (loading || !navigationMounted) return
-        // Only the initial signed-out link can cross sign-in, never the previous account's page on logout.
-        const incoming = firstVisit.current && restorationStatus === 'missing'
+        // Only a fresh signed-out link is kept for sign-in, never a page the last person left open or in this tab's history.
+        const incoming = firstVisit.current && restorationStatus === 'missing' && !openedFromHistory()
         firstVisit.current = false
         if (session && inAuthGroup) {
             if (trade) {
                 void navigate({ pathname: '/propose-trade', search: trade.search }, { replace: true, state: { tradeVisitKey: trade.key } })
-            } else void navigate(pathname === '/sign-in' ? signInDestination(location.state) : '/', { replace: true })
+            } else {
+                const requestedPath = pathname === '/sign-in' && !tabHeldAccount() ? resumableAddress(location.state?.requestedPath) : null
+                void navigate(requestedPath ?? '/', { replace: true })
+            }
         } else if (!session && !inAuthGroup) {
+            const requestedPath = incoming ? resumableAddress(createPath(location)) : null
             const state = pathname === '/propose-trade' && restorationStatus === 'expired'
                 ? { interruptedTrade: { key: tradeVisitKey(location), search: location.search } }
-                : incoming ? { requestedPath: createPath(location) } : null
+                : requestedPath ? { requestedPath } : null
             void navigate('/sign-in', { replace: true, state })
         }
     }, [session, loading, restorationStatus, inAuthGroup, location, pathname, navigate, navigationMounted, trade])
