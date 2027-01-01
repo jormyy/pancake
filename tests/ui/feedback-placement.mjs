@@ -78,13 +78,16 @@ async function journey(browser, engine, size) {
 
     step = 'over a filter sheet'
     await gone()
+    // The sheet gains a field when the players' data arrives, so the data is loaded before anything is measured.
+    await players()
+    const first = await openFilters()
+    await page.keyboard.press('Escape')
+    await first.waitFor({ state: 'hidden' })
+    await openSettings()
     await fail()
     await release()
     await players()
-    await button('Show filters').tap()
-    const sheet = page.getByRole('dialog', { name: 'Filters' })
-    await sheet.waitFor()
-    await page.waitForTimeout(400)
+    const sheet = await openFilters()
     await closesWithoutMoving()
     check(await sheet.isVisible(), 'Dismiss closed the sheet')
     await page.keyboard.press('Escape')
@@ -145,6 +148,13 @@ async function journey(browser, engine, size) {
   async function players() {
     await page.getByRole('link', { name: 'Players', exact: true }).tap()
     await page.getByRole('tab', { name: 'Waivers', exact: true }).waitFor()
+  }
+  async function openFilters() {
+    await button('Show filters').tap()
+    const sheet = page.getByRole('dialog', { name: 'Filters' })
+    await sheet.getByText('Draft Age', { exact: true }).first().waitFor()
+    await page.waitForTimeout(400)
+    return sheet
   }
   async function fail() {
     // A saved action that already failed holds back the next save, so it is discarded first.
