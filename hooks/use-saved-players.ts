@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { useScope } from '@/hooks/use-scope'
+import { listenForLeagueChanges } from '@/lib/league-changes'
 import { fetchSavedPlayerIds, normalizeSavedPlayerIds, readSavedPlayersCache, setPlayerSaved, writeSavedPlayersCache } from '@/lib/saved-players'
 import { onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
 
@@ -33,7 +34,10 @@ function apply(ids: Set<string>, id: string, saved: boolean) {
 // A profile and the list it returns to can mount on opposite sides of the same write.
 // Persist only confirmed membership; the shared overlay survives that handoff, not sign-out.
 const memberships = new Map<string, ReturnType<typeof createMembership>>()
-onSessionCachesCleared(() => memberships.clear())
+onSessionCachesCleared(() => {
+    for (const store of memberships.values()) store.disconnect()
+    memberships.clear()
+})
 
 function createMembership(key: string, generation: number, accountId: string, leagueId: string, memberId: string) {
     let confirmed = new Set(readSavedPlayersCache(accountId, leagueId, memberId))
@@ -43,6 +47,9 @@ function createMembership(key: string, generation: number, accountId: string, le
     let readError: string | null = null
     let writeError: string | null = null
     let duringRead: Map<string, boolean> | null = null
+    let invalidated = false
+    let observers = 0
+    let stop: (() => void) | undefined
     const snapshot = (): Membership => {
         const savedIds = new Set(confirmed)
         for (const [id, value] of pending) apply(savedIds, id, value)
@@ -66,14 +73,35 @@ function createMembership(key: string, generation: number, accountId: string, le
             listeners.add(notify)
             return () => { listeners.delete(notify); release() }
         },
+        observe() {
+            observers++
+            if (!stop) {
+                stop = listenForLeagueChanges(leagueId, change => {
+                    // The initial read covers the synchronous catchup sent to a new listener.
+                    if (!stop || !live()) return
+                    if (change.topic !== 'catchup' && !change.changes?.some(({ scope }) =>
+                        Array.isArray(scope.tables) && scope.tables.includes('player_watches'))) return
+                    if (duringRead) invalidated = true
+                    else void store.refresh()
+                })
+                void store.refresh()
+            }
+            return () => { if (--observers === 0) store.disconnect() }
+        },
+        disconnect() {
+            stop?.()
+            stop = undefined
+            invalidated = false
+        },
         async refresh() {
             if (!live()) return
+            invalidated = false
             const changes = new Map<string, boolean>()
             duringRead = changes
             publish()
             try {
                 const ids = await fetchSavedPlayerIds(leagueId, memberId)
-                if (!live() || changes !== duringRead) return
+                if (!live() || changes !== duringRead || invalidated) return
                 confirmed = new Set(ids)
                 // A read can have started before a successful write, even if it finishes last.
                 for (const [id, value] of changes) apply(confirmed, id, value)
@@ -81,13 +109,15 @@ function createMembership(key: string, generation: number, accountId: string, le
                 readError = null
                 verified = true
             } catch (cause) {
-                if (!live() || changes !== duringRead) return
+                if (!live() || changes !== duringRead || invalidated) return
                 readError = cause instanceof Error ? cause.message : 'Could not load saved players.'
                 verified = false
             } finally {
                 if (live() && changes === duringRead) {
                     duringRead = null
-                    publish()
+                    // Collapse hints that arrived during this request into one newer read.
+                    if (invalidated) void store.refresh()
+                    else publish()
                 }
             }
         },
@@ -149,7 +179,9 @@ export function useSavedPlayers({ accountId, leagueId, memberId, enabled = true,
     const refresh = useCallback(async () => {
         if (enabled && online && scope.ticket().live()) await resource.get()?.refresh()
     }, [enabled, online, scope, resource])
-    useEffect(() => { void refresh() }, [refresh])
+    useEffect(() => {
+        if (enabled && online) return resource.get()?.observe()
+    }, [enabled, online, resource])
     const toggleSave = useCallback(async (playerId: string) => {
         if (enabled && scope.ticket().live()) await resource.get()?.toggle(playerId, online)
     }, [enabled, online, resource, scope])

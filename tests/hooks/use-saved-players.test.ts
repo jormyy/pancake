@@ -5,10 +5,12 @@ import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSavedPlayers, type SavedPlayersState } from '@/hooks/use-saved-players'
 import { readSavedPlayersCache, writeSavedPlayersCache } from '@/lib/saved-players'
+import { notifyLeagueChange } from '@/lib/league-changes'
+import { clearSessionCaches } from '@/lib/session-cache-registry'
 
 vi.mock('@/lib/supabase', () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }))
 const api = vi.hoisted(() => ({
-    fetchSavedPlayerIds: vi.fn<() => Promise<string[]>>(),
+    fetchSavedPlayerIds: vi.fn<(leagueId: string, memberId: string) => Promise<string[]>>(),
     setPlayerSaved: vi.fn<(leagueId: string, playerId: string, saved: boolean) => Promise<boolean>>(),
 }))
 vi.mock('@/lib/saved-players', async (importOriginal) => {
@@ -129,6 +131,48 @@ const cached = () => readSavedPlayersCache(scope.accountId, scope.leagueId, scop
 const mount = async () => {
     await act(async () => { renderer = renderDetached(React.createElement(Harness, scope)) })
 }
+
+function changed(league = scope.leagueId, table = 'player_watches') {
+    notifyLeagueChange(league, {
+        topic: 'version', scopes: null, version: '2',
+        changes: [{ version: '2', topic: 'batch', scope: { tables: [table] }, created_at: '2026-12-01' }],
+    })
+}
+
+it('refreshes live watches only for the active league and keeps an unresolved choice over peer updates', async () => {
+    await mount()
+    const write = Promise.withResolvers<boolean>()
+    api.setPlayerSaved.mockReturnValueOnce(write.promise)
+    await act(async () => { void latest.toggleSave('local'); changed('other'); changed('league', 'players') })
+    expect(api.fetchSavedPlayerIds).toHaveBeenCalledTimes(1)
+    api.fetchSavedPlayerIds.mockResolvedValueOnce(['peer'])
+    await act(async () => changed())
+    expect(api.fetchSavedPlayerIds).toHaveBeenLastCalledWith('league', 'member')
+    expect(latest.savedIdList).toEqual(['local', 'peer'])
+    expect(cached()).toEqual(['peer'])
+    await act(async () => write.resolve(true))
+    api.fetchSavedPlayerIds.mockResolvedValueOnce(['local'])
+    await act(async () => notifyLeagueChange('league', { topic: 'catchup', scopes: null }))
+    expect(latest.savedIdList).toEqual(['local'])
+    await act(async () => renderer!.unmount())
+    await act(async () => changed())
+    expect(api.fetchSavedPlayerIds).toHaveBeenCalledTimes(3)
+})
+
+it('coalesces watch hints during a read and discards the late response after logout', async () => {
+    const initial = Promise.withResolvers<string[]>()
+    const next = Promise.withResolvers<string[]>()
+    api.fetchSavedPlayerIds.mockReturnValueOnce(initial.promise).mockReturnValueOnce(next.promise)
+    await mount()
+    await act(async () => { changed(); changed() })
+    expect(api.fetchSavedPlayerIds).toHaveBeenCalledTimes(1)
+    await act(async () => initial.resolve(['outdated']))
+    expect(api.fetchSavedPlayerIds).toHaveBeenCalledTimes(2)
+    expect(latest.verified).toBe(false)
+    await act(async () => { clearSessionCaches(); changed(); next.resolve(['private']) })
+    expect(api.fetchSavedPlayerIds).toHaveBeenCalledTimes(2)
+    expect(cached()).toEqual([])
+})
 
 it('keeps bookmarks from another device after adding during the first read and removing that new bookmark', async () => {
     const read = Promise.withResolvers<string[]>()
