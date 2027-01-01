@@ -106,6 +106,26 @@ it('joins a launcher lookup for an explicit controller join without trusting the
     expect(controller.draftLoading).toBe(false)
 })
 
+it('keeps Join live across a Draft tab refresh for the same member', async () => {
+    await mount()
+    await resolveRead(0, row('displayed'))
+    const tab = { draft: controller.activeDraft, loaded: true, error: null, retry: vi.fn() }
+    const DraftTab = (snapshot: typeof tab) => {
+        controller = useLeagueDraftController('league', { memberId: boundary.member, authorized: true, view: snapshot })
+        return null
+    }
+    await act(async () => { renderer!.rerender(React.createElement(DraftTab, tab)) })
+    let join!: Promise<void>
+    await act(async () => { join = controller.handleJoinDraftRoom() })
+    await act(async () => { renderer!.rerender(React.createElement(DraftTab, { ...tab })) })
+    expect(boundary.push).not.toHaveBeenCalled()
+    await resolveRead(1, row('current', 'snake'))
+    await act(async () => { await join })
+    expect(tables()).toEqual(['drafts', 'drafts'])
+    expect(boundary.push).toHaveBeenCalledExactlyOnceWith({ pathname: '/(modals)/rookie-draft-room', params: { draftId: 'current' } })
+    expect(controller.draftLoading).toBe(false)
+})
+
 it.each(['hidden', 'offline'] as const)('stops shared fallback while %s and joins one fresh lookup on return', async kind => {
     await mount()
     await act(async () => { void launcher.openDraftRoom() })

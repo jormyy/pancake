@@ -162,11 +162,13 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         setActiveDraftLoading(false)
     }, [releasePendingReads])
 
+    // A tab refresh replaces the snapshot without losing focus. Running cleanup would cancel a pending Join.
+    const loadDraftOnFocus = !options.view
     useFocusEffect(useCallback(() => {
         focused.current = true
-        if (!options.view && leagueId && activeResource.current === resourceKey) void fetchActiveDraft(leagueId)
+        if (loadDraftOnFocus && leagueId && activeResource.current === resourceKey) void fetchActiveDraft(leagueId)
         return () => { focused.current = false; suspend() }
-    }, [fetchActiveDraft, leagueId, resourceKey, suspend, options.view]))
+    }, [fetchActiveDraft, leagueId, resourceKey, suspend, loadDraftOnFocus]))
 
     useEffect(() => {
         if (!admissionRef.current()) suspend()
