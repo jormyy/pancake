@@ -43,6 +43,8 @@ type FeedbackApi = {
     error: (message: string, title?: string) => void
     info: (message: string, title?: string) => void
     confirm: (input: ConfirmInput) => Promise<boolean>
+    /** Answers No to every question still open, as when the screen that asked is left. */
+    declineQuestions: () => void
     /** Forgets every message, as when the league it was about is left. */
     clear: () => void
 }
@@ -177,6 +179,15 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         [advanceConfirm],
     )
 
+    const declineQuestions = useCallback(() => {
+        confirmQueue.current.splice(0).forEach(request => request.resolve(false))
+        const current = activeConfirm.current
+        if (!current || current.result !== undefined) return
+        current.result = false
+        setConfirmVisible(false)
+        setConfirmState(null)
+    }, [])
+
     useEffect(() => {
         if (confirmState || activeConfirm.current?.result === undefined) return
         const completed = activeConfirm.current
@@ -209,8 +220,9 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
             error: (message, title) => toast({ message, title, variant: 'error' }),
             info: (message, title) => toast({ message, title, variant: 'info' }),
             confirm,
+            declineQuestions,
         }),
-        [toast, confirm],
+        [toast, confirm, declineQuestions],
     )
 
     useEffect(() => {

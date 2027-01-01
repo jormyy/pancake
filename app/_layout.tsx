@@ -12,6 +12,7 @@ import { FeedbackProvider } from '@/components/ui/feedback'
 import { WebAppShell } from '@/components/navigation/WebTabShell'
 import { LeagueAccessNotice } from '@/components/LeagueAccessNotice'
 import { PerfBeacon } from '@/hooks/use-perf-beacon'
+import { QuestionsEndWithTheirScreen } from '@/components/navigation/QuestionsEndWithTheirScreen'
 import { PlayerPreparation } from '@/components/navigation/PlayerPreparation'
 import { AuthHydrationFrame } from '@/components/auth/AuthHydrationFrame'
 import { useBootShellHandoff } from '@/hooks/use-boot-shell-handoff'
@@ -92,7 +93,7 @@ function RootContent() {
     return (
         <LeagueProvider returningMemberId={trade?.memberId}>
             {/* Retire private dialogs and their update holds on account changes without remounting the shell. */}
-            <FeedbackProvider key={session?.user.id}>{null}</FeedbackProvider>
+            <FeedbackProvider key={session?.user.id}><QuestionsEndWithTheirScreen /></FeedbackProvider>
             {authenticated ? <AuthenticatedRuntime /> : null}
             <WebAppShell chrome={authenticated}>
                 <AuthHydrationFrame route={route}>

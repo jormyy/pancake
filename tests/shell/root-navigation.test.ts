@@ -17,6 +17,7 @@ const navigation = vi.hoisted(() => ({
 vi.mock('@/components/screens/player/[id]', () => ({ default: () => null }))
 vi.mock('react-router', () => ({
     useLocation: () => ({ pathname: navigation.pathname }),
+    useNavigationType: () => 'REPLACE',
     useNavigate: () => navigation.navigate,
     Outlet: () => {
         const [ready, setReady] = React.useState(false)

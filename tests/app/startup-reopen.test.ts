@@ -35,7 +35,7 @@ vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, usePathname: () =
     onNavigationStart: () => () => {},
     Link: 'link' }))
 vi.mock('react-router', () => ({
-    useLocation: () => ({ pathname: mocks.route }), useNavigate: () => mocks.navigate,
+    useLocation: () => ({ pathname: mocks.route }), useNavigationType: () => 'REPLACE', useNavigate: () => mocks.navigate,
     Outlet: () => React.createElement(RouteProbe),
 }))
 vi.mock('@/hooks/use-web-push-notifications', () => ({ useWebPushNotifications: () => {} }))
