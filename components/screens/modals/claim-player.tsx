@@ -31,6 +31,7 @@ import { addLimitSummary, claimRosterProblems, pickupDestinations, reportPickupE
 import { blockedActionProps } from '@/lib/a11y'
 import { useAddLimitGate } from '@/hooks/use-add-limit-gate'
 import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
+import { useScope } from '@/hooks/use-scope'
 import { RosterHoldWarning } from '@/components/roster/RosterHoldWarning'
 import { breakpoints, colors, layout, spacing } from '@/constants/tokens'
 import { ClaimWeek } from './ClaimWeek'
@@ -104,20 +105,21 @@ export default function ClaimPlayerScreen() {
     const [savedProcessDate, setSavedProcessDate] = useState<string | null>(null)
     const [loading, setLoading] = useState(!initialCache)
     const [openedOnSaved, setOpenedOnSaved] = useState(false)
+    const [confirmedOwner, setConfirmedOwner] = useState<string | null>(null)
+    const confirmed = confirmedOwner === ownerKey
     const [selectedDrop, setSelectedDrop] = useState<RosterPlayer | null>(null)
     const bodyScrollRef = useRef<HTMLDivElement>(null)
     const dropSectionRef = useRef<HTMLDivElement>(null)
     const firstDropIdRef = useRef<string | null>(null)
     useEffect(() => {
-        if (draftOwner?.key !== ownerKey || submittedForm.current === ownerKey) return
+        if (draftOwner?.key !== ownerKey || !confirmed || submittedForm.current === ownerKey) return
         recoveryReady.current = saveEditorDraft('claim', draftOwner.scope, {
             bid: bidInput, dropPlayerId: selectedDrop?.players.id ?? null,
             toIr: irChoice?.owner === ownerKey ? irChoice.value : null,
             toTaxi: taxiChoice?.owner === ownerKey ? taxiChoice.value : null,
         })
-    }, [draftOwner, ownerKey, bidInput, selectedDrop, irChoice, taxiChoice])
+    }, [draftOwner, ownerKey, confirmed, bidInput, selectedDrop, irChoice, taxiChoice])
     const [submittingOwner, setSubmittingOwner] = useState<{ key: string } | null>(null)
-    const claimLoadSeqRef = useRef(0)
     const submittingRef = useRef<{ key: string } | null>(null)
     const { viewportWidth, viewportHeight } = useWebViewport()
     const isCompactLandscape = viewportWidth > viewportHeight && viewportHeight < 520
@@ -129,6 +131,7 @@ export default function ClaimPlayerScreen() {
     if (ownerRef.current.key !== ownerKey) ownerRef.current = { key: ownerKey }
     const submitting = submittingOwner === ownerRef.current
     useEffect(() => () => { ownerRef.current = { key: ownerRef.current.key } }, [])
+    const loads = useScope(ownerKey)
 
     useEffect(() => {
         const cached = readPersistentCache<ClaimSnapshot>(cacheKey)
@@ -142,18 +145,18 @@ export default function ClaimPlayerScreen() {
         setClearsAt(cached?.clearsAt ?? null)
         setSelectedDrop(null)
         setBidInput('0')
+        setConfirmedOwner(null)
     }, [ownerKey, cacheKey])
 
     useEffect(() => {
         if (!canRead()) return
-        const requestId = ++claimLoadSeqRef.current
-        const owner = ownerRef.current
         const generation = capture()
+        const ticket = loads.latest(() => isCurrent(generation))
         setLoading(true)
         setLoadError(null)
         setOpenedOnSaved(false)
         blockActions()
-        function show(view: ClaimEditorView) {
+        function show(view: ClaimEditorView, fromServer: boolean) {
             const seasonId = view.context.seasonId
             setPlayer(view.player)
             setClearsAt(view.clearsAt)
@@ -178,21 +181,22 @@ export default function ClaimPlayerScreen() {
             setIRChoice(toIr === null ? null : { owner: ownerKey, value: toIr })
             setTaxiChoice(toTaxi === null ? null : { owner: ownerKey, value: toTaxi })
             setDraftOwner({ key: ownerKey, scope, seasonId })
-            initializedForm.current = scope
+            // A saved view only fills the form in. The server's answer starts it again, so a drop it no longer has is reported.
+            if (fromServer) initializedForm.current = scope
         }
         async function load() {
             if (!memberId || !userId || !playerId || !leagueId) {
-                if (claimLoadSeqRef.current === requestId && ownerRef.current === owner && isCurrent(generation)) setLoading(false)
+                ticket.commit(() => setLoading(false))
                 return
             }
             const scope = screenScope('claim-editor', leagueId, memberId, { playerId, claimId }, userId)
             // A new claim fills in from a clean saved view, often the one its button just read, and starts its trade-hold check
-            // on it. Submit still waits for a server read, because an injury, a passed deadline or a late live change can leave
-            // the saved view marked clean. An edit fills in only once its own terms are read.
+            // on it. Its controls and Submit still wait for a server read, because an injury, a passed deadline or a late live
+            // change can leave the saved view marked clean. An edit fills in only once its own terms are read.
             const saved = !claimId && loadAttempt === 0 ? cleanSavedClaim(scope) : undefined
             if (saved) {
                 try {
-                    show(saved)
+                    show(saved, false)
                     setOpenedOnSaved(true)
                 } catch {
                     // The read below decides.
@@ -200,28 +204,31 @@ export default function ClaimPlayerScreen() {
             }
             try {
                 const view = await readScreenView<ClaimEditorView>(scope, { force: !claimId || loadAttempt > 0 })
-                if (claimLoadSeqRef.current !== requestId || ownerRef.current !== owner || !isCurrent(generation)) return
-                if (!view.members.some(member => member.id === memberId && member.user_id === userId)) {
-                    setLoadError('You no longer belong to this league.')
-                    return
-                }
-                writePersistentCache<ClaimSnapshot>(cacheKey, { player: view.player, roster: view.roster, priority: view.priority, clearsAt: view.clearsAt, transactionState: view.transactionState, taxiExitIds: view.taxiExitIds })
-                show(view)
-                markReady(generation)
+                ticket.commit(() => {
+                    if (!view.members.some(member => member.id === memberId && member.user_id === userId)) {
+                        setLoadError('You no longer belong to this league.')
+                        return
+                    }
+                    writePersistentCache<ClaimSnapshot>(cacheKey, { player: view.player, roster: view.roster, priority: view.priority, clearsAt: view.clearsAt, transactionState: view.transactionState, taxiExitIds: view.taxiExitIds })
+                    show(view, true)
+                    setConfirmedOwner(ownerKey)
+                    markReady(generation)
+                })
             } catch (e) {
-                if (claimLoadSeqRef.current !== requestId || ownerRef.current !== owner || !isCurrent(generation)) return
-                console.error(e)
-                setLoadError(CLAIM_REFRESH_ERROR)
+                ticket.commit(() => {
+                    console.error(e)
+                    setLoadError(CLAIM_REFRESH_ERROR)
+                })
             } finally {
-                if (claimLoadSeqRef.current === requestId && ownerRef.current === owner && isCurrent(generation)) {
+                ticket.commit(() => {
                     setLoading(false)
                     setOpenedOnSaved(false)
-                }
+                })
             }
         }
         void load()
-        return () => { claimLoadSeqRef.current += 1 }
-    }, [leagueId, memberId, playerId, claimId, dropPlayerId, destination, ownerKey, userId, canRead, capture, isCurrent, markReady, blockActions, epoch, loadAttempt, cacheKey, limits?.taxiSlots])
+        return loads.supersede
+    }, [loads, leagueId, memberId, playerId, claimId, dropPlayerId, destination, ownerKey, userId, canRead, capture, isCurrent, markReady, blockActions, epoch, loadAttempt, cacheKey, limits?.taxiSlots])
 
     useEffect(() => {
         if (!userId || !memberId || !leagueId || !playerId) return
@@ -265,7 +272,10 @@ export default function ClaimPlayerScreen() {
         toTaxi,
         enabled: claimReady || (openedOnSaved && online && !!limits),
     })
-    const refreshError = loadError ?? (holdCheck.failed ? CLAIM_REFRESH_ERROR : null)
+    // The server's first answer can change what the form offers, so nothing is chosen before it.
+    const controlsOff = !claimId && !confirmed
+    const stalled = !online && !confirmed
+    const refreshError = loadError ?? (stalled || holdCheck.failed ? CLAIM_REFRESH_ERROR : null)
 
     const focusDropChooser = useCallback(() => {
         const id = firstDropIdRef.current
@@ -380,7 +390,7 @@ export default function ClaimPlayerScreen() {
     ) : null
 
     function setBid(value: string) {
-        if (/^\d*$/.test(value)) setBidInput(value)
+        if (!controlsOff && /^\d*$/.test(value)) setBidInput(value)
     }
 
     function renderAddLimitNotice() {
@@ -425,7 +435,7 @@ export default function ClaimPlayerScreen() {
     function renderIRChoice() {
         return <>
         {irEligible ? (
-            <SwitchRow aria-label="Place on IR" value={toIr} disabled={submitting}
+            <SwitchRow aria-label="Place on IR" value={toIr} disabled={submitting || controlsOff}
                 onValueChange={value => { setIRChoice({ owner: ownerKey, value }); if (value) { setTaxiChoice({ owner: ownerKey, value: false }); if (selectedDrop && rosterLocation(selectedDrop) === 'active') setSelectedDrop(null) } }}>
                 <div className={styles.claimPlayerCopy}>
                     <span className={styles.bidLabel}>Place on IR</span>
@@ -433,7 +443,7 @@ export default function ClaimPlayerScreen() {
                 </div>
             </SwitchRow>
         ) : null}
-        {taxiEligible ? <SwitchRow aria-label="Place on taxi" value={toTaxi} disabled={submitting}
+        {taxiEligible ? <SwitchRow aria-label="Place on taxi" value={toTaxi} disabled={submitting || controlsOff}
             onValueChange={value => { setTaxiChoice({ owner: ownerKey, value }); if (value) { setIRChoice({ owner: ownerKey, value: false }); if (selectedDrop && rosterLocation(selectedDrop) === 'active') setSelectedDrop(null) } }}>
             <div className={styles.claimPlayerCopy}>
                 <span className={styles.bidLabel}>Place on taxi</span>
@@ -469,6 +479,7 @@ export default function ClaimPlayerScreen() {
                                 className={styles.bidInput}
                                 value={bidInput}
                                 onChange={setBid}
+                                readOnly={controlsOff}
                                 inputMode="numeric"
                                 selectTextOnFocus
                                 aria-label="FAAB bid amount"
@@ -537,8 +548,8 @@ export default function ClaimPlayerScreen() {
                         }
                     }}
                     label={`Select ${item.players.display_name} to drop`}
-                    aria-selected={isSelected} aria-pressed={phone ? isSelected : undefined} aria-disabled={locks.length > 0}
-                    disabled={locks.length > 0}
+                    aria-selected={isSelected} aria-pressed={phone ? isSelected : undefined} aria-disabled={controlsOff || locks.length > 0}
+                    disabled={controlsOff || locks.length > 0}
                     aria-description={assetLockReason(locks) ?? noRoomReason}
                 >
                     <PlayerRowContent locks={locks} name={item.players.display_name} nbaId={item.players.nba_id} team={item.players.nba_team}
@@ -569,6 +580,7 @@ export default function ClaimPlayerScreen() {
                     className={styles.footerBidInput}
                     value={bidInput}
                     onChange={setBid}
+                    readOnly={controlsOff}
                     inputMode="numeric"
                     selectTextOnFocus
                     aria-label="FAAB bid amount"
@@ -580,10 +592,10 @@ export default function ClaimPlayerScreen() {
     return (
         <>
             <ScreenFrame className={styles.container}>
-                <div className={styles.flex1} aria-busy={loading}>
+                <div className={styles.flex1} aria-busy={loading && !stalled}>
                 {renderScreenHeader()}
                 {refreshError ? (
-                    <button type="button" onClick={() => loadError ? setLoadAttempt(value => value + 1) : void holdCheck.recheck()} aria-label="Retry waiver claim load" className={styles.loadRetry}>
+                    <button type="button" onClick={() => loadError || stalled ? setLoadAttempt(value => value + 1) : void holdCheck.recheck()} aria-label="Retry waiver claim load" className={styles.loadRetry}>
                         <span role="alert" className={styles.retryText}>{refreshError} Tap to retry.</span>
                     </button>
                 ) : null}
@@ -596,7 +608,7 @@ export default function ClaimPlayerScreen() {
                     <span role="status" aria-live="polite" data-testid="claim-limits-loading" className={styles.limitsPending}>{limitsPendingReason}</span>
                 ) : null}
 
-                {loading && !player ? <LoadingState /> : !player ? (
+                {loading && !stalled && !player ? <LoadingState /> : !player ? (
                     <EmptyState
                         icon="person-off"
                         message="Couldn't load this player"
