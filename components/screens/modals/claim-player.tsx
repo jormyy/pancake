@@ -12,6 +12,7 @@ import { isClaimDraft } from '@/lib/claim-draft'
 import { holdPwaUpdate } from '@/lib/pwa-update-guard'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { useRosterLegality } from '@/hooks/use-roster-legality'
+import { useSending } from '@/hooks/use-sending'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { getLeagueMembers } from '@/lib/league'
 import { useDraftActivity as useModalActivity } from '@/components/league/draft-room/useDraftActivity'
@@ -136,8 +137,11 @@ export default function ClaimPlayerScreen() {
             }),
         })
     }, [draftOwner, ownerKey, confirmed, bidInput, selectedDrop, irChoice, taxiChoice, undone])
-    const [submittingOwner, setSubmittingOwner] = useState<{ key: string } | null>(null)
-    const submittingRef = useRef<{ key: string } | null>(null)
+    const claimTarget = claimId ? `edit+${claimId}` : 'new'
+    const { target: changing, run: send } = useSending(memberId && playerId ? `claim:${memberId}:${playerId}` : null, (sent, target) => {
+        // Already told. The form it came from would only offer to send it again.
+        if (sent && target === claimTarget) goBack()
+    })
     const { viewportWidth, viewportHeight } = useWebViewport()
     const isCompactLandscape = viewportWidth > viewportHeight && viewportHeight < 520
     const { padX, usableWidth } = usePageMetrics()
@@ -146,7 +150,7 @@ export default function ClaimPlayerScreen() {
     const [loadAttempt, setLoadAttempt] = useState(0)
     const ownerRef = useRef({ key: ownerKey })
     if (ownerRef.current.key !== ownerKey) ownerRef.current = { key: ownerKey }
-    const submitting = submittingOwner === ownerRef.current
+    const submitting = changing === claimTarget
     useEffect(() => () => { ownerRef.current = { key: ownerRef.current.key } }, [])
     const loads = useScope(ownerKey)
 
@@ -344,7 +348,7 @@ export default function ClaimPlayerScreen() {
     }, [])
 
     async function handleSubmit() {
-        if (!online || undone || !canAct() || !holdCheck.canSubmit() || submittingRef.current === ownerRef.current) return
+        if (!online || undone || !canAct() || !holdCheck.canSubmit() || submitting) return
         if (!current || !user || !playerId || !currentLeague || !limits) return
         if (loading || !player || loadError) return
         if (balanceUnknown) return
@@ -371,9 +375,7 @@ export default function ClaimPlayerScreen() {
         const here = () => ownerRef.current === owner
         const decision = decide(`${claimId ? 'save the claim for' : 'claim'} ${player.display_name}`)
         const draftScope = draftOwnerRef.current?.scope
-        submittingRef.current = owner
-        setSubmittingOwner(owner)
-        try {
+        await send(decision, claimTarget, async () => { try {
             const members = online ? await getLeagueMembers(currentLeague.id) : [{ id: current.id, user_id: user.id }]
             if (!decision.stands()) return
             if (!members.some(member => member.id === current.id && member.user_id === user.id)) {
@@ -401,6 +403,7 @@ export default function ClaimPlayerScreen() {
                 `Your claim processes ${savedProcessDate ? scheduledClaimLabel(savedProcessDate, currentLeague?.timezone) : claimProcessTimeLabel(clearsAt, new Date(), currentLeague?.timezone)}.`,
             )
             if (here()) goBack()
+            return true
         } catch (e) {
             if (!here()) decision.fail(e)
             else if (!await rosterLegality.report(e)) {
@@ -412,10 +415,7 @@ export default function ClaimPlayerScreen() {
                 } })
                 if (!refreshing) void holdCheck.recheck()
             }
-        } finally {
-            if (submittingRef.current === owner) submittingRef.current = null
-            if (here()) setSubmittingOwner(null)
-        }
+        } })
     }
 
     const phone = viewportWidth < breakpoints.phone || (isCompactLandscape && viewportWidth < breakpoints.desktop)
@@ -470,7 +470,7 @@ export default function ClaimPlayerScreen() {
                 aria-disabled={blocked['aria-disabled']}
                 disabled={submitDisabled}
             >
-                <span className={styles.submitButtonText}>{claimId ? 'Save Claim' : usableWidth < NARROW_HEADER ? 'Submit' : 'Submit Claim'}</span>
+                <span className={styles.submitButtonText}>{submitting ? 'Sending…' : claimId ? 'Save Claim' : usableWidth < NARROW_HEADER ? 'Submit' : 'Submit Claim'}</span>
             </button>
         )
     }

@@ -147,7 +147,8 @@ async function open(path: keyof typeof screens) {
 const exits = (['claim', 'trades', 'roster'] as const).flatMap((path) =>
     (['tab', 'back'] as const).map((left) => [path, left] as const),
 )
-const leaveDuringCheck = async (path: keyof typeof screens, left: 'tab' | 'back') => {
+const leaveDuringCheck = async (path: keyof typeof screens, left: 'tab' | 'back') => (await leave(path, left)).check
+const leave = async (path: keyof typeof screens, left: 'tab' | 'back') => {
     const view = await open(path)
     await click('Drop Jordan')
     const check = Promise.withResolvers<RosterPlayer[]>()
@@ -155,8 +156,22 @@ const leaveDuringCheck = async (path: keyof typeof screens, left: 'tab' | 'back'
     await click('Drop')
     await act(async () => view.rerender(tree(screens[path], left)))
     expect(writes).toEqual([])
-    return check
+    return { check, view }
 }
+
+it.each(exits)('%s, left by %s: one place costs one player when the person returns and tries again', async (path, left) => {
+    const { check, view } = await leave(path, left)
+    await act(async () => view.rerender(tree(screens[path])))
+    if (path === 'claim') await click('Submit waiver claim')
+    if (path === 'trades') await act(async () => { await source.tradeError({ code: 'PA005', message: 'Check your roster.' }) })
+    for (const name of ['Drop Jordan', 'Drop Alex']) {
+        if (screen.queryByLabelText(name)) await click(name)
+        if (screen.queryByRole('dialog', { name: /^Drop .*\?$/ })) await click('Drop')
+    }
+    await act(async () => check.resolve(stored))
+    expect(writes).toEqual([jordan.id])
+    expect(screen.queryByText(/Could not drop Jordan/)).toBeNull()
+})
 
 it.each(exits)('%s, left by %s: still sends the confirmed drop', async (path, left) => {
     const check = await leaveDuringCheck(path, left)

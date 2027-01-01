@@ -230,7 +230,7 @@ export const TradeOfferRow = memo(function TradeOfferRow({
     isCommissioner: boolean
     acting: boolean
     decisionsDisabled?: boolean
-    onAccept: (trade: ItemOf<'trade'>['trade']) => void
+    onAccept: (trade: ItemOf<'trade'>['trade']) => unknown
     onReject: (tradeId: string) => void
     onVeto: (tradeId: string) => void
     onWithdraw: (tradeId: string) => void
@@ -258,5 +258,5 @@ export const TradeOfferRow = memo(function TradeOfferRow({
         onOpen={onOpen ? () => onOpen(item.trade) : undefined} />
         {accepting || initial ? <PendingTradeRosterPlan key={ownerKey} initial={initial} trade={item.trade} memberId={myMemberId} disabled={decisionsDisabled || acting}
             onCancel={() => setAcceptingState({ key: ownerKey, open: false })}
-            onConfirmed={() => { setAcceptingState({ key: ownerKey, open: false }); onAccept(item.trade) }} /> : null}</>
+            onConfirmed={() => { setAcceptingState({ key: ownerKey, open: false }); return onAccept(item.trade) }} /> : null}</>
 })

@@ -82,6 +82,7 @@ function expectBlocked() {
 
 beforeEach(() => {
     vi.useFakeTimers()
+    window.alert = vi.fn()
     vi.mocked(apiPost).mockReset().mockResolvedValue({})
     vi.mocked(getRoster).mockReset().mockResolvedValue([player])
     vi.mocked(previewTradeLegality)

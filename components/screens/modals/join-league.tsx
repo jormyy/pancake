@@ -1,4 +1,5 @@
 import { useScope } from '@/hooks/use-scope'
+import { useSending } from '@/hooks/use-sending'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 
 import { useState } from 'react'
@@ -20,9 +21,10 @@ export default function JoinLeagueScreen() {
     const goBack = useGoBack('/profile')
     const [inviteCode, setInviteCode] = useState('')
     const [teamName, setTeamName] = useState('')
-    const [loading, setLoading] = useState(false)
+    const typed = Boolean(inviteCode || teamName)
+    const { target: joining, run: send } = useSending('league:join', sent => { if (sent && !typed) goBack() })
     const [error, setError] = useState<string | null>(null)
-    useUnsentFormUpdate(Boolean(inviteCode || teamName), 'join league form')
+    useUnsentFormUpdate(typed, 'join league form')
     const isCompactLandscape = useCompactFormLayout()
 
     async function handleJoin() {
@@ -30,19 +32,20 @@ export default function JoinLeagueScreen() {
             setError('Invite code and team name are required.')
             return
         }
-        const ticket = visit.latest()
         const decision = decide('join the league')
-        setLoading(true)
-        setError(null)
-        try {
-            await joinLeague(inviteCode.trim(), user!.id, teamName.trim())
+        await send(decision, inviteCode.trim(), async () => {
+            const ticket = visit.latest()
+            setError(null)
+            try {
+                await joinLeague(inviteCode.trim(), user!.id, teamName.trim())
+            } catch (e) {
+                if (!ticket.commit(() => setError(getErrorMessage(e) ?? 'Something went wrong.'))) decision.fail(e)
+                return false
+            }
             await refresh()
             ticket.commit(goBack)
-        } catch (e) {
-            if (!ticket.commit(() => setError(getErrorMessage(e) ?? 'Something went wrong.'))) decision.fail(e)
-        } finally {
-            ticket.commit(() => setLoading(false))
-        }
+            return true
+        })
     }
 
     const codeField = (
@@ -74,7 +77,7 @@ export default function JoinLeagueScreen() {
             <ModalScreen
                 title="Join League"
                 onBack={() => goBack()}
-                actions={<Button title="Join" size="sm" onClick={handleJoin} loading={loading} aria-label="Join league" />}
+                actions={<Button title="Join" size="sm" onClick={handleJoin} loading={joining !== null} aria-label="Join league" />}
             >
                 <ModalForm compact={isCompactLandscape} rowFields={[codeField, teamField]} error={error} />
             </ModalScreen>

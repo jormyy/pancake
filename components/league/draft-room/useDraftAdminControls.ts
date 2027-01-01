@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
+import { useSending } from '@/hooks/use-sending'
 import { pauseDraft, resetDraft, resumeDraft, stopDraft } from '@/lib/draft'
 import { decide, OFFLINE, type Decision } from '@/lib/decision'
 import { confirmTarget } from '@/lib/confirmed-action'
@@ -30,8 +31,7 @@ export function useDraftAdminControls({
 }) {
     const activeDraftIdRef = useRef(draftId)
     const generationRef = useRef(0)
-    const pendingDraftsRef = useRef(new Set<string>())
-    const [busyDrafts, setBusyDrafts] = useState(new Set<string>())
+    const { target: changing, free, run: send } = useSending(draftId ? `draft:${draftId}:admin` : null, refresh)
     if (activeDraftIdRef.current !== draftId) {
         activeDraftIdRef.current = draftId
         generationRef.current += 1
@@ -58,33 +58,31 @@ export function useDraftAdminControls({
     ) {
         if (!decision.stands()) return
         if (!isOnline()) { decision.stop(OFFLINE); return }
-        if (pendingDraftsRef.current.has(capturedDraftId)) { decision.stop('Another change to the draft is still being sent. Try again in a moment.'); return }
-        pendingDraftsRef.current.add(capturedDraftId)
-        setBusyDrafts(new Set(pendingDraftsRef.current))
-        try {
-            await mutate(capturedDraftId)
-            if (ownsDraft(capturedDraftId, generation)) await after()
-        } catch (error) {
-            decision.fail(error)
-        } finally {
-            pendingDraftsRef.current.delete(capturedDraftId)
-            setBusyDrafts(new Set(pendingDraftsRef.current))
-        }
+        await send(decision, capturedDraftId, async () => {
+            try {
+                await mutate(capturedDraftId)
+                if (ownsDraft(capturedDraftId, generation)) await after()
+            } catch (error) {
+                decision.fail(error)
+            }
+        })
     }
 
     function handleStopDraft() {
-        if (!canAct() || !draftId || pendingDraftsRef.current.has(draftId)) return
+        if (!canAct() || !draftId) return
         const generation = generationRef.current
         const decision = decide('stop draft')
+        if (!free(decision, draftId)) return
         confirmTarget('stop', draftId, 'Stop draft?', confirmCopy.stop, capturedDraftId => {
             void runAction(capturedDraftId, generation, stopDraft, decision, onStopped)
         }, 'Stop Draft')
     }
 
     function handleResetDraft() {
-        if (!canAct() || !draftId || pendingDraftsRef.current.has(draftId)) return
+        if (!canAct() || !draftId) return
         const generation = generationRef.current
         const decision = decide('reset draft')
+        if (!free(decision, draftId)) return
         confirmTarget('reset', draftId, 'Reset draft?', confirmCopy.reset, capturedDraftId => {
             void runAction(capturedDraftId, generation, resetDraft, decision, async () => {
                 await refresh()
@@ -94,14 +92,14 @@ export function useDraftAdminControls({
     }
 
     function handlePauseDraft() {
-        if (!canAct() || !draftId || pendingDraftsRef.current.has(draftId)) return
+        if (!canAct() || !draftId) return
         void runAction(draftId, generationRef.current, pauseDraft, decide('pause draft'), refresh)
     }
 
     function handleResumeDraft() {
-        if (!canAct() || !draftId || pendingDraftsRef.current.has(draftId)) return
+        if (!canAct() || !draftId) return
         void runAction(draftId, generationRef.current, resumeDraft, decide('resume draft'), refresh)
     }
 
-    return { handleStopDraft, handleResetDraft, handlePauseDraft, handleResumeDraft, adminBusy: Boolean(draftId && busyDrafts.has(draftId)) }
+    return { handleStopDraft, handleResetDraft, handlePauseDraft, handleResumeDraft, adminBusy: changing !== null }
 }

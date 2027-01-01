@@ -475,6 +475,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
         selected,
         setSelected,
         saving,
+        sendSlots,
         handleTap,
     } = useLineupActions({
         actionContext,
@@ -545,19 +546,24 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
         const decision = decide(`save the setting for ${player.displayName}`)
         const release = holdPwaUpdate('lineup pin')
         let pinSaved = false
+        const notApplied = () => decision.say('Setting saved', `${player.displayName}’s setting is saved, but your lineup did not update. Open your lineup to check it.`)
         try {
-            await setLineupPlayerPin(actionContext.leagueId, player.playerId, date, pin)
-            pinSaved = true
-            if (!decision.stands()) return
-            await optimizeLineupDate(actionContext.memberId, actionContext.leagueId, actionContext.seasonId, date)
-            if (!isCurrent()) return
-            void refreshHome(date).catch(() => undefined)
-            void refreshIrNotices()
-            if (selectedDateRef.current === date) await load(date, true)
-        } catch (error) {
-            if (!isCurrent() && pinSaved) decision.stop('It is saved, but your lineup did not update. Open your lineup to check it.')
-            else decision.fail(error, isCurrent())
-            if (isCurrent() && pinSaved && selectedDateRef.current === date) await load(date, true)
+            await sendSlots(decision, JSON.stringify([date, player.playerId, pin]), async () => {
+                try {
+                    await setLineupPlayerPin(actionContext.leagueId, player.playerId, date, pin)
+                    pinSaved = true
+                    if (!decision.holds()) { notApplied(); return }
+                    await optimizeLineupDate(actionContext.memberId, actionContext.leagueId, actionContext.seasonId, date)
+                    if (!isCurrent()) return
+                    void refreshHome(date).catch(() => undefined)
+                    void refreshIrNotices()
+                    if (selectedDateRef.current === date) await load(date, true)
+                } catch (error) {
+                    if (!isCurrent() && pinSaved) notApplied()
+                    else decision.fail(error, isCurrent())
+                    if (isCurrent() && pinSaved && selectedDateRef.current === date) await load(date, true)
+                }
+            })
         } finally {
             ticket.commit(() => {
                 setOptimisticPins(previous => {

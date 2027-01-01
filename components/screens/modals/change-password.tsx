@@ -1,11 +1,11 @@
 import { useScope } from '@/hooks/use-scope'
+import { useSending } from '@/hooks/use-sending'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { changePassword } from '@/lib/auth'
 import { Input, Button, usePageMetrics } from '@/components/ui'
 import { ModalScreen } from '@/components/ui/ModalScreen'
-import { showSuccess } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { decide } from '@/lib/decision'
 import { ScrollArea } from '@/components/ui/ScrollArea'
@@ -21,13 +21,12 @@ export default function ChangePasswordScreen() {
     const [newPassword, setNewPassword] = useState('')
     const [confirmPassword, setConfirmPassword] = useState('')
     const [error, setError] = useState<{ field: 'current' | 'new' | 'confirm'; message: string } | null>(null)
-    const [saving, setSaving] = useState(false)
-    const submittingRef = useRef(false)
-    useUnsentFormUpdate(Boolean(currentPassword || newPassword || confirmPassword), 'password form')
+    const typed = Boolean(currentPassword || newPassword || confirmPassword)
+    const { target: saving, run: send } = useSending('account:password', sent => { if (sent && !typed) back() })
+    useUnsentFormUpdate(typed, 'password form')
     const { padX } = usePageMetrics()
 
     async function handleSave() {
-        if (submittingRef.current) return
         const current = currentPassword
         const next = newPassword
         if (!current) {
@@ -46,26 +45,24 @@ export default function ChangePasswordScreen() {
             setError({ field: 'new', message: 'New password must be different from your current password.' })
             return
         }
-        const ticket = visit.latest()
         const decision = decide('change your password')
-        submittingRef.current = true
-        setSaving(true)
-        setError(null)
-        try {
-            await changePassword(current, next)
-            ticket.commit(() => {
-                setCurrentPassword('')
-                setNewPassword('')
-                setConfirmPassword('')
-                showSuccess('Password Changed', 'Your password has been updated.')
-                back()
-            })
-        } catch (e) {
-            if (!ticket.commit(() => setError({ field: 'current', message: getErrorMessage(e) ?? 'Could not change your password.' }))) decision.fail(e)
-        } finally {
-            submittingRef.current = false
-            ticket.commit(() => setSaving(false))
-        }
+        await send(decision, 'password', async () => {
+            const ticket = visit.latest()
+            setError(null)
+            try {
+                await changePassword(current, next)
+                decision.done('Password Changed', 'Your password has been updated.')
+                ticket.commit(() => {
+                    setCurrentPassword('')
+                    setNewPassword('')
+                    setConfirmPassword('')
+                    back()
+                })
+                return true
+            } catch (e) {
+                if (!ticket.commit(() => setError({ field: 'current', message: getErrorMessage(e) ?? 'Could not change your password.' }))) decision.fail(e)
+            }
+        })
     }
 
     return (
@@ -73,7 +70,7 @@ export default function ChangePasswordScreen() {
         <ModalScreen
             title="Change Password"
             onBack={() => back()}
-            actions={<Button title="Save" size="sm" onClick={handleSave} loading={saving} aria-label="Update password" />}
+            actions={<Button title="Save" size="sm" onClick={handleSave} loading={saving !== null} aria-label="Update password" />}
         >
         <div className={styles.container}>
             <ScrollArea contentClassName={styles.content} contentStyle={{ paddingInline: padX }}>

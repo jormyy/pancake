@@ -154,6 +154,39 @@ it.each(['goes back to the list', 'waits while the offer refreshes'])(
     },
 )
 
+const pending = trade({
+    status: 'pending',
+    completedAt: null,
+    routedItems: [{ kind: 'faab', amount: 25, fromMemberId: 'member-a', toMemberId: 'member-b' }],
+})
+it.each([
+    ['Reject', 'member-b'],
+    ['Withdraw', 'member-a'],
+    ['Vote to veto', 'observer'],
+    ['Veto now', 'commissioner'],
+])('sends %s once when the person leaves during its check, returns and chooses it again', async (label, memberId) => {
+    const role = memberId === 'commissioner' ? 'commissioner' : 'manager'
+    const answers = offers(role, 'member_vote', memberId)
+    const view = label.toLowerCase().includes('veto') ? answers : { ...answers, trades: [pending] }
+    const check = Promise.withResolvers<typeof view>()
+    const choose = () => screen.getByRole('button', { name: new RegExp(`^${label}`) })
+    const question = () => screen.queryByRole('dialog', { name: /(Trade|\?)$/ })
+    const tree = render(show(view))
+    data.read.mockReturnValueOnce(check.promise)
+    await click(choose())
+    await click(within(question()!).getAllByRole('button')[1])
+    tree.rerender(<></>)
+    tree.rerender(show(view))
+    expect(choose().hasAttribute('disabled')).toBe(true)
+    await click(choose())
+    expect(question()).toBeNull()
+    await act(async () => check.resolve(view))
+    expect(data.post).toHaveBeenCalledOnce()
+    expect(data.refresh).toHaveBeenCalledOnce()
+    expect(choose().hasAttribute('disabled')).toBe(false)
+    expect(screen.queryByRole('alert')).toBeNull()
+})
+
 describe.each(['Offers', 'Details'])('%s veto decision', (entry) => {
     async function open(view = offers('manager')) {
         const tree = render(show(view))
@@ -353,16 +386,16 @@ describe.each(['Offers', 'Details'])('%s veto decision', (entry) => {
         if (outcome === 'refused') expect(screen.getByText('Server refused')).toBeTruthy()
     })
 
-    it.each(['commissioner', 'manager'] as const)(
-        'sends the %s decision once when the person moves to another part of Trades during the check',
-        async (role) => {
+    it.each((['commissioner', 'manager'] as const).flatMap(role => (entry === 'Details' ? ['Back to trades'] : ['History', 'Block']).map(part => [role, part] as const)))(
+        'sends the %s decision once when the person moves to %s during the check',
+        async (role, part) => {
             const view = offers(role)
             await open(view)
             const check = Promise.withResolvers<ReturnType<typeof offers>>()
             data.read.mockReturnValueOnce(check.promise)
             await click(action())
             await confirm()
-            await click(entry === 'Details' ? screen.getByRole('button', { name: 'Back to trades' }) : screen.getByRole('tab', { name: 'History' }))
+            await click(screen.getByRole(entry === 'Details' ? 'button' : 'tab', { name: part }))
             await act(async () => check.resolve(view))
             expect(screen.queryByText(/could not/i)).toBeNull()
             expect(data.post).toHaveBeenCalledExactlyOnceWith('/trades/trade-1/veto', { memberId: 'observer' })

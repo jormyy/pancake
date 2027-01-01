@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import type { LeagueInfo } from '@/types/app'
 import { apiPost } from '@/lib/shared/api'
 import { advanceSeason } from '@/lib/rookieDraft'
 import { invalidateSeasonCache } from '@/lib/shared/season'
 import { invalidateWeekNumberCache } from '@/lib/shared/week'
 import { deleteLeague } from '@/lib/league'
+import { useScope } from '@/hooks/use-scope'
+import { useSending } from '@/hooks/use-sending'
 import { confirmAction, showAlert, showSuccess } from '@/lib/alert'
 import { decide, type Decision } from '@/lib/decision'
 import { todayLeague } from '@/lib/timezone'
@@ -15,8 +17,6 @@ import {
     type CommissionerActionId,
 } from '@/lib/commissioner-settings-policy'
 
-const BUSY = 'Another league change is still being sent. Try again in a moment.'
-
 export function useCommissionerAdminActions({
     ownerId,
     league,
@@ -24,6 +24,7 @@ export function useCommissionerAdminActions({
     onDeleted,
     onSeasonAdvanced,
     scheduleStart,
+    authorize,
 }: {
     ownerId: string | null
     league: LeagueInfo | null
@@ -31,47 +32,12 @@ export function useCommissionerAdminActions({
     onDeleted: () => void
     onSeasonAdvanced?: () => void
     scheduleStart?: string | null
+    /** Runs before an action that its press confirms. One that asks first has been checked before its question. */
+    authorize?: (decision: Decision) => Promise<boolean>
 }) {
     const ownerKey = ownerId && league ? `${ownerId}:${league.id}` : null
-    const activeOwnerKeyRef = useRef(ownerKey)
-    activeOwnerKeyRef.current = ownerKey
-    const mutationSequenceRef = useRef(0)
-    const activeMutationRef = useRef<{ ownerKey: string; token: number } | null>(null)
-    const [busy, setBusy] = useState<{
-        ownerKey: string
-        action: CommissionerActionId
-        token: number
-    } | null>(null)
-
-    useEffect(() => {
-        activeOwnerKeyRef.current = ownerKey
-        setBusy(null)
-        return () => {
-            activeOwnerKeyRef.current = null
-            activeMutationRef.current = null
-        }
-    }, [ownerKey])
-
-    const beginMutation = useCallback((capturedOwnerKey: string, action: CommissionerActionId) => {
-        // The page may be gone by the time the person answers. Its decision has checked the account and league.
-        if (activeOwnerKeyRef.current && activeOwnerKeyRef.current !== capturedOwnerKey) return null
-        if (activeMutationRef.current?.ownerKey === capturedOwnerKey) return null
-        const mutation = { ownerKey: capturedOwnerKey, token: ++mutationSequenceRef.current }
-        activeMutationRef.current = mutation
-        setBusy({ ...mutation, action })
-        return mutation
-    }, [])
-
-    const ownsMutation = useCallback((mutation: { ownerKey: string; token: number }) => (
-        activeOwnerKeyRef.current === mutation.ownerKey
-        && activeMutationRef.current?.token === mutation.token
-    ), [])
-
-    const finishMutation = useCallback((mutation: { ownerKey: string; token: number }) => {
-        if (activeMutationRef.current?.token !== mutation.token) return
-        activeMutationRef.current = null
-        setBusy((current) => current?.token === mutation.token ? null : current)
-    }, [])
+    const scope = useScope(ownerKey)
+    const { target: busyAction, free, run: send } = useSending(league ? `league:${league.id}` : null)
 
     const resetOffered = useRef(false)
     resetOffered.current = Boolean(scheduleStart && scheduleStart > todayLeague(league?.timezone))
@@ -84,20 +50,21 @@ export function useCommissionerAdminActions({
         body: Record<string, unknown> = {},
     ) => {
         if (!ownerKey || !decision.stands()) return
-        const mutation = beginMutation(ownerKey, action)
-        if (!mutation) { decision.stop(BUSY); return }
-        try {
-            const result = await apiPost<{ skipped?: boolean }>(path, body)
-            if (!ownsMutation(mutation)) return
-            if (action === 'generate-schedule' && result?.skipped) {
-                showAlert('Schedule already exists', 'A schedule already exists.' + (resetOffered.current ? ' Use Reset & Regenerate Schedule to rebuild it.' : ''), 'info')
-            } else showSuccess('Done', message)
-        } catch (error) {
-            decision.fail(error, ownsMutation(mutation))
-        } finally {
-            finishMutation(mutation)
-        }
-    }, [beginMutation, finishMutation, ownerKey, ownsMutation])
+        await send(decision, action, async () => {
+            const visit = scope.ticket()
+            try {
+                if (action !== 'reset-schedule' && authorize && !await authorize(decision)) return
+                const result = await apiPost<{ skipped?: boolean }>(path, body)
+                visit.commit(() => {
+                    if (action === 'generate-schedule' && result?.skipped) {
+                        showAlert('Schedule already exists', 'A schedule already exists.' + (resetOffered.current ? ' Use Reset & Regenerate Schedule to rebuild it.' : ''), 'info')
+                    } else showSuccess('Done', message)
+                })
+            } catch (error) {
+                decision.fail(error, visit.live())
+            }
+        })
+    }, [authorize, ownerKey, scope, send])
 
     const actions = useMemo(() => {
         const generateSchedule = (force: boolean, decision: Decision) => league ? runAdmin(
@@ -116,6 +83,7 @@ export function useCommissionerAdminActions({
                 description: 'Rebuilds the season schedule for every current member before the first week starts.',
                 onClick: () => {
                     const decision = decide('reset the schedule')
+                    if (!free(decision, 'reset-schedule')) return
                     confirmAction(
                         'Reset Schedule',
                         'This rebuilds the schedule for every current member. Continue?',
@@ -145,28 +113,26 @@ export function useCommissionerAdminActions({
             onClick: () => {
                 if (!league) return
                 const decision = decide('advance the season')
+                if (!free(decision, 'advance-season')) return
                 confirmAction(
                     'Advance Season',
                     'This will create a new season, carry rosters forward, and set the league to offseason. Continue?',
-                    async () => {
-                    if (!ownerKey || !decision.stands()) return
-                    const mutation = beginMutation(ownerKey, 'advance-season')
-                    if (!mutation) { decision.stop(BUSY); return }
+                    () => send(decision, 'advance-season', async () => {
+                    if (!decision.stands()) return
+                    const visit = scope.ticket()
                     try {
                         await advanceSeason(league.id)
 
                         invalidateSeasonCache(league.id)
                         invalidateWeekNumberCache()
-                        if (!ownsMutation(mutation)) return
+                        if (!visit.live()) return
                         showSuccess('Done', 'Season advanced. Start the rookie draft when ready.')
                         onSeasonAdvanced?.()
                         await refresh()
                     } catch (error) {
-                        decision.fail(error, ownsMutation(mutation))
-                    } finally {
-                        finishMutation(mutation)
+                        decision.fail(error, visit.live())
                     }
-                },
+                }),
                 'Advance',
                 true,
                 )
@@ -177,37 +143,34 @@ export function useCommissionerAdminActions({
             annualCycleActions,
             scheduleActions,
         })
-    }, [beginMutation, finishMutation, league, onSeasonAdvanced, ownerKey, ownsMutation, refresh, runAdmin, scheduleStart])
+    }, [free, league, onSeasonAdvanced, refresh, runAdmin, scheduleStart, scope, send])
 
     const handleDeleteLeague = () => {
         if (!league) return
         const decision = decide('archive the league')
+        if (!free(decision, 'delete-league')) return
         confirmAction(
             'Archive League',
             `${ARCHIVE_LEAGUE_DESCRIPTION} Archive ${league.name}?`,
-            async () => {
-                if (!ownerKey || !decision.stands()) return
-                const mutation = beginMutation(ownerKey, 'delete-league')
-                if (!mutation) { decision.stop(BUSY); return }
+            () => send(decision, 'delete-league', async () => {
+                if (!decision.stands()) return
+                const visit = scope.ticket()
                 try {
                     await deleteLeague(league.id)
-                    if (!ownsMutation(mutation)) return
+                    if (!visit.live()) return
                     await refresh()
-                    if (ownsMutation(mutation)) {
+                    visit.commit(() => {
                         showSuccess('League archived', 'The league has been archived and hidden from your league list.')
                         onDeleted()
-                    }
+                    })
                 } catch (error) {
-                    decision.fail(error, ownsMutation(mutation))
-                } finally {
-                    finishMutation(mutation)
+                    decision.fail(error, visit.live())
                 }
-            },
+            }),
             'Archive League',
             true,
         )
     }
 
-    const busyAction = busy?.ownerKey === ownerKey ? busy.action : null
     return { ...actions, busyAction, handleDeleteLeague }
 }

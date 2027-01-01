@@ -19,6 +19,7 @@ import { TextField } from '@/components/ui/TextField'
 import styles from './RosterItems.module.css'
 import { slotColor } from '@/constants/positions'
 import { isIREligible, RosterPlayer } from '@/lib/roster'
+import { isSending } from '@/lib/sending'
 import { getEligiblePositions } from '@/lib/players'
 import { TradePickItem } from '@/lib/trades'
 import { claimResultDateLabel, scheduledClaimLabel, scheduledClaimRunAt, WaiverClaim } from '@/lib/waivers'
@@ -113,7 +114,7 @@ export const RosterClaimItem = memo(function RosterClaimItem({
     const editable = isPending && scheduledClaimRunAt(claim.processDate, timezone).getTime() > Date.now()
     // The whole queue is locked, but only the claim being changed should dim.
     const disabled = cancellingId !== null
-    const disabledOpacity = cancellingId === claim.id ? undefined : 1
+    const disabledOpacity = isSending(cancellingId, claim.id) ? undefined : 1
     const usesFaab = waiverMode === 'faab'
     const openPlayer = useTradePlayerNavigation()
     const dropPlayer = claim.dropPlayerId && claim.dropPlayerName ? { playerId: claim.dropPlayerId, name: claim.dropPlayerName, nbaId: claim.dropPlayerNbaId } : null
@@ -283,9 +284,7 @@ export const RosterPickItem = memo(function RosterPickItem({
 export const RosterPlayerItem = memo(function RosterPlayerItem({
     item,
     slotType,
-    togglingId,
-    taxiingId,
-    droppingId,
+    busy,
     avgFpts,
     avgMinutes,
     onClick,
@@ -296,9 +295,7 @@ export const RosterPlayerItem = memo(function RosterPlayerItem({
 }: {
     item: RosterPlayer
     slotType: string
-    togglingId: string | null
-    taxiingId: string | null
-    droppingId: string | null
+    busy: boolean
     avgFpts?: number
     avgMinutes?: number | null
     onClick: (item: RosterPlayer) => void
@@ -308,20 +305,19 @@ export const RosterPlayerItem = memo(function RosterPlayerItem({
     readOnly?: boolean
 }) {
     const player = item.players
-    const isBusy = togglingId === item.id || taxiingId === item.id || droppingId === item.id
     const onIr = rosterLocation(item) === 'ir'
 
     const locks = readAssetLocks(item)
     return (
         <div className={styles.wrap}><RosterPlayerRow item={item} avgFpts={avgFpts} avgMinutes={avgMinutes}
-            leading={<><RosterSlotTag slotType={slotType} /><PendingMutationBadge rowId={player.id} /></>}
-            onClick={() => onClick(item)} onLongPress={readOnly || locks.length ? undefined : () => onLongPress(item)} actions={<>
+            leading={<><RosterSlotTag slotType={slotType} /><PendingMutationBadge rowId={player.id} sending={busy} /></>}
+            onClick={() => onClick(item)} onLongPress={readOnly || busy || locks.length ? undefined : () => onLongPress(item)} actions={<>
             {(onIr || allowIR && isIREligible(player.injury_status)) ? (
                 <div className={styles.rowActions}>
                     <PressButton
                         className={styles.rosterActionTarget}
                         onClick={() => onToggleIR(item)}
-                        disabled={isBusy || readOnly || locks.length > 0}
+                        disabled={busy || readOnly || locks.length > 0}
                         role="button"
                         aria-label={`${onIr ? 'Activate' : 'Move'} ${player.display_name}${onIr ? '' : ' to IR'}`}
                     >
@@ -361,7 +357,7 @@ export const ReadOnlyRosterPlayerItem = memo(function ReadOnlyRosterPlayerItem({
 
 export const TaxiPlayerItem = memo(function TaxiPlayerItem({
     item,
-    taxiingId,
+    busy,
     avgFpts,
     avgMinutes,
     onClick,
@@ -369,7 +365,7 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
     readOnly = false,
 }: {
     item: RosterPlayer
-    taxiingId: string | null
+    busy: boolean
     avgFpts?: number
     avgMinutes?: number | null
     onClick: (item: RosterPlayer) => void
@@ -379,7 +375,7 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
     const player = item.players
 
     const locks = readAssetLocks(item)
-    const disabled = readOnly || taxiingId === item.id || locks.length > 0
+    const disabled = readOnly || busy || locks.length > 0
     return (
         <div className={styles.wrap}><div className={styles.row}>
             <PressButton
@@ -389,7 +385,7 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
                 aria-label={`Open ${player.display_name}`}
             >
                 <RosterSlotTag slotType="TX" />
-                <PendingMutationBadge rowId={player.id} />
+                <PendingMutationBadge rowId={player.id} sending={busy} />
                 <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} />
             </PressButton>
             <LockedAssetNotice locks={locks} />

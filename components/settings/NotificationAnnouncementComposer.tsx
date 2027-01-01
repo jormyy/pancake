@@ -7,6 +7,7 @@ import { useAuth } from '@/hooks/use-auth'
 import { publishLeagueAnnouncement } from '@/lib/notification-preferences'
 import { holdPwaUpdate } from '@/lib/pwa-update-guard'
 import { decide } from '@/lib/decision'
+import { useSending } from '@/hooks/use-sending'
 import styles from './NotificationAnnouncementComposer.module.css'
 
 const FIELD = { flex: 1, minWidth: 0 }
@@ -19,28 +20,31 @@ export function NotificationAnnouncementComposer() {
     latest.current = key
     const open = useRef(true)
     useEffect(() => { open.current = true; return () => { open.current = false } }, [])
-    const [state, setState] = useState({ key, body: '', requestId: crypto.randomUUID(), busy: false, status: '' })
+    const [state, setState] = useState({ key, body: '', requestId: crypto.randomUUID(), status: '' })
+    const { target: sending, run: send } = useSending(currentLeague ? `league:announcement:${currentLeague.id}` : null)
+    const busy = sending !== null
     const owned = state.key === key
     const body = owned ? state.body : ''
-    const busy = owned && state.busy
     const hasInput = body.length > 0
     useEffect(() => key && hasInput ? holdPwaUpdate('announcement editor') : undefined, [key, hasInput])
     if (!key || !currentLeague) return null
     function change(text: string) {
-        setState({ key, body: text, requestId: crypto.randomUUID(), busy: false, status: '' })
+        setState({ key, body: text, requestId: crypto.randomUUID(), status: '' })
     }
     async function publish() {
-        if (!body.trim() || busy || !currentLeague) return
+        if (!body.trim() || !currentLeague) return
         const requestId = state.requestId
         const decision = decide('publish your announcement')
-        setState(value => ({ ...value, busy: true, status: '' }))
-        try {
-            await publishLeagueAnnouncement(currentLeague.id, body, requestId)
-            if (latest.current === key) setState({ key, body: '', requestId: crypto.randomUUID(), busy: false, status: 'Published' })
-        } catch (error) {
-            if (latest.current === key) setState(value => ({ ...value, busy: false, status: 'Publish failed. Retry.' }))
-            if (!open.current || latest.current !== key) decision.fail(error)
-        }
+        await send(decision, body.trim(), async () => {
+            setState(value => ({ ...value, status: '' }))
+            try {
+                await publishLeagueAnnouncement(currentLeague.id, body, requestId)
+                if (latest.current === key) setState({ key, body: '', requestId: crypto.randomUUID(), status: 'Published' })
+            } catch (error) {
+                if (latest.current === key) setState(value => ({ ...value, status: 'Publish failed. Retry.' }))
+                if (!open.current || latest.current !== key) decision.fail(error)
+            }
+        })
     }
     return <div className={styles.group}>
         <div className={styles.row}>

@@ -2,6 +2,7 @@ import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { leagueDateTimeInput, parseLeagueDateTime } from '@/lib/timezone'
 import { useEffect, useRef, useState } from 'react'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
+import { useSending } from '@/hooks/use-sending'
 import {
     createMockDraftRoom,
     deleteMockDraftRoom,
@@ -69,6 +70,7 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
     const activeActionRef = useRef<Action | null>(null)
     const [busy, setBusy] = useState<Action | null>(null)
     useStartsOverOnReturn(busy !== null)
+    const { target: changing, run: send } = useSending(ownerKey ? `draft:mock:${ownerKey}` : null, options.refreshRooms)
     const [stateOwnerKey, setStateOwnerKey] = useState(ownerKey)
     const [roomName, setRoomName] = useState('')
     const [roomDraftType, setRoomDraftType] = useState<MockDraftRoomKind>('auction')
@@ -123,53 +125,61 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
     }
 
     const handleCreateMockRoom = async () => {
-        if (!options.leagueId || !options.memberId || stateOwnerKey !== ownerKey) return
+        const { leagueId, memberId } = options
+        if (!leagueId || !memberId || stateOwnerKey !== ownerKey) return
         const scheduledAt = parseLeagueDateTime(roomScheduledAt, timezone)?.toISOString()
         if (!scheduledAt) {
             showAlert('Invalid start time', 'Use a date and time like 2026-07-01 19:30.')
             return
         }
-        const action = beginAction('create')
-        if (!action) return
         const decision = decide('create room')
-        try {
-            await createMockDraftRoom({
-                leagueId: options.leagueId,
-                memberId: options.memberId,
-                draftType: roomDraftType,
-                roomName,
-                scheduledAt,
-                nominationOrderMode: mockNominationMode,
-                timerSeconds: mockDraftTimerSeconds,
-                rounds: mockRookieRounds,
-                timerExpiryBehavior: mockRookieTimerExpiryBehavior,
-            })
-            if (!ownsAction(action)) return
-            setRoomName('')
-            setRoomScheduledAt(defaultRoomDateInput(timezone))
-            await options.refreshRooms()
-            return ownsAction(action)
-        } catch (error) {
-            decision.fail(error)
-        } finally {
-            finishAction(action)
-        }
+        let created = false
+        await send(decision, 'create', async () => {
+            const action = beginAction('create')
+            if (!action) return
+            try {
+                await createMockDraftRoom({
+                    leagueId,
+                    memberId,
+                    draftType: roomDraftType,
+                    roomName,
+                    scheduledAt,
+                    nominationOrderMode: mockNominationMode,
+                    timerSeconds: mockDraftTimerSeconds,
+                    rounds: mockRookieRounds,
+                    timerExpiryBehavior: mockRookieTimerExpiryBehavior,
+                })
+                if (!ownsAction(action)) return
+                setRoomName('')
+                setRoomScheduledAt(defaultRoomDateInput(timezone))
+                await options.refreshRooms()
+                created = ownsAction(action)
+            } catch (error) {
+                decision.fail(error)
+            } finally {
+                finishAction(action)
+            }
+        })
+        return created
     }
 
     const runRoomAction = async (
         operation: (isCurrent: () => boolean) => Promise<void>,
         change: string,
+        room: MockDraftRoom,
     ) => {
-        const action = beginAction('room')
-        if (!action) return
         const decision = decide(change)
-        try {
-            await operation(() => ownsAction(action))
-        } catch (error) {
-            decision.fail(error)
-        } finally {
-            finishAction(action)
-        }
+        await send(decision, room.id, async () => {
+            const action = beginAction('room')
+            if (!action) return
+            try {
+                await operation(() => ownsAction(action))
+            } catch (error) {
+                decision.fail(error)
+            } finally {
+                finishAction(action)
+            }
+        })
     }
 
     const ownsState = stateOwnerKey === ownerKey
@@ -181,19 +191,19 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
             if (!options.memberId) return
             await joinMockDraftRoom(room.id, options.memberId)
             if (isCurrent()) await options.refreshRooms()
-        }, 'join room'),
+        }, 'join room', room),
         handleLeaveMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent) => {
             if (!options.memberId) return
             await leaveMockDraftRoom(room.id, options.memberId)
             if (isCurrent()) await options.refreshRooms()
-        }, 'leave room'),
+        }, 'leave room', room),
         handleDeleteMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent) => {
             if (!options.memberId) return
             const receipts = confirmedStarts
             await deleteMockDraftRoom(room.id, options.memberId)
             if (receipts.get(room.id) === ownerKey) receipts.delete(room.id)
             if (isCurrent()) await options.refreshRooms()
-        }, 'delete room'),
+        }, 'delete room', room),
         handleStartMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent) => {
             if (!options.memberId || !ownerKey || !isCurrent() || confirmedStarts.get(room.id) === ownerKey) return
             const receipts = confirmedStarts
@@ -206,12 +216,12 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
             // Leaving League cancels navigation, not a successful start in this session.
             receipts.set(room.id, ownerKey)
             if (isCurrent()) options.openDraftRoom(draft.id, room.draftType)
-        }, 'start room'),
-        roomActionLoading: Boolean(ownsBusy && busy?.kind === 'room'),
+        }, 'start room', room),
+        roomActionLoading: Boolean(ownsBusy && busy?.kind === 'room') || (changing !== null && changing !== 'create'),
         roomDraftType: ownsState ? roomDraftType : 'auction',
         roomName: ownsState ? roomName : '',
         roomScheduledAt: ownsState ? roomScheduledAt : '',
-        roomSubmitting: Boolean(ownsBusy && busy?.kind === 'create'),
+        roomSubmitting: Boolean(ownsBusy && busy?.kind === 'create') || changing === 'create',
         mockNominationMode,
         setMockNominationMode,
         mockDraftTimerSeconds,

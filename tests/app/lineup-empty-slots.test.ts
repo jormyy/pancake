@@ -5,6 +5,7 @@ import { renderDetached } from '@/tests/helpers/detached-render'
 import { elements, a11yState, findAllByLabel, findByLabel, press, textHosts } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMock, type MockElement } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setTeamInView } from '@/lib/decision'
 import { setLeagueChangesConnected } from '@/lib/league-changes'
 import LineupScreen, { LineupEditor } from '@/components/screens/modals/lineup'
 import type { LineupPlayer } from '@/lib/lineup'
@@ -28,6 +29,7 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }
 vi.mock('@/hooks/use-lineup-actions', () => ({ useLineupActions: () => ({
     selected: mocks.selection, setSelected: mocks.setSelected, saving: false, autoSetModalVisible: true,
     setAutoSetModalVisible: vi.fn(), handleTap: mocks.handleTap, handleAutoSet: vi.fn(),
+    sendSlots: (_decision: unknown, _target: string, send: () => Promise<unknown>) => send(),
 }) }))
 vi.mock('@/lib/cache/screen-cache', () => ({
     cachedScreenView: (scope: { screen: string }) => mocks.rosterView && scope.screen === 'roster'
@@ -246,6 +248,19 @@ it('shows the optimistic pin, then rolls it back and reports a failed pin save',
     expect(mocks.showAlert).toHaveBeenCalledWith('Error', 'Rejected')
     expect(mocks.readView).toHaveBeenCalledTimes(reads)
     expect(mocks.optimizeDate).not.toHaveBeenCalled()
+})
+
+it('says a pin was saved when the league changes before the lineup follows it', async () => {
+    mocks.lineup.bench = [pinPlayer('Player', 'bench')]
+    await mount()
+    const save = Promise.withResolvers<void>()
+    mocks.setPin.mockReturnValueOnce(save.promise)
+    setTeamInView('member-a')
+    await tapPin('Pin Player to start')
+    setTeamInView('member-b')
+    await act(async () => save.resolve())
+    expect(mocks.optimizeDate).not.toHaveBeenCalled()
+    expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Setting saved', 'Player’s setting is saved, but your lineup did not update. Open your lineup to check it.')
 })
 
 it('suppresses dirty refetches between the pin and optimization then reconciles once', async () => {

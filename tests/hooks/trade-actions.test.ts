@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     acceptTrade: vi.fn(),
     getTradeRosterPreview: vi.fn(),
     setTradeRosterPlan: vi.fn(),
+    undoTradeAcceptance: vi.fn(),
     confirmAction: vi.fn(),
     rejectTrade: vi.fn(),
     vetoTrade: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('@/lib/trades', () => ({
     acceptTrade: mocks.acceptTrade,
     getTradeRosterPreview: mocks.getTradeRosterPreview,
     setTradeRosterPlan: mocks.setTradeRosterPlan,
+    undoTradeAcceptance: mocks.undoTradeAcceptance,
     rejectTrade: mocks.rejectTrade,
     vetoTrade: mocks.vetoTrade,
     withdrawTrade: mocks.withdrawTrade,
@@ -226,6 +228,28 @@ describe('useTradeActions', () => {
         expect(onAction).toHaveBeenCalledOnce()
         expect(latest.busyTradeId).toBeNull()
         await act(async () => { renderer.unmount() })
+    })
+
+    it.each(['accept', 'undoAcceptance'] as const)('sends %s once when the person returns and chooses it again', async action => {
+        const write = action === 'accept' ? mocks.acceptTrade : mocks.undoTradeAcceptance
+        const saved = deferred<void>()
+        write.mockReturnValueOnce(saved.promise)
+        let latest!: ReturnType<typeof useTradeActions>
+        const onEarlierEnd = vi.fn()
+        const Probe = () => { latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction: vi.fn(), onEarlierEnd }); return null }
+        const first = await act(async () => render(React.createElement(Probe)))
+        await act(async () => { void latest[action](trade('trade-a')) })
+        await act(async () => first.unmount())
+        const back = await act(async () => render(React.createElement(Probe)))
+        expect(latest.busyTradeId).toBe('trade-a')
+        await act(async () => { await latest[action](trade('trade-a')) })
+        expect(mocks.confirmAction).toHaveBeenCalledOnce()
+        await act(async () => saved.resolve())
+        expect(write).toHaveBeenCalledOnce()
+        expect(onEarlierEnd).toHaveBeenCalledOnce()
+        expect(latest.busyTradeId).toBeNull()
+        expect(mocks.showAlert).not.toHaveBeenCalled()
+        back.unmount()
     })
 
     it('cancels a terminal confirmation when the active owner changes', async () => {

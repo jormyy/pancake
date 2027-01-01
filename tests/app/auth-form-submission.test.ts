@@ -81,7 +81,7 @@ describe('auth form submission', () => {
         await fill('Current password', 'another-entry')
         await act(async () => { reply.resolve(); await saving })
         expect(mocks.back).not.toHaveBeenCalled()
-        expect(mocks.success).not.toHaveBeenCalled()
+        expect(mocks.success).toHaveBeenCalledOnce()
         expect(findAllMocks(screen.baseElement, 'Input').find(node => node.props.label === 'Current password')!.props.value).toBe('another-entry')
     })
 

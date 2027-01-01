@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { activeRosterOverflow, createRosterRecoveryRunner } from '@/lib/roster-overflow'
+import { activeRosterOverflow } from '@/lib/roster-overflow'
+import { sendOne } from '@/lib/sending'
 
 describe('active roster overflow', () => {
     it.each([
@@ -16,7 +17,7 @@ describe('active roster overflow', () => {
     })
 
     it('serializes same-turn recovery mutations and releases ownership afterward', async () => {
-        const runRecovery = createRosterRecoveryRunner()
+        const runRecovery = (recovery: () => Promise<void>) => sendOne('roster:member', { target: 'player', action: 'drop' }, recovery)
         let finishFirst!: () => void
         const firstRecovery = new Promise<void>((resolve) => { finishFirst = resolve })
         const calls: string[] = []

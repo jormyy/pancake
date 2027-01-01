@@ -12,6 +12,8 @@ import { closeExpiredNominations, nominatePlayer, placeBid, subscribeToDraft, un
 import { holdPwaUpdate } from '@/lib/pwa-update-guard'
 import { showAlert } from '@/lib/alert'
 import { decide } from '@/lib/decision'
+import { isSending } from '@/lib/sending'
+import { useSending } from '@/hooks/use-sending'
 import { getErrorMessage } from '@/lib/shared/errors'
 import {
     reportRealtimeCleanup,
@@ -63,9 +65,6 @@ export function useAuctionDraftRoomController({
     const [bidText, setBidText] = useState(() => String((initialCache?.state?.openNomination?.currentBidAmount ?? 0) + 1))
     const [bidToTaxi, setBidToTaxi] = useState(false)
     useEffect(() => { setBidToTaxi(false) }, [viewLeagueId, memberId, draftId])
-    const [bidding, setBidding] = useState(false)
-    const bidRequestRef = useRef<object | null>(null)
-    const [withdrawing, setWithdrawing] = useState(false)
 
     const [realtimeStatus, setRealtimeStatus] =
         useState<RealtimeSubscriptionStatus | 'CONNECTING'>('CONNECTING')
@@ -74,7 +73,6 @@ export function useAuctionDraftRoomController({
     const [nominating, setNominating] = useState(false)
     const [searchQuery, setSearchQuery] = useState('')
     const [searchReply, setSearchReply] = useState<SearchReply | null>(null)
-    const [submittingNom, setSubmittingNom] = useState(false)
 
     const [timeLeft, setTimeLeft] = useState(0)
 
@@ -110,13 +108,9 @@ export function useAuctionDraftRoomController({
         const cachedBidText = String((cached?.state?.openNomination?.currentBidAmount ?? 0) + 1)
         setBidText(cachedBidText)
         bidTextRef.current = cachedBidText
-        bidRequestRef.current = null
-        setBidding(false)
-        setWithdrawing(false)
         setNominating(false)
         setSearchQuery('')
         setSearchReply(null)
-        setSubmittingNom(false)
         setTimeLeft(0)
         setRealtimeStatus('CONNECTING')
         lastNomIdRef.current = cached?.state?.openNomination?.id ?? null
@@ -362,8 +356,9 @@ export function useAuctionDraftRoomController({
         return () => clearTimeout(timeout)
     }, [query, draftId, searchRoom, epoch, canAct, capture, isCurrent, viewLeagueId, memberId])
 
+    const { target: changing, run: send } = useSending(draftId && memberId ? `draft:${draftId}:${memberId}` : null, () => load())
     async function handleBid() {
-        if (!canAct() || bidRequestRef.current) return
+        if (!canAct()) return
         if (!visibleState?.openNomination || !memberId || !draftId) return
         if (!realtimeConnected) {
             showAlert('Live connection unavailable', 'Reconnect to the live draft before bidding.')
@@ -384,23 +379,19 @@ export function useAuctionDraftRoomController({
             showAlert('Over budget', `You only have $${remaining} left to spend.`)
             return
         }
-        const request = {}
+        const nominationId = visibleState.openNomination.id
+        const leagueId = visibleState.draft.leagueId
         const decision = decide('place your bid')
-        bidRequestRef.current = request
-        setBidding(true)
-        try {
-            await placeBid(draftId, memberId, visibleState.openNomination.id, amount, bidToTaxi, visibleState.draft.leagueId)
-            if (!isCurrent(actionEpoch) || activeDraftIdRef.current !== requestedDraftId) return
-            await load()
-        } catch (e) {
-            if (isCurrent(actionEpoch) && activeDraftIdRef.current === requestedDraftId) showAlert('Bid failed', getErrorMessage(e))
-            else decision.fail(e)
-        } finally {
-            if (bidRequestRef.current === request) {
-                bidRequestRef.current = null
-                if (activeIdentityRef.current === identity) setBidding(false)
+        await send(decision, `bid+${nominationId}+${amount}`, async () => {
+            try {
+                await placeBid(draftId, memberId, nominationId, amount, bidToTaxi, leagueId)
+                if (!isCurrent(actionEpoch) || activeDraftIdRef.current !== requestedDraftId) return
+                await load()
+            } catch (e) {
+                if (isCurrent(actionEpoch) && activeDraftIdRef.current === requestedDraftId) showAlert('Bid failed', getErrorMessage(e))
+                else decision.fail(e)
             }
-        }
+        })
     }
 
     async function handleWithdraw() {
@@ -408,18 +399,18 @@ export function useAuctionDraftRoomController({
         if (!canAct()) return
         const requestedDraftId = draftId
         const actionEpoch = capture()
+        const nominationId = visibleState.openNomination.id
         const decision = decide('withdraw your nomination')
-        setWithdrawing(true)
-        try {
-            await withdrawNomination(draftId, memberId, visibleState.openNomination.id)
-            if (!isCurrent(actionEpoch) || activeDraftIdRef.current !== requestedDraftId) return
-            load()
-        } catch (e) {
-            if (isCurrent(actionEpoch) && activeDraftIdRef.current === requestedDraftId) showAlert('Could not withdraw', getErrorMessage(e))
-            else decision.fail(e)
-        } finally {
-            if (activeIdentityRef.current === identity) setWithdrawing(false)
-        }
+        await send(decision, `withdraw+${nominationId}`, async () => {
+            try {
+                await withdrawNomination(draftId, memberId, nominationId)
+                if (!isCurrent(actionEpoch) || activeDraftIdRef.current !== requestedDraftId) return
+                void load()
+            } catch (e) {
+                if (isCurrent(actionEpoch) && activeDraftIdRef.current === requestedDraftId) showAlert('Could not withdraw', getErrorMessage(e))
+                else decision.fail(e)
+            }
+        })
     }
 
     async function handleNominate(playerId: string) {
@@ -431,21 +422,17 @@ export function useAuctionDraftRoomController({
             return
         }
         const decision = decide('nominate the player')
-        setSubmittingNom(true)
-        try {
-            await nominatePlayer(draftId, memberId, playerId)
-            if (!isCurrent(actionEpoch) || activeDraftIdRef.current !== requestedDraftId) return
-            setNominating(false)
-            setSearchQuery('')
-            setSearchReply(null)
-            searchSeqRef.current += 1
-            load()
-        } catch (e) {
-            if (isCurrent(actionEpoch) && activeDraftIdRef.current === requestedDraftId) showAlert('Nomination failed', getErrorMessage(e))
-            else decision.fail(e)
-        } finally {
-            if (activeIdentityRef.current === identity) setSubmittingNom(false)
-        }
+        await send(decision, `nominate+${playerId}`, async () => {
+            try {
+                await nominatePlayer(draftId, memberId, playerId)
+                if (!isCurrent(actionEpoch) || activeDraftIdRef.current !== requestedDraftId) return
+                cancelNominating()
+                void load()
+            } catch (e) {
+                if (isCurrent(actionEpoch) && activeDraftIdRef.current === requestedDraftId) showAlert('Nomination failed', getErrorMessage(e))
+                else decision.fail(e)
+            }
+        })
     }
 
     function cancelNominating() {
@@ -490,8 +477,8 @@ export function useAuctionDraftRoomController({
         bidText,
         bidToTaxi,
         setBidToTaxi,        setBidText,
-        bidding,
-        withdrawing,
+        bidding: isSending(changing, 'bid'),
+        withdrawing: isSending(changing, 'withdraw'),
         nominating,
         setNominating,
         searchQuery,
@@ -499,7 +486,7 @@ export function useAuctionDraftRoomController({
         searchResults,
         searchLoading: Boolean(query && !reply),
         searchError: reply?.error ?? null,
-        submittingNom,
+        submittingNom: isSending(changing, 'nominate'),
         timeLeft,
         closedNominations,
         budgetByMember,

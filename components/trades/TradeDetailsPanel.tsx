@@ -37,7 +37,7 @@ export function TradeDetailsPanel({
     context: TradeCardContext
     actions: TradeCardActions
     onAnalyze: () => void
-    onConfirmed?: () => void
+    onConfirmed?: () => unknown
     onReopen?: () => void
     analysisDisabled?: boolean
 
@@ -106,7 +106,7 @@ export function TradeDetailsPanel({
             </> : null}
             {editing ? <PendingTradeRosterPlan key={`${trade.id}:${myMemberId}`} initial={editor.initial}
                 trade={trade} memberId={myMemberId} disabled={actions.acting} onCancel={() => setEditor(null)}
-                onConfirmed={() => { setEditor(null); setConfirmedTradeId(trade.id); onConfirmed?.() }} /> : null}
+                onConfirmed={() => { setEditor(null); setConfirmedTradeId(trade.id); return onConfirmed?.() }} /> : null}
             {confirmed ? <span className={styles.noteText}>Roster choices saved. Waiting for review and execution.</span>
                 : <TradeActionButtons trade={trade} model={model} actions={previewActions} />}
             <TradeReviewCancellation key={`cancel:${trade.id}:${myMemberId}`} trade={trade} memberId={myMemberId} disabled={online === false || (context.tab === 'offers' && actions.acting)} onConfirmed={onConfirmed} />

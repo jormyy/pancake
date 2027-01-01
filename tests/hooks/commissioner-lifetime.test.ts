@@ -220,6 +220,31 @@ describe('originating screen lifetime', () => {
         else expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Could not generate the schedule', 'Synthetic failure')
     })
 
+    it('sends a commissioner change once after a double tap, and checks access once for a question', async () => {
+        let latest!: ReturnType<typeof useCommissionerOverrides>
+        let admin!: ReturnType<typeof useCommissionerAdminActions>
+        let settings!: ReturnType<typeof useCommissionerSettingsResource>
+        const members = [{ id: 'member-a' }]
+        const Probe = () => {
+            settings = useCommissionerSettingsResource({ league: fixture, ownerId: 'user-a', isCommissioner: true, refresh: vi.fn(async () => undefined), onSaved: vi.fn() })
+            latest = useCommissionerOverrides('user-a', 'league-a', members, settings.revalidateAuthority)
+            admin = useCommissionerAdminActions({ league: fixture, ownerId: 'user-a', refresh: vi.fn(async () => undefined), onDeleted: vi.fn(), authorize: settings.revalidateAuthority })
+            return null
+        }
+        const renderer = await act(async () => renderDetached(React.createElement(Probe)))
+        try {
+            await act(async () => latest.setOverrideFaab('12'))
+            const { handleFaabOverride } = latest
+            await act(async () => { await Promise.all([handleFaabOverride(), handleFaabOverride()]) })
+            expect(mocks.adjustFaabBalance).toHaveBeenCalledOnce()
+            const generate = admin.lifecycle.actions.find(item => item.id === 'generate-schedule')!.onClick
+            await act(async () => { await Promise.all([generate(), generate()]) })
+            expect(mocks.apiPost).toHaveBeenCalledOnce()
+            const answers = await act(async () => Promise.all([settings.revalidateAuthority(), settings.revalidateAuthority()]))
+            expect(answers).toEqual([true, false])
+        } finally { renderer.unmount() }
+    })
+
     it('keeps the next team’s draft when a previous balance write finishes', async () => {
         const response = deferred()
         mocks.adjustFaabBalance.mockReturnValue(response.promise)

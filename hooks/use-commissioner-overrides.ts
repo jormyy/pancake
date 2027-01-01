@@ -1,27 +1,27 @@
 import { useFacts } from '@/hooks/use-facts'
-import { useScope, type ScopeTicket } from '@/hooks/use-scope'
+import { useScope } from '@/hooks/use-scope'
+import { useSending } from '@/hooks/use-sending'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { useEffect, useRef, useState } from 'react'
 import { adjustFaabBalance, overrideWeeklyAddCount } from '@/lib/league'
 import { showAlert, showSuccess } from '@/lib/alert'
-import { decide } from '@/lib/decision'
+import { decide, type Decision } from '@/lib/decision'
 
 export function useCommissionerOverrides(
     ownerId: string | null,
     leagueId: string | undefined,
     members: { id: string }[],
+    authorize?: (decision: Decision) => Promise<boolean>,
 ) {
     const ownerKey = ownerId && leagueId ? `${ownerId}:${leagueId}` : null
-    const owner = useScope(ownerKey)
     const facts = useFacts({ league: leagueId })
     const membersRef = useRef(members)
     membersRef.current = members
-    const activeMutationRef = useRef<ScopeTicket | null>(null)
     const [fieldsOwnerKey, setFieldsOwnerKey] = useState(ownerKey)
     const [memberId, setMemberId] = useState<string | null>(null)
     const [faab, setFaab] = useState('')
     const [adds, setAdds] = useState('')
-    const [saving, setSaving] = useState<ScopeTicket | null>(null)
+    const { target: changing, run: send } = useSending(leagueId ? `league:${leagueId}` : null)
     const recipient = useScope(ownerKey, memberId)
 
     useEffect(() => {
@@ -44,7 +44,6 @@ export function useCommissionerOverrides(
         if (!ownerKey) return
         const decision = decide('save the override', facts.ticket())
         if (!decision.stands()) return
-        if (activeMutationRef.current?.live()) { decision.stop('Another override is still being sent. Try again in a moment.'); return }
         const normalized = value.trim()
         const numericValue = /^\d+$/.test(normalized) ? Number(normalized) : Number.NaN
         if (!Number.isSafeInteger(numericValue) || numericValue < 0) {
@@ -52,24 +51,19 @@ export function useCommissionerOverrides(
             return
         }
         // The write belongs to the league, but only the submitted team still owns the draft.
-        const mutation = owner.latest()
-        const draft = recipient.latest()
-        activeMutationRef.current = mutation
-        setSaving(mutation)
-        try {
-            await update(numericValue)
-            draft.commit(() => {
-                clear()
-                showSuccess('Done', `${label} updated.`)
-            })
-        } catch (error) {
-            decision.fail(error, draft.live())
-        } finally {
-            mutation.commit(() => {
-                activeMutationRef.current = null
-                setSaving(null)
-            })
-        }
+        await send(decision, `override+${label}+${memberId}`, async () => {
+            const draft = recipient.latest()
+            try {
+                if (authorize && !await authorize(decision)) return
+                await update(numericValue)
+                draft.commit(() => {
+                    clear()
+                    showSuccess('Done', `${label} updated.`)
+                })
+            } catch (error) {
+                decision.fail(error, draft.live())
+            }
+        })
     }
 
     const ownsFields = fieldsOwnerKey === ownerKey
@@ -79,7 +73,7 @@ export function useCommissionerOverrides(
         overrideAdds: ownsFields ? adds : '',
         overrideFaab: ownsFields ? faab : '',
         overrideMemberId: ownsFields ? memberId : null,
-        overrideSaving: saving?.live() ?? false,
+        overrideSaving: changing !== null,
         setOverrideAdds: setAdds,
         setOverrideFaab: setFaab,
         setOverrideMemberId: setMemberId,

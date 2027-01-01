@@ -9,14 +9,9 @@
       "count": 6
     }
   },
-  "components/screens/modals/claim-player.tsx": {
-    "pancake/scoped-resource": {
-      "count": 2
-    }
-  },
   "components/screens/modals/create-league.tsx": {
     "pancake/scoped-resource": {
-      "count": 3
+      "count": 2
     }
   },
   "components/screens/modals/lineup.tsx": {
@@ -41,7 +36,7 @@
   },
   "components/screens/tabs/roster.tsx": {
     "pancake/scoped-resource": {
-      "count": 8
+      "count": 4
     }
   },
   "components/screens/player/[id].tsx": {
@@ -56,7 +51,7 @@
   },
   "components/commissioner/FuturePickYearsSetting.tsx": {
     "pancake/scoped-resource": {
-      "count": 9
+      "count": 8
     }
   },
   "components/league/DraftChips.tsx": {
@@ -86,7 +81,7 @@
   },
   "components/league/draft-room/useDraftAdminControls.ts": {
     "pancake/scoped-resource": {
-      "count": 2
+      "count": 1
     }
   },
   "components/player/TransactionHistory.tsx": {
@@ -119,24 +114,14 @@
       "count": 1
     }
   },
-  "components/waivers/WaiversSection.tsx": {
-    "pancake/scoped-resource": {
-      "count": 1
-    }
-  },
   "hooks/use-auto-ir-notices.ts": {
     "pancake/scoped-resource": {
       "count": 3
     }
   },
-  "hooks/use-commissioner-admin-actions.ts": {
-    "pancake/scoped-resource": {
-      "count": 1
-    }
-  },
   "hooks/use-commissioner-settings-resource.ts": {
     "pancake/scoped-resource": {
-      "count": 15
+      "count": 14
     }
   },
   "hooks/use-draft-room-launcher.ts": {
@@ -176,7 +161,7 @@
   },
   "hooks/use-lineup-actions.ts": {
     "pancake/scoped-resource": {
-      "count": 4
+      "count": 2
     }
   },
   "hooks/use-live-view-recovery.ts": {
@@ -226,12 +211,12 @@
   },
   "hooks/useAuctionDraftRoomController.ts": {
     "pancake/scoped-resource": {
-      "count": 22
+      "count": 15
     }
   },
   "hooks/useRookieDraftRoomController.ts": {
     "pancake/scoped-resource": {
-      "count": 32
+      "count": 30
     }
   }
 }

@@ -239,6 +239,7 @@ vi.mock('@/lib/roster-locks', () => ({ getRosterStatusChangeLockMessage: actions
 vi.mock('@/lib/alert', () => ({ confirmAction: actions.confirm, showAlert: actions.alert }))
 vi.mock('@/lib/roster', async (original) => ({
     ...(await original<typeof import('@/lib/roster')>()),
+    getRoster: async () => fixture.rows,
     toggleIR: actions.ir,
     toggleTaxi: actions.taxi,
     activateRosterPlayerWithOverflow: actions.overflow,
@@ -273,6 +274,34 @@ it.each(['ir', 'taxi'] as const)(
         expect(actions[source]).toHaveBeenCalledExactlyOnceWith('row-Reserve', false)
     },
 )
+
+it.each(['ir', 'taxi'] as const)('moves a player off %s once when the person leaves, returns and tries again', async (source) => {
+    fixture.rows = [reserve(source)]
+    const saved = Promise.withResolvers<void>()
+    actions[source].mockReturnValueOnce(saved.promise)
+    const first = render(<RosterScreen />)
+    await click('Activate Reserve')
+    await act(async () => { void confirm() })
+    first.unmount()
+    render(<RosterScreen />)
+    expect(screen.getByLabelText('Activate Reserve').hasAttribute('disabled')).toBe(true)
+    await click('Activate Reserve')
+    expect(actions.confirm).toHaveBeenCalledOnce()
+    await act(async () => saved.resolve())
+    expect(screen.getByLabelText('Activate Reserve').hasAttribute('disabled')).toBe(false)
+    expect(actions[source]).toHaveBeenCalledOnce()
+})
+
+it.each(['ir', 'taxi'] as const)('asks once after a double tap on a player on %s', async (source) => {
+    fixture.rows = [reserve(source)]
+    const lock = Promise.withResolvers<null>()
+    actions.lock.mockReturnValue(lock.promise)
+    render(<RosterScreen />)
+    await click('Activate Reserve')
+    await click('Activate Reserve')
+    await act(async () => lock.resolve(null))
+    expect(actions.confirm).toHaveBeenCalledOnce()
+})
 
 it.each(['choosing', 'confirming', 'checking the lock'])(
     'abandons an overflow drop when space opens while %s',

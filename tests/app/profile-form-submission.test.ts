@@ -342,7 +342,7 @@ it('shows names that were stored although the response was lost', async () => {
     expect(mocks.alert).toHaveBeenLastCalledWith('Not saved', 'Failed to fetch')
 })
 
-it('does not reconcile or report an old account failure into the new account', async () => {
+it('tells the next account only that an earlier change was not confirmed, and reads nothing for it', async () => {
     let fail!: (error: Error) => void
     mocks.saveNames.mockReturnValueOnce(new Promise<void>((_, reject) => { fail = reject }))
     let pending!: Promise<void>

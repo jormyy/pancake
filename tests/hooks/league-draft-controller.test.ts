@@ -18,12 +18,13 @@ const mocks = vi.hoisted(() => ({
     startDraft: vi.fn(),
     startRookieDraft: vi.fn(),
     showAlert: vi.fn(),
+    showSuccess: vi.fn(),
 }))
 vi.mock('@/lib/navigation', async () => {
     const ReactModule = await import('react')
     return { useRouter: () => ({ push: mocks.push }), useFocusEffect: (callback: React.EffectCallback) => ReactModule.useEffect(callback, [callback]) }
 })
-vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirmAction, showAlert: mocks.showAlert }))
+vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirmAction, showAlert: mocks.showAlert, showSuccess: mocks.showSuccess }))
 vi.mock('@/components/league/DraftChips', () => ({ normalizeDraftTimerSeconds: (value: number) => value }))
 vi.mock('@/lib/draft', () => ({
     acquireJoinableDraft: (leagueId: string, options: unknown) => ({ promise: mocks.getJoinableDraft(leagueId, options), release: vi.fn() }),
@@ -245,6 +246,17 @@ it('replaces submitted auction setup with the saved draft before opening its roo
         expect(latest.activeDraft?.id).toBe('saved-auction')
         expect(mocks.push).toHaveBeenCalledWith({ pathname: '/(modals)/draft-room', params: { draftId: 'saved-auction' } })
     } finally { await act(async () => renderer?.unmount()) }
+})
+
+it('reseeds the picks once after a double tap', async () => {
+    mocks.getActiveRookieDraft.mockResolvedValue(draft('rookie'))
+    let latest!: ReturnType<typeof useLeagueDraftController>
+    const Probe = () => { latest = useLeagueDraftController('league'); return null }
+    const renderer = await act(async () => renderDetached(React.createElement(Probe)))
+    try {
+        await act(async () => { const { handleReseedRookiePicks } = latest; await Promise.all([handleReseedRookiePicks(), handleReseedRookiePicks()]) })
+        expect(mocks.reseedRookieDraftPicks).toHaveBeenCalledExactlyOnceWith('rookie')
+    } finally { await act(async () => renderer.unmount()) }
 })
 
 it('retains failed rookie options and clears them only after a completed start', async () => {

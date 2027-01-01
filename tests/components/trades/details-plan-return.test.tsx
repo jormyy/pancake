@@ -36,7 +36,7 @@ const initial = trade({
         { kind: 'faab', amount: 10, fromMemberId: 'member-c', toMemberId: 'member-a' },
     ],
 })
-const Offers = createContext({ hasData: true, trades: [initial], isSnapshot: false })
+const Offers = createContext({ hasData: true, trades: [initial], isSnapshot: false, refresh: async () => {} })
 const drop = () => screen.getByRole('radio', { name: 'Drop Player A at completion' })
 const preview = () => act(async () => { await vi.advanceTimersByTimeAsync(150) })
 
@@ -60,7 +60,7 @@ it.each(['same offer', 'different player', 'Undo', 'already accepted', 'another 
         { element: <KeptTabs />, children: [{ path: '/trades', element: <Trades /> }] },
         { path: '/player/:id', element: <main>Player stats</main> },
     ], { initialEntries: ['/trades?tab=offers&tradeId=trade-1'] })
-    const show = (offer = initial, isSnapshot = false) => <Offers value={{ hasData: true, trades: [offer], isSnapshot }}>
+    const show = (offer = initial, isSnapshot = false) => <Offers value={{ hasData: true, trades: [offer], isSnapshot, refresh: async () => {} }}>
         <FeedbackProvider><RouterProvider router={router} useTransitions={false} /></FeedbackProvider>
     </Offers>
     const view = render(show())
@@ -103,7 +103,7 @@ it('returns from player stats to the plan that fixes a held trade', async () => 
         { element: <KeptTabs />, children: [{ path: '/trades', element: <Trades /> }] },
         { path: '/player/:id', element: <main>Player stats</main> },
     ], { initialEntries: ['/trades?tab=offers&tradeId=trade-1'] })
-    render(<Offers value={{ hasData: true, trades: [held], isSnapshot: false }}>
+    render(<Offers value={{ hasData: true, trades: [held], isSnapshot: false, refresh: async () => {} }}>
         <FeedbackProvider><RouterProvider router={router} useTransitions={false} /></FeedbackProvider>
     </Offers>)
     fireEvent.click(screen.getByRole('button', { name: 'Make it legal' }))

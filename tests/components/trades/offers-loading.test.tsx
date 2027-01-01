@@ -112,3 +112,13 @@ it('announces an edited offer and reopens the new terms without keeping the old 
     expect(screen.getByText('Revised terms for Saturday')).toBeTruthy()
     expect(screen.getByLabelText('Back to trades')).toBeTruthy()
 })
+
+it('follows an offer the person edited themselves to its new terms', () => {
+    const own = { ...incoming, proposerMemberId: incoming.recipientMemberId, proposerTeamName: incoming.recipientTeamName, recipientMemberId: incoming.proposerMemberId, recipientTeamName: incoming.proposerTeamName }
+    const tree = render(inbox(own))
+    fireEvent.click(screen.getByLabelText('Show details of trade with Owls'))
+    tree.rerender(inbox({ ...own, id: 'new-offer', editedFromTradeId: own.id, notes: 'Revised terms for Saturday' }))
+    expect(screen.queryByText(/This offer changed/)).toBeNull()
+    expect(screen.getByText('Revised terms for Saturday')).toBeTruthy()
+    expect(screen.getByLabelText('Back to trades')).toBeTruthy()
+})

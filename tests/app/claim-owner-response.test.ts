@@ -134,6 +134,20 @@ it.each(['background', 'closed'])('still submits once when the form is left for 
     await act(async () => { finish([{id:'member-a',user_id:'a'}]);await settle() })
     expect(state.claim).toHaveBeenCalledOnce()
 })
+it('sends a claim once when the person returns to the form before it was sent', async () => {
+    const members = Promise.withResolvers<{ id: string; user_id: string }[]>()
+    state.members.mockReturnValueOnce(members.promise)
+    await act(async () => { fireEvent.click(submit()) })
+    await act(async () => { screen.unmount(); screen = mount(render()) })
+    expect((submit() as HTMLButtonElement).disabled).toBe(true)
+    expect(submit().textContent).toBe('Sending…')
+    await act(async () => { fireEvent.click(submit()) })
+    await act(async () => { members.resolve([{ id: 'member-a', user_id: 'a' }]); await settle() })
+    expect(state.claim).toHaveBeenCalledOnce()
+    expect(state.success).toHaveBeenCalledOnce()
+    expect(showAlert).not.toHaveBeenCalled()
+    expect(state.back).toHaveBeenCalledOnce()
+})
 
 it('keeps the saved claim visible while a remount revalidates', async () => {
     await act(async () => screen.unmount())

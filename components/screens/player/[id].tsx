@@ -1,5 +1,7 @@
 import { readAssetLocks } from '@/lib/locked-assets'
 import { useFacts } from '@/hooks/use-facts'
+import { useSending } from '@/hooks/use-sending'
+import { isSending } from '@/lib/sending'
 import { useScope } from '@/hooks/use-scope'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { cachedScreenView, invalidateScreenView } from '@/lib/cache/screen-cache'
@@ -161,14 +163,12 @@ export default function PlayerDetailScreen() {
     // Hiding the app ends a read, not approval for the same mounted profile and roster entry.
     const facts = useFacts({ member: current?.id, league: leagueId, [`player:${id}`]: rosterStatus && (rosterStatus.status === 'mine' ? rosterStatus.rosterPlayerId : 'none') })
     const dropScope = useScope(ownerIdentity, membershipValidated, rosterStatus?.status === 'mine' ? rosterStatus.rosterPlayerId : null)
-    const [dropping, setDropping] = useState(false)
 
     useEffect(() => {
         generationRef.current += 1
     }, [ownerIdentity])
-    useEffect(() => setDropping(false), [dropScope])
 
-    const statusRequest = useRef<{ epoch: string; queued: boolean } | null>(null)
+    const statusRequest = useRef<{ epoch: string; queued: boolean; waiting: (() => void)[] } | null>(null)
     const lastStatusSignal = useRef<string | null>(null)
     const invalidatedForLocalRev = useRef<string | null>(null)
     const loadRosterStatus = useCallback(async function readStatus(): Promise<void> {
@@ -176,8 +176,12 @@ export default function PlayerDetailScreen() {
         const generation = generationRef.current
         const requestedOwner = ownerIdentity
         if (!memberId || !leagueId || !requestedOwner) return
-        if (statusRequest.current?.epoch === readEpoch) { statusRequest.current.queued = true; return }
-        const request = { epoch: readEpoch, queued: false }
+        const running = statusRequest.current
+        if (running?.epoch === readEpoch) {
+            running.queued = true
+            return new Promise(done => { running.waiting.push(done) })
+        }
+        const request = { epoch: readEpoch, queued: false, waiting: [] as (() => void)[] }
         statusRequest.current = request
         try {
             const startClaimRev = memberClaimsRevision(memberId)
@@ -234,8 +238,9 @@ export default function PlayerDetailScreen() {
         } finally {
             if (statusRequest.current === request) {
                 statusRequest.current = null
-                if (request.queued && isCurrent(generation, requestedOwner)) void readStatus()
+                if (request.queued && isCurrent(generation, requestedOwner)) await readStatus()
             }
+            for (const done of request.waiting) done()
         }
     }, [memberId, id, leagueId, ownerIdentity, accountId, online, canRead, readEpoch, isCurrent, pickupHint])
 
@@ -278,27 +283,32 @@ export default function PlayerDetailScreen() {
         onClaimInstead: openClaim,
     })
 
+    const { target: changing, free, run: send } = useSending(memberId ? `roster:${memberId}` : null, () => {
+        if (accountId && leagueId && memberId) invalidateScreenView(screenScope('player', leagueId, memberId, { playerId: id, seasonYear: currentSeasonYear(), section: 'overview' }, accountId))
+        return loadRosterStatus()
+    })
+    const dropping = rosterStatus?.status === 'mine' && isSending(changing, rosterStatus.rosterPlayerId)
+
     function handleDrop() {
         if (!actionsReady || rosterStatus?.status !== 'mine') return
         const rosterPlayerId = rosterStatus.rosterPlayerId
         const ticket = dropScope.latest()
         const decision = decide(`drop ${player.display_name}`, facts.ticket())
+        if (!free(decision, rosterPlayerId)) return
         const held = facts.ticket(`player:${id}`)
         confirmAction(
             `Drop ${player.display_name}?`,
             'They will stay on waivers until the first league-local midnight after 48 hours.',
-            async () => {
+            () => send(decision, rosterPlayerId, async () => {
                 if (!decision.stands()) return
                 if (!held.same()) { decision.stop(ROSTER_CHANGED); return }
-                setDropping(true)
                 try {
                     await dropPlayer(rosterPlayerId)
                     ticket.commit(() => router.dismissTo('/(tabs)/roster'))
                 } catch (e) {
                     decision.fail(e, ticket.live())
-                    ticket.commit(() => setDropping(false))
                 }
-            },
+            }),
             'Drop',
         )
     }

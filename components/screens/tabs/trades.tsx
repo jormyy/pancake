@@ -182,7 +182,7 @@ function TradesScreen() {
     const confirmed = useCallback(() => {
         if (!visitScope.ticket().live()) return
         if (openTradeId) setOpenTradeId(null)
-        void load()
+        return load()
     }, [visitScope, load, openTradeId, setOpenTradeId])
     const limits = useMemo(() => rosterLimits(currentLeague), [currentLeague])
     const rosterLegality = useRosterLegality({ memberId: myMemberId, leagueId, limits, allowIR: currentLeague?.status !== 'offseason', onChanged: load })
@@ -249,6 +249,9 @@ function TradesScreen() {
     // An edit issues a new id. Only explicit lineage in the authorized feed can redirect an open offer.
     const replacement = tab === 'offers' && openTradeId && !listed && (!pendingLeague || pendingLeague === leagueId)
         ? listTrades.find(trade => trade.editedFromTradeId === openTradeId) : undefined
+    // The person who edited an offer already knows that it changed.
+    const ownReplacement = replacement?.proposerMemberId === myMemberId ? replacement.id : null
+    useEffect(() => { if (ownReplacement) setOpenTradeId(ownReplacement) }, [ownReplacement, setOpenTradeId])
     // A notification can point beyond the cursor or outside the selected statuses. The detail view checks membership and RLS.
     const link = tab === 'history' && openTradeId && !listed && historyHasData && (!pendingLeague || pendingLeague === leagueId)
     const detail = useScreenView<{ trade: Trade | null }>(link && user && leagueId && myMemberId
@@ -271,6 +274,7 @@ function TradesScreen() {
         memberId: myMemberId,
         leagueId,
         onAction: confirmed,
+        onEarlierEnd: load,
         onRosterPlanSaved: updateRosterPlan,
         onAcceptanceUndone: clearMyAcceptance,
         enabled: !decisionsDisabled,
@@ -446,7 +450,7 @@ function TradesScreen() {
         returnTarget.current = `trade-details-${tradeId}`
         setParams({ tab: 'offers', tradeId })
     }
-    if (replacement && !ownedAnalyzerTrade) return <Page title="Trade details">
+    if (replacement && !ownReplacement && !ownedAnalyzerTrade) return <Page title="Trade details">
         <PageHeader title="Trade details" showTitle onBack={closeTrade} backLabel="Back to trades" />
         <ScrollView contentContainerStyle={TRADE_DETAILS}>
             <ChangedOffer onReopen={() => reopen(replacement.id)} />

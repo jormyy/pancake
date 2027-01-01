@@ -1,4 +1,5 @@
 import { resolveLeagueTimezone } from '@/lib/timezone'
+import { useSending } from '@/hooks/use-sending'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { useDraftActivity as useModalActivity } from '@/components/league/draft-room/useDraftActivity'
 import { useEffect, useRef, useState } from 'react'
@@ -108,7 +109,15 @@ export function useCommissionerSettingsResource({
     const { canRead, capture, isCurrent, canAct, markReady, blockActions, epoch, ready } = useModalActivity(ownerKey)
     const activeOwnerKey = useRef(ownerKey)
     const mutation = useRef<{ ownerKey: string; token: symbol } | null>(null)
-    const [savingOwnerKey, setSavingOwnerKey] = useState<string | null>(null)
+    const reload = () => {
+        forceHydrate.current = true
+        setLoadAttempt(attempt => attempt + 1)
+    }
+    // Settings read while an earlier save was still going show the values from before it.
+    const { target: changing, run: send } = useSending(leagueId ? `league:${leagueId}` : null, (_sent, target) => { if (target.startsWith('settings:')) reload() })
+    // A save for last season is not this season's.
+    const settingsTarget = `settings:${playoffCalendar?.seasonYear ?? ''}`
+    const asking = useRef(false)
     activeOwnerKey.current = ownerKey
     const ownsDraft = hydratedOwnerKey.current === ownerKey
     const reloadSeason = () => {
@@ -120,7 +129,6 @@ export function useCommissionerSettingsResource({
 
     useEffect(() => {
         activeOwnerKey.current = ownerKey
-        setSavingOwnerKey(null)
         return () => {
             activeOwnerKey.current = null
             mutation.current = null
@@ -210,10 +218,11 @@ export function useCommissionerSettingsResource({
         }))
     }
 
-    /** With a decision, the answer also counts once the page is gone. Without one, nothing is confirmed yet. */
+    /** With a decision, the answer also counts once the page is gone. Without one, nothing is confirmed yet: a second press then waits for the first. */
     const revalidateAuthority = async (decision?: Decision) => {
-        if (!ownerId || !leagueId || !canAct()) return false
+        if (!ownerId || !leagueId || !canAct() || (!decision && asking.current)) return false
         const generation = capture()
+        if (!decision) asking.current = true
         try {
             const memberships = await fetchUserLeagues(ownerId)
             const here = isCurrent(generation)
@@ -228,6 +237,8 @@ export function useCommissionerSettingsResource({
                 setLoadState('error')
                 setLoadError(getErrorMessage(error) ?? 'Could not verify commissioner access.')
             } else decision?.fail(error)
+        } finally {
+            if (!decision) asking.current = false
         }
         return false
     }
@@ -239,7 +250,6 @@ export function useCommissionerSettingsResource({
         const mutationOwnerKey = ownerKey
         const mutationToken = Symbol('commissioner-settings-save')
         const submittedDraft = draft
-        mutation.current = { ownerKey: mutationOwnerKey, token: mutationToken }
         const ownsMutation = () => activeOwnerKey.current === mutationOwnerKey && mutation.current?.token === mutationToken
         const change = buildCommissionerSettingsChange(
             submittedDraft,
@@ -249,44 +259,42 @@ export function useCommissionerSettingsResource({
             LINEUP_SLOT_TYPES,
         )
         if ('error' in change) {
-            mutation.current = null
             showAlert('Invalid', change.error)
             return
         }
         const decision = decide('save league settings')
-        setSavingOwnerKey(mutationOwnerKey)
-        try {
-            if (!await revalidateAuthority(decision)) return
-            if (Object.keys(change.updates).some(key => key.startsWith('playoff_'))) {
-                if (playoffFitPreview.status !== 'fit') throw new Error(playoffFitMessage)
-                const fit = await apiReadPost<ReturnType<typeof playoffFit>>('/league/playoff-fit', {
-                    leagueId: league.id, start: Number(submittedDraft.playoffWeek), rounds: submittedDraft.playoffRoundWeeks.map(Number),
-                })
-                if (fit.status !== 'fit') throw new Error('Playoffs no longer fit the published calendar. Reload settings.')
-                if (!decision.stands()) return
-            }
-            if (Object.keys(change.updates).length > 0 || change.slotsChanged) {
-                await updateLeagueConfiguration(league.id, change.updates, change.slotUpdates, playoffCalendar?.seasonYear ?? null)
-            }
-            if (!ownsMutation()) return
-            setBaseline(submittedDraft)
-            await refresh()
-            if (!ownsMutation() || !sameCommissionerSettingsDraft(draftRef.current, submittedDraft)) return
-            onSaved()
-        } catch (error) {
-            const here = ownsMutation()
-            decision.fail(error, here)
-            if (!here) return
-            if (errorCode(error) === 'PA014') {
-                reloadSeason()
+        await send(decision, settingsTarget, async () => {
+            mutation.current = { ownerKey: mutationOwnerKey, token: mutationToken }
+            try {
+                if (!await revalidateAuthority(decision)) return
+                if (Object.keys(change.updates).some(key => key.startsWith('playoff_'))) {
+                    if (playoffFitPreview.status !== 'fit') throw new Error(playoffFitMessage)
+                    const fit = await apiReadPost<ReturnType<typeof playoffFit>>('/league/playoff-fit', {
+                        leagueId: league.id, start: Number(submittedDraft.playoffWeek), rounds: submittedDraft.playoffRoundWeeks.map(Number),
+                    })
+                    if (fit.status !== 'fit') throw new Error('Playoffs no longer fit the published calendar. Reload settings.')
+                    if (!decision.stands()) return
+                }
+                if (Object.keys(change.updates).length > 0 || change.slotsChanged) {
+                    await updateLeagueConfiguration(league.id, change.updates, change.slotUpdates, playoffCalendar?.seasonYear ?? null)
+                }
+                if (!ownsMutation()) return
+                setBaseline(submittedDraft)
                 await refresh()
+                if (!ownsMutation() || !sameCommissionerSettingsDraft(draftRef.current, submittedDraft)) return
+                onSaved()
+            } catch (error) {
+                const here = ownsMutation()
+                decision.fail(error, here)
+                if (!here) return
+                if (errorCode(error) === 'PA014') {
+                    reloadSeason()
+                    await refresh()
+                }
+            } finally {
+                if (mutation.current?.token === mutationToken) mutation.current = null
             }
-        } finally {
-            if (mutation.current?.token === mutationToken) {
-                mutation.current = null
-                if (activeOwnerKey.current === mutationOwnerKey) setSavingOwnerKey(null)
-            }
-        }
+        })
     }
 
     return {
@@ -304,12 +312,9 @@ export function useCommissionerSettingsResource({
         playoffCalendar: ownsDraft ? playoffCalendar : null,
         playoffRoundsNeedReview: ownsDraft && league?.playoff_round_weeks != null &&
             league.playoff_round_weeks.length !== (members.length >= 10 ? 3 : 2) && league.playoff_entrants == null,
-        retryLoad: () => {
-            forceHydrate.current = true
-            setLoadAttempt((attempt) => attempt + 1)
-        },
+        retryLoad: reload,
         save,
-        saving: savingOwnerKey === ownerKey,
+        saving: changing === settingsTarget,
         updateField,
         updateScoring,
     }

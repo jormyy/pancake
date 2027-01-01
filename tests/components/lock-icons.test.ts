@@ -55,9 +55,9 @@ it('keeps one muted lock on the second line after the player details', async () 
 
 it.each(['roster', 'team roster', 'taxi', 'roster pick', 'drop picker', 'review', 'player page', 'sheet'] as const)('renders one independent icon in the %s', async surface => {
     const nodes = {
-        roster: React.createElement(RosterPlayerItem, { item: locked, slotType: 'BE', togglingId: null, taxiingId: null, droppingId: null, onClick: noop, onLongPress: noop, onToggleIR: noop }),
+        roster: React.createElement(RosterPlayerItem, { item: locked, slotType: 'BE', busy: false, onClick: noop, onLongPress: noop, onToggleIR: noop }),
         'team roster': React.createElement(ReadOnlyRosterPlayerItem, { item: locked, onClick: noop }),
-        taxi: React.createElement(TaxiPlayerItem, { item: locked, taxiingId: null, onClick: noop, onToggleTaxi: noop }),
+        taxi: React.createElement(TaxiPlayerItem, { item: locked, busy: false, onClick: noop, onToggleTaxi: noop }),
         'roster pick': React.createElement(RosterPickItem, { pick, myTeamName: 'Team' }),
         'drop picker': React.createElement(DropPlayerPickerModal, { visible: true, title: 'Pick a drop', roster: [locked], dropping: null, onDrop: noop, onCancel: noop }),
         review: React.createElement(TradeRosterPlanEditor, { incoming: [], roster: [locked], value: { irPlayerIds: [], taxiPlayerIds: [], dropPlayerIds: [] }, onChange: noop, unavailableMoves: { 'player-a': trade.reason } }),
@@ -100,8 +100,8 @@ vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 
 it.each(['start', 'bench', null] as const)('shows the today pin on compact Roster rows: %s', async pin => {
     await render(React.createElement(RosterPlayerItem, {
-        item: { ...rosterPlayer(), lineupPin: pin }, slotType: 'BE', togglingId: null, taxiingId: null,
-        droppingId: null, onClick: noop, onLongPress: noop, onToggleIR: noop,
+        item: { ...rosterPlayer(), lineupPin: pin }, slotType: 'BE', busy: false,
+        onClick: noop, onLongPress: noop, onToggleIR: noop,
     }))
     const labels = [...screen.baseElement.querySelectorAll('.badge')].map(node => node.getAttribute('aria-label'))
     expect(labels.includes('Pinned to start')).toBe(pin === 'start')

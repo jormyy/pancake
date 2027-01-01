@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { useOfferClock } from '@/hooks/use-offer-clock'
 import { useFacts } from '@/hooks/use-facts'
 import { useScope } from '@/hooks/use-scope'
+import { useSending } from '@/hooks/use-sending'
 import { showAlert, showSuccess } from '@/lib/alert'
 import { decide, OFFLINE } from '@/lib/decision'
 import { confirmTarget } from '@/lib/confirmed-action'
@@ -21,7 +22,7 @@ export function TradeReviewCancellation({
 }: {
     trade: Trade
     memberId: string
-    onConfirmed?: () => void
+    onConfirmed?: () => unknown
     disabled?: boolean
 }) {
     const owner = useScope(trade.id, memberId)
@@ -37,8 +38,8 @@ export function TradeReviewCancellation({
     })
     const now = useOfferClock([trade.vetoWindowExpiresAt])
     const deadline = Date.parse(trade.vetoWindowExpiresAt ?? '')
-    const pending = useRef(false)
-    const [saving, setSaving] = useState(false)
+    const { target: changing, free, run: send } = useSending(`trades:${memberId}`)
+    const saving = changing === trade.id
     const [cancelled, setCancelled] = useState(false)
     const [error, setError] = useState<string | null>(null)
     useStartsOverOnReturn(saving)
@@ -46,6 +47,7 @@ export function TradeReviewCancellation({
     const requestCancel = () => {
         const reviewed = facts.ticket(`trade:${trade.id}`)
         const decision = decide('cancel the trade', facts.ticket())
+        if (!free(decision, trade.id)) return
         // The dialog can outlive the row, and a suspended tab can resume before its deadline timer fires.
         const available = () => {
             const open = deadline > Date.now() + serverClockOffset()
@@ -67,25 +69,22 @@ export function TradeReviewCancellation({
             async (confirmedId) => {
                 if (!decision.stands() || !available()) return
                 if (!isOnline()) { decision.stop(OFFLINE); return }
-                if (pending.current) { decision.stop('It is still being sent. Try again in a moment.'); return }
-                const savingTrade = owner.ticket()
-                pending.current = true
-                setSaving(true)
-                setError(null)
-                try {
-                    await withdrawTrade(confirmedId, memberId)
+                await send(decision, trade.id, async () => {
+                    const savingTrade = owner.ticket()
+                    setError(null)
+                    try {
+                        await withdrawTrade(confirmedId, memberId)
+                    } catch (cause) {
+                        if (!savingTrade.commit(() => setError(getErrorMessage(cause)))) decision.fail(cause)
+                        return
+                    }
                     // A refresh can change the trade before this reply arrives. Its outcome still belongs to the press.
-                    savingTrade.commit(() => {
+                    if (!savingTrade.commit(() => {
                         setCancelled(true)
                         showSuccess('Trade cancelled', 'Saved roster choices did not run.')
-                        onConfirmed?.()
-                    })
-                } catch (cause) {
-                    if (!savingTrade.commit(() => setError(getErrorMessage(cause)))) decision.fail(cause)
-                } finally {
-                    pending.current = false
-                    savingTrade.commit(() => setSaving(false))
-                }
+                    })) return
+                    await onConfirmed?.()
+                })
             },
             'Cancel trade',
         )

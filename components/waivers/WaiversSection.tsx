@@ -12,8 +12,10 @@ import { useLeagueContext } from '@/contexts/league-context'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { useFacts } from '@/hooks/use-facts'
 import { useRosterConfirmation } from '@/hooks/use-roster-confirmation'
+import { useSending } from '@/hooks/use-sending'
 import { showAlert } from '@/lib/alert'
 import { decide, type Decision } from '@/lib/decision'
+import { isSending } from '@/lib/sending'
 import { feedbackBridge } from '@/components/ui/feedback'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
 import { Button, Card, usePageMetrics } from '@/components/ui'
@@ -93,8 +95,6 @@ function WaiverList({ active, onFindPlayer }: Props) {
     useEffect(() => {
         if (active && needsRead) void refreshView(true)
     }, [active, edits, needsRead, refreshView])
-    const [busyId, setBusyId] = useState<string | null>(null)
-    const busy = useRef(false)
     const shown = useRef(false)
     useLayoutEffect(() => {
         shown.current = active
@@ -109,6 +109,7 @@ function WaiverList({ active, onFindPlayer }: Props) {
     }
     const loading = view.loading
     const refresh = useCallback(async () => { await refreshView(true) }, [refreshView])
+    const { target: changing, free, run: send } = useSending(memberId ? `claim:${memberId}` : null, refresh)
     const data = view.data ? { scope, claims: view.data.claims, state: view.data.transactionState, priority: view.data.waiverPriority } : null
     const retry = () => {
         if (mutationError?.bidId) {
@@ -118,22 +119,21 @@ function WaiverList({ active, onFindPlayer }: Props) {
         }
         void refresh()
     }
-    const mutate = async (id: string, decision: Decision, operation: () => Promise<unknown>, kind?: 'bid') => {
-        if (busy.current) { decision.stop('Another claim change is still being sent. Try again in a moment.'); return }
-        busy.current = true
-        setBusyId(id)
-        try {
-            await operation()
-            setError(null)
-            if (currentScope.current === scope) await refresh()
-            return currentScope.current === scope
-        } catch (cause) {
-            setError(cause instanceof Error ? cause.message : 'Could not update this claim. Try again.', kind === 'bid' ? id : undefined)
-            if (!shown.current) decision.fail(cause)
-        } finally {
-            busy.current = false
-            setBusyId(null)
-        }
+    const mutate = async ({ id, playerId }: WaiverClaim, decision: Decision, operation: () => Promise<unknown>, kind?: 'bid') => {
+        let saved = false
+        await send(decision, id, async () => {
+            try {
+                await operation()
+                setError(null)
+                if (currentScope.current === scope) await refresh()
+                saved = currentScope.current === scope
+                return true
+            } catch (cause) {
+                setError(cause instanceof Error ? cause.message : 'Could not update this claim. Try again.', kind === 'bid' ? id : undefined)
+                if (!shown.current) decision.fail(cause)
+            }
+        }, playerId)
+        return saved
     }
     const visible = data?.scope === scope ? data : null
     const pending = visible?.claims.filter(claim => claim.status === 'pending') ?? []
@@ -145,7 +145,9 @@ function WaiverList({ active, onFindPlayer }: Props) {
         ...Object.fromEntries((visible?.claims ?? []).map(claim => [`claim:${claim.id}`, [claim.status, claim.processDate]])),
     }))
     const cancel = (claim: WaiverClaim) => {
-        if (!active || !memberId || !leagueId || busy.current || claim.status !== 'pending') return
+        if (!active || !memberId || !leagueId || claim.status !== 'pending') return
+        const decision = decide(`cancel the claim for ${claim.playerName}`)
+        if (!free(decision, claim.id, claim.playerId)) return
         const offline = online ? '' : 'We’ll send this when you reconnect. You can’t undo it. '
         void confirmCancellation(claim.id, {
             title: `Cancel claim for ${claim.playerName}?`,
@@ -157,7 +159,7 @@ function WaiverList({ active, onFindPlayer }: Props) {
                 showAlert('Claim not cancelled', 'The cutoff has passed.')
                 return
             }
-            void mutate(confirmedId, decide(`cancel the claim for ${claim.playerName}`), () => cancelWaiverClaim(confirmedId, memberId, leagueId, claim.playerId))
+            void mutate(claim, decision, () => cancelWaiverClaim(confirmedId, memberId, leagueId, claim.playerId))
         }, ['timezone', `claim:${claim.id}`])
     }
     const renderClaim = (claim: WaiverClaim) => <div key={claim.id} className={styles.claim}
@@ -165,12 +167,12 @@ function WaiverList({ active, onFindPlayer }: Props) {
         style={awaiting?.has(claim.id) ? { visibility: 'hidden' } : undefined}
         id={claim.status !== 'pending' ? `waiver-result-${claim.id}` : undefined}>
         <RosterClaimItem claim={claim} bidRef={mutationError?.bidId === claim.id ? rejectedBid : undefined}
-            cancellingId={busyId} waiverMode={currentLeague?.waiver_mode ?? 'rolling'}
+            cancellingId={changing} waiverMode={currentLeague?.waiver_mode ?? 'rolling'}
             onCancel={() => cancel(claim)}
-            onEditBid={async (item, bidAmount) => { if (memberId && leagueId) return mutate(item.id, decide(`change the bid for ${item.playerName}`), () => editWaiverBid(item.id, memberId, bidAmount, leagueId), 'bid') }}
-            onReorder={(id, direction) => { if (memberId && leagueId) void mutate(id, decide('move this claim'), () => reorderWaiverClaim(id, memberId, direction, leagueId)) }} />
-        {claim.status === 'pending' && scheduledClaimRunAt(claim.processDate, currentLeague?.timezone).getTime() > Date.now() ? <Button title="Edit claim and drop" variant="secondary" style={busyId && busyId !== claim.id ? { ...EDIT_ACTION, opacity: 1 } : EDIT_ACTION} aria-label={`Edit claim and drop for ${claim.playerName}`}
-            disabled={Boolean(busyId)} onClick={() => router.push({ pathname: '/(modals)/claim-player', params: { playerId: claim.playerId, claimId: claim.id } })} /> : null}
+            onEditBid={async (item, bidAmount) => { if (memberId && leagueId) return mutate(claim, decide(`change the bid for ${item.playerName}`), () => editWaiverBid(item.id, memberId, bidAmount, leagueId), 'bid') }}
+            onReorder={(id, direction) => { if (memberId && leagueId) void mutate(claim, decide('move this claim'), () => reorderWaiverClaim(id, memberId, direction, leagueId)) }} />
+        {claim.status === 'pending' && scheduledClaimRunAt(claim.processDate, currentLeague?.timezone).getTime() > Date.now() ? <Button title="Edit claim and drop" variant="secondary" style={changing && !isSending(changing, claim.id) ? { ...EDIT_ACTION, opacity: 1 } : EDIT_ACTION} aria-label={`Edit claim and drop for ${claim.playerName}`}
+            disabled={changing !== null} onClick={() => router.push({ pathname: '/(modals)/claim-player', params: { playerId: claim.playerId, claimId: claim.id } })} /> : null}
     </div>
     return <>
     <ScrollArea ref={scroll} contentClassName={styles.root}

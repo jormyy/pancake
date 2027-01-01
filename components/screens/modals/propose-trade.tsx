@@ -26,6 +26,7 @@ import { PageHeader, usePageMetrics } from '@/components/ui/Page'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useAuth } from '@/hooks/use-auth'
 import { useScope } from '@/hooks/use-scope'
+import { useSending } from '@/hooks/use-sending'
 import { useSourceOffer } from '@/hooks/use-source-offer'
 import { useTradeWindow } from '@/hooks/use-trade-window'
 import { useMultiTeamTradeComposer } from '@/hooks/use-multi-team-trade-composer'
@@ -117,8 +118,10 @@ export default function ProposeTradeScreen() {
     const [{ teams: checkedTeams, input: previewInput }, setRosterPreviews] = useState<{ teams: TradeRosterPreview[]; input: string }>({ teams: [], input: '' })
     const [legalityAttempt, setLegalityAttempt] = useState(0)
     const [legalityError, setLegalityError] = useState<string | null>(null)
-    const [submitting, setSubmitting] = useState(false)
+    const [sendingHere, setSendingHere] = useState(false)
     const [reviewing, setReviewing] = useState(false)
+    const reviewingRef = useRef(reviewing)
+    reviewingRef.current = reviewing
     const [valueDetailsOpen, setValueDetailsOpen] = useState(false)
     const { scrollRef, leadRef, scroller, restore } = useScrollAnchor()
     const ownerIdentity = user?.id && myMemberId && leagueId ? `${user.id}:${leagueId}:${myMemberId}` : null
@@ -217,7 +220,7 @@ export default function ProposeTradeScreen() {
         }
         submissionRef.current = null
         retainedAttemptRef.current = null
-        setSubmitting(false)
+        setSendingHere(false)
         setReviewing(false)
     }, [ownerIdentity])
 
@@ -506,6 +509,12 @@ export default function ProposeTradeScreen() {
     const proposal = { ownerIdentity, visit, seasonId: draftSeasonId, mode, sourceTradeId, multiTeamMode, selectedRecipientId,
         participantIds, items, notes, expirationDays, rosterPlan, rosterPlans: otherPlans }
     const intent = JSON.stringify(proposal)
+    // What a repeat would send twice: the same offer being answered, or a new one with the same terms.
+    const offerTarget = `offer:${mode}:${sourceTradeId ?? JSON.stringify([[...participantIds].sort(), items.map(item => JSON.stringify(item)).sort()])}`
+    const { target: changing, run: sendTrade } = useSending(myMemberId ? `trades:${myMemberId}` : null, (sent, target) => {
+        if (sent && target === offerTarget) finish()
+    })
+    const submitting = sendingHere || changing === offerTarget
     const retainedAttempt = retainedAttemptRef.current?.ownerIdentity === ownerIdentity &&
         retainedAttemptRef.current.intent === intent ? retainedAttemptRef.current : null
     useEffect(() => {
@@ -573,7 +582,7 @@ export default function ProposeTradeScreen() {
 
     const leave = () => {
         // A trade being sent can no longer be discarded. It goes on, and its result is told on the next screen.
-        if (submissionRef.current) { back(); return }
+        if (submitting) { back(); return }
         if (items.length === 0) { finish(); return }
         askingToLeave.current = true
         const ask = (title: string, message: string, confirm: string) =>
@@ -581,13 +590,15 @@ export default function ProposeTradeScreen() {
         if (retainedAttempt) ask('Leave this trade?', 'It may already have been sent. Check your offers before you send it again.', 'Leave')
         else ask('Discard this trade?', 'The players and picks you picked will be cleared.', 'Discard')
     }
-    const handleSubmit = useCallback(async () => {
-        if (!canAct() || !ownerIdentity || !ownsOwner(ownerIdentity) || submissionRef.current || askingToLeave.current || !canSubmit) return
+    const submitOffer = useCallback(async (decision: Decision) => {
+        if (!ownerIdentity) return
         const submission = { ownerIdentity, token: Symbol('trade-submission') }
         submissionRef.current = submission
-        setSubmitting(true)
+        setSendingHere(true)
         const here = () => ownsOwner(ownerIdentity) && submissionRef.current === submission
-        const decision = decide(mode === 'edit' ? 'save the offer' : mode === 'counter' ? 'send the counteroffer' : 'send the trade')
+        // Only the open review shows why it was not sent.
+        const inReview = () => here() && reviewingRef.current
+        let written = retainedAttemptRef.current !== null
         try {
             const generation = capture()
             const members = await getLeagueMembers(leagueId)
@@ -604,7 +615,7 @@ export default function ProposeTradeScreen() {
                     const verified = await checkRosterPick(requestScope, requestedPick, members).catch(() => 'failed' as const)
                     if (!decision.stands()) return
                     if (verified !== 'available') {
-                        if (!ticket.commit(() => setVerification(verified))) decision.stop('The requested pick could not be confirmed. Check the offer and try again.')
+                        if (!ticket.commit(() => setVerification(verified)) || !inReview()) decision.stop('The requested pick could not be confirmed. Check the offer and try again.')
                         return
                     }
                 }
@@ -612,7 +623,7 @@ export default function ProposeTradeScreen() {
                 if (!decision.stands()) return
                 if (here()) setRosterPreviews({ teams, input: legalityInput })
                 if (!isTradeRosterLegal(teams.find(team => team.memberId === myMemberId))) {
-                    if (!here()) decision.stop('It would leave your roster over a limit. Check the offer and try again.')
+                    if (!inReview()) decision.stop('It would leave your roster over a limit. Check the offer and try again.')
                     return
                 }
             }
@@ -621,7 +632,7 @@ export default function ProposeTradeScreen() {
             if (attempt?.ownerIdentity !== ownerIdentity || attempt.intent !== intent) attempt = null
             if (!attempt) {
                 if (closedRef.current) {
-                    if (!here()) decision.stop('Trading is closed in this league.')
+                    if (!inReview()) decision.stop('Trading is closed in this league.')
                     return
                 }
                 const requestId = crypto.randomUUID()
@@ -636,6 +647,7 @@ export default function ProposeTradeScreen() {
                         if (closedRef.current) throw new Error('Trading is closed in this league.')
                         // Validation and season reads cannot create an offer. Only a write can lose its reply.
                         retainedAttemptRef.current = attempt
+                        written = true
                         clearTradeComposerDraft(visit)
                     }
                     return write(...args)
@@ -684,14 +696,19 @@ export default function ProposeTradeScreen() {
             await attempt.send()
             const successCopy = tradeComposerSuccessCopy(mode)
             decision.done(successCopy.title, successCopy.message)
-            if (!here()) return
-            retainedAttemptRef.current = null
-            finish()
+            if (here()) {
+                retainedAttemptRef.current = null
+                finish()
+            }
+            return true
         } catch (error) {
-            if (!here()) decision.fail(error)
-            else {
-                const rejected = error instanceof RequestError && (error.code === 'P0001' || error.code === 'PT001' || error.code === 'PA010' ||
-                    (error.code === '22023' && error.message !== 'This request key already belongs to different trade terms.'))
+            const rejected = error instanceof RequestError && (error.code === 'P0001' || error.code === 'PT001' || error.code === 'PA010' ||
+                (error.code === '22023' && error.message !== 'This request key already belongs to different trade terms.'))
+            if (!inReview()) {
+                if (written && !rejected) decision.say('Check your offers', 'The trade may already have been sent. Check your offers before you send it again.')
+                else decision.fail(error)
+            }
+            if (here()) {
                 if (rejected) {
                     if (retainedAttemptRef.current) recoveryReady.current = saveTradeComposerDraft(intent)
                     retainedAttemptRef.current = null
@@ -703,15 +720,14 @@ export default function ProposeTradeScreen() {
         } finally {
             if (submissionRef.current === submission) {
                 submissionRef.current = null
-                if (ownsOwner(ownerIdentity)) setSubmitting(false)
+                if (ownsOwner(ownerIdentity)) setSendingHere(false)
             }
         }
     }, [
-        legalityInput, rosterPlans, capture, isCurrent, canAct, blockActions, user?.id, requestedPick, requestScope, pickScope, visit,
+        legalityInput, rosterPlans, capture, isCurrent, blockActions, user?.id, requestedPick, requestScope, pickScope, visit,
         tradeAnalysis.quote?.id,
         rosterPlan,
         finish,
-        canSubmit,
         counterTradeId,
         currentLeague?.status,
         tradeDeadline,
@@ -731,6 +747,11 @@ export default function ProposeTradeScreen() {
         checkSource,
         twoTeamDraft,
     ])
+    const handleSubmit = () => {
+        if (!canAct() || !ownsOwner(ownerIdentity) || submissionRef.current || askingToLeave.current || !canSubmit) return
+        const decision = decide(mode === 'edit' ? 'save the offer' : mode === 'counter' ? 'send the counteroffer' : 'send the trade')
+        void sendTrade(decision, offerTarget, () => submitOffer(decision))
+    }
 
     const multiTeamBuilderProps = {
         participants: composer.participantViews,
@@ -836,7 +857,7 @@ export default function ProposeTradeScreen() {
                 onBack={leave}
                 backLabel="Cancel trade proposal"
                 actions={(
-                    <HeaderAction title="Review" disabled={!canSubmit} onClick={() => {
+                    <HeaderAction title={submitting ? 'Sending…' : 'Review'} disabled={!canSubmit} onClick={() => {
                         reviewTop.current = 0
                         setPicker(undefined)
                         setVerification('checking')

@@ -664,13 +664,33 @@ describe('propose trade async ownership', () => {
                 expect(mocks.confirmAction).not.toHaveBeenCalled()
                 expect(mocks.back).toHaveBeenCalledOnce()
                 view.unmount()
-                await act(async () => { if (sent) reply.resolve('offer'); else reply.reject(new Error('Trading is closed.')) })
+                await act(async () => { if (sent) reply.resolve('offer'); else reply.reject(new RequestError('Trading is closed.', { code: 'P0001' })) })
                 expect(mocks.showSuccess.mock.calls).toEqual([['Sent', 'Trade sent.']])
                 expect(mocks.showAlert.mock.calls.map(call => call[1])).toEqual(sent ? [] : ['Trading is closed.'])
                 expect(mocks.write).toHaveBeenCalledOnce()
                 expect(mocks.back).toHaveBeenCalledOnce()
             }
         })
+
+    it('sends an offer once when the person returns to the form before it was sent', async () => {
+        const first = await openSend({})
+        const members = deferred<unknown[]>()
+        mocks.getLeagueMembers.mockReturnValueOnce(members.promise)
+        await first.send()
+        first.view.unmount()
+        expect(mocks.write).not.toHaveBeenCalled()
+        const again = await act(async () => render(React.createElement(ProposeTradeScreen)))
+        const send = findByTestId(again.baseElement, 'trade-submit') as HTMLButtonElement
+        expect(send.textContent).toBe('Sending…')
+        await act(async () => { await press(send) })
+        await afterLegalityCheck()
+        await act(async () => { members.resolve([{ id: 'member-a', user_id: 'user-a' }]); first.reply.resolve('offer'); await wait() })
+        expect(mocks.write).toHaveBeenCalledOnce()
+        expect(mocks.showSuccess).toHaveBeenCalledExactlyOnceWith('Sent', 'Trade sent.')
+        expect(mocks.showAlert).not.toHaveBeenCalled()
+        expect(mocks.back).toHaveBeenCalledOnce()
+        again.unmount()
+    })
 
     it('sends nothing while it asks to discard, and sends again once that is declined', async () => {
         const { view, button } = await openSend({})
@@ -1136,7 +1156,7 @@ it('does not read or send from a confirmation retained while the route is inacti
 })
 
 it.each([
-    ['background', 'sent'], ['closed', 'sent'], ['closed', 'refused'], ['closed', 'over a limit'], ['closed', 'no longer a member'],
+    ['background', 'sent'], ['closed', 'sent'], ['closed', 'refused'], ['closed', 'unanswered'], ['closed', 'over a limit'], ['closed', 'no longer a member'],
 ])('finishes a confirmed Send once after the form is left for %s: %s', async (left, outcome) => {
     let view!: RenderResult
     await act(async () => { view = render(React.createElement(ProposeTradeScreen)) })
@@ -1144,14 +1164,16 @@ it.each([
     await afterLegalityCheck()
     const members = deferred<unknown[]>()
     mocks.getLeagueMembers.mockReturnValueOnce(members.promise)
-    if (outcome === 'refused') mocks.write.mockRejectedValueOnce(new Error('Server refused'))
+    if (outcome === 'refused') mocks.write.mockRejectedValueOnce(new RequestError('Server refused', { code: 'P0001' }))
+    if (outcome === 'unanswered') mocks.write.mockRejectedValueOnce(new Error('Connection lost'))
     if (outcome === 'over a limit') mocks.preview.mockResolvedValue([{ memberId: 'member-a', legal: false, reasons: [], error: null }])
     await act(async () => { void press(findByTestId(view.baseElement, 'trade-confirm-submit')) })
     activity.active = false; activity.epoch += 1
     await act(async () => left === 'closed' ? view.unmount() : view.rerender(React.createElement(ProposeTradeScreen)))
     await act(async () => { members.resolve(outcome === 'no longer a member' ? [] : [{ id: 'member-a', user_id: 'user-a' }]); await wait() })
-    expect(mocks.write).toHaveBeenCalledTimes(outcome === 'sent' || outcome === 'refused' ? 1 : 0)
+    expect(mocks.write).toHaveBeenCalledTimes(['sent', 'refused', 'unanswered'].includes(outcome) ? 1 : 0)
     const told = { sent: [], refused: [['Could not send the trade', 'Server refused']],
+        unanswered: [['Check your offers', 'The trade may already have been sent. Check your offers before you send it again.']],
         'over a limit': [['Could not send the trade', 'It would leave your roster over a limit. Check the offer and try again.']],
         'no longer a member': [['Could not send the trade', 'You no longer belong to this league.']] }[outcome]
     expect(mocks.showAlert.mock.calls).toEqual(told)

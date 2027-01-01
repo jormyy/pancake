@@ -25,19 +25,42 @@ beforeEach(() => { vi.clearAllMocks() })
 afterEach(cleanup)
 
 const PASSWORD = { 'Current password': 'old-password', 'New password': 'new-password', 'Confirm new password': 'new-password' }
-it.each<[string, ComponentType, Record<string, string>, string]>([
+const FORMS: [string, ComponentType, Record<string, string>, string][] = [
     ['change your password', ChangePassword, PASSWORD, 'Update password'],
     ['join the league', JoinLeague, { 'Invite code': 'CODE', 'Your team name': 'Maple' }, 'Join league'],
     ['create the league', CreateLeague, { 'League name': 'Maple League', 'Your team name': 'Maple' }, 'Create league'],
     ['publish your announcement', NotificationAnnouncementComposer, { 'League announcement': 'Draft tonight.' }, 'Publish announcement'],
-])('says that it could not %s when the answer comes after leaving', async (action, Form, values, button) => {
+]
+const fill = (values: Record<string, string>) => {
+    for (const [label, value] of Object.entries(values)) fireEvent.change(screen.getByLabelText(label), { target: { value } })
+}
+const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+
+it.each(FORMS)('says that it could not %s when the answer comes after leaving', async (action, Form, values, button) => {
     const reply = Promise.withResolvers<never>()
     calls.send.mockReturnValue(reply.promise)
     const form = render(<Form />)
-    for (const [label, value] of Object.entries(values)) fireEvent.change(screen.getByLabelText(label), { target: { value } })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: button })) })
+    fill(values)
+    await press(button)
     expect(calls.send).toHaveBeenCalledOnce()
     form.unmount()
     await act(async () => { reply.reject(new Error('The server refused it.')) })
     expect(calls.alert).toHaveBeenCalledExactlyOnceWith(`Could not ${action}`, 'The server refused it.')
+})
+
+it.each(FORMS)('does not %s twice after a double tap, or when the person returns and sends it again', async (_action, Form, values, button) => {
+    const reply = Promise.withResolvers<{ inviteCode: string }>()
+    calls.send.mockReturnValue(reply.promise)
+    const form = render(<Form />)
+    fill(values)
+    const send = screen.getByRole('button', { name: button })
+    await act(async () => { send.click(); send.click() })
+    form.unmount()
+    render(<Form />)
+    fill(values)
+    expect(screen.getByRole('button', { name: button }).getAttribute('aria-busy')).toBe('true')
+    await press(button)
+    await act(async () => { reply.resolve({ inviteCode: 'CODE' }) })
+    expect(calls.send).toHaveBeenCalledOnce()
+    expect(calls.alert).not.toHaveBeenCalled()
 })

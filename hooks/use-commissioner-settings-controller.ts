@@ -1,5 +1,4 @@
 import type { CommissionerAction, CommissionerActionId } from '@/lib/commissioner-settings-policy'
-import { decide } from '@/lib/decision'
 import { useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
 import { tradeVetoDescription } from '@/lib/commissioner-settings-policy'
@@ -25,11 +24,12 @@ export function useCommissionerSettingsController() {
         refresh,
         onSaved: finishSettings,
     })
-    const overrides = useCommissionerOverrides(user?.id ?? null, league?.id, settings.members)
+    const overrides = useCommissionerOverrides(user?.id ?? null, league?.id, settings.members, settings.revalidateAuthority)
     const admin = useCommissionerAdminActions({
         ownerId: settings.authorityReady ? user?.id ?? null : null,
         league,
         refresh,
+        authorize: settings.revalidateAuthority,
         onSeasonAdvanced: settings.reloadSeason,
         scheduleStart: settings.playoffCalendar?.ranges?.find(week => !settings.playoffCalendar?.skippedWeeks?.includes(week.week_number))?.week_start,
         onDeleted: () => {
@@ -38,18 +38,16 @@ export function useCommissionerSettingsController() {
         },
     })
 
-    // A direct save is confirmed by its press. The others still ask first, and leaving before the question ends them.
-    const authorize = (action: () => void | Promise<unknown>, saving?: string) => async () => {
-        if (await settings.revalidateAuthority(saving ? decide(saving) : undefined)) await action()
+    // A direct save is confirmed by its press, and checks this as it is sent. The others ask first, and leaving before the question ends them.
+    const authorize = (ask: () => void | Promise<unknown>) => async () => {
+        if (await settings.revalidateAuthority()) await ask()
     }
-    const guardAction = (action: CommissionerAction): CommissionerAction => ({ ...action, onClick: authorize(action.onClick, ASKS_FIRST.has(action.id) ? undefined : action.label) })
+    const guardAction = (action: CommissionerAction): CommissionerAction => ASKS_FIRST.has(action.id) ? { ...action, onClick: authorize(action.onClick) } : action
 
     return {
         ...settings,
         ...overrides,
         ...admin,
-        handleFaabOverride: authorize(overrides.handleFaabOverride, 'save the override'),
-        handleAddCountOverride: authorize(overrides.handleAddCountOverride, 'save the override'),
         handleDeleteLeague: authorize(admin.handleDeleteLeague),
         lifecycle: { ...admin.lifecycle, actions: admin.lifecycle.actions.map(guardAction) },
         lowerPriorityActions: admin.lowerPriorityActions.map(guardAction),

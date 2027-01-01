@@ -1,6 +1,7 @@
 import { isOnline } from '@/lib/lifecycle'
 import { useIsFocused } from '@/lib/navigation'
-import { useScope, type Scope, type ScopeTicket } from '@/hooks/use-scope'
+import { useScope, type Scope } from '@/hooks/use-scope'
+import { useSending } from '@/hooks/use-sending'
 import { useTradeWindow } from '@/hooks/use-trade-window'
 import { tradeRosterPlanKey } from '@/lib/trade-roster-preview'
 import { BeforeTradePlayer } from '@/hooks/use-trade-player-return'
@@ -28,7 +29,7 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
     memberId: string
     disabled?: boolean
     onCancel: () => void
-    onConfirmed: () => void
+    onConfirmed: () => unknown
 }) {
     const focused = useIsFocused()
     const remember = useContext(BeforeTradePlayer)
@@ -57,9 +58,8 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
     const [submitError, setSubmitError] = useState<{ owner: string; message: string } | null>(null)
     const [attempt, setAttempt] = useState(0)
     const [rosterAttempt, setRosterAttempt] = useState(0)
-    const activeSubmit = useRef<ScopeTicket | null>(null)
-    const [savingTicket, setSavingTicket] = useState<ScopeTicket | null>(null)
-    const saving = Boolean(savingTicket?.live())
+    const { target: changing, run: send } = useSending(`trades:${memberId}`)
+    const saving = changing === trade.id
     const serializedPlan = JSON.stringify(plan)
     const rosterScope = useScope(owner, rosterAttempt)
     const previewScope = useScope(owner, serializedPlan, attempt)
@@ -112,30 +112,27 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
     const legal = isTradeRosterLegal(own)
     const close = () => { scope.supersede(); onCancel() }
     const confirm = async () => {
-        if (sendBlock || !isOnline() || saving || activeSubmit.current?.live() || loading || error || !legal || !leagueId) return
+        if (sendBlock || !isOnline() || saving || loading || error || !legal || !leagueId) return
         const ticket = scope.latest()
         if (!ticket.live()) return
         const recheck = previewScope.latest()
         const decision = decide(trade.status === 'accepted' ? 'save your roster plan' : 'accept the trade')
-        activeSubmit.current = ticket
-        setSavingTicket(ticket)
-        try {
-            if (trade.status === 'accepted') await setTradeRosterPlan(trade.id, memberId, plan)
-            else await acceptTrade(trade.id, memberId, trade.version, plan)
-            ticket.commit(() => {
-                // Saving a fix closes the offer and moves its row, so nothing nearby shows that it worked.
-                if (trade.status === 'accepted') showSuccess('Done', 'Roster plan saved.')
-                onConfirmedRef.current()
-            })
-        } catch (cause) {
-            if (!ticket.live()) { decision.fail(cause); return }
-            ticket.commit(() => setSubmitError({ owner, message: getErrorMessage(cause) }))
-            const teams = await previewTradeLegality({ leagueId, tradeId: trade.id, plans: { [memberId]: plan } }).catch(() => null)
-            if (teams && recheck.live()) ticket.commit(() => setResult({ owner, scope: previewScope, teams }))
-        } finally {
-            if (activeSubmit.current === ticket) activeSubmit.current = null
-            ticket.commit(() => setSavingTicket(current => current === ticket ? null : current))
-        }
+        await send(decision, trade.id, async () => {
+            try {
+                if (trade.status === 'accepted') await setTradeRosterPlan(trade.id, memberId, plan)
+                else await acceptTrade(trade.id, memberId, trade.version, plan)
+            } catch (cause) {
+                if (!ticket.live()) { decision.fail(cause); return }
+                ticket.commit(() => setSubmitError({ owner, message: getErrorMessage(cause) }))
+                const teams = await previewTradeLegality({ leagueId, tradeId: trade.id, plans: { [memberId]: plan } }).catch(() => null)
+                if (teams && recheck.live()) ticket.commit(() => setResult({ owner, scope: previewScope, teams }))
+                return
+            }
+            if (!ticket.live()) return
+            // Saving a fix closes the offer and moves its row, so nothing nearby shows that it worked.
+            if (trade.status === 'accepted') showSuccess('Done', 'Roster plan saved.')
+            await onConfirmedRef.current()
+        })
     }
     return <ModalLayer visible={focused} animationType="slide" onRequestClose={close}>
         <div className={styles.root}>

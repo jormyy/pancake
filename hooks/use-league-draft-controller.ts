@@ -18,6 +18,7 @@ import { formatDraftDuration, normalizeDraftTimerSeconds, type DraftTimerOption,
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { useFacts } from '@/hooks/use-facts'
 import { useScope } from '@/hooks/use-scope'
+import { useSending } from '@/hooks/use-sending'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
@@ -198,6 +199,8 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
     }, [leagueId, push, visit])
 
     const facts = useFacts({ member: options.memberId, league: leagueId })
+    const retryActiveDraft = options.view?.retry ?? (() => leagueId && fetchActiveDraft(leagueId))
+    const { target: changing, free, run: send } = useSending(leagueId ? `draft:league:${leagueId}` : null, retryActiveDraft)
     async function submitDraftAction<T>(decision: Decision, submit: () => Promise<T>, onSaved: (result: T) => void) {
         if (!leagueId || !decision.stands()) return
         const write = draftWrite.latest()
@@ -222,17 +225,18 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
     const handleStartDraft = async () => {
         if (!leagueId || !admissionRef.current()) return
         const decision = decide('start draft', facts.ticket())
+        if (!free(decision, 'auction')) return
         confirmAction(
             'Start Auction Draft?',
             `This will begin the auction draft for all teams with a ${draftTimerSeconds}-second timer and ${NOMINATION_ORDER_MODE_LABELS[nominationMode].toLowerCase()} nomination order. This cannot be undone.`,
-            () => submitDraftAction(
+            () => send(decision, 'auction', () => submitDraftAction(
                 decision,
                 () => startDraft(leagueId, nominationMode, { isMock: false, timerSeconds: draftTimerSeconds }),
                 draft => {
                     setActiveDraft(draft)
                     openDraftRoom(draft.id, draft.draftType)
                 },
-            ),
+            )),
             'Start Auction',
         )
     }
@@ -286,10 +290,11 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
                     ? `This draft could run past opening night. Unfinished picks will be auto-picked at ${formatLeagueDateTime(warning.openingNightCutoff!, timezone)}.`
                     : 'Unfinished picks will be auto-picked at 09:00 Eastern on opening day.'
             const decision = decide('start rookie draft', facts.ticket())
+            if (!free(decision, 'rookie')) return
             confirmAction(
                 'Start Rookie Draft?',
                 `${rookieRounds} rounds · ${formatDraftDuration(draftTimerSeconds)} per pick · ${ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS[rookieTimerExpiryBehavior]}. ${warningText}`,
-                () => submitDraftAction(
+                () => send(decision, 'rookie', () => submitDraftAction(
                     decision,
                     () => startRookieDraft(leagueId, selectedOptions),
                     ({ draft }) => {
@@ -298,7 +303,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
                         setRookieTimerExpiryBehavior('auto_pick')
                         openDraftRoom(draft.id, draft.draftType)
                     },
-                ),
+                )),
                 'Start Rookie',
             )
         } catch (error) {
@@ -312,24 +317,26 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         if (!leagueId || !admissionRef.current()) return
         const check = prerequisite.latest(admissionRef.current)
         const decision = decide('update the pick slots', facts.ticket())
-        setCheckingDraft(true)
-        try {
-            const draft = await getActiveRookieDraft(leagueId)
-            if (!decision.stands()) return
-            if (!draft) {
-                showAlert('No active rookie draft found')
-                return
+        await send(decision, 'reseed', async () => {
+            setCheckingDraft(true)
+            try {
+                const draft = await getActiveRookieDraft(leagueId)
+                if (!decision.stands()) return
+                if (!draft) {
+                    showAlert('No active rookie draft found')
+                    return
+                }
+                return submitDraftAction(
+                    decision,
+                    () => reseedRookieDraftPicks(draft.id),
+                    () => showSuccess('Done', 'Pick slots updated to reflect traded picks.'),
+                )
+            } catch (error) {
+                decision.fail(error)
+            } finally {
+                check.commit(() => setCheckingDraft(false))
             }
-            return submitDraftAction(
-                decision,
-                () => reseedRookieDraftPicks(draft.id),
-                () => showSuccess('Done', 'Pick slots updated to reflect traded picks.'),
-            )
-        } catch (error) {
-            decision.fail(error)
-        } finally {
-            check.commit(() => setCheckingDraft(false))
-        }
+        })
     }
 
     const ownsState = draftOwnerKey === resourceKey
@@ -338,7 +345,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         activeDraftError: options.view ? options.view.error : ownsState ? activeDraftError : null,
         activeDraftLoading: ownsState ? activeDraftLoading : Boolean(leagueId),
         activeDraftLoaded: options.view ? options.view.loaded : ownsState && activeDraftLoaded,
-        draftLoading: draftLoadingOwner === leagueId || checkingDraft,
+        draftLoading: draftLoadingOwner === leagueId || checkingDraft || changing !== null,
         draftTimerSeconds,
         fetchActiveDraft,
         handleJoinDraftRoom,
@@ -347,7 +354,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         handleStartRookieDraft,
         nominationMode,
         openDraftRoom,
-        retryActiveDraft: options.view?.retry ?? (() => leagueId && fetchActiveDraft(leagueId)),
+        retryActiveDraft,
         rookieRounds,
         rookieTimerExpiryBehavior,
         setDraftTimerSeconds: (value: DraftTimerOption) => setDraftTimerSecondsState(normalizeDraftTimerSeconds(value)),

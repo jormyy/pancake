@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useFacts } from '@/hooks/use-facts'
 import { useScope, type ScopeTicket } from '@/hooks/use-scope'
+import { useSending } from '@/hooks/use-sending'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { checkRosterHold, rosterHoldPartnerLabel, type RosterHoldConflict } from '@/lib/waivers'
 import { confirmAction } from '@/lib/alert'
@@ -31,8 +32,8 @@ export function useRosterHoldCheck({
     enabled?: boolean
 }) {
     const [answer, setAnswer] = useState<HoldAnswer | null>(null)
-    const [undoingTradeId, setUndoingTradeId] = useState<string | null>(null)
     const [undoNotice, setUndoNotice] = useState<string | null>(null)
+    const { target: undoingTradeId, free, run: send } = useSending(memberId ? `trades:${memberId}` : null, () => latestCheck.current())
     useStartsOverOnReturn(undoingTradeId !== null)
     const scope = useScope(memberId, ownerKey)
     const facts = useFacts({ member: memberId })
@@ -66,7 +67,6 @@ export function useRosterHoldCheck({
     latestCheck.current = run
     useEffect(() => { void run() }, [run])
     useEffect(() => {
-        setUndoingTradeId(null)
         setUndoNotice(null)
     }, [scope])
     useEffect(() => {
@@ -80,10 +80,10 @@ export function useRosterHoldCheck({
         const label = rosterHoldPartnerLabel(conflict.partnerTeamNames)
         const withLabel = label ? ` with ${label}` : ''
         const decision = decide('undo your acceptance', facts.ticket())
-        confirmAction('Undo acceptance', `Undo your acceptance of the trade${withLabel}? The offer stays open, other teams keep their answers, and you can accept again.`, async () => {
+        if (!free(decision, conflict.tradeId)) return
+        confirmAction('Undo acceptance', `Undo your acceptance of the trade${withLabel}? The offer stays open, other teams keep their answers, and you can accept again.`, () => send(decision, conflict.tradeId, async () => {
             if (!decision.stands()) return
             const ticket = scope.ticket()
-            setUndoingTradeId(conflict.tradeId)
             try {
                 const { undoTradeAcceptance } = await import('@/lib/trades')
                 await undoTradeAcceptance(conflict.tradeId, memberId, conflict.version)
@@ -94,10 +94,9 @@ export function useRosterHoldCheck({
                 decision.fail(error, ticket.live())
             } finally {
                 if (ticket.live()) await latestCheck.current()
-                ticket.commit(() => setUndoingTradeId(null))
             }
-        }, 'Undo acceptance')
-    }, [memberId, scope, facts])
+        }), 'Undo acceptance')
+    }, [memberId, scope, facts, free, send])
 
     return {
         conflicts: current?.conflicts ?? [], checking: enabled && !!memberId && !current,

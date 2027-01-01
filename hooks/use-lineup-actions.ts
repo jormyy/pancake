@@ -16,6 +16,7 @@ import { rosterLimits, type LeagueRosterLimits, type RosterLimits } from '@/lib/
 
 import { showAlert } from '@/lib/alert'
 import { useFacts } from '@/hooks/use-facts'
+import { useSending } from '@/hooks/use-sending'
 import { useLimitsStillHold } from '@/hooks/use-limits-still-hold'
 import { decide, type Decision, type FactTicket } from '@/lib/decision'
 import { confirmRosterActivation } from '@/lib/roster-activation-confirm'
@@ -60,15 +61,19 @@ export function useLineupActions({
     reloadLineup: (date: string) => Promise<void>
 }) {
     const [selected, setSelected] = useState<LineupSelection | null>(null)
-    const [saving, setSaving] = useState(false)
     const [autoSetModalVisible, setAutoSetModalVisible] = useState(false)
     const [activationOverflowPending, setActivationOverflowPending] = useState<PendingActivation | null>(null)
-    const [activationOverflowSaving, setActivationOverflowSaving] = useState(false)
     const limitsStillHold = useLimitsStillHold(rosterLimits(league))
     const ownerIdentity = actionOwner
         ? `${actionOwner.memberId}:${actionOwner.leagueId}:${actionOwner.seasonId}:${selectedDate}`
         : null
     const facts = useFacts({ member: actionOwner?.memberId, league: actionOwner?.leagueId, season: actionOwner?.seasonId })
+    const reloadDay = () => selectedDate < todayET() ? undefined : reloadLineup(selectedDate)
+    const slots = useSending(actionOwner ? `lineup:${actionOwner.memberId}` : null, reloadDay)
+    const roster = useSending(actionOwner ? `roster:${actionOwner.memberId}` : null, reloadDay)
+    const { run: sendSlots } = slots
+    const { run: sendRoster } = roster
+    const saving = slots.target !== null || roster.target !== null
     // Opening another day does not take back a change to this one.
     const stillToCome = useCallback((decision: Decision, planned: FactTicket) => decision.stands()
         && (planned.same() || decision.stop(SEASON_CHANGED))
@@ -81,7 +86,7 @@ export function useLineupActions({
     const draftScopeRef = useRef(draftScope)
     draftScopeRef.current = draftScope
     const busy = useRef(false)
-    busy.current = saving || autoSetModalVisible || !!activationOverflowPending || activationOverflowSaving || restoredScope !== draftScope
+    busy.current = saving || autoSetModalVisible || !!activationOverflowPending || restoredScope !== draftScope
     const canRecover = useCallback(() => recoveryReady.current && !busy.current, [])
     const hasSelection = selected !== null
     useEffect(() => hasSelection ? holdPwaUpdate('lineup selection', canRecover) : undefined, [hasSelection, canRecover])
@@ -104,10 +109,8 @@ export function useLineupActions({
         mutationGenerationRef.current += 1
         setStateOwnerIdentity(ownerIdentity)
         setSelected(null)
-        setSaving(false)
         setAutoSetModalVisible(false)
         setActivationOverflowPending(null)
-        setActivationOverflowSaving(false)
         return () => {
             activeOwnerRef.current = null
             mutationGenerationRef.current += 1
@@ -187,10 +190,9 @@ export function useLineupActions({
             const mutationOwner = ownerIdentity
             const decision = decide('change your lineup', facts.ticket())
             const planned = facts.ticket('season')
-            const execute = async () => {
+            const change = async () => {
                 if (!stillToCome(decision, planned)) return
                 if (plan.kind === 'activate' && !plan.freeRosterPlayerId && !limitsStillHold(plannedLimits)) return
-                setSaving(true)
                 try {
                     if (plan.kind === 'activate') {
                         await activateRosterPlayerWithLineup({
@@ -225,16 +227,16 @@ export function useLineupActions({
                     }
                 } catch (e) {
                     decision.fail(e, mutationIsCurrent(mutationGeneration, mutationOwner))
-                } finally {
-                    if (mutationIsCurrent(mutationGeneration, mutationOwner)) setSaving(false)
                 }
             }
+            const execute = () => (plan.kind === 'activate' || plan.kind === 'toggle-ir' ? sendRoster : sendSlots)(
+                decision, JSON.stringify([selectedDate, selected, newSel]), change)
             if (plan.kind === 'activate' && plan.activateSource === 'taxi') {
                 const reserve = myLineup.taxi?.find(player => player.rosterPlayerId === plan.activateRosterPlayerId)
                 if (reserve) confirmRosterActivation({ source: 'taxi', reserveName: reserve.displayName }, execute)
             } else await execute()
         } finally { releaseUpdate() }
-    }, [selectedDate, selected, actionContext, myLineup, league, startedTeams, reloadLineup, ownerIdentity, saving, limitsStillHold, facts, stillToCome])
+    }, [selectedDate, selected, actionContext, myLineup, league, startedTeams, reloadLineup, ownerIdentity, saving, limitsStillHold, facts, stillToCome, sendRoster, sendSlots])
 
     async function resolveOverflow(freeAction: 'drop' | 'ir', rosterPlayerId: string) {
         if (!activationOverflowPending || !actionContext) return
@@ -273,13 +275,12 @@ export function useLineupActions({
             source: activationOverflowPending.source,
             reserveName: reserve.displayName,
             freeing: { name: chosen.displayName, action: freeAction },
-        }, async () => {
+        }, () => sendRoster(decision, `${reserve.rosterPlayerId}+${rosterPlayerId}`, async () => {
             if (!stillToCome(decision, planned)) return
             if (!limitsStillHold(expectedLimits)) {
                 setActivationOverflowPending(null)
                 return
             }
-            setActivationOverflowSaving(true)
             try {
                 await activateRosterPlayerWithLineup({
                     activateRosterPlayerId: activationOverflowPending.rosterPlayerId,
@@ -298,10 +299,8 @@ export function useLineupActions({
                 await reloadSavedLineup(() => reloadLineup(selectedDate), () => mutationIsCurrent(mutationGeneration, mutationOwner))
             } catch (e) {
                 decision.fail(e, mutationIsCurrent(mutationGeneration, mutationOwner))
-            } finally {
-                if (mutationIsCurrent(mutationGeneration, mutationOwner)) setActivationOverflowSaving(false)
             }
-        })
+        }))
     }
 
     const handleOverflowDrop = (id: string) => resolveOverflow('drop', id)
@@ -315,12 +314,14 @@ export function useLineupActions({
         canRecover,
         selected: ownsActionState ? selected : null,
         setSelected,
-        saving: ownsActionState ? saving : false,
+        saving,
+        /** For the page's own lineup changes. */
+        sendSlots,
         autoSetModalVisible: ownsActionState ? autoSetModalVisible : false,
         setAutoSetModalVisible,
         activationOverflowPending: ownsActionState ? activationOverflowPending : null,
         setActivationOverflowPending,
-        activationOverflowSaving: ownsActionState ? activationOverflowSaving : false,
+        activationOverflowSaving: roster.target !== null,
         handleTap,
         handleOverflowDrop,
         handleOverflowMoveToIR,
