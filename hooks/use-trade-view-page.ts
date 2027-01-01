@@ -60,7 +60,8 @@ export function useTradeViewPage(memberId: string, leagueId: string, tab: 'offer
     if (validation.current.identity !== identity || unavailable) {
         validation.current = { identity, data: view.data, refreshing: view.refreshing, pending: true }
     } else {
-        if (!view.refreshing && (validation.current.refreshing || validation.current.data !== view.data)) validation.current.pending = false
+        // A check can also end unanswered, as when the page is hidden before it runs.
+        if (view.confirmed && !view.refreshing && (validation.current.refreshing || validation.current.data !== view.data)) validation.current.pending = false
         validation.current.data = view.data
         validation.current.refreshing = view.refreshing
     }

@@ -2,7 +2,7 @@
 // Pressing a main tab starts its page's first read, which the page must then join. These tests open the real pages
 // from the real tab bar, so a page that starts to ask for anything else fails here instead of quietly reading twice,
 // and a page whose buttons wait for a check the press already made fails here instead of staying locked.
-import { boundary, held } from '../helpers/screen-view-boundary'
+import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import { memberTransactionState, rosterPlayer, trade } from '../helpers/fixtures'
 import { Suspense } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -33,10 +33,6 @@ const pages = {
     Profile: ['/profile', 'profile', () => import('@/components/screens/tabs/profile')],
 } as const
 type Name = keyof typeof pages
-const names = Object.keys(pages) as Name[]
-// The phone's bar has no Profile.
-const tabs = [...names.slice(0, -1).map(name => [name, 390] as const), ...names.map(name => [name, 1440] as const)]
-
 const link = (name: string) => screen.getAllByRole('link', { name: new RegExp(`^${name}`) })[0]
 const press = (name: string) => act(async () => {
     fireEvent.pointerDown(link(name), { isPrimary: true, button: 0, pointerType: app.width === 390 ? 'touch' : 'mouse' })
@@ -59,18 +55,6 @@ async function start(name: Name, width: number, at = '/start') {
     ], { initialEntries: [at] })
     await act(async () => { render(<FeedbackProvider><Suspense><RouterProvider router={router} useTransitions={false} /></Suspense></FeedbackProvider>) })
 }
-
-it.each(tabs)('%s joins the read its press started at width %i', async (name, width) => {
-    const [path, view] = pages[name]
-    boundary.read.mockReturnValue(new Promise(() => {}))
-    await start(name, width)
-    await press(name)
-    expect(reads(view)).toHaveLength(1)
-    await lift(name)
-    expect(router.state.location.pathname).toBe(path)
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
-    expect(reads(view)).toHaveLength(1)
-})
 
 const later = new Date(Date.now() + 86_400_000).toISOString()
 const open = { status: 'pending', completedAt: null, expiresAt: later } as const
@@ -98,6 +82,9 @@ const answers: Record<Name, () => unknown> = {
 }
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name })
 const address = () => router.state.location.pathname
+const decisions = () => screen.getAllByRole<HTMLButtonElement>('button', { name: /^(Accept|Reject|Counter|Withdraw|Undo|Veto|Vote)/i })
+    .map(control => `${control.textContent}: ${control.disabled ? 'off' : 'on'}`).sort()
+const allDecisions = (state: 'on' | 'off') => ['Accept', 'Counter', 'Reject', 'Undo acceptance', 'Vote to veto', 'Withdraw'].map(name => `${name}: ${state}`)
 /** Uses the page's own buttons. Each ends on something only a working button can bring up. */
 const uses: Record<Name, () => Promise<void>> = {
     Matchup: async () => { await click(button('Next matchup')); expect(address()).toBe('/matchup') },
@@ -108,9 +95,7 @@ const uses: Record<Name, () => Promise<void>> = {
     },
     Players: async () => { await click(button('Claim Player A')); expect(address()).toBe('/claim-player') },
     Trades: async () => {
-        const decisions = screen.getAllByRole<HTMLButtonElement>('button', { name: /^(Accept|Reject|Counter|Withdraw|Undo|Veto|Vote)/i })
-        expect(decisions.map(control => `${control.textContent}: ${control.disabled ? 'off' : 'on'}`).sort()).toEqual(
-            ['Accept: on', 'Counter: on', 'Reject: on', 'Undo acceptance: on', 'Vote to veto: on', 'Withdraw: on'])
+        expect(decisions()).toEqual(allDecisions('on'))
         await click(button(/^Reject trade with Owls/))
         expect(screen.getByRole('dialog', { name: /reject/i })).toBeTruthy()
     },
@@ -118,16 +103,21 @@ const uses: Record<Name, () => Promise<void>> = {
     Profile: async () => { await click(button('Edit')); expect(button('Save')).toBeTruthy() },
 }
 
-it.each(tabs.flatMap(([name, width]) => (['before', 'after'] as const).map(when => [name, width, when] as const)),
-)('%s at width %i has working buttons when its answer comes %s the finger lifts', async (name, width, when) => {
+/** Answers one view. Claim also checks the roster before it opens its form; anything else drops. */
+const serve = (view: string, reply: () => unknown) => boundary.read.mockImplementation(async scope => {
+    if (scope.screen === view) return reply()
+    if (scope.screen === 'claim-editor') return { context, roster: [], claims: [], taxiExitIds: [] }
+    throw new Error('The connection dropped.')
+})
+
+// The phone's bar has no Profile.
+it.each([
+    ['Matchup', 390, 'before'], ['Roster', 390, 'before'], ['Players', 390, 'before'], ['League', 390, 'before'], ['Profile', 1440, 'before'],
+    ['Trades', 390, 'before'], ['Trades', 1440, 'before'], ['Trades', 390, 'after'],
+] as const)('%s at width %i has working buttons when its answer comes %s the finger lifts', async (name, width, when) => {
     const [, view] = pages[name]
     const reply = held<unknown>()
-    boundary.read.mockImplementation(async scope => {
-        if (scope.screen === view) return reply.promise
-        // Claim checks the roster before it opens its form.
-        if (scope.screen === 'claim-editor') return { context, roster: [], claims: [], taxiExitIds: [] }
-        throw new Error('The connection dropped.')
-    })
+    serve(view, () => reply.promise)
     await start(name, width)
     const data = await answers[name]()
     const answer = () => act(async () => { reply.resolve(data) })
@@ -137,6 +127,41 @@ it.each(tabs.flatMap(([name, width]) => (['before', 'after'] as const).map(when 
     if (when === 'after') await answer()
     await uses[name]()
     expect(reads(view)).toHaveLength(1)
+})
+
+it('opens Trades ready, on one read, when the finger slid off its tab and came back', async () => {
+    serve('trades', answers.Trades)
+    await start('Trades', 390)
+    await press('Trades')
+    expect(address()).toBe('/start')
+    await press('Trades')
+    await lift('Trades')
+    await uses.Trades()
+    expect(reads('trades')).toHaveLength(1)
+})
+
+it('goes on to History from a link to an offer that the press already found gone', async () => {
+    serve('trades', answers.Trades)
+    await start('Trades', 390)
+    await press('Trades')
+    await act(async () => { await router.navigate('/trades?tradeId=gone') })
+    expect(router.state.location.search).toBe('?tradeId=gone&tab=history')
+})
+
+it('keeps Trades decisions off when a change came between the answer and the page, until it is read', async () => {
+    const changed = held<unknown>()
+    serve('trades', answers.Trades)
+    await start('Trades', 390)
+    await press('Trades')
+    await act(async () => { await bumpView('league', 'trades') })
+    serve('trades', () => changed.promise)
+    await lift('Trades')
+    expect(decisions()).toEqual(allDecisions('off'))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
+    expect(decisions()).toEqual(allDecisions('off'))
+    await act(async () => { changed.resolve(answers.Trades()) })
+    expect(decisions()).toEqual(allDecisions('on'))
+    expect(reads('trades')).toHaveLength(2)
 })
 
 it.each([

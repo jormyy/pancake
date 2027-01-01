@@ -4,6 +4,8 @@ import { expect, it } from 'vitest'
 import { boundary, held } from '../helpers/screen-view-boundary'
 import { useTradesFeed } from '@/hooks/use-trades-feed'
 import type { TradePage } from '@/hooks/use-trade-view-page'
+import { saveScreenView } from '@/lib/cache/screen-cache'
+import { screenScope } from '@/lib/cache/screen-scope'
 import { settleBackground } from '../helpers/frames'
 import { trade } from '../helpers/fixtures'
 
@@ -59,5 +61,24 @@ it.each(['Back', 'reconnect'])('keeps every reply until its refreshed cursor set
         boundary.read.mockResolvedValueOnce({ ...last, trades: first.trades, offerCounts: { ...first.offerCounts, incoming: 10 } })
         await act(async () => { await screen.result.current.refresh() })
         expect(screen.result.current.trades.map(row => row.id)).toEqual(ids.slice(0, 10))
+    } finally { screen.unmount() }
+})
+
+// Hiding the page cancels the check planned for a saved opening, so nothing has confirmed those offers yet.
+it('keeps decisions off when the page is hidden before its saved offers are checked', async () => {
+    saveScreenView(screenScope('trades', 'league', 'member', { tab: 'offers', limit: 10, offerDecisions: true }, 'account'), last, '1')
+    const reply = held<typeof last>()
+    boundary.read.mockReturnValue(reply.promise)
+    const screen = renderHook(() => useTradesFeed('member', 'league', true))
+    const hide = (hidden: boolean) => act(async () => { boundary.hidden = hidden; document.dispatchEvent(new Event('visibilitychange')) })
+    try {
+        expect(screen.result.current).toMatchObject({ hasData: true, isSnapshot: true })
+        await hide(true)
+        expect(screen.result.current).toMatchObject({ refreshing: false, isSnapshot: true })
+        await hide(false)
+        await settleBackground()
+        expect(screen.result.current).toMatchObject({ refreshing: true, isSnapshot: true })
+        await act(async () => reply.resolve(last))
+        await waitFor(() => expect(screen.result.current.isSnapshot).toBe(false))
     } finally { screen.unmount() }
 })
