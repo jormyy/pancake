@@ -11,6 +11,7 @@ import { useDraftActivity } from '@/components/league/draft-room/useDraftActivit
 import { closeExpiredNominations, nominatePlayer, placeBid, subscribeToDraft, unsubscribeFromDraft, withdrawNomination, type DraftSearchPlayer, type DraftState } from '@/lib/draft'
 import { holdPwaUpdate } from '@/lib/pwa-update-guard'
 import { showAlert } from '@/lib/alert'
+import { decide } from '@/lib/decision'
 import { getErrorMessage } from '@/lib/shared/errors'
 import {
     reportRealtimeCleanup,
@@ -384,6 +385,7 @@ export function useAuctionDraftRoomController({
             return
         }
         const request = {}
+        const decision = decide('place your bid')
         bidRequestRef.current = request
         setBidding(true)
         try {
@@ -392,6 +394,7 @@ export function useAuctionDraftRoomController({
             await load()
         } catch (e) {
             if (isCurrent(actionEpoch) && activeDraftIdRef.current === requestedDraftId) showAlert('Bid failed', getErrorMessage(e))
+            else decision.fail(e)
         } finally {
             if (bidRequestRef.current === request) {
                 bidRequestRef.current = null
@@ -405,6 +408,7 @@ export function useAuctionDraftRoomController({
         if (!canAct()) return
         const requestedDraftId = draftId
         const actionEpoch = capture()
+        const decision = decide('withdraw your nomination')
         setWithdrawing(true)
         try {
             await withdrawNomination(draftId, memberId, visibleState.openNomination.id)
@@ -412,6 +416,7 @@ export function useAuctionDraftRoomController({
             load()
         } catch (e) {
             if (isCurrent(actionEpoch) && activeDraftIdRef.current === requestedDraftId) showAlert('Could not withdraw', getErrorMessage(e))
+            else decision.fail(e)
         } finally {
             if (activeIdentityRef.current === identity) setWithdrawing(false)
         }
@@ -425,6 +430,7 @@ export function useAuctionDraftRoomController({
             showAlert('Live connection unavailable', 'Reconnect to the live draft before nominating a player.')
             return
         }
+        const decision = decide('nominate the player')
         setSubmittingNom(true)
         try {
             await nominatePlayer(draftId, memberId, playerId)
@@ -436,6 +442,7 @@ export function useAuctionDraftRoomController({
             load()
         } catch (e) {
             if (isCurrent(actionEpoch) && activeDraftIdRef.current === requestedDraftId) showAlert('Nomination failed', getErrorMessage(e))
+            else decision.fail(e)
         } finally {
             if (activeIdentityRef.current === identity) setSubmittingNom(false)
         }

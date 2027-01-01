@@ -15,6 +15,7 @@ import {
 import type { NominationOrderMode, RookieTimerExpiryBehavior } from '@/lib/draft'
 import type { DraftTimerOption, RookieRoundOption } from '@/lib/draft-options'
 import { showAlert } from '@/lib/alert'
+import { decide } from '@/lib/decision'
 import { onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
 
 // Back can remount League with a pre-start list. A started mock never returns to
@@ -130,6 +131,7 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
         }
         const action = beginAction('create')
         if (!action) return
+        const decision = decide('create room')
         try {
             await createMockDraftRoom({
                 leagueId: options.leagueId,
@@ -148,9 +150,7 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
             await options.refreshRooms()
             return ownsAction(action)
         } catch (error) {
-            if (ownsAction(action)) {
-                showAlert('Could not create room', error instanceof Error ? error.message : undefined)
-            }
+            decision.fail(error)
         } finally {
             finishAction(action)
         }
@@ -158,14 +158,15 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
 
     const runRoomAction = async (
         operation: (isCurrent: () => boolean) => Promise<void>,
-        errorTitle: string,
+        change: string,
     ) => {
         const action = beginAction('room')
         if (!action) return
+        const decision = decide(change)
         try {
             await operation(() => ownsAction(action))
         } catch (error) {
-            if (ownsAction(action)) showAlert(errorTitle, error instanceof Error ? error.message : undefined)
+            decision.fail(error)
         } finally {
             finishAction(action)
         }
@@ -180,32 +181,32 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
             if (!options.memberId) return
             await joinMockDraftRoom(room.id, options.memberId)
             if (isCurrent()) await options.refreshRooms()
-        }, 'Could not join room'),
+        }, 'join room'),
         handleLeaveMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent) => {
             if (!options.memberId) return
             await leaveMockDraftRoom(room.id, options.memberId)
             if (isCurrent()) await options.refreshRooms()
-        }, 'Could not leave room'),
+        }, 'leave room'),
         handleDeleteMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent) => {
             if (!options.memberId) return
             const receipts = confirmedStarts
             await deleteMockDraftRoom(room.id, options.memberId)
             if (receipts.get(room.id) === ownerKey) receipts.delete(room.id)
             if (isCurrent()) await options.refreshRooms()
-        }, 'Could not delete room'),
+        }, 'delete room'),
         handleStartMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent) => {
             if (!options.memberId || !ownerKey || !isCurrent() || confirmedStarts.get(room.id) === ownerKey) return
             const receipts = confirmedStarts
             const draft = await startMockDraftRoom(room.id, options.memberId)
             if (receipts !== confirmedStarts || session !== sessionGeneration()) return
             if (draft?.id !== room.id || draft.status !== 'in_progress') {
-                if (isCurrent()) showAlert('Could not start room')
+                showAlert('Could not start room')
                 return
             }
             // Leaving League cancels navigation, not a successful start in this session.
             receipts.set(room.id, ownerKey)
             if (isCurrent()) options.openDraftRoom(draft.id, room.draftType)
-        }, 'Could not start room'),
+        }, 'start room'),
         roomActionLoading: Boolean(ownsBusy && busy?.kind === 'room'),
         roomDraftType: ownsState ? roomDraftType : 'auction',
         roomName: ownsState ? roomName : '',

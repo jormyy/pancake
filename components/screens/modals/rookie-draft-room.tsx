@@ -128,7 +128,7 @@ export default function RookieDraftRoomScreen() {
     }, [needsTrim, selection, picking, cancelSelection, trimAfterPick])
 
     const confirmDrop = useRosterConfirmation(draftId, currentLeague?.id, myMemberId, state?.draft,
-        limits?.rosterSize, actionsReady, trimOverflow, rosterOverflow, rosterForDrop)
+        limits?.rosterSize, trimOverflow, rosterOverflow, rosterForDrop)
     function requestDrop(player: RosterPlayer, submit: (id: string) => Promise<void>) {
         if (!canAct() || !player.players?.display_name) return
         void confirmDrop(player, {

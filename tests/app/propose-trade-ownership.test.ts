@@ -1097,6 +1097,28 @@ it('does not read or send from a confirmation retained while the route is inacti
     await act(async () => view.unmount())
 })
 
+it.each([
+    ['background', 'sent'], ['closed', 'sent'], ['closed', 'refused'], ['closed', 'over a limit'], ['closed', 'no longer a member'],
+])('finishes a confirmed Send once after the form is left for %s: %s', async (left, outcome) => {
+    let view!: RenderResult
+    await act(async () => { view = render(React.createElement(ProposeTradeScreen)) })
+    await act(async () => await press(findByTestId(view.baseElement, 'trade-submit')))
+    await afterLegalityCheck()
+    const members = deferred<unknown[]>()
+    mocks.getLeagueMembers.mockReturnValueOnce(members.promise)
+    if (outcome === 'refused') mocks.write.mockRejectedValueOnce(new Error('Server refused'))
+    if (outcome === 'over a limit') mocks.preview.mockResolvedValue([{ memberId: 'member-a', legal: false, reasons: [], error: null }])
+    await act(async () => { void press(findByTestId(view.baseElement, 'trade-confirm-submit')) })
+    activity.active = false; activity.epoch += 1
+    await act(async () => left === 'closed' ? view.unmount() : view.rerender(React.createElement(ProposeTradeScreen)))
+    await act(async () => { members.resolve(outcome === 'no longer a member' ? [] : [{ id: 'member-a', user_id: 'user-a' }]); await wait() })
+    expect(mocks.write).toHaveBeenCalledTimes(outcome === 'sent' || outcome === 'refused' ? 1 : 0)
+    const told = { sent: [], refused: [['Could not send the trade', 'Server refused']],
+        'over a limit': [['Could not send the trade', 'It would leave your roster over a limit. Check the offer and try again.']],
+        'no longer a member': [['Could not send the trade', 'You no longer belong to this league.']] }[outcome]
+    expect(mocks.showAlert.mock.calls).toEqual(told)
+})
+
 it('clears the former actor notes when the mounted composer changes owners', async () => {
     let view!: RenderResult
     await act(async () => { view = render(React.createElement(ProposeTradeScreen)) })

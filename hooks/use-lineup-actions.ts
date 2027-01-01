@@ -15,8 +15,11 @@ import { todayET } from '@/lib/shared/dates'
 import { rosterLimits, sameRosterLimits, staleRosterLimitsNotice, type LeagueRosterLimits, type RosterLimits } from '@/lib/roster-capacity'
 
 import { showAlert } from '@/lib/alert'
+import { useScope } from '@/hooks/use-scope'
+import { decide } from '@/lib/decision'
 import { confirmRosterActivation } from '@/lib/roster-activation-confirm'
-import { getErrorMessage } from '@/lib/shared/errors'
+
+const DAY_CHANGED = 'The day changed before it was sent. Check your lineup and try again.'
 
 type PendingActivation = { rosterPlayerId: string; source: 'ir' | 'taxi'; slotType: string | null; limits: RosterLimits }
 type LineupActionContext = {
@@ -70,6 +73,8 @@ export function useLineupActions({
     const ownerIdentity = actionOwner
         ? `${actionOwner.memberId}:${actionOwner.leagueId}:${actionOwner.seasonId}:${selectedDate}`
         : null
+    const team = useScope(actionOwner?.memberId, actionOwner?.leagueId)
+    const day = useScope(actionOwner?.seasonId, selectedDate)
     const draftScope = sessionOwner() && ownerIdentity ? `${sessionOwner()}:${ownerIdentity}` : null
     const [draftKind] = useState(() => `lineup:${typeof window === 'undefined' ? 'native' : window.location?.pathname ?? 'native'}`)
     const [restoredScope, setRestoredScope] = useState<string | null>(null)
@@ -182,8 +187,11 @@ export function useLineupActions({
 
             const mutationGeneration = mutationGenerationRef.current
             const mutationOwner = ownerIdentity
+            const decision = decide('change your lineup', team.ticket().same)
+            const planned = day.ticket()
             const execute = async () => {
-                if (!mutationIsCurrent(mutationGeneration, mutationOwner)) return
+                if (!decision.stands()) return
+                if (!planned.same()) { decision.stop(DAY_CHANGED); return }
                 if (plan.kind === 'activate' && !plan.freeRosterPlayerId && !limitsStillHold(plannedLimits)) return
                 setSaving(true)
                 try {
@@ -219,7 +227,7 @@ export function useLineupActions({
                         await reloadSavedLineup(() => reloadLineup(selectedDate), () => mutationIsCurrent(mutationGeneration, mutationOwner))
                     }
                 } catch (e) {
-                    if (mutationIsCurrent(mutationGeneration, mutationOwner)) showAlert('Error', getErrorMessage(e))
+                    decision.fail(e, mutationIsCurrent(mutationGeneration, mutationOwner))
                 } finally {
                     if (mutationIsCurrent(mutationGeneration, mutationOwner)) setSaving(false)
                 }
@@ -229,7 +237,7 @@ export function useLineupActions({
                 if (reserve) confirmRosterActivation({ source: 'taxi', reserveName: reserve.displayName }, execute)
             } else await execute()
         } finally { releaseUpdate() }
-    }, [selectedDate, selected, actionContext, myLineup, league, startedTeams, reloadLineup, ownerIdentity, saving, limitsStillHold])
+    }, [selectedDate, selected, actionContext, myLineup, league, startedTeams, reloadLineup, ownerIdentity, saving, limitsStillHold, team, day])
 
     async function resolveOverflow(freeAction: 'drop' | 'ir', rosterPlayerId: string) {
         if (!activationOverflowPending || !actionContext) return
@@ -262,12 +270,15 @@ export function useLineupActions({
         if (!reserve || !chosen) return
         const mutationGeneration = mutationGenerationRef.current
         const mutationOwner = ownerIdentity
+        const decision = decide(`${freeAction === 'drop' ? `drop ${chosen.displayName}` : `move ${chosen.displayName} to IR`} and activate ${reserve.displayName}`, team.ticket().same)
+        const planned = day.ticket()
         confirmRosterActivation({
             source: activationOverflowPending.source,
             reserveName: reserve.displayName,
             freeing: { name: chosen.displayName, action: freeAction },
         }, async () => {
-            if (!mutationIsCurrent(mutationGeneration, mutationOwner)) return
+            if (!decision.stands()) return
+            if (!planned.same()) { decision.stop(DAY_CHANGED); return }
             if (!limitsStillHold(expectedLimits)) {
                 setActivationOverflowPending(null)
                 return
@@ -290,7 +301,7 @@ export function useLineupActions({
                 setActivationOverflowPending(null)
                 await reloadSavedLineup(() => reloadLineup(selectedDate), () => mutationIsCurrent(mutationGeneration, mutationOwner))
             } catch (e) {
-                if (mutationIsCurrent(mutationGeneration, mutationOwner)) showAlert('Error', getErrorMessage(e))
+                decision.fail(e, mutationIsCurrent(mutationGeneration, mutationOwner))
             } finally {
                 if (mutationIsCurrent(mutationGeneration, mutationOwner)) setActivationOverflowSaving(false)
             }

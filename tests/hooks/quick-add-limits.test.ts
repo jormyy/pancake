@@ -290,5 +290,5 @@ it.each([
     mocks.alert.mockClear()
     expect(stillValid?.()).toBe(false)
     await act(async () => { lock.resolve(); await pending })
-    expect(mocks.alert).not.toHaveBeenCalled()
+    expect(mocks.alert).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Could not /), 'You switched leagues before it was sent.')
 })

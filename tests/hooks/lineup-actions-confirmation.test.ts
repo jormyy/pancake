@@ -55,7 +55,8 @@ it.each(['ir', 'taxi'] as const)('asks before dropping for a full %s activation'
     expect(actions.activationOverflowPending).toBeNull()
 })
 
-it.each([false, true])('ignores a confirmation after the lineup date changes with overflow %s', async full => {
+it.each([false, true])('says a confirmation was not sent after the lineup date changes with overflow %s', async full => {
+    const { showAlert } = await import('@/lib/alert')
     await act(async () => { screen = render(React.createElement(Probe, { full })) })
     await chooseActivation('taxi')
     if (full) await act(async () => { await actions.handleOverflowDrop('Active') })
@@ -63,6 +64,7 @@ it.each([false, true])('ignores a confirmation after the lineup date changes wit
     await act(async () => screen.rerender(React.createElement(Probe, { full, date: '2026-10-25' })))
     await act(async () => mocks.confirm.mock.calls[0][2]())
     expect(mocks.activate).not.toHaveBeenCalled()
+    expect(showAlert).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Could not /), expect.stringContaining('The day changed'))
 })
 
 const synthetic = 'synthetic roster: '

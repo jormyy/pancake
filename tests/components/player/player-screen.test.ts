@@ -108,11 +108,11 @@ it('reports a failed Drop and restores the action after a return during the writ
     expect(state.dismissTo).not.toHaveBeenCalled()
 })
 
-it('does not honor a Drop after leaving the profile', async () => {
+it('still sends a Drop confirmed after leaving the profile', async () => {
     const approve = await openDrop()
     await act(async () => screen!.unmount())
     await act(async () => approve())
-    expect(dropPlayer).not.toHaveBeenCalled()
+    expect(dropPlayer).toHaveBeenCalledExactlyOnceWith('roster-a')
 })
 
 it('keeps the persistent player owner stable after a new session for the same member', async () => {

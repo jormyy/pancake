@@ -7,6 +7,7 @@ import { Input, Button, usePageMetrics } from '@/components/ui'
 import { ModalScreen } from '@/components/ui/ModalScreen'
 import { showSuccess } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
+import { decide } from '@/lib/decision'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import styles from './change-password.module.css'
 import { useGoBack } from '@/components/ui/useGoBack'
@@ -46,6 +47,7 @@ export default function ChangePasswordScreen() {
             return
         }
         const ticket = visit.latest()
+        const decision = decide('change your password')
         submittingRef.current = true
         setSaving(true)
         setError(null)
@@ -59,7 +61,7 @@ export default function ChangePasswordScreen() {
                 back()
             })
         } catch (e) {
-            ticket.commit(() => setError({ field: 'current', message: getErrorMessage(e) ?? 'Could not change your password.' }))
+            if (!ticket.commit(() => setError({ field: 'current', message: getErrorMessage(e) ?? 'Could not change your password.' }))) decision.fail(e)
         } finally {
             submittingRef.current = false
             ticket.commit(() => setSaving(false))

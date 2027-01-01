@@ -337,7 +337,11 @@ it('confirms acceptance with the routed assets, roster limits and review timing'
     await act(async () => renderer.unmount())
 })
 
-it.each(['owner', 'offline', 'unmount'])('cancels an open acceptance after %s changes', async change => {
+it.each([
+    ['owner', 'You switched leagues before it was sent.'],
+    ['offline', 'This offer was still loading. Check it and try again.'],
+    ['unmount', null],
+])('sends an open acceptance or says why not after %s changes', async (change, reason) => {
     let confirm!: () => Promise<void>
     mocks.confirmAction.mockImplementation((_title, _message, onConfirm) => { confirm = onConfirm })
     let latest!: ReturnType<typeof useTradeActions>
@@ -353,7 +357,8 @@ it.each(['owner', 'offline', 'unmount'])('cancels an open acceptance after %s ch
         else renderer.rerender(React.createElement(Probe, { member: change === 'owner' ? 'member-b' : 'member-a', enabled: change !== 'offline' }))
     })
     await act(async () => { await confirm() })
-    expect(mocks.acceptTrade).not.toHaveBeenCalled()
+    expect(mocks.acceptTrade).toHaveBeenCalledTimes(reason ? 0 : 1)
+    expect(mocks.showAlert.mock.calls).toEqual(reason ? [['Could not accept the trade', reason]] : [])
     await act(async () => renderer.unmount())
 })
 

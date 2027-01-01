@@ -120,14 +120,14 @@ it('does not submit a claim after membership is removed before the click', async
     await act(async () => fireEvent.click(submit()))
     expect(state.claim).not.toHaveBeenCalled()
 })
-it('does not submit after suspension while fresh authority is in flight', async () => {
+it.each(['background', 'closed'])('still submits once when the form is left for %s while fresh authority is in flight', async left => {
     let finish!: (value: { id: string; user_id: string }[]) => void
     state.members.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
     await act(async () => { fireEvent.click(submit()) })
     activity.active = false; activity.epoch += 1
-    await act(async () => screen.rerender(render()))
+    await act(async () => left === 'closed' ? screen.unmount() : screen.rerender(render()))
     await act(async () => { finish([{id:'member-a',user_id:'a'}]);await settle() })
-    expect(state.claim).not.toHaveBeenCalled()
+    expect(state.claim).toHaveBeenCalledOnce()
 })
 
 it('keeps the saved claim visible while a remount revalidates', async () => {

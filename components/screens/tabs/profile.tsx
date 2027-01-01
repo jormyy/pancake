@@ -16,6 +16,7 @@ import { Avatar } from '@/components/Avatar'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup'
 import { Button, ErrorBanner, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
 import { showAlert, showSuccess, confirmAction } from '@/lib/alert'
+import { decide } from '@/lib/decision'
 import { hasBlockingMutations } from '@/lib/cache/mutation-queue'
 import { errorCode, getErrorMessage } from '@/lib/shared/errors'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
@@ -89,6 +90,7 @@ export default function ProfileScreen() {
             return
         }
         const team = current && trimmedTeam !== current.team_name ? { memberId: current.id, name: trimmedTeam } : undefined
+        const decision = decide('save your profile')
         submittingOwnersRef.current.add(ownerId)
         setSavingOwners((current) => new Set(current).add(ownerId))
         try {
@@ -100,11 +102,11 @@ export default function ProfileScreen() {
             setEditing(false)
             showSuccess('Saved', 'Your profile has been updated.')
         } catch (e) {
-            if (activeUserIdRef.current !== ownerId) return
+            const message = errorCode(e) === '55P03' ? 'Other updates are running. Try again.' : getErrorMessage(e)
             // A lost response can hide a stored name, so read both again. The form keeps what was typed.
-            await Promise.allSettled([retryProfile(), refresh()])
-            if (activeUserIdRef.current !== ownerId) return
-            showAlert('Not saved', errorCode(e) === '55P03' ? 'Other updates are running. Try again.' : getErrorMessage(e))
+            if (activeUserIdRef.current === ownerId) await Promise.allSettled([retryProfile(), refresh()])
+            if (activeUserIdRef.current === ownerId) showAlert('Not saved', message)
+            else decision.fail(new Error(message))
         } finally {
             submittingOwnersRef.current.delete(ownerId)
             setSavingOwners((current) => {
@@ -124,16 +126,17 @@ export default function ProfileScreen() {
     async function handlePickAvatar() {
         if (!user || activeUserIdRef.current !== user.id || pickingAvatarOwnersRef.current.has(user.id)) return
         const ownerId = user.id
+        const decision = decide('change your photo')
         pickingAvatarOwnersRef.current.add(ownerId)
         setAvatarOwners((current) => new Set(current).add(ownerId))
         try {
             const image = await pickImage()
-            if (!image || activeUserIdRef.current !== ownerId) return
+            if (!image || !decision.stands()) return
             const url = await uploadAvatar(ownerId, image)
             if (activeUserIdRef.current !== ownerId) return
             setProfile((prev) => prev ? { ...prev, avatar_url: url } : prev)
         } catch (e) {
-            if (activeUserIdRef.current === ownerId) showAlert('Error', getErrorMessage(e))
+            decision.fail(e, activeUserIdRef.current === ownerId)
         } finally {
             pickingAvatarOwnersRef.current.delete(ownerId)
             setAvatarOwners((current) => {
@@ -152,7 +155,7 @@ export default function ProfileScreen() {
     function handleSignOut() {
         const ownerId = user?.id
         const generation = sessionGeneration()
-        const stillCurrent = () => ownerId && activeUserIdRef.current === ownerId
+        const stillCurrent = () => ownerId && (!activeUserIdRef.current || activeUserIdRef.current === ownerId)
             && sessionOwner() === ownerId && sessionGeneration() === generation
 
         async function finishSignOut(discardConfirmed = false) {

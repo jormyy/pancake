@@ -17,12 +17,13 @@ const mocks = vi.hoisted(() => ({
     reseedRookieDraftPicks: vi.fn(),
     startDraft: vi.fn(),
     startRookieDraft: vi.fn(),
+    showAlert: vi.fn(),
 }))
 vi.mock('@/lib/navigation', async () => {
     const ReactModule = await import('react')
     return { useRouter: () => ({ push: mocks.push }), useFocusEffect: (callback: React.EffectCallback) => ReactModule.useEffect(callback, [callback]) }
 })
-vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirmAction, showAlert: vi.fn() }))
+vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirmAction, showAlert: mocks.showAlert }))
 vi.mock('@/components/league/DraftChips', () => ({ normalizeDraftTimerSeconds: (value: number) => value }))
 vi.mock('@/lib/draft', () => ({
     acquireJoinableDraft: (leagueId: string, options: unknown) => ({ promise: mocks.getJoinableDraft(leagueId, options), release: vi.fn() }),
@@ -118,6 +119,7 @@ describe('useLeagueDraftController', () => {
         await act(async () => { await confirm() })
 
         expect(mocks.startDraft).not.toHaveBeenCalled()
+        expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Could not start draft', 'You switched leagues before it was sent.')
         expect(mocks.push).not.toHaveBeenCalled()
         await act(async () => { renderer.unmount() })
     })
@@ -151,6 +153,7 @@ describe('useLeagueDraftController', () => {
 
         expect(mocks.push).not.toHaveBeenCalled()
         expect(mocks.reseedRookieDraftPicks).not.toHaveBeenCalled()
+        expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Could not update the pick slots', 'You switched leagues before it was sent.')
         await act(async () => { renderer.unmount() })
     })
 })

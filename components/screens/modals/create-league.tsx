@@ -13,6 +13,7 @@ import { useGoBack } from '@/components/ui/useGoBack'
 import { shareInviteMessage } from '@/lib/invite-share'
 import { clearEditorDraft, readEditorDraft, saveEditorDraft } from '@/lib/editor-draft'
 import { sessionGeneration } from '@/lib/session-cache-registry'
+import { decide } from '@/lib/decision'
 
 const confirmationKind = 'created-league'
 const isInviteCode = (value: unknown): value is string => typeof value === 'string' && value.length > 0
@@ -65,16 +66,22 @@ export default function CreateLeagueScreen() {
             setError('Auction budget must be at least $100.')
             return
         }
+        const decision = decide('create the league')
         setLoading(true)
         setError(null)
         try {
             const league = await createLeague(owner, leagueName.trim(), teamName.trim(), budget)
-            if (!activeRef.current || generation !== sessionGeneration()) return
+            if (generation !== sessionGeneration()) return
+            if (!activeRef.current) {
+                await refresh()
+                return
+            }
             const saved = saveEditorDraft(confirmationKind, owner, league.invite_code)
             setConfirmation({ owner, generation, code: league.invite_code, recoverable: saved })
             await refresh()
         } catch (e) {
-            setError(getErrorMessage(e) ?? 'Something went wrong.')
+            if (activeRef.current) setError(getErrorMessage(e) ?? 'Something went wrong.')
+            else decision.fail(e)
         } finally {
             setLoading(false)
         }

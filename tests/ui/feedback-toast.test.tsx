@@ -95,3 +95,18 @@ it('forgets the shown and waiting messages when told the league was left', () =>
     pass(10000)
     expect(onScreen()).toEqual([])
 })
+
+it('keeps a message that comes while the app is in the background until the person has had time to read it', () => {
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    render(<FeedbackProvider>{null}</FeedbackProvider>)
+    raise(['error', 'Could not drop the player'])
+    pass(60_000)
+    state.mockReturnValue('visible')
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    pass(5999)
+    expect(screen.getByRole('alert').textContent).toContain('Could not drop the player')
+    pass(1)
+    pass(540)
+    expect(onScreen()).toEqual([])
+    state.mockRestore()
+})

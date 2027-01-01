@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { useScope } from '@/hooks/use-scope'
+import { decide, ROSTER_CHANGED, ROSTER_UNREAD, type Decision } from '@/lib/decision'
 import { holdPwaUpdate } from '@/lib/pwa-update-guard'
 import { dropPlayer, toggleIR, type RosterPlayer } from '@/lib/roster'
 import { dropStillApplies, readDropRoster, type DropReason } from '@/lib/roster-drop'
@@ -8,6 +9,8 @@ import { getRosterProblems } from '@/lib/roster-problems'
 import { RULE_CODES, errorCode, getErrorMessage } from '@/lib/shared/errors'
 import { showAlert } from '@/lib/alert'
 import { partitionRoster, rosterLocation, sameRosterLimits, staleRosterLimitsNotice, type RosterLimits } from '@/lib/roster-capacity'
+
+const nameOf = (player: RosterPlayer) => player.players.display_name
 
 export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, day, onChanged }: {
     memberId?: string | null
@@ -30,6 +33,7 @@ export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, 
         return false
     }, [])
     const [snapshot, setSnapshot] = useState<{ owner: typeof requestOwner; roster: RosterPlayer[]; message?: string; limits: RosterLimits | null } | null>(null)
+    const team = useScope(memberId, leagueId)
     const running = useRef<{ owner: typeof requestOwner; token: symbol } | null>(null)
     const current = useCallback(() => owner.current === requestOwner && requestOwner.ticket().live(), [requestOwner])
     const reads = useScope(memberId, leagueId, limits, day)
@@ -66,17 +70,18 @@ export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, 
         await check(undefined, getErrorMessage(error))
         return true
     }, [check, limits])
-    const resolve = useCallback(async (action: () => Promise<unknown>, drop?: { target: RosterPlayer; reason: DropReason }) => {
-        if (!memberId || !leagueId || running.current?.owner === requestOwner || !current()) return
+    const resolve = useCallback(async (change: string, action: (decision: Decision) => Promise<unknown>, drop?: { target: RosterPlayer; reason: DropReason }) => {
+        if (!memberId || !leagueId) return
+        const decision = decide(change, team.ticket().same)
+        if (running.current?.owner === requestOwner) { decision.stop('Another roster change is still being sent. Try again in a moment.'); return }
         if (drop) {
-            if (!snapshot || snapshot.owner !== requestOwner || displayed.current !== snapshot) return
+            if (!snapshot || snapshot.owner !== requestOwner || displayed.current !== snapshot) { decision.stop(ROSTER_CHANGED); return }
             if (rosterLocation(drop.target) === 'active' && !limitsStillHold(snapshot.limits)) {
                 setSnapshot(null)
                 return
             }
         }
         const visit = requestOwner.ticket(current)
-        if (!reads.ticket().live()) return
         const ticket = reads.latest(visit.live)
         const token = Symbol('roster-resolution')
         running.current = { owner: requestOwner, token }
@@ -87,31 +92,36 @@ export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, 
             const rejected = failure !== undefined && (!drop || dropStillApplies(roster, size, drop.target, drop.reason))
             const message = rejected ? snapshot?.message : undefined
             setSnapshot(problems.length ? { owner: requestOwner, roster, limits, message } : null)
-            if (problems.length && rejected) showAlert('Error', getErrorMessage(failure))
+            if (problems.length && rejected) decision.fail(failure, true)
         }
         let refresh = true
+        let failure: unknown
         try {
             if (drop) {
                 const rows = await readDropRoster(memberId, leagueId, snapshot?.roster)
-                if (!ticket.live()) return
+                if (!decision.stands()) return
+                if (rosterLocation(drop.target) === 'active' && !limitsStillHold(snapshot?.limits ?? null)) { ticket.commit(() => setSnapshot(null)); return }
                 if (!dropStillApplies(rows, size, drop.target, drop.reason)) {
-                    publish(rows)
+                    ticket.commit(() => publish(rows))
+                    decision.stop(ROSTER_CHANGED)
                     return
                 }
             }
-            let failure: unknown
             try {
-                if (await action() === false) { refresh = false; return }
+                if (await action(decision) === false) { refresh = false; return }
             } catch (error) { failure = error }
             // The write can commit without a reply. Never restore the pre-write choices on error.
-            if (!ticket.live()) return
+            if (!ticket.live()) {
+                if (failure !== undefined) decision.fail(failure)
+                return
+            }
             const rows = await readDropRoster(memberId, leagueId, snapshot?.roster)
-            ticket.commit(() => publish(rows, failure))
+            if (!ticket.commit(() => publish(rows, failure)) && failure !== undefined) decision.fail(failure)
         } catch {
-            ticket.commit(() => {
+            if (!ticket.commit(() => {
                 setSnapshot(null)
                 showAlert('Check your roster', 'Your latest roster did not load. Check it before you make another change.')
-            })
+            })) decision.stop(ROSTER_UNREAD)
         } finally {
             if (!ticket.live()) visit.commit(() => setSnapshot(previous => previous === snapshot ? null : previous))
             release?.()
@@ -120,26 +130,26 @@ export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, 
                 try { await onChanged?.() } catch (error) { visit.commit(() => showAlert('Error', getErrorMessage(error))) }
             }
         }
-    }, [current, reads, limits, limitsStillHold, memberId, leagueId, snapshot, requestOwner, onChanged])
-    const activate = async (player: RosterPlayer, drop?: RosterPlayer) => {
+    }, [current, reads, team, limits, limitsStillHold, memberId, leagueId, snapshot, requestOwner, onChanged])
+    const activate = async (decision: Decision, player: RosterPlayer, drop?: RosterPlayer) => {
         if (!memberId || !leagueId) return false
         const expected = snapshot?.owner === requestOwner ? snapshot.limits : limits
         if (!limitsStillHold(expected) || !expected) { setSnapshot(null); return false }
         const result = await resolveRosterAddIRConflict({
             memberId, leagueId, activatePlayer: player, dropPlayer: drop, rosterSize: expected.rosterSize,
-            stillValid: () => current() && limitsStillHold(expected),
+            stillValid: () => decision.stands() && limitsStillHold(expected),
         })
         if (result.status === 'stale') { if (current()) setSnapshot(null); return false }
         if (result.status === 'locked') throw new Error(result.message)
         return true
     }
-    const swapWithInjured = async (healthyIrPlayer: RosterPlayer, injuredPlayer: RosterPlayer) => {
+    const swapWithInjured = async (decision: Decision, healthyIrPlayer: RosterPlayer, injuredPlayer: RosterPlayer) => {
         if (!memberId || !leagueId) return false
         const expected = snapshot?.owner === requestOwner ? snapshot.limits : limits
         if (!limitsStillHold(expected) || !expected) { setSnapshot(null); return false }
         const result = await swapHealthyIrWithInjured({
             memberId, leagueId, healthyIrPlayer, injuredPlayer, rosterSize: expected.rosterSize,
-            stillValid: () => current() && limitsStillHold(expected),
+            stillValid: () => decision.stands() && limitsStillHold(expected),
         })
         if (result.status === 'stale') { if (current()) setSnapshot(null); return false }
         if (result.status === 'locked') throw new Error(result.message)
@@ -160,12 +170,14 @@ export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, 
             irOverLimit: limits ? (limits.irSlots === 0 || partitioned.ir.length > limits.irSlots) : false,
             serverMessage: snapshot?.owner === requestOwner ? snapshot.message : null,
             pendingPlayerName: '',
-            onActivate: (player: RosterPlayer) => resolve(() => activate(player)),
-            onDropAndActivate: (drop: RosterPlayer, player: RosterPlayer) => resolve(() => activate(player, drop), { target: drop, reason: { activate: player } }),
-            onSwapWithInjured: (healthyIrPlayer: RosterPlayer, injuredPlayer: RosterPlayer) => resolve(() => swapWithInjured(healthyIrPlayer, injuredPlayer)),
-            onDrop: (player: RosterPlayer) => resolve(() => dropPlayer(player.id), { target: player, reason: 'trim' }),
-            onMoveToIR: (player: RosterPlayer) => resolve(() => toggleIR(player.id, true)),
-            onRefresh: () => { void resolve(async () => {}) },
+            onActivate: (player: RosterPlayer) => resolve(`activate ${nameOf(player)}`, decision => activate(decision, player)),
+            onDropAndActivate: (drop: RosterPlayer, player: RosterPlayer) => resolve(`drop ${nameOf(drop)} and activate ${nameOf(player)}`,
+                decision => activate(decision, player, drop), { target: drop, reason: { activate: player } }),
+            onSwapWithInjured: (healthyIrPlayer: RosterPlayer, injuredPlayer: RosterPlayer) => resolve(`swap ${nameOf(healthyIrPlayer)} with ${nameOf(injuredPlayer)}`,
+                decision => swapWithInjured(decision, healthyIrPlayer, injuredPlayer)),
+            onDrop: (player: RosterPlayer) => resolve(`drop ${nameOf(player)}`, () => dropPlayer(player.id), { target: player, reason: 'trim' }),
+            onMoveToIR: (player: RosterPlayer) => resolve(`move ${nameOf(player)} to IR`, () => toggleIR(player.id, true)),
+            onRefresh: () => { void resolve('refresh your roster', async () => {}) },
             onCancel: () => { reads.supersede(); setSnapshot(null) },
         },
     }

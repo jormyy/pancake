@@ -48,6 +48,7 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { showAlert, showSuccess } from '@/lib/alert'
+import { decide } from '@/lib/decision'
 import { partitionRoster, rosterLimits, rosterLocation, sameRosterLimits, staleRosterLimitsNotice } from '@/lib/roster-capacity'
 
 import { EmptyState } from '@/components/EmptyState'
@@ -367,14 +368,16 @@ export default function ClaimPlayerScreen() {
         }
 
         const owner = ownerRef.current
+        const here = () => ownerRef.current === owner
+        const decision = decide(`${claimId ? 'save the claim for' : 'claim'} ${player.display_name}`)
         const generation = capture()
         submittingRef.current = owner
         setSubmittingOwner(owner)
         try {
             const members = online ? await getLeagueMembers(currentLeague.id) : [{ id: current.id, user_id: user.id }]
-            if ((online && !isCurrent(generation)) || ownerRef.current !== owner) return
+            if (!decision.stands()) return
             if (!members.some(member => member.id === current.id && member.user_id === user.id)) {
-                blockActions()
+                if (here()) blockActions()
                 showAlert('Access changed', 'You no longer belong to this league.')
                 return
             }
@@ -383,7 +386,11 @@ export default function ClaimPlayerScreen() {
                 showAlert(notice.title, notice.message)
                 return
             }
-            if (!holdCheck.canSubmit()) return
+            // A form that is gone or in the background has stopped checking holds. The server checks them with the claim.
+            if (here() && isCurrent(generation) && !holdCheck.canSubmit()) {
+                decision.stop('Your trade holds changed. Check the form and submit again.')
+                return
+            }
             if (claimId) {
                 await editWaiverClaim(claimId, current.id, {
                     dropPlayerId: selectedDrop?.players.id ?? null,
@@ -392,7 +399,7 @@ export default function ClaimPlayerScreen() {
             } else {
                 await submitWaiverClaim(current.id, currentLeague.id, playerId, selectedDrop?.players.id, { bidAmount, ...(irEligible ? { toIr } : {}), ...(taxiEligible ? { toTaxi } : {}) })
             }
-            if (ownerRef.current !== owner) return
+            if (!here()) return
             submittedForm.current = ownerKey
             recoveryReady.current = false
             if (draftOwnerRef.current) clearEditorDraft('claim', draftOwnerRef.current.scope)
@@ -402,7 +409,8 @@ export default function ClaimPlayerScreen() {
             )
             goBack()
         } catch (e) {
-            if (ownerRef.current === owner && !await rosterLegality.report(e)) {
+            if (!here()) decision.fail(e)
+            else if (!await rosterLegality.report(e)) {
                 // A full refresh already checks the hold against the refreshed roster.
                 let refreshing = false
                 reportPickupError(e, { refresh: () => {
@@ -413,7 +421,7 @@ export default function ClaimPlayerScreen() {
             }
         } finally {
             if (submittingRef.current === owner) submittingRef.current = null
-            if (ownerRef.current === owner) setSubmittingOwner(null)
+            if (here()) setSubmittingOwner(null)
         }
     }
 

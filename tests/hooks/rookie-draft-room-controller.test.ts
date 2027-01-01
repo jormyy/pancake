@@ -39,7 +39,7 @@ vi.mock('@/lib/rookieDraft', () => ({
 vi.mock('@/lib/roster', () => ({ dropPlayer: mocks.drop, getRoster: mocks.getRoster, toggleTaxi: vi.fn() }))
 vi.mock('@/lib/roster-locks', () => ({ getRosterStatusChangeLockMessage: vi.fn() }))
 vi.mock('@/lib/realtime', () => ({ reportRealtimeCleanup: vi.fn() }))
-vi.mock('@/lib/alert', () => ({ getErrorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) }))
+vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), getErrorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) }))
 
 setSessionOwner('draft-test-user')
 

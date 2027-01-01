@@ -4,6 +4,7 @@ import { useSessionGeneration } from '@/hooks/use-session-generation'
 import { listenForLeagueChanges } from '@/lib/league-changes'
 import { fetchSavedPlayerIds, normalizeSavedPlayerIds, readSavedPlayersCache, setPlayerSaved, writeSavedPlayersCache } from '@/lib/saved-players'
 import { onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
+import { decide } from '@/lib/decision'
 
 type Membership = {
     savedIds: Set<string>
@@ -134,6 +135,7 @@ function createMembership(key: string, generation: number, accountId: string, le
             const saved = !confirmed.has(playerId)
             // Save is an explicit, idempotent set on a verified player. Never infer a removal from a cold cache.
             if (!verified && (!saved || !duringRead || readError)) return
+            const decision = decide(saved ? 'save the player' : 'remove the saved player')
             pending.set(playerId, saved)
             writeError = null
             publish()
@@ -145,7 +147,8 @@ function createMembership(key: string, generation: number, accountId: string, le
                 duringRead?.set(playerId, saved)
                 if (verified) writeSavedPlayersCache(accountId, leagueId, memberId, confirmed)
             } catch (cause) {
-                if (live()) writeError = cause instanceof Error ? cause.message : 'Could not update saved player.'
+                if (live() && listeners.size) writeError = cause instanceof Error ? cause.message : 'Could not update saved player.'
+                else decision.fail(cause)
             } finally {
                 pending.delete(playerId)
                 if (live()) publish()

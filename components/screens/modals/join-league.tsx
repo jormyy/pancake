@@ -10,6 +10,7 @@ import { Button, Input } from '@/components/ui'
 import { ModalForm, modalFormStyles, useCompactFormLayout } from '@/components/ui/ModalForm'
 import { ModalScreen } from '@/components/ui/ModalScreen'
 import { getErrorMessage } from '@/lib/shared/errors'
+import { decide } from '@/lib/decision'
 import { useGoBack } from '@/components/ui/useGoBack'
 
 export default function JoinLeagueScreen() {
@@ -30,6 +31,7 @@ export default function JoinLeagueScreen() {
             return
         }
         const ticket = visit.latest()
+        const decision = decide('join the league')
         setLoading(true)
         setError(null)
         try {
@@ -37,7 +39,7 @@ export default function JoinLeagueScreen() {
             await refresh()
             ticket.commit(goBack)
         } catch (e) {
-            ticket.commit(() => setError(getErrorMessage(e) ?? 'Something went wrong.'))
+            if (!ticket.commit(() => setError(getErrorMessage(e) ?? 'Something went wrong.'))) decision.fail(e)
         } finally {
             ticket.commit(() => setLoading(false))
         }

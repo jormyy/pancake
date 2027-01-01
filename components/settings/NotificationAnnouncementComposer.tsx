@@ -6,6 +6,7 @@ import { sessionGeneration } from '@/lib/session-cache-registry'
 import { useAuth } from '@/hooks/use-auth'
 import { publishLeagueAnnouncement } from '@/lib/notification-preferences'
 import { holdPwaUpdate } from '@/lib/pwa-update-guard'
+import { decide } from '@/lib/decision'
 import styles from './NotificationAnnouncementComposer.module.css'
 
 const FIELD = { flex: 1, minWidth: 0 }
@@ -16,6 +17,8 @@ export function NotificationAnnouncementComposer() {
     const key = membershipValidated && isCommissioner && user && current && currentLeague ? `${user.id}:${sessionGeneration()}:${current.id}:${currentLeague.id}` : null
     const latest = useRef(key)
     latest.current = key
+    const open = useRef(true)
+    useEffect(() => { open.current = true; return () => { open.current = false } }, [])
     const [state, setState] = useState({ key, body: '', requestId: crypto.randomUUID(), busy: false, status: '' })
     const owned = state.key === key
     const body = owned ? state.body : ''
@@ -29,12 +32,14 @@ export function NotificationAnnouncementComposer() {
     async function publish() {
         if (!body.trim() || busy || !currentLeague) return
         const requestId = state.requestId
+        const decision = decide('publish your announcement')
         setState(value => ({ ...value, busy: true, status: '' }))
         try {
             await publishLeagueAnnouncement(currentLeague.id, body, requestId)
             if (latest.current === key) setState({ key, body: '', requestId: crypto.randomUUID(), busy: false, status: 'Published' })
-        } catch {
+        } catch (error) {
             if (latest.current === key) setState(value => ({ ...value, busy: false, status: 'Publish failed. Retry.' }))
+            if (!open.current || latest.current !== key) decision.fail(error)
         }
     }
     return <div className={styles.group}>

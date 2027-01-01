@@ -5,6 +5,7 @@ import { showAlert } from '@/lib/alert'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { useScope } from '@/hooks/use-scope'
 import { getErrorMessage } from '@/lib/shared/errors'
+import { decide } from '@/lib/decision'
 import {
     disableWebPush,
     enableWebPush,
@@ -44,16 +45,18 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
 
     async function handleEnable() {
         const action = scope.latest()
+        const decision = decide('turn on notifications')
         setBusy(true)
         setError(null)
         try {
             const next = await enableWebPush()
             action.commit(() => setStatus(next))
         } catch (failure) {
-            action.commit(() => {
+            const shown = action.commit(() => {
                 setStatus('off')
                 setError(getErrorMessage(failure))
             })
+            if (!shown) decision.fail(failure)
         } finally {
             action.commit(() => setBusy(false))
         }
@@ -61,12 +64,13 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
 
     async function handleDisable() {
         const action = scope.latest()
+        const decision = decide('turn off notifications')
         setBusy(true)
         try {
             await disableWebPush()
             action.commit(() => setStatus('off'))
         } catch (failure) {
-            action.commit(() => showAlert('Error', getErrorMessage(failure)))
+            decision.fail(failure, action.live())
         } finally {
             action.commit(() => setBusy(false))
         }

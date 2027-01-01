@@ -100,7 +100,7 @@ it.each(['owner-b', 'owner-a'])('refreshes a mounted notification modal push con
     expect(getWebPushStatus).toHaveBeenCalledTimes(2)
     expect(button(renderer, 'Turn on').props.loading).toBe(false)
     await act(async () => { pending.reject(new Error('Previous session failed')) })
-    expect(showAlert).not.toHaveBeenCalled()
+    expect(vi.mocked(showAlert).mock.calls).toEqual([['Check your last change', 'Your account changed before we could confirm it.']])
     await act(async () => { fireEvent.click(button(renderer, 'Turn on')) })
     expect(button(renderer, 'Turn off')).toBeDefined()
     expect(preferencePanels(renderer)).toHaveLength(1)

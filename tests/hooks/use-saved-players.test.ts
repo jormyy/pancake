@@ -13,6 +13,8 @@ const api = vi.hoisted(() => ({
     fetchSavedPlayerIds: vi.fn<(leagueId: string, memberId: string) => Promise<string[]>>(),
     setPlayerSaved: vi.fn<(leagueId: string, playerId: string, saved: boolean) => Promise<boolean>>(),
 }))
+const alert = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/alert', () => ({ showAlert: alert }))
 vi.mock('@/lib/saved-players', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/lib/saved-players')>()
     return {
@@ -288,4 +290,16 @@ it('never removes a cached bookmark without confirming it, including a supersede
     await act(async () => { await latest.refresh(); old.resolve(['old']) })
     expect(latest.savedIdList).toEqual(['newer'])
     expect(latest.loading).toBe(false)
+})
+
+it('says that a player was not saved when the answer comes after leaving', async () => {
+    const reply = Promise.withResolvers<boolean>()
+    api.setPlayerSaved.mockReturnValueOnce(reply.promise)
+    setSessionOwner('u1')
+    await act(async () => { renderer = renderDetached(React.createElement(Harness, { accountId: 'u1', leagueId: 'l1', memberId: 'm1' })) })
+    await act(async () => { void latest.toggleSave('p1') })
+    await act(async () => { renderer?.unmount() })
+    renderer = null
+    await act(async () => { reply.reject(new Error('The server refused it.')) })
+    expect(alert).toHaveBeenCalledExactlyOnceWith('Could not save the player', 'The server refused it.')
 })

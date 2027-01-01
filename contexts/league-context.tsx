@@ -1,6 +1,6 @@
 import { clearScreenViews } from '@/lib/cache/screen-cache'
 import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
-import { createContext, useContext, useState, useEffect, useCallback, useMemo, type PropsWithChildren } from 'react'
+import { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback, useMemo, type PropsWithChildren } from 'react'
 import { useLeagues, LeagueMembership } from '@/hooks/use-leagues'
 import { useAuth } from '@/hooks/use-auth'
 import { useMemberClaimsStream } from '@/hooks/use-member-claims-stream'
@@ -10,6 +10,7 @@ import type { LeagueInfo } from '@/types/app'
 import { rosterLimits } from '@/lib/roster-capacity'
 import { clearTradeComposerDraft } from '@/lib/trade-composer-draft'
 import { feedbackBridge } from '@/components/ui/feedback'
+import { setTeamInView } from '@/lib/decision'
 
 type LeagueContextType = {
     memberships: LeagueMembership[]
@@ -59,6 +60,7 @@ export function LeagueProvider({ children, returningMemberId }: PropsWithChildre
     )
 
     const currentLeague = useMemo(() => current?.leagues ?? null, [current])
+    useLayoutEffect(() => setTeamInView(current?.id), [current?.id])
     useLeagueChangeStream(currentLeague?.id, userId, membershipValidated && !membershipError)
     useMemberClaimsStream(current?.id, userId, membershipValidated && !membershipError)
 

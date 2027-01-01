@@ -66,7 +66,7 @@ it.each(cases)('synthetic roster: cancels %s when the manager selects another %s
     await act(async () => screen.rerender(React.createElement(Probe, { team })))
     await act(async () => { releaseLock(null); await pending })
     expect(state.writes).toEqual([])
-    expect(state.alert).not.toHaveBeenCalled()
+    expect(state.alert).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Could not /), 'You switched leagues before it was sent.')
     expect(state.changed).not.toHaveBeenCalled()
 })
 

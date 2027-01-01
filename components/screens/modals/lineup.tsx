@@ -36,7 +36,7 @@ import { readStoredAuthState } from '@/lib/supabase'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { useScope, type ScopeTicket } from '@/hooks/use-scope'
 import { readLineupSnapshot, saveLineupSnapshot, discardLineupSnapshot, type LineupSnapshot } from '@/lib/lineup/snapshot'
-import { showAlert } from '@/lib/alert'
+import { decide } from '@/lib/decision'
 import { rosterLimits } from '@/lib/roster-capacity'
 import { useLocalSearchParams } from '@/lib/navigation'
 import { type ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -542,22 +542,22 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
             key: pinKey ?? '',
             pins: { ...(previous.key === pinKey ? previous.pins : {}), [player.playerId]: pin },
         }))
+        const decision = decide(`save the setting for ${player.displayName}`)
         const release = holdPwaUpdate('lineup pin')
         let pinSaved = false
         try {
             await setLineupPlayerPin(actionContext.leagueId, player.playerId, date, pin)
             pinSaved = true
-            if (!isCurrent()) return
+            if (!decision.stands()) return
             await optimizeLineupDate(actionContext.memberId, actionContext.leagueId, actionContext.seasonId, date)
             if (!isCurrent()) return
             void refreshHome(date).catch(() => undefined)
             void refreshIrNotices()
             if (selectedDateRef.current === date) await load(date, true)
         } catch (error) {
-            if (isCurrent()) {
-                showAlert('Error', getErrorMessage(error))
-                if (pinSaved && selectedDateRef.current === date) await load(date, true)
-            }
+            if (!isCurrent() && pinSaved) decision.stop('It is saved, but your lineup did not update. Open your lineup to check it.')
+            else decision.fail(error, isCurrent())
+            if (isCurrent() && pinSaved && selectedDateRef.current === date) await load(date, true)
         } finally {
             ticket.commit(() => {
                 setOptimisticPins(previous => {

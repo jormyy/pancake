@@ -575,6 +575,8 @@ it('keeps both confirmed fields when a pre-save profile replaces the cache durin
 it.each(['saved', 'refused', 'membership changed'])('releases only the originating Trade Block row when a hidden write is %s', async mode => {
     await start()
     device.onLine = true
+    const told = vi.fn()
+    vi.stubGlobal('alert', told)
     const reply = Promise.withResolvers<Response>()
     vi.stubGlobal('fetch', () => reply.promise)
     const { useTradeBlock } = await import('@/hooks/use-trade-block')
@@ -599,6 +601,7 @@ it.each(['saved', 'refused', 'membership changed'])('releases only the originati
     view.rerender(show('member'))
     expect(actions.busyId).toBeNull()
     expect(actions.actionError).toBeNull()
+    expect(told.mock.calls).toEqual(mode === 'refused' ? [[expect.stringContaining('No longer listed')]] : [])
 })
 
 it('shows a refused second listing immediately and keeps both original rows in place', async () => {

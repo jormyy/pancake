@@ -46,7 +46,7 @@ beforeEach(() => {
 })
 
 describe('web notification controls retain their initiating owner', () => {
-    it.each(['enable', 'disable', 'test'] as const)('ignores a late %s error after an account switch', async action => {
+    it.each(['enable', 'disable', 'test'] as const)('keeps a late %s error from the next account', async action => {
         const pending = deferred<never>()
         const operation = action === 'enable' ? enableWebPush : action === 'disable' ? disableWebPush : sendTestWebPush
         vi.mocked(operation).mockReturnValue(pending.promise)
@@ -54,18 +54,18 @@ describe('web notification controls retain their initiating owner', () => {
         await act(async () => { view.press(action === 'enable' ? 'Turn on' : action === 'disable' ? 'Turn off' : 'Test') })
         setSessionOwner('owner-b')
         await act(async () => { pending.reject(new Error('Invalid or expired token')) })
-        expect(showAlert).not.toHaveBeenCalled()
+        expect(vi.mocked(showAlert).mock.calls).toEqual(action === 'test' ? [] : [['Check your last change', 'Your account changed before we could confirm it.']])
         await act(async () => { view.renderer.unmount() })
     })
 
-    it('ignores a late enable error after leaving the screen', async () => {
+    it('says a late enable failed after leaving the screen', async () => {
         const pending = deferred<never>()
         vi.mocked(enableWebPush).mockReturnValue(pending.promise)
         const view = await mount('off')
         await act(async () => { view.press('Turn on') })
         await act(async () => { view.renderer.unmount() })
         await act(async () => { pending.reject(new Error('Late request failed')) })
-        expect(showAlert).not.toHaveBeenCalled()
+        expect(showAlert).toHaveBeenCalledExactlyOnceWith('Could not turn on notifications', 'Late request failed')
     })
 
     it('does not publish an old enable success to the next account', async () => {

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { Activity } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 import Claim from '@/components/screens/modals/claim-player'
@@ -7,6 +8,7 @@ import Roster from '@/components/screens/tabs/roster'
 import Trades from '@/components/screens/tabs/trades'
 import { FeedbackProvider } from '@/components/ui/feedback'
 import type { ScreenScope } from '@/lib/cache/screen-cache'
+import { setTeamInView } from '@/lib/decision'
 import { isPwaUpdateHeld } from '@/lib/pwa-update-guard'
 import type { RosterPlayer } from '@/lib/roster'
 import { setSessionOwner } from '@/lib/session-cache-registry'
@@ -109,7 +111,7 @@ const click = (label: string) =>
     act(async () => {
         fireEvent.click(screen.getByLabelText(label))
     })
-const tree = (Screen: typeof Roster) => (
+const tree = (Screen: typeof Roster, left?: 'tab' | 'back') => (
     <MemoryRouter
         initialEntries={[
             Screen === Roster
@@ -120,21 +122,88 @@ const tree = (Screen: typeof Roster) => (
         ]}
     >
         <FeedbackProvider>
-            <Screen />
+            {left === 'back' ? null : (
+                <Activity mode={left === 'tab' ? 'hidden' : 'visible'}>
+                    <Screen />
+                </Activity>
+            )}
         </FeedbackProvider>
     </MemoryRouter>
 )
-async function open(path: 'claim' | 'trades' | 'roster') {
-    const Screen = { claim: Claim, trades: Trades, roster: Roster }[path]
+const screens = { claim: Claim, trades: Trades, roster: Roster }
+async function open(path: keyof typeof screens) {
+    let view!: ReturnType<typeof render>
     await act(async () => {
-        render(tree(Screen))
+        view = render(tree(screens[path]))
     })
     if (path === 'claim') await click('Submit waiver claim')
     if (path === 'trades')
         await act(async () => {
             await source.tradeError({ code: 'PA005', message: 'Check your roster.' })
         })
+    return view
 }
+
+const exits = (['claim', 'trades', 'roster'] as const).flatMap((path) =>
+    (['tab', 'back'] as const).map((left) => [path, left] as const),
+)
+const leaveDuringCheck = async (path: keyof typeof screens, left: 'tab' | 'back') => {
+    const view = await open(path)
+    await click('Drop Jordan')
+    const check = Promise.withResolvers<RosterPlayer[]>()
+    source.roster.mockReturnValueOnce(check.promise)
+    await click('Drop')
+    await act(async () => view.rerender(tree(screens[path], left)))
+    expect(writes).toEqual([])
+    return check
+}
+
+it.each(exits)('%s, left by %s: still sends the confirmed drop', async (path, left) => {
+    const check = await leaveDuringCheck(path, left)
+    await act(async () => check.resolve(stored))
+    expect(writes).toEqual([jordan.id])
+    expect(screen.queryByText(/Could not/)).toBeNull()
+})
+
+it.each(exits)('%s, left by %s: says why a confirmed drop was not sent', async (path, left) => {
+    const check = await leaveDuringCheck(path, left)
+    await act(async () => check.resolve([alex]))
+    expect(writes).toEqual([])
+    expect(screen.getByRole('alert').textContent).toContain('Could not drop Jordan')
+    expect(screen.getByRole('alert').textContent).toContain('Your roster changed.')
+})
+
+it.each(exits)('%s, left by %s: says so when the last check fails', async (path, left) => {
+    const check = await leaveDuringCheck(path, left)
+    await act(async () => check.reject(new Error('Load failed')))
+    expect(writes).toEqual([])
+    expect(screen.getByRole('alert').textContent).toContain('Could not drop Jordan')
+})
+
+it.each(exits)('%s, left by %s: says so when the drop itself fails', async (path, left) => {
+    source.drop.mockRejectedValueOnce(new Error('Jordan is in a trade.'))
+    const check = await leaveDuringCheck(path, left)
+    await act(async () => check.resolve(stored))
+    expect(screen.getByRole('alert').textContent).toContain('Could not drop JordanJordan is in a trade.')
+})
+
+it.each(exits)('%s, left by %s: never drops for another league', async (path, left) => {
+    setTeamInView('member')
+    const check = await leaveDuringCheck(path, left)
+    setTeamInView('other')
+    await act(async () => check.resolve(stored))
+    expect(writes).toEqual([])
+    expect(screen.getByRole('alert').textContent).toContain('You switched leagues before it was sent.')
+})
+
+it.each(exits)('%s, left by %s: never drops for another account', async (path, left) => {
+    const check = await leaveDuringCheck(path, left)
+    setSessionOwner('someone else')
+    await act(async () => check.resolve(stored))
+    expect(writes).toEqual([])
+    expect(screen.getByRole('alert').textContent).toContain('Your last change was not sent')
+    expect(screen.getByRole('alert').textContent).not.toContain('Jordan')
+})
 
 it.each(['claim', 'trades', 'roster'] as const)(
     '%s: a lost drop reply cannot cost a second player',

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useScope, type ScopeTicket } from '@/hooks/use-scope'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { checkRosterHold, rosterHoldPartnerLabel, type RosterHoldConflict } from '@/lib/waivers'
-import { confirmAction, showAlert } from '@/lib/alert'
+import { confirmAction } from '@/lib/alert'
+import { decide } from '@/lib/decision'
 import { errorCode, errorStatus, getErrorMessage } from '@/lib/shared/errors'
 
 type HoldAnswer = {
@@ -76,7 +77,9 @@ export function useRosterHoldCheck({
         if (!memberId) return
         const label = rosterHoldPartnerLabel(conflict.partnerTeamNames)
         const withLabel = label ? ` with ${label}` : ''
+        const decision = decide('undo your acceptance', scope.ticket().same)
         confirmAction('Undo acceptance', `Undo your acceptance of the trade${withLabel}? The offer stays open, other teams keep their answers, and you can accept again.`, async () => {
+            if (!decision.stands()) return
             const ticket = scope.ticket()
             setUndoingTradeId(conflict.tradeId)
             try {
@@ -86,7 +89,7 @@ export function useRosterHoldCheck({
                     setUndoNotice(`Acceptance undone. Your trade${withLabel} stays open.`)
                 })
             } catch (error) {
-                if (ticket.live()) showAlert('Error', getErrorMessage(error))
+                decision.fail(error, ticket.live())
             } finally {
                 if (ticket.live()) await latestCheck.current()
                 ticket.commit(() => setUndoingTradeId(null))

@@ -6,7 +6,7 @@ import { invalidateSeasonCache } from '@/lib/shared/season'
 import { invalidateWeekNumberCache } from '@/lib/shared/week'
 import { deleteLeague } from '@/lib/league'
 import { confirmAction, showAlert, showSuccess } from '@/lib/alert'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { decide, type Decision } from '@/lib/decision'
 import { todayLeague } from '@/lib/timezone'
 import {
     ARCHIVE_LEAGUE_DESCRIPTION,
@@ -14,6 +14,8 @@ import {
     type CommissionerAction,
     type CommissionerActionId,
 } from '@/lib/commissioner-settings-policy'
+
+const BUSY = 'Another league change is still being sent. Try again in a moment.'
 
 export function useCommissionerAdminActions({
     ownerId,
@@ -51,7 +53,8 @@ export function useCommissionerAdminActions({
     }, [ownerKey])
 
     const beginMutation = useCallback((capturedOwnerKey: string, action: CommissionerActionId) => {
-        if (activeOwnerKeyRef.current !== capturedOwnerKey) return null
+        // The page may be gone by the time the person answers. Its decision has checked the account and league.
+        if (activeOwnerKeyRef.current && activeOwnerKeyRef.current !== capturedOwnerKey) return null
         if (activeMutationRef.current?.ownerKey === capturedOwnerKey) return null
         const mutation = { ownerKey: capturedOwnerKey, token: ++mutationSequenceRef.current }
         activeMutationRef.current = mutation
@@ -77,11 +80,12 @@ export function useCommissionerAdminActions({
         path: string,
         message: string,
         action: CommissionerActionId,
+        decision: Decision,
         body: Record<string, unknown> = {},
     ) => {
-        if (!ownerKey) return
+        if (!ownerKey || !decision.stands()) return
         const mutation = beginMutation(ownerKey, action)
-        if (!mutation) return
+        if (!mutation) { decision.stop(BUSY); return }
         try {
             const result = await apiPost<{ skipped?: boolean }>(path, body)
             if (!ownsMutation(mutation)) return
@@ -89,43 +93,47 @@ export function useCommissionerAdminActions({
                 showAlert('Schedule already exists', 'A schedule already exists.' + (resetOffered.current ? ' Use Reset & Regenerate Schedule to rebuild it.' : ''), 'info')
             } else showSuccess('Done', message)
         } catch (error) {
-            if (ownsMutation(mutation)) showAlert('Error', getErrorMessage(error))
+            decision.fail(error, ownsMutation(mutation))
         } finally {
             finishMutation(mutation)
         }
     }, [beginMutation, finishMutation, ownerKey, ownsMutation])
 
     const actions = useMemo(() => {
-        const generateSchedule = (force: boolean) => league ? runAdmin(
+        const generateSchedule = (force: boolean, decision: Decision) => league ? runAdmin(
             '/sync/matchups',
             force ? 'Schedule reset and regenerated.' : 'Schedule generated successfully.',
             force ? 'reset-schedule' : 'generate-schedule',
+            decision,
             { force, leagueId: league.id },
         ) : undefined
         const scheduleActions: CommissionerAction[] = [
-            { id: 'generate-schedule', label: 'Generate Season Schedule', onClick: () => generateSchedule(false) },
+            { id: 'generate-schedule', label: 'Generate Season Schedule', onClick: () => generateSchedule(false, decide('generate the schedule')) },
             ...(scheduleStart && scheduleStart > todayLeague(league?.timezone) ? [{
                 id: 'reset-schedule' as const,
                 label: 'Reset & Regenerate Schedule',
                 intent: 'danger' as const,
                 description: 'Rebuilds the season schedule for every current member before the first week starts.',
-                onClick: () => confirmAction(
-                    'Reset Schedule',
-                    'This rebuilds the schedule for every current member. Continue?',
-                    () => generateSchedule(true),
-                    'Reset',
-                    true,
-                ),
+                onClick: () => {
+                    const decision = decide('reset the schedule')
+                    confirmAction(
+                        'Reset Schedule',
+                        'This rebuilds the schedule for every current member. Continue?',
+                        () => generateSchedule(true, decision),
+                        'Reset',
+                        true,
+                    )
+                },
             }] : []),
         ]
         const playoffActions: CommissionerAction[] = [
             {
                 id: 'generate-playoffs', label: 'Generate Playoff Bracket',
-                onClick: () => league ? runAdmin('/playoffs/generate', 'Playoff bracket is ready.', 'generate-playoffs', { leagueId: league.id }) : undefined,
+                onClick: () => league ? runAdmin('/playoffs/generate', 'Playoff bracket is ready.', 'generate-playoffs', decide('generate the playoff bracket'), { leagueId: league.id }) : undefined,
             },
             {
                 id: 'advance-playoffs', label: 'Advance Playoff Round',
-                onClick: () => league ? runAdmin('/playoffs/advance', 'Next playoff round is ready.', 'advance-playoffs', { leagueId: league.id }) : undefined,
+                onClick: () => league ? runAdmin('/playoffs/advance', 'Next playoff round is ready.', 'advance-playoffs', decide('advance the playoffs'), { leagueId: league.id }) : undefined,
                 description: 'Uses completed round results to create the next round. Those results cannot change after advancing.',
             },
         ]
@@ -134,13 +142,16 @@ export function useCommissionerAdminActions({
             label: 'Advance to Next Season',
             intent: 'primary',
             description: 'Closes the current season and rolls all teams into the next league year. The finished season becomes read-only history.',
-            onClick: () => league ? confirmAction(
-                'Advance Season',
-                'This will create a new season, carry rosters forward, and set the league to offseason. Continue?',
-                async () => {
-                    if (!ownerKey) return
+            onClick: () => {
+                if (!league) return
+                const decision = decide('advance the season')
+                confirmAction(
+                    'Advance Season',
+                    'This will create a new season, carry rosters forward, and set the league to offseason. Continue?',
+                    async () => {
+                    if (!ownerKey || !decision.stands()) return
                     const mutation = beginMutation(ownerKey, 'advance-season')
-                    if (!mutation) return
+                    if (!mutation) { decision.stop(BUSY); return }
                     try {
                         await advanceSeason(league.id)
 
@@ -151,14 +162,15 @@ export function useCommissionerAdminActions({
                         onSeasonAdvanced?.()
                         await refresh()
                     } catch (error) {
-                        if (ownsMutation(mutation)) showAlert('Error', getErrorMessage(error))
+                        decision.fail(error, ownsMutation(mutation))
                     } finally {
                         finishMutation(mutation)
                     }
                 },
                 'Advance',
                 true,
-            ) : undefined,
+                )
+            },
         }]
         return commissionerLifecyclePolicy(league?.status ?? 'setup', {
             playoffActions,
@@ -169,13 +181,14 @@ export function useCommissionerAdminActions({
 
     const handleDeleteLeague = () => {
         if (!league) return
+        const decision = decide('archive the league')
         confirmAction(
             'Archive League',
             `${ARCHIVE_LEAGUE_DESCRIPTION} Archive ${league.name}?`,
             async () => {
-                if (!ownerKey) return
+                if (!ownerKey || !decision.stands()) return
                 const mutation = beginMutation(ownerKey, 'delete-league')
-                if (!mutation) return
+                if (!mutation) { decision.stop(BUSY); return }
                 try {
                     await deleteLeague(league.id)
                     if (!ownsMutation(mutation)) return
@@ -185,7 +198,7 @@ export function useCommissionerAdminActions({
                         onDeleted()
                     }
                 } catch (error) {
-                    if (ownsMutation(mutation)) showAlert('Error', getErrorMessage(error))
+                    decision.fail(error, ownsMutation(mutation))
                 } finally {
                     finishMutation(mutation)
                 }

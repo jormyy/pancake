@@ -5,6 +5,7 @@ import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { useOfferClock } from '@/hooks/use-offer-clock'
 import { useScope } from '@/hooks/use-scope'
 import { showAlert, showSuccess } from '@/lib/alert'
+import { decide, OFFLINE } from '@/lib/decision'
 import { confirmTarget } from '@/lib/confirmed-action'
 import { isOnline } from '@/lib/lifecycle'
 import { serverClockOffset } from '@/lib/server-clock'
@@ -44,11 +45,12 @@ export function TradeReviewCancellation({
     useStartsOverOnReturn(saving)
 
     const requestCancel = () => {
-        const decision = review.latest()
+        const reviewed = review.ticket()
+        const decision = decide('cancel the trade', owner.ticket().same)
         // The dialog can outlive the row, and a suspended tab can resume before its deadline timer fires.
         const available = () => {
             const open = deadline > Date.now() + serverClockOffset()
-            if (open && decision.live()) return true
+            if (open && reviewed.same()) return true
             showAlert(
                 'Trade not cancelled',
                 open
@@ -64,7 +66,9 @@ export function TradeReviewCancellation({
             'Cancel trade?',
             'Both rosters stay unchanged. Saved roster choices will not run.',
             async (confirmedId) => {
-                if (pending.current || locked.current || !isOnline() || !available()) return
+                if (!decision.stands() || !available()) return
+                if (!isOnline()) { decision.stop(OFFLINE); return }
+                if (pending.current) { decision.stop('It is still being sent. Try again in a moment.'); return }
                 const savingTrade = owner.ticket()
                 pending.current = true
                 setSaving(true)
@@ -78,7 +82,7 @@ export function TradeReviewCancellation({
                         onConfirmed?.()
                     })
                 } catch (cause) {
-                    savingTrade.commit(() => setError(getErrorMessage(cause)))
+                    if (!savingTrade.commit(() => setError(getErrorMessage(cause)))) decision.fail(cause)
                 } finally {
                     pending.current = false
                     savingTrade.commit(() => setSaving(false))

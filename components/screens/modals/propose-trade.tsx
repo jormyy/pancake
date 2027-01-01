@@ -36,6 +36,7 @@ import { useScrollAnchor } from '@/hooks/use-scroll-anchor'
 import { isMultiTeamTradeSubmittable } from '@/lib/multi-team-trade-state'
 import type { TradeComposerMember } from '@/lib/trade-ui-model'
 import { confirmAction, showAlert, showSuccess } from '@/lib/alert'
+import { decide, type Decision } from '@/lib/decision'
 import { getErrorMessage, RequestError } from '@/lib/shared/errors'
 import { getLeagueMembers } from '@/lib/league'
 import { checkRosterPick } from '@/lib/roster-pick-request'
@@ -143,6 +144,7 @@ export default function ProposeTradeScreen() {
     }, [ownerIdentity, leagueId, online, membersAttempt])
     const formOwnerRef = useRef(ownerIdentity)
     const writeEpoch = useRef(0)
+    const writeDecision = useRef<Decision>(undefined)
     const tradePrefillKey = useRef<string | null>(null)
     const activeOwnerRef = useRef(ownerIdentity)
     activeOwnerRef.current = ownerIdentity
@@ -578,11 +580,14 @@ export default function ProposeTradeScreen() {
         const submission = { ownerIdentity, token: Symbol('trade-submission') }
         submissionRef.current = submission
         setSubmitting(true)
+        const here = () => ownsOwner(ownerIdentity) && submissionRef.current === submission
+        const decision = decide(mode === 'edit' ? 'save the offer' : mode === 'counter' ? 'send the counteroffer' : 'send the trade')
         try {
             const generation = capture()
             const members = await getLeagueMembers(leagueId)
-            if (!isCurrent(generation) || !ownsOwner(ownerIdentity)) return
+            if (!decision.stands()) return
             if (!members.some(member => member.id === myMemberId && member.user_id === user?.id)) {
+                if (!here()) { decision.stop('You no longer belong to this league.'); return }
                 blockActions()
                 setMembersError('You no longer belong to this league.')
                 return
@@ -591,20 +596,29 @@ export default function ProposeTradeScreen() {
                 if (requestScope && requestedPick) {
                     const ticket = pickScope.latest(() => isCurrent(generation))
                     const verified = await checkRosterPick(requestScope, requestedPick, members).catch(() => 'failed' as const)
-                    if (!ticket.live() || !ownsOwner(ownerIdentity)) return
-                    if (verified !== 'available') { ticket.commit(() => setVerification(verified)); return }
+                    if (!decision.stands()) return
+                    if (verified !== 'available') {
+                        if (!ticket.commit(() => setVerification(verified))) decision.stop('The requested pick could not be confirmed. Check the offer and try again.')
+                        return
+                    }
                 }
                 const teams = await previewTradeLegality(JSON.parse(legalityInput))
-                if (!isCurrent(generation) || !ownsOwner(ownerIdentity)) return
-                setRosterPreviews({ teams, input: legalityInput })
-                if (!isTradeRosterLegal(teams.find(team => team.memberId === myMemberId))) return
+                if (!decision.stands()) return
+                if (here()) setRosterPreviews({ teams, input: legalityInput })
+                if (!isTradeRosterLegal(teams.find(team => team.memberId === myMemberId))) {
+                    if (!here()) decision.stop('It would leave your roster over a limit. Check the offer and try again.')
+                    return
+                }
             }
-            if (!isCurrent(generation) || !ownsOwner(ownerIdentity)) return
             writeEpoch.current = generation
+            writeDecision.current = decision
             let attempt = retainedAttemptRef.current
             if (attempt?.ownerIdentity !== ownerIdentity || attempt.intent !== intent) attempt = null
             if (!attempt) {
-                if (closedRef.current) return
+                if (closedRef.current) {
+                    if (!here()) decision.stop('Trading is closed in this league.')
+                    return
+                }
                 const requestId = crypto.randomUUID()
                 let seasonId: string | null = null
                 const resolvedSeason = async () => {
@@ -612,7 +626,8 @@ export default function ProposeTradeScreen() {
                     return seasonId
                 }
                 const guarded = <Args extends unknown[], Result>(write: (...args: Args) => Promise<Result>) => async (...args: Args) => {
-                    if (!isCurrent(writeEpoch.current) || !canAct()) throw new Error('Return to this trade and try again.')
+                    // Leaving does not take back Send. A form still on screen may have found that its facts changed.
+                    if (!writeDecision.current?.stands() || (isCurrent(writeEpoch.current) && !canAct())) throw new Error('Return to this trade and try again.')
                     if (!retainedAttemptRef.current) {
                         if (closedRef.current) throw new Error('Trading is closed in this league.')
                         // Validation and season reads cannot create an offer. Only a write can lose its reply.
@@ -663,14 +678,14 @@ export default function ProposeTradeScreen() {
                 attempt = { ownerIdentity, intent, send }
             }
             await attempt.send()
-            if (!ownsOwner(ownerIdentity) || submissionRef.current !== submission) return
+            if (!here()) return
             retainedAttemptRef.current = null
             const successCopy = tradeComposerSuccessCopy(mode)
             showSuccess(successCopy.title, successCopy.message)
             finish()
         } catch (error) {
-            if (ownsOwner(ownerIdentity) && submissionRef.current === submission) {
-
+            if (!here()) decision.fail(error)
+            else {
                 const rejected = error instanceof RequestError && (error.code === 'P0001' || error.code === 'PT001' || error.code === 'PA010' ||
                     (error.code === '22023' && error.message !== 'This request key already belongs to different trade terms.'))
                 if (rejected) {

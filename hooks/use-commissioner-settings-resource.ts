@@ -7,6 +7,7 @@ import type { LeagueInfo } from '@/types/app'
 import { fetchUserLeagues, getLeagueMembers, getLeaguePlayoffCalendar, getLineupSlots, updateLeagueConfiguration } from '@/lib/league'
 import { apiReadPost } from '@/lib/shared/api'
 import { showAlert } from '@/lib/alert'
+import { decide, type Decision } from '@/lib/decision'
 import { errorCode, getErrorMessage } from '@/lib/shared/errors'
 import { COMMISSIONER_SCORING_FIELDS } from '@/lib/commissioner-settings-fields'
 import { rosterLimits } from '@/lib/roster-capacity'
@@ -209,13 +210,16 @@ export function useCommissionerSettingsResource({
         }))
     }
 
-    const revalidateAuthority = async () => {
+    /** With a decision, the answer also counts once the page is gone. Without one, nothing is confirmed yet. */
+    const revalidateAuthority = async (decision?: Decision) => {
         if (!ownerId || !leagueId || !canAct()) return false
         const generation = capture()
         try {
             const memberships = await fetchUserLeagues(ownerId)
-            if (!isCurrent(generation)) return false
+            const here = isCurrent(generation)
+            if (decision ? !decision.stands() : !here) return false
             if (memberships.some(row => row.leagues.id === leagueId && (row.role === 'commissioner' || row.role === 'co_commissioner'))) return true
+            if (!here) return decision?.stop('You can no longer manage this league.') ?? false
             blockActions()
             setLoadState('unauthorized')
         } catch (error) {
@@ -223,7 +227,7 @@ export function useCommissionerSettingsResource({
                 blockActions()
                 setLoadState('error')
                 setLoadError(getErrorMessage(error) ?? 'Could not verify commissioner access.')
-            }
+            } else decision?.fail(error)
         }
         return false
     }
@@ -249,16 +253,17 @@ export function useCommissionerSettingsResource({
             showAlert('Invalid', change.error)
             return
         }
+        const decision = decide('save league settings')
         setSavingOwnerKey(mutationOwnerKey)
         try {
-            if (!await revalidateAuthority() || !ownsMutation()) return
+            if (!await revalidateAuthority(decision)) return
             if (Object.keys(change.updates).some(key => key.startsWith('playoff_'))) {
                 if (playoffFitPreview.status !== 'fit') throw new Error(playoffFitMessage)
                 const fit = await apiReadPost<ReturnType<typeof playoffFit>>('/league/playoff-fit', {
                     leagueId: league.id, start: Number(submittedDraft.playoffWeek), rounds: submittedDraft.playoffRoundWeeks.map(Number),
                 })
                 if (fit.status !== 'fit') throw new Error('Playoffs no longer fit the published calendar. Reload settings.')
-                if (!ownsMutation()) return
+                if (!decision.stands()) return
             }
             if (Object.keys(change.updates).length > 0 || change.slotsChanged) {
                 await updateLeagueConfiguration(league.id, change.updates, change.slotUpdates, playoffCalendar?.seasonYear ?? null)
@@ -269,8 +274,9 @@ export function useCommissionerSettingsResource({
             if (!ownsMutation() || !sameCommissionerSettingsDraft(draftRef.current, submittedDraft)) return
             onSaved()
         } catch (error) {
-            if (!ownsMutation()) return
-            showAlert('Error', getErrorMessage(error))
+            const here = ownsMutation()
+            decision.fail(error, here)
+            if (!here) return
             if (errorCode(error) === 'PA014') {
                 reloadSeason()
                 await refresh()

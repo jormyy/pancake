@@ -8,13 +8,13 @@ import { TradeDetailsPanel } from '@/components/trades/TradeDetailsPanel'
 import { trade, rosterPlayer } from './helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), roster: vi.fn(), accept: vi.fn(), save: vi.fn(), withdraw: vi.fn(), confirm: vi.fn(), success: vi.fn() }))
+const mocks = vi.hoisted(() => ({ read: vi.fn(), roster: vi.fn(), accept: vi.fn(), save: vi.fn(), withdraw: vi.fn(), confirm: vi.fn(), success: vi.fn(), alert: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button'), ErrorBanner: mockHost('ErrorBanner'), PageHeader: ({ title, actions }: { title: string; actions: React.ReactNode }) => React.createElement('div', null, title, actions) }) })
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.roster }))
 vi.mock('@/lib/trade-legality', () => ({ previewTradeLegality: mocks.read }))
 vi.mock('@/lib/trades', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/trades')>(), acceptTrade: mocks.accept, setTradeRosterPlan: mocks.save, withdrawTrade: mocks.withdraw }))
-vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirm, showSuccess: mocks.success }))
+vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirm, showSuccess: mocks.success, showAlert: mocks.alert }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league', status: 'active', roster_size: 20, ir_slots: 2, taxi_slots: 3 } }) }))
 vi.mock('@/components/trades/SavedTradeEstimate', () => ({ SavedTradeEstimate: () => null }))
 
@@ -195,5 +195,6 @@ it('rechecks an already open cancellation before writing from saved Offers', asy
         view.rerender(screen(true))
         await act(async () => { await confirm() })
         expect(mocks.withdraw).not.toHaveBeenCalled()
+        expect(mocks.alert).toHaveBeenCalledExactlyOnceWith('Trade not cancelled', expect.any(String))
     } finally { view.unmount() }
 })

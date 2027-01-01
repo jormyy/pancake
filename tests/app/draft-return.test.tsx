@@ -150,7 +150,7 @@ it.each(['mock Start', 'rookie warning'])(
 
 const liveRookie = { ...lobby, activeDraft: { id: 'rookie', draftType: 'snake', status: 'in_progress', isMock: false } }
 
-it('retires an interrupted Sync lookup before it can change the returning draft', async () => {
+it('finishes a Sync whose lookup was interrupted by leaving the app', async () => {
     const check = Promise.withResolvers<unknown>()
     api.status = 'drafting'
     api.cached.mockReturnValue({ value: liveRookie })
@@ -163,7 +163,7 @@ it('retires an interrupted Sync lookup before it can change the returning draft'
     visibility.mockReturnValue('visible')
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
     await act(async () => { check.resolve(liveRookie.activeDraft) })
-    expect(api.post).not.toHaveBeenCalled()
+    expect(api.post).toHaveBeenCalledOnce()
     expect(screen.getByRole('button', { name: 'Sync traded picks' })).toHaveProperty('disabled', false)
 })
 
@@ -174,7 +174,7 @@ it.each([
     ['sync', 'hidden', 'synced'],
     ['sync', 'offline', 'refused'],
 ] as const)(
-    '%s waits for return to show its %s reply: %s',
+    '%s shows its %s reply on return: %s',
     async (kind, interruption, result) => {
         const auction = kind === 'auction'
         const sync = kind === 'sync'
@@ -215,7 +215,8 @@ it.each([
             else reply.resolve({ draft })
         })
         expect(router.state.location.pathname).toBe('/league')
-        expect(screen.getByRole('button', { name: start })).toHaveProperty('disabled', true)
+        // A refusal is told at once, since this person may open another screen before they are back online.
+        expect(screen.getByRole('button', { name: start })).toHaveProperty('disabled', result !== 'refused')
         await interrupt(false)
         if (result !== 'started') {
             expect(screen.getByRole('button', { name: start })).toHaveProperty('disabled', false)

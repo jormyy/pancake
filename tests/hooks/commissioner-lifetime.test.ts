@@ -169,7 +169,7 @@ describe('originating screen lifetime', () => {
         await act(async () => { renderer.unmount() })
     })
 
-    it('does not show a save error after unmount', async () => {
+    it('says a save failed after unmount', async () => {
         const response = deferred()
         mocks.updateLeagueConfiguration.mockReturnValue(response.promise)
         const refresh = vi.fn(async () => undefined)
@@ -190,10 +190,10 @@ describe('originating screen lifetime', () => {
         await act(async () => { response.reject(new Error('Synthetic failure')); await pending })
         expect(refresh).not.toHaveBeenCalled()
         expect(onSaved).not.toHaveBeenCalled()
-        expect(mocks.showAlert).not.toHaveBeenCalled()
+        expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Could not save league settings', 'Synthetic failure')
     })
 
-    it.each(['success', 'error'] as const)('ignores admin %s feedback after unmount', async (outcome) => {
+    it.each(['success', 'error'] as const)('reports only an admin error after unmount: %s', async (outcome) => {
         const response = deferred()
         mocks.apiPost.mockReturnValue(response.promise)
         let latest!: ReturnType<typeof useCommissionerAdminActions>
@@ -216,7 +216,8 @@ describe('originating screen lifetime', () => {
             await pending
         })
         expect(mocks.showSuccess).not.toHaveBeenCalled()
-        expect(mocks.showAlert).not.toHaveBeenCalled()
+        if (outcome === 'success') expect(mocks.showAlert).not.toHaveBeenCalled()
+        else expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Could not generate the schedule', 'Synthetic failure')
     })
 
     it('keeps the next team’s draft when a previous balance write finishes', async () => {
@@ -241,7 +242,7 @@ describe('originating screen lifetime', () => {
         } finally { renderer.unmount() }
     })
 
-    it.each(['success', 'error'] as const)('ignores override %s feedback after unmount', async (outcome) => {
+    it.each(['success', 'error'] as const)('reports only an override error after unmount: %s', async (outcome) => {
         const response = deferred()
         mocks.adjustFaabBalance.mockReturnValue(response.promise)
         let latest!: ReturnType<typeof useCommissionerOverrides>
@@ -263,7 +264,8 @@ describe('originating screen lifetime', () => {
             await pending
         })
         expect(mocks.showSuccess).not.toHaveBeenCalled()
-        expect(mocks.showAlert).not.toHaveBeenCalled()
+        if (outcome === 'success') expect(mocks.showAlert).not.toHaveBeenCalled()
+        else expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Could not save the override', 'Synthetic failure')
     })
 })
 

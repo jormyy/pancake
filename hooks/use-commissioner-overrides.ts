@@ -3,7 +3,7 @@ import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { useEffect, useRef, useState } from 'react'
 import { adjustFaabBalance, overrideWeeklyAddCount } from '@/lib/league'
 import { showAlert, showSuccess } from '@/lib/alert'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { decide } from '@/lib/decision'
 
 export function useCommissionerOverrides(
     ownerId: string | null,
@@ -39,7 +39,10 @@ export function useCommissionerOverrides(
         update: (numericValue: number) => Promise<unknown>,
         clear: () => void,
     ) => {
-        if (!ownerKey || activeMutationRef.current?.live()) return
+        if (!ownerKey) return
+        const decision = decide('save the override', owner.ticket().same)
+        if (!decision.stands()) return
+        if (activeMutationRef.current?.live()) { decision.stop('Another override is still being sent. Try again in a moment.'); return }
         const normalized = value.trim()
         const numericValue = /^\d+$/.test(normalized) ? Number(normalized) : Number.NaN
         if (!Number.isSafeInteger(numericValue) || numericValue < 0) {
@@ -49,7 +52,6 @@ export function useCommissionerOverrides(
         // The write belongs to the league, but only the submitted team still owns the draft.
         const mutation = owner.latest()
         const draft = recipient.latest()
-        if (!mutation.live() || !draft.live()) return
         activeMutationRef.current = mutation
         setSaving(mutation)
         try {
@@ -59,7 +61,7 @@ export function useCommissionerOverrides(
                 showSuccess('Done', `${label} updated.`)
             })
         } catch (error) {
-            draft.commit(() => showAlert('Error', getErrorMessage(error)))
+            decision.fail(error, draft.live())
         } finally {
             mutation.commit(() => {
                 activeMutationRef.current = null

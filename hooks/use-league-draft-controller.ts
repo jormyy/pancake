@@ -13,6 +13,7 @@ import {
 } from '@/lib/draft'
 import { getActiveRookieDraft, getRookieStartWarning, reseedRookieDraftPicks, startRookieDraft } from '@/lib/rookieDraft'
 import { confirmAction, showAlert, showSuccess } from '@/lib/alert'
+import { decide, type Decision } from '@/lib/decision'
 import { formatDraftDuration, normalizeDraftTimerSeconds, type DraftTimerOption, type RookieRoundOption } from '@/lib/draft-options'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { useScope } from '@/hooks/use-scope'
@@ -195,41 +196,41 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         })
     }, [leagueId, push, visit])
 
-    async function submitDraftAction<T>(submit: () => Promise<T>, onSaved: (result: T) => void, failureTitle: string) {
-        if (!leagueId || !ownsAction(leagueId, visit)) return
+    const sameLeague = () => activeResource.current === resourceKey
+    async function submitDraftAction<T>(decision: Decision, submit: () => Promise<T>, onSaved: (result: T) => void) {
+        if (!leagueId || !decision.stands()) return
         const write = draftWrite.latest()
         setDraftLoadingOwner(leagueId)
         // A submitted write survives an interruption. Keep actions locked until this visit
         // can show its outcome, without sending the write a second time.
-        const settle = (show: () => void) => {
+        try {
+            const saved = await submit()
             if (!write.live()) return
             const finish = () => write.commit(() => {
                 setDraftLoadingOwner(null)
-                show()
+                onSaved(saved)
             })
             if (admissionRef.current()) finish()
             else pendingWriteReply.current = finish
-        }
-        try {
-            const saved = await submit()
-            settle(() => onSaved(saved))
         } catch (error) {
-            settle(() => showAlert(failureTitle, error instanceof Error ? error.message : undefined))
+            write.commit(() => setDraftLoadingOwner(null))
+            decision.fail(error)
         }
     }
 
     const handleStartDraft = async () => {
         if (!leagueId || !admissionRef.current()) return
+        const decision = decide('start draft', sameLeague)
         confirmAction(
             'Start Auction Draft?',
             `This will begin the auction draft for all teams with a ${draftTimerSeconds}-second timer and ${NOMINATION_ORDER_MODE_LABELS[nominationMode].toLowerCase()} nomination order. This cannot be undone.`,
             () => submitDraftAction(
+                decision,
                 () => startDraft(leagueId, nominationMode, { isMock: false, timerSeconds: draftTimerSeconds }),
                 draft => {
                     setActiveDraft(draft)
                     openDraftRoom(draft.id, draft.draftType)
                 },
-                'Could not start draft',
             ),
             'Start Auction',
         )
@@ -283,10 +284,12 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
                 : warning.code === 'opening_night_overrun'
                     ? `This draft could run past opening night. Unfinished picks will be auto-picked at ${formatLeagueDateTime(warning.openingNightCutoff!, timezone)}.`
                     : 'Unfinished picks will be auto-picked at 09:00 Eastern on opening day.'
+            const decision = decide('start rookie draft', sameLeague)
             confirmAction(
                 'Start Rookie Draft?',
                 `${rookieRounds} rounds · ${formatDraftDuration(draftTimerSeconds)} per pick · ${ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS[rookieTimerExpiryBehavior]}. ${warningText}`,
                 () => submitDraftAction(
+                    decision,
                     () => startRookieDraft(leagueId, selectedOptions),
                     ({ draft }) => {
                         setDraftTimerSecondsState(60)
@@ -294,7 +297,6 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
                         setRookieTimerExpiryBehavior('auto_pick')
                         openDraftRoom(draft.id, draft.draftType)
                     },
-                    'Could not start rookie draft',
                 ),
                 'Start Rookie',
             )
@@ -308,21 +310,22 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
     const handleReseedRookiePicks = async () => {
         if (!leagueId || !admissionRef.current()) return
         const check = prerequisite.latest(admissionRef.current)
+        const decision = decide('update the pick slots', sameLeague)
         setCheckingDraft(true)
         try {
             const draft = await getActiveRookieDraft(leagueId)
-            if (!check.live()) return
+            if (!decision.stands()) return
             if (!draft) {
                 showAlert('No active rookie draft found')
                 return
             }
             return submitDraftAction(
+                decision,
                 () => reseedRookieDraftPicks(draft.id),
                 () => showSuccess('Done', 'Pick slots updated to reflect traded picks.'),
-                'Error',
             )
         } catch (error) {
-            if (check.live()) showAlert('Error', error instanceof Error ? error.message : undefined)
+            decision.fail(error)
         } finally {
             check.commit(() => setCheckingDraft(false))
         }

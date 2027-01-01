@@ -19,6 +19,7 @@ vi.mock('@/lib/rookieDraft', () => ({
 }))
 vi.mock('@/lib/roster', () => ({ dropPlayer: vi.fn(), getRoster: vi.fn(async () => []) }))
 vi.mock('@/lib/realtime', () => ({ reportRealtimeCleanup: vi.fn() }))
+vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 
 const page = Object.defineProperty(new EventTarget(), 'visibilityState', { get: () => runtime.visibility })
 const room: RookieDraftState = {

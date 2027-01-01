@@ -11,6 +11,7 @@ import { notificationPreferenceChanges, updateNotificationPreferences, type Noti
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { showAlert } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
+import { decide } from '@/lib/decision'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import styles from './notification-settings.module.css'
 
@@ -32,11 +33,12 @@ export default function NotificationSettingsScreen() {
         if (!user || !profileLoaded || activeOwner.current !== owner) return
         const next = update(shown.current)
         const changes = notificationPreferenceChanges(shown.current, next)
+        const decision = decide('save your notification settings')
         const { admitted, completion } = updateNotificationPreferences(user.id, changes)
         // Two taps can share a render, but a refused device write must never enter the next edit.
         if (admitted) shown.current = next
         void completion.catch(error => {
-            if (activeOwner.current !== owner || sessionGeneration() !== generation) return
+            if (activeOwner.current !== owner || sessionGeneration() !== generation) { decision.fail(error); return }
             if (admitted) void retryProfile()
             const message = getErrorMessage(error)
             if (message === 'Unknown settings kind.') showAlert('Notification change not saved', 'Please try again in a few minutes.')

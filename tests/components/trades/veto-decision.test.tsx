@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { createContext, useContext } from 'react'
+import { Activity, createContext, useContext } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Trades from '@/components/screens/tabs/trades'
@@ -78,7 +78,7 @@ function offers(
 
 const Offers = createContext<ReturnType<typeof offers> | null>(null)
 
-function show(view: ReturnType<typeof offers>, path = '/trades') {
+function show(view: ReturnType<typeof offers>, path = '/trades', tab: 'visible' | 'hidden' = 'visible') {
     // The league switcher can still have the opposite role and old settings when Offers has refreshed.
     const manager = view.context.member.role === 'manager'
     const current = { id: view.context.memberId, role: manager ? 'commissioner' : 'manager' }
@@ -94,7 +94,9 @@ function show(view: ReturnType<typeof offers>, path = '/trades') {
         <MemoryRouter initialEntries={[path]}>
             <FeedbackProvider>{null}</FeedbackProvider>
             <Offers value={view}>
-                <Trades />
+                <Activity mode={tab}>
+                    <Trades />
+                </Activity>
             </Offers>
         </MemoryRouter>
     )
@@ -260,6 +262,7 @@ describe.each(['Offers', 'Details'])('%s veto decision', (entry) => {
             await confirm()
             expect(data.read).not.toHaveBeenCalled()
             expect(data.post).not.toHaveBeenCalled()
+            expect(screen.getByText(/role in the league changed|switched leagues/)).toBeTruthy()
             expect(data.refresh).not.toHaveBeenCalled()
         },
     )
@@ -307,6 +310,25 @@ describe.each(['Offers', 'Details'])('%s veto decision', (entry) => {
         expect(data.refresh).toHaveBeenCalledOnce()
     })
 
+    it.each([
+        ['commissioner', 'sent'],
+        ['commissioner', 'refused'],
+        ['manager', 'sent'],
+        ['manager', 'refused'],
+    ] as const)('finishes the %s decision once when the tab is left during the check: %s', async (role, outcome) => {
+        const view = offers(role)
+        const tree = await open(view)
+        const check = Promise.withResolvers<ReturnType<typeof offers>>()
+        data.read.mockReturnValueOnce(check.promise)
+        if (outcome === 'refused') data.post.mockRejectedValueOnce(new Error('Server refused'))
+        await click(action())
+        await confirm()
+        tree.rerender(show(view, '/trades', 'hidden'))
+        await act(async () => check.resolve(view))
+        expect(data.post).toHaveBeenCalledExactlyOnceWith('/trades/trade-1/veto', { memberId: 'observer' })
+        if (outcome === 'refused') expect(screen.getByText('Server refused')).toBeTruthy()
+    })
+
     it('does not send after the active role changes during the final check', async () => {
         const tree = await open(offers('commissioner'))
         const check = Promise.withResolvers<ReturnType<typeof offers>>()
@@ -317,6 +339,7 @@ describe.each(['Offers', 'Details'])('%s veto decision', (entry) => {
         tree.rerender(show(offers('manager')))
         await act(async () => check.resolve(offers('commissioner')))
         expect(data.post).not.toHaveBeenCalled()
+        expect(screen.getByText(/role in the league changed/)).toBeTruthy()
         expect(data.refresh).not.toHaveBeenCalled()
         expect(action().textContent).toBe('Vote to veto')
     })

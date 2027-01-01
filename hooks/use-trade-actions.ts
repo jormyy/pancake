@@ -13,6 +13,7 @@ import type { LeagueMemberRole } from '@/types/database'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { isOnline } from '@/lib/lifecycle'
 import { useScope } from '@/hooks/use-scope'
+import { decide, OFFLINE, type Decision } from '@/lib/decision'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 
 function vetoTerms(trade: Trade, memberId: string) {
@@ -65,20 +66,24 @@ export function useTradeActions({
         tradeId: Id,
         operation: (tradeId: Id, memberId: string) => Promise<void | false>,
         fallbackMessage: string,
-        options: { onComplete?: () => void | Promise<unknown>; onError?: (error: unknown) => Promise<boolean> } = {},
+        options: { confirmed?: Decision; onComplete?: () => void | Promise<unknown>; onError?: (error: unknown) => Promise<boolean> } = {},
     ) => {
         const ticket = scope.ticket()
-        if (!enabledRef.current || !isOnline() || !ticket.live() || !memberId || mutationInFlight.current) return
+        const { confirmed } = options
+        const refuse = (reason: string) => { confirmed?.stop(reason) }
+        if (!memberId || (confirmed ? !confirmed.stands() : !ticket.live())) return
+        if (!isOnline()) return refuse(OFFLINE)
+        if (mutationInFlight.current) return refuse('Another trade action is still being sent. Try again in a moment.')
+        if (ticket.live() && !enabledRef.current) return refuse('This offer was still loading. Check it and try again.')
+        const decision = confirmed ?? decide('save your roster choices', ticket.same)
         mutationInFlight.current = true
         setBusyTradeId(tradeId)
         try {
             if (await operation(tradeId, memberId) === false) return
             ticket.commit(() => { void Promise.resolve().then(options.onComplete ?? onAction).catch(() => undefined) })
         } catch (error) {
-            if (ticket.live()) {
-                const handled = await options.onError?.(error)
-                if (!handled) ticket.commit(() => showAlert('Error', getErrorMessage(error) ?? fallbackMessage))
-            }
+            const handled = ticket.live() && await options.onError?.(error)
+            if (!handled) ticket.commit(() => showAlert('Error', getErrorMessage(error) ?? fallbackMessage)) || decision.fail(error)
         } finally {
             ticket.commit(() => {
                 mutationInFlight.current = false
@@ -118,8 +123,9 @@ export function useTradeActions({
             return
         }
         if (!owned() || mutationInFlight.current) return
+        const confirmed = decide('accept the trade', ticket.same)
         return confirmAction('Accept trade?', message,
-            () => runTerminalAction(id, (tradeId, ownMemberId) => acceptTrade(tradeId, ownMemberId, version, confirmedPlan), 'Could not accept trade.', { onError: onRosterError }), 'Accept', false)
+            () => runTerminalAction(id, (tradeId, ownMemberId) => acceptTrade(tradeId, ownMemberId, version, confirmedPlan), 'Could not accept trade.', { confirmed, onError: onRosterError }), 'Accept', false)
     }, [beforeAccept, scope, leagueId, memberId, onRosterError, runTerminalAction])
 
     const setTaxiDestination = useCallback((trade: Trade, playerId: string, toTaxi: boolean) => {
@@ -145,17 +151,17 @@ export function useTradeActions({
         tradeId: string,
         send: (id: Confirmed<Action>, member: string) => Promise<void>,
     ) => {
-        const ticket = pendingScope.latest()
+        const ticket = pendingScope.ticket()
+        const confirmed = decide(action === 'reject' ? 'reject the trade' : 'withdraw your offer', ticket.same)
         const rejecting = action === 'reject'
         const label = rejecting ? 'Reject' : 'Withdraw'
         const question = rejecting ? 'Are you sure you want to reject this trade?' : 'Are you sure you want to withdraw this offer?'
         confirmTarget(action, tradeId, `${label} Trade`, question, confirmedId => {
-            if (!ticket.live()) return
             return runTerminalAction(confirmedId, async (id, member) => {
                 // The confirmation outlives its row, and the expiry worker may not have changed the status yet.
                 const { context, trades } = await readScreenView<TradesView>(screenScope('trades', leagueId, member,
                     { tab: 'offers', offerDecisions: true, offerId: id, limit: 1 }, offerAccount), { force: true })
-                if (!ticket.live() || !enabledRef.current || !isOnline()) return false
+                if (!confirmed.stands()) return false
                 const trade = trades.find(row => row.id === id && row.status === 'pending')
                 const section = trade && offerSection(trade, member)
                 const proposer = trade?.proposerMemberId === member
@@ -165,14 +171,16 @@ export function useTradeActions({
                     return
                 }
                 await send(id, member)
-            }, `Could not ${action} trade.`)
+            }, `Could not ${action} trade.`, { confirmed })
         }, label)
     }, [leagueId, offerAccount, pendingScope, runTerminalAction])
     const reject = useCallback((tradeId: string) => confirmPending('reject', tradeId, rejectTrade), [confirmPending])
     const withdraw = useCallback((tradeId: string) => confirmPending('withdraw', tradeId, withdrawTrade), [confirmPending])
     const undoAcceptance = useCallback((trade: Trade) => {
+        const confirmed = decide('undo your acceptance', scope.ticket().same)
         confirmAction('Undo acceptance', 'Undo your acceptance of this trade? The offer stays open, other teams keep their answers, and you can accept again.',
             () => runTerminalAction(trade.id, (tradeId, ownMemberId) => undoTradeAcceptance(tradeId, ownMemberId, trade.version), 'Could not undo acceptance.', {
+                confirmed,
                 onComplete: () => {
                     onAcceptanceUndone?.(trade)
                     return onAction()
@@ -183,22 +191,26 @@ export function useTradeActions({
                     return true
                 },
             }), 'Undo acceptance')
-    }, [onAcceptanceUndone, onAction, runTerminalAction])
+    }, [onAcceptanceUndone, onAction, runTerminalAction, scope])
     const vetoScope = useScope(leagueId, memberId, vetoContext, tradeVetoMode, enabled)
+    const roleScope = useScope(vetoContext, tradeVetoMode)
     // Offers and Details bind the target ID. The shared decision button supplies the terms actually on screen.
     const veto = useCallback((tradeId: string) => (reviewed: Trade) => {
         if (reviewed.id !== tradeId || !vetoContext || !enabled || !tradeVetoMode || tradeVetoMode === 'disabled') return
         const { role, accountId } = vetoContext
         const isCommissioner = role !== 'manager'
         if (tradeVetoMode === 'commissioner' && !isCommissioner) return
-        const ticket = vetoScope.latest()
+        const ticket = vetoScope.ticket()
+        const confirmed = decide(isCommissioner ? 'veto the trade' : 'cast your vote', scope.ticket().same)
+        const reviewedAs = roleScope.ticket()
+        const stands = () => confirmed.stands() && (reviewedAs.same() || confirmed.stop('Your role in the league changed. Check the trade and try again.'))
         const confirm = (confirmedId: Confirmed<'veto'>) => {
-            if (!ticket.live()) return
+            if (!stands()) return
             return runTerminalAction(confirmedId, async () => {
                 // A promotion can turn the same POST into a final veto without the open screen hearing about it.
                 const { context, trades } = await readScreenView<TradesView>(screenScope('trades', leagueId, memberId,
                     { tab: 'offers', offerDecisions: true, offerId: tradeId, limit: 1 }, accountId), { force: true })
-                if (!ticket.live() || !isOnline()) return false
+                if (!stands()) return false
                 const trade = trades.find(row => row.id === tradeId)
                 if (context?.memberId !== memberId || context.leagueId !== leagueId || context.member?.role !== role ||
                     context.league?.trade_veto_mode !== tradeVetoMode || !trade ||
@@ -208,7 +220,7 @@ export function useTradeActions({
                 }
                 await vetoTrade(confirmedId, memberId)
                 if (ticket.live()) showSuccess('Done', isCommissioner ? 'Trade vetoed.' : 'Vote recorded.')
-            }, isCommissioner ? 'Could not veto trade.' : 'Could not cast vote.')
+            }, isCommissioner ? 'Could not veto trade.' : 'Could not cast vote.', { confirmed })
         }
         const terms = vetoTerms(reviewed, memberId)
         if (isCommissioner) {
@@ -217,7 +229,7 @@ export function useTradeActions({
         } else {
             confirmTarget('veto', tradeId, 'Vote to veto this trade?', `Your vote counts toward the league’s veto threshold. Reaching it ends the trade permanently.\n\n${terms}`, confirm, 'Cast vote')
         }
-    }, [enabled, leagueId, memberId, runTerminalAction, tradeVetoMode, vetoContext, vetoScope])
+    }, [enabled, leagueId, memberId, runTerminalAction, tradeVetoMode, vetoContext, vetoScope, roleScope, scope])
 
     return {
         accept,

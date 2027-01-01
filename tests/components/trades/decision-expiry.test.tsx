@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { createContext, useContext } from 'react'
+import { Activity, createContext, useContext } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Trades from '@/components/screens/tabs/trades'
@@ -84,11 +84,13 @@ describe.each([
     ['Reject', 'member-b'],
     ['Withdraw', 'member-a'],
 ])('%s', (action, memberId) => {
-    const view = (trades: Trade[], owner = memberId) => (
+    const view = (trades: Trade[], owner = memberId, tab: 'visible' | 'hidden' = 'visible') => (
         <MemoryRouter initialEntries={['/trades']}>
             <FeedbackProvider>
                 <Offers value={offers(owner, trades)}>
-                    <Trades />
+                    <Activity mode={tab}>
+                        <Trades />
+                    </Activity>
                 </Offers>
             </FeedbackProvider>
         </MemoryRouter>
@@ -181,6 +183,24 @@ describe.each([
         expect(data.post).not.toHaveBeenCalled()
         expect(data.refresh).not.toHaveBeenCalled()
     })
+
+    it.each(['sent', 'refused', 'offer changed'])(
+        'finishes once when the tab is left during the check: %s',
+        async (outcome) => {
+            const check = Promise.withResolvers<ReturnType<typeof offers>>()
+            data.read.mockReturnValueOnce(check.promise)
+            if (outcome === 'refused') data.post.mockRejectedValueOnce(new Error('Server refused'))
+            const tree = await open()
+            await confirm(action)
+            tree.rerender(view([pending], memberId, 'hidden'))
+            await act(async () => {
+                check.resolve(offers(memberId, outcome === 'offer changed' ? [] : [pending]))
+            })
+            expect(data.post).toHaveBeenCalledTimes(outcome === 'offer changed' ? 0 : 1)
+            if (outcome === 'refused') expect(screen.getByText('Server refused')).toBeTruthy()
+            if (outcome === 'offer changed') expect(screen.getByText(/nothing was sent/i)).toBeTruthy()
+        },
+    )
 
     it('checks the confirmed target and sends once for a current indefinite offer', async () => {
         const live = { ...pending, expiresAt: null }

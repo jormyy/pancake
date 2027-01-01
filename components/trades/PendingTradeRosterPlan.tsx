@@ -14,6 +14,7 @@ import { previewTradeLegality } from '@/lib/trade-legality'
 import { isTradeRosterLegal } from '@/lib/trade-legality-step'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { showSuccess } from '@/lib/alert'
+import { decide } from '@/lib/decision'
 import { TradeLegalityScreen } from './TradeLegalityScreen'
 import { useLeagueContext } from '@/contexts/league-context'
 import { rosterLimits } from '@/lib/roster-capacity'
@@ -115,6 +116,7 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
         const ticket = scope.latest()
         if (!ticket.live()) return
         const recheck = previewScope.latest()
+        const decision = decide(trade.status === 'accepted' ? 'save your roster plan' : 'accept the trade')
         activeSubmit.current = ticket
         setSavingTicket(ticket)
         try {
@@ -126,7 +128,7 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
                 onConfirmedRef.current()
             })
         } catch (cause) {
-            if (!ticket.live()) return
+            if (!ticket.live()) { decision.fail(cause); return }
             ticket.commit(() => setSubmitError({ owner, message: getErrorMessage(cause) }))
             const teams = await previewTradeLegality({ leagueId, tradeId: trade.id, plans: { [memberId]: plan } }).catch(() => null)
             if (teams && recheck.live()) ticket.commit(() => setResult({ owner, scope: previewScope, teams }))

@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
     getPreferences: vi.fn(),
     teamRenders: [] as { memberId: string; value: unknown }[],
     pickImage: vi.fn(), uploadAvatar: vi.fn(),
-    saveNames: vi.fn(), success: vi.fn(), alert: vi.fn(),
+    saveNames: vi.fn(), success: vi.fn(), alert: vi.fn(), session: 1,
     profile: { display_name: 'Manager', username: 'manager', avatar_url: null },
     preferences: { tradeEnabled: true, waiverEnabled: true, draftEnabled: true, activityEnabled: true },
 }))
@@ -50,7 +50,7 @@ vi.mock('@/lib/auth', () => ({ saveProfileNames: mocks.saveNames, signOut: vi.fn
 vi.mock('@/lib/supabase', () => ({ supabase: {
     auth: { getSession: async () => ({ data: { session: { user: { id: 'user' }, access_token: 'fixture' } } }) },
 } }))
-vi.mock('@/lib/session-cache-registry', () => ({ sessionGeneration: () => 1, sessionOwner: () => 'user', onSessionCachesCleared: vi.fn() }))
+vi.mock('@/lib/session-cache-registry', () => ({ sessionGeneration: () => mocks.session, sessionOwner: () => 'user', onSessionCachesCleared: vi.fn() }))
 vi.mock('@/lib/alert', () => ({ showAlert: mocks.alert, showSuccess: mocks.success, confirmAction: vi.fn() }))
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => vi.fn() }))
 vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
@@ -234,6 +234,7 @@ it('does not upload a photo selected after its account is replaced', async () =>
     mocks.pickImage.mockReturnValueOnce(new Promise((resolve) => { choose = resolve }))
     await act(async () => { fireEvent.click(photo()) })
     mocks.userId = 'next-user'
+    mocks.session += 1
     await act(async () => { screen.rerender(React.createElement(ProfileScreen)) })
     await act(async () => { choose({ uri: 'old.png', width: 1, height: 1, mimeType: 'image/png', fileSize: 1 }); await settle() })
     expect(mocks.uploadAvatar).not.toHaveBeenCalled()
@@ -347,11 +348,12 @@ it('does not reconcile or report an old account failure into the new account', a
     let pending!: Promise<void>
     await act(async () => { pending = input('Team name').props.onSubmit() })
     mocks.userId = 'next-user'
+    mocks.session += 1
     await act(async () => screen.rerender(React.createElement(ProfileScreen)))
     await act(async () => { fail(new Error('Old save failed')); await pending })
     expect(mocks.retryProfile).not.toHaveBeenCalled()
     expect(mocks.refresh).not.toHaveBeenCalled()
-    expect(mocks.alert).not.toHaveBeenCalled()
+    expect(mocks.alert).toHaveBeenCalledExactlyOnceWith('Check your last change', 'Your account changed before we could confirm it.')
 })
 
 

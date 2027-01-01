@@ -4,6 +4,7 @@ import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useReducedMotion } from '@/components/Motion'
 import { breakpoints, colors, controlSize, layout } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
+import { isVisible, onLifecycle } from '@/lib/lifecycle'
 import { ModalLayer } from './ModalLayer'
 import styles from './feedback.module.css'
 import { Button } from './Button'
@@ -141,8 +142,12 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     const shownDuration = shown?.duration
     useEffect(() => {
         if (shownId === undefined) return
-        const timer = setTimeout(() => dismiss(shownId), shownDuration)
-        return () => clearTimeout(timer)
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const start = () => { timer ??= setTimeout(() => dismiss(shownId), shownDuration) }
+        // Nobody can read a message that comes while the app is in the background, so its time starts on their return.
+        if (isVisible()) start()
+        const stop = timer ? undefined : onLifecycle(['visible'], start)
+        return () => { clearTimeout(timer); stop?.() }
     }, [shownId, shownDuration, dismiss])
 
     // A success still says what happened on the next screen. Any other notice belongs to the screen that raised it.

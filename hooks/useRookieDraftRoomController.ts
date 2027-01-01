@@ -10,6 +10,7 @@ import { useDraftActivity } from '@/components/league/draft-room/useDraftActivit
 import { activateRookieDraftLeague, commissionerSnakePick, makeRookieSelection, makeSnakePick, processExpiredSnakePick, subscribeToRookieDraft, unsubscribeFromRookieDraft, type RookieDestination, type RookieDraftState, type RookieProspect } from '@/lib/rookieDraft'
 import { requestId } from '@/lib/api-client'
 import { useScope } from '@/hooks/use-scope'
+import { decide, ROSTER_CHANGED, ROSTER_UNREAD } from '@/lib/decision'
 import { dropPlayer, getRoster, type RosterPlayer } from '@/lib/roster'
 import { errorStatus, getErrorMessage } from '@/lib/shared/errors'
 import { reportRealtimeCleanup } from '@/lib/realtime'
@@ -573,11 +574,14 @@ export function useRookieDraftRoomController({
     }, [draftCompleted, draftSeasonIsCurrent, draftLeagueMatches, visibleState, picking, draftId, leagueId, rosterSize, memberId, reloadRoom, ownerIdentity, canAct, activity.ready, mutationIsCurrent, completionError, activeOverflow, completionRun])
 
     async function handleTrimDrop(rosterPlayerId: string) {
-        if (!canAct() || !trimOverflow || completionError || trimmingId || !draftCompleted || !draftSeasonIsCurrent || completionPhaseRef.current !== completionPhase || !visibleState || visibleState.draft.isMock || !draftLeagueMatches ||
-            !ownsActionState || activeOwnerRef.current !== ownerIdentity) return
-        if (activeTrimRef.current !== trimOverflow || trimOverflow.rosterSize !== rosterSizeRef.current) return
-        const chosen = trimOverflow.dropList.find(row => row.id === rosterPlayerId)
-        if (!chosen) return
+        const chosen = trimOverflow?.dropList.find(row => row.id === rosterPlayerId)
+        if (!trimOverflow || !chosen) return
+        const decision = decide(`drop ${chosen.players?.display_name ?? 'this player'}`)
+        if (!decision.stands()) return
+        const tapped = capture()
+        if ((activityIsCurrent(tapped) && !canAct()) || completionError || trimmingId || !draftCompleted || !draftSeasonIsCurrent || completionPhaseRef.current !== completionPhase || !visibleState || visibleState.draft.isMock || !draftLeagueMatches ||
+            !ownsActionState || activeOwnerRef.current !== ownerIdentity
+            || activeTrimRef.current !== trimOverflow || trimOverflow.rosterSize !== rosterSizeRef.current) { decision.stop(ROSTER_CHANGED); return }
         // Consume this list before the first await, even if the busy state hasn't rendered yet.
         activeTrimRef.current = null
         const prompted = trimOverflow
@@ -587,6 +591,7 @@ export function useRookieDraftRoomController({
         const completionEpoch = completionEpochRef.current
         setTrimmingId(rosterPlayerId)
         setTrimOverflow(null)
+        const samePhase = () => activeOwnerRef.current === identity && completionEpochRef.current === completionEpoch
         const isCurrent = () => mutationIsCurrent(generation, identity) && completionEpochRef.current === completionEpoch
         const leagueSeasonId = visibleState.draft.leagueSeasonId
         const stillRequired = async () => {
@@ -620,19 +625,31 @@ export function useRookieDraftRoomController({
         try {
             try {
                 const required = await stillRequired()
-                if (!isCurrent()) return
-                if (!required || !canAct() || loadSeqRef.current !== roomRead) { recheckCompletion(); return }
+                if (!decision.stands()) return
+                // Away from the room there is no newer board to compare. The roster just read decides.
+                if (!required || !samePhase() || (activityIsCurrent(tapped) && (!canAct() || loadSeqRef.current !== roomRead))) {
+                    decision.stop(ROSTER_CHANGED)
+                    if (samePhase()) recheckCompletion()
+                    return
+                }
             } catch {
                 if (isCurrent()) setCompletionError('No player was dropped.')
+                else decision.stop(ROSTER_UNREAD)
                 return
             }
             await dropPlayer(rosterPlayerId, leagueSeasonId, draftId)
-            if (!isCurrent()) return
+            if (!isCurrent()) {
+                if (samePhase()) recheckCompletion()
+                return
+            }
             dropped = true
             setTrimOverflow(null)
             await continueTrim()
-        } catch {
-            if (mutationIsCurrent(generation, identity) && completionEpochRef.current === completionEpoch) {
+        } catch (error) {
+            if (!isCurrent()) {
+                if (!dropped) decision.fail(error)
+                if (samePhase()) recheckCompletion()
+            } else {
                 if (dropped) {
                     setCompletionError('Player dropped. Refresh the roster before making another change.')
                 } else {
@@ -651,6 +668,7 @@ export function useRookieDraftRoomController({
             || (clockEnd != null && !(remainingMs(clockEnd) > 0))) return
         const generation = mutationGenerationRef.current
         const identity = ownerIdentity
+        const decision = decide(`draft ${player.display_name}`)
 
         setPickError(null)
         setPicking(true)
@@ -693,7 +711,7 @@ export function useRookieDraftRoomController({
             if (mutationIsCurrent(generation, identity)) {
                 setPickError(getErrorMessage(e) ?? 'Pick failed')
                 await reloadRoom.run()
-            }
+            } else decision.fail(e)
         } finally {
             if (activeOwnerRef.current === identity) setPicking(false)
         }
@@ -760,6 +778,8 @@ export function useRookieDraftRoomController({
         submittingRef.current = current.requestId
         const roster = current.roster
         const ticket = selectionScope.ticket(activity.canQueue)
+        const decision = decide(`draft ${current.player.display_name}`)
+        const tapped = capture()
         setPicking(true)
         setSelection({ ...current, error: null })
         try {
@@ -771,7 +791,9 @@ export function useRookieDraftRoomController({
                 expectedOverallPick: current.expectedOverallPick,
                 requestId: current.requestId,
                 beforeSend: async () => {
-                    if (!ticket.live() || !canAct() || invalidPick(roomSnapshotRef.current, stableMemberId, current) || !validPlacement(current)) {
+                    // Once they have left, this board is old. The server still checks the turn, the clock and the drops.
+                    const here = ticket.live() && activityIsCurrent(tapped)
+                    if (!decision.stands() || (here && (!canAct() || invalidPick(roomSnapshotRef.current, stableMemberId, current) || !validPlacement(current)))) {
                         throw new Error('Check this pick again before confirming.')
                     }
                 },
@@ -797,6 +819,7 @@ export function useRookieDraftRoomController({
                 ...latest, error: message, uncertain, recheckRoster: true, requestId: uncertain ? current.requestId : requestId(),
             } : latest))
             if (committed) await reloadRoom.run()
+            else decision.fail(new Error(message))
         } finally {
             if (submittingRef.current === current.requestId) {
                 submittingRef.current = null
@@ -854,6 +877,7 @@ export function useRookieDraftRoomController({
             || visibleState.draft.pauseReason !== 'timer_expired_commissioner_pick') return
         const generation = mutationGenerationRef.current
         const identity = ownerIdentity
+        const decision = decide(`draft ${player.display_name}`)
 
         setPickError(null)
         setPicking(true)
@@ -866,15 +890,17 @@ export function useRookieDraftRoomController({
             if (mutationIsCurrent(generation, identity)) {
                 setPickError(getErrorMessage(e) ?? 'Commissioner pick failed')
                 await reloadRoom.run()
-            }
+            } else decision.fail(e)
         } finally {
             if (activeOwnerRef.current === identity) setPicking(false)
         }
     }
 
     async function resolveByDrop(rosterPlayerId: string) {
-        if (!canAct() || !rosterOverflow || resolvingOverflow || !draftSeasonIsCurrent || !visibleState || visibleState.draft.isMock || !draftLeagueMatches ||
-            !ownsActionState || activeOwnerRef.current !== ownerIdentity) return
+        const decision = decide(`drop ${rosterForDrop.find(row => row.id === rosterPlayerId)?.players?.display_name ?? 'this player'}`)
+        if (!decision.stands()) return
+        if ((canRefresh() && !canAct()) || !rosterOverflow || resolvingOverflow || !draftSeasonIsCurrent || !visibleState || visibleState.draft.isMock || !draftLeagueMatches ||
+            !ownsActionState || activeOwnerRef.current !== ownerIdentity) { decision.stop(ROSTER_CHANGED); return }
         const generation = mutationGenerationRef.current
         const identity = ownerIdentity
         setResolvingOverflow(true)
@@ -885,10 +911,10 @@ export function useRookieDraftRoomController({
             if (!mutationIsCurrent(generation, identity)) return
             setRosterOverflow(null)
             if (draftId) await reloadRoom.run()
-        } catch {
+        } catch (error) {
             if (mutationIsCurrent(generation, identity)) {
                 setPickError('Could not finish the roster check. Open Roster to confirm the drop and resolve any overflow.')
-            }
+            } else decision.fail(error)
         } finally {
             if (activeOwnerRef.current === identity) setResolvingOverflow(false)
         }

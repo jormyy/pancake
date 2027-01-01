@@ -4,6 +4,7 @@ import { Button, ErrorBanner } from '@/components/ui'
 import styles from '@/components/commissioner/settings.module.css'
 import { TextField } from '@/components/ui/TextField'
 import { getLeagueFuturePickYears, updateLeagueConfiguration } from '@/lib/league'
+import { decide } from '@/lib/decision'
 import { getErrorMessage } from '@/lib/shared/errors'
 
 function FuturePickYearsEditor({ leagueId, disabled }: { leagueId: string; disabled: boolean }) {
@@ -32,6 +33,7 @@ function FuturePickYearsEditor({ leagueId, disabled }: { leagueId: string; disab
             setError('Future draft years must be a whole number between 1 and 10.')
             return
         }
+        const decision = decide('save future draft years')
         setSaving(true)
         setError(null)
         try {
@@ -39,6 +41,7 @@ function FuturePickYearsEditor({ leagueId, disabled }: { leagueId: string; disab
             if (active.current) { setBaseline(years); setValue(String(years)); setSaved(true) }
         } catch (reason) {
             if (active.current) setError(getErrorMessage(reason) ?? 'Could not save future draft years.')
+            else decision.fail(reason)
         } finally {
             if (active.current) setSaving(false)
         }

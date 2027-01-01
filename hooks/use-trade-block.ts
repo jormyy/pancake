@@ -7,6 +7,7 @@ import { addTradeBlockItem, removeTradeBlockItem, withTradeBlockStats, type Trad
 import type { RosterPlayer } from '@/lib/roster'
 import { isTradeableRosterPlayer } from '@/lib/trade-assets'
 import { showAlert } from '@/lib/alert'
+import { decide } from '@/lib/decision'
 import { mutationBadgeSnapshot, pendingMutations, subscribeMutations, type QueuedMutation } from '@/lib/cache/mutation-queue'
 import { isOnline } from '@/lib/lifecycle'
 import { sessionOwner } from '@/lib/session-cache-registry'
@@ -51,8 +52,10 @@ export function useTradeBlock(memberId: string, leagueId: string, canMutate = tr
         // Offline the API writes synchronously. Never wait behind an earlier server reply
         // to store a different row or to tell the person this device refused the write.
         const offline = !isOnline()
+        const decision = decide('change your trade block', ticket.same)
         const run = async () => {
-            if (!ticket.live() || !enabled.current || (!isOnline() && owner !== sessionOwner())) return false
+            if (!decision.stands() || (!isOnline() && owner !== sessionOwner())) return false
+            if (!enabled.current) return decision.stop('Your trade block changed. Check it and try again.')
             // The same handler can run twice before React sees the first queued row.
             if (pendingBlockRows(pendingMutations(owner), owner, memberId)(target)) return false
             const busy = { membership, busyId: id, error: null }
@@ -65,7 +68,7 @@ export function useTradeBlock(memberId: string, leagueId: string, canMutate = tr
                 await refresh()
                 return true
             } catch (cause) {
-                if (!ticket.live()) return false
+                if (!ticket.live()) { decision.fail(cause); return false }
                 const error = cause instanceof Error ? cause.message : 'Could not update trade block.'
                 if (offline) showAlert('Trade Block change not saved', error)
                 else ticket.commit(() => setAction(current => current === busy ? { membership, busyId: null, error } : current))

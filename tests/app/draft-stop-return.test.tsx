@@ -127,11 +127,14 @@ it.each(departures)('ignores a late stop when commissioners %s', async change =>
     expect(router.state.location).toEqual(destination)
 })
 
-it.each(departures)('shows no late stop error when commissioners %s', async change => {
+it.each(departures)('says a stop was refused after commissioners %s', async change => {
     const { router, refuse } = await confirmStop('auction', false)
     await depart(router, change)
     await refuse()
-    expect(document.body.textContent).not.toContain('Could not stop draft')
+    // The next account must not read the last one's failure.
+    const own = change !== 'change accounts'
+    expect(document.body.textContent?.includes('Could not stop draft')).toBe(own)
+    expect(document.body.textContent).toContain(own ? 'The server refused it.' : 'Your account changed')
 })
 
 // A bid's live update blocks new commands until the room is read again. An action already under way must still finish.
@@ -178,12 +181,15 @@ describe.each([['Stop'], ['Reset']])('a %s confirmation left open', name => {
         expect(room.post).toHaveBeenCalledExactlyOnceWith(`/draft/auction/${name.toLowerCase()}`, {})
     })
 
-    it.each(departures)('sends nothing when commissioners %s', async change => {
+    it.each(departures)('is sent or says why not when commissioners %s', async change => {
         const router = await openRoom('auction')
+        room.post.mockResolvedValue(undefined)
         await press(`${name} draft`)
         await depart(router, change)
         await press(`${name} Draft`)
-        expect(room.post).not.toHaveBeenCalled()
+        const left = change === 'leave the room'
+        expect(room.post).toHaveBeenCalledTimes(left ? 1 : 0)
+        if (!left) expect(document.body.textContent).toMatch(/was not sent|before it was sent/)
     })
 })
 

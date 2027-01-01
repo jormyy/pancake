@@ -310,7 +310,7 @@ it.each(['date', 'owner'] as const)('does not reload an old pin date after the %
     const reads = mocks.readView.mock.calls.length
     await act(async () => failOptimize(new Error('Optimization failed')))
     expect(mocks.readView).toHaveBeenCalledTimes(reads)
-    if (change === 'owner') expect(mocks.showAlert).not.toHaveBeenCalled()
+    if (change === 'owner') expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.stringContaining('your lineup did not update'))
     else expect(findMock(screen.baseElement, 'DaySelector').props.selectedDate).toBe('2026-10-12')
 })
 

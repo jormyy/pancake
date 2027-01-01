@@ -10,12 +10,13 @@ const mocks = vi.hoisted(() => ({
     resetDraft: vi.fn(),
     resumeDraft: vi.fn(),
     stopDraft: vi.fn(),
+    showAlert: vi.fn(),
 }))
 
 vi.mock('@/lib/alert', () => ({
     confirmAction: mocks.confirmAction,
     getErrorMessage: (error: unknown) => error instanceof Error ? error.message : String(error),
-    showAlert: vi.fn(),
+    showAlert: mocks.showAlert,
 }))
 vi.mock('@/lib/draft', () => ({
     pauseDraft: mocks.pauseDraft,
@@ -145,6 +146,7 @@ describe('draft admin action ownership', () => {
         await act(async () => { confirm(); await Promise.resolve() })
 
         expect(mocks.resetDraft).not.toHaveBeenCalled()
+        expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Could not reset draft', 'The draft on screen changed before it was sent.')
         await act(async () => { renderer.unmount() })
     })
 

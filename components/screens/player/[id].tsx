@@ -47,7 +47,8 @@ import { rosterLimits } from '@/lib/roster-capacity'
 import { sessionOwner } from '@/lib/session-cache-registry'
 import { dropPlayer, type RosterPlayer, type PlayerRosterStatus } from '@/lib/roster'
 import { loadPickupState } from '@/lib/roster-add-flow'
-import { showAlert, confirmAction } from '@/lib/alert'
+import { confirmAction } from '@/lib/alert'
+import { decide, ROSTER_CHANGED } from '@/lib/decision'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { type MemberTransactionState } from '@/lib/league'
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'
@@ -279,20 +280,20 @@ export default function PlayerDetailScreen() {
         if (!actionsReady || rosterStatus?.status !== 'mine') return
         const rosterPlayerId = rosterStatus.rosterPlayerId
         const ticket = dropScope.latest()
+        const decision = decide(`drop ${player.display_name}`)
         confirmAction(
             `Drop ${player.display_name}?`,
             'They will stay on waivers until the first league-local midnight after 48 hours.',
             async () => {
-                if (!ticket.live()) return
+                if (!decision.stands()) return
+                if (!ticket.same()) { decision.stop(ROSTER_CHANGED); return }
                 setDropping(true)
                 try {
                     await dropPlayer(rosterPlayerId)
                     ticket.commit(() => router.dismissTo('/(tabs)/roster'))
                 } catch (e) {
-                    ticket.commit(() => {
-                        showAlert('Error', getErrorMessage(e))
-                        setDropping(false)
-                    })
+                    decision.fail(e, ticket.live())
+                    ticket.commit(() => setDropping(false))
                 }
             },
             'Drop',
