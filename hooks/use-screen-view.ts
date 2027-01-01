@@ -5,7 +5,7 @@ import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { useIsFocused } from '@/lib/navigation'
 import { usePanelActivity } from '@/contexts/panel-activity'
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { cachedScreenView, previousScreenDay, subscribeScreenContext, invalidateScreenView, invalidateScreenViews, readScreenView as readCachedScreenView, revalidateScreenVersion, saveScreenView, screenCacheKey, subscribeScreenView, type ScreenScope, type ViewContext } from '@/lib/cache/screen-cache'
+import { cachedScreenView, overtakenScreenView, previousScreenDay, subscribeScreenContext, invalidateScreenView, invalidateScreenViews, readScreenView as readCachedScreenView, revalidateScreenVersion, saveScreenView, screenCacheKey, subscribeScreenView, type ScreenScope, type ViewContext } from '@/lib/cache/screen-cache'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { useSessionGeneration } from '@/hooks/use-session-generation'
 import { useOnlineStatus } from '@/hooks/use-online-status'
@@ -131,6 +131,10 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
             else if (next?.dirty && admitted && online) {
                 if (selected.screen === 'home') changed?.trigger()
                 else void refresh(false, false)
+            } else if (!next) {
+                const overtaken = overtakenScreenView<T>(selected)
+                if (overtaken !== undefined) setState(shown => shown.loading && shown.data === undefined && shown.key === key && shown.generation === generation
+                    ? { ...shown, data: overtaken } : shown)
             }
         }) : () => {}
         const stopHints = admitted && online && selected.screen === 'home' && selected.leagueId ? listenForLeagueChanges(selected.leagueId, change => {
@@ -165,7 +169,7 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
                 void primedRead.value.then(value => {
                     primedTicket.commit(() => setState({ key, generation, data: value, verified: true, loading: false, error: null }))
                 }).catch(cause => {
-                    primedTicket.commit(() => setState({ key, generation, data: undefined, verified: false, loading: false, error: cause instanceof Error ? cause : new Error(String(cause)) }))
+                    primedTicket.commit(() => setState(shown => ({ key, generation, data: shown.key === key && shown.generation === generation ? shown.data : undefined, verified: false, loading: false, error: cause instanceof Error ? cause : new Error(String(cause)) })))
                 })
             } else void refresh(false, false)
         }

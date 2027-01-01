@@ -2,8 +2,8 @@
 import React from 'react'
 import { act, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '../helpers/detached-render'
-import { beforeEach, expect, it, vi } from 'vitest'
-import { clearScreenViews, type ScreenScope } from '@/lib/cache/screen-cache'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { cachedScreenView, clearScreenViews, invalidateScreenView, latestScreenContext, type ScreenScope } from '@/lib/cache/screen-cache'
 import { readScreenView, revalidateScreenVersion } from '@/lib/cache/screen-cache'
 import { useScreenView } from '@/hooks/use-screen-view'
 
@@ -30,6 +30,7 @@ beforeEach(() => {
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ context: { version: '1' }, rows: [] }))))
 })
+afterEach(() => { vi.useRealTimers() })
 
 it('issues a single cold-mount screen read and no version pre-check', async () => {
     let renderer!: RenderResult
@@ -80,5 +81,65 @@ it('re-reads after clearScreenViews instead of replaying the primed result', asy
     await act(async () => { select(scope) })
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(readScreenView).toHaveBeenCalledTimes(3)
+    await act(async () => renderer.unmount())
+})
+
+// A shared matchup link stayed empty through a second read, because live updates connect during the first.
+const matchupView = (myPoints: number) => ({ context: { leagueId: 'league', version: '1' }, matchup: { id: 'matchup', myPoints } })
+it.each([
+    ['then the next reply', Response.json(matchupView(96)), { points: 96, refreshing: false, loading: false, error: undefined }, matchupView(96)],
+    ['and keeps it beside the error when the next read fails', Response.json({ message: 'Server unavailable' }, { status: 500 }),
+        { points: 88, refreshing: false, loading: false, error: 'Server unavailable' }, undefined],
+])('shows an overtaken first Home reply as refreshing, %s', async (_name, second, last, saved) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const home: ScreenScope = { ...scope, screen: 'home', params: { matchupId: 'matchup' } }
+    const finish: ((response: Response) => void)[] = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { finish.push(resolve) })))
+    let renderer!: RenderResult
+    let shown: { points?: number; refreshing: boolean; loading: boolean; error?: string } | undefined
+    const Probe = () => {
+        const view = useScreenView<ReturnType<typeof matchupView>>(home)
+        shown = { points: view.data?.matchup.myPoints, refreshing: view.refreshing, loading: view.loading, error: view.error?.message }
+        return null
+    }
+    const settle = () => act(async () => { await new Promise(resolve => setImmediate(resolve)) })
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
+    await settle()
+    invalidateScreenView(home)
+    finish[0](Response.json(matchupView(88)))
+    await settle()
+    expect(shown).toEqual({ points: 88, refreshing: true, loading: false, error: undefined })
+    expect(cachedScreenView(home)).toBeUndefined()
+    expect(latestScreenContext('account', 'league')).toBeUndefined()
+    finish[1](second)
+    await settle()
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(shown).toEqual(last)
+    expect(cachedScreenView(home)?.value).toEqual(saved)
+    expect(finish).toHaveLength(2)
+    await act(async () => renderer.unmount())
+})
+
+it('keeps a shared matchup loading when its overtaken first reply holds no matchup', async () => {
+    const home: ScreenScope = { ...scope, screen: 'home' }
+    const finish: ((response: Response) => void)[] = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { finish.push(resolve) })))
+    let renderer!: RenderResult
+    let shown: { matchup?: unknown; loading: boolean } | undefined
+    const Probe = () => {
+        const view = useScreenView<{ matchup: unknown }>(home)
+        shown = { matchup: view.data?.matchup, loading: view.loading }
+        return null
+    }
+    const settle = () => act(async () => { await new Promise(resolve => setImmediate(resolve)) })
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
+    await settle()
+    invalidateScreenView(home)
+    finish[0](Response.json({ context: { version: '1' }, matchup: null }))
+    await settle()
+    expect(shown).toEqual({ matchup: undefined, loading: true })
+    finish[1](Response.json({ context: { version: '1' }, matchup: null }))
+    await settle()
+    expect(shown).toEqual({ matchup: null, loading: false })
     await act(async () => renderer.unmount())
 })

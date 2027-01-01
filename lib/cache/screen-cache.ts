@@ -32,7 +32,8 @@ const maxEntries = 48
 const entries = new Map<string, ScreenEnvelope<unknown>>()
 const latestContextByScope = new Map<string, { savedAt: number; context: ViewContext }>()
 const pending = new Map<string, Promise<unknown>>()
-const readTokens = new Map<string, { generation: number; epoch: number; version?: string }>()
+type ReadToken = { generation: number; epoch: number; version?: string; overtaken?: unknown }
+const readTokens = new Map<string, ReadToken>()
 const checks = new Map<string, Promise<LeagueVersionSnapshot>>()
 const verifiedAt = new Map<string, number>()
 const listeners = new Map<string, Set<() => void>>()
@@ -909,6 +910,12 @@ export function revalidateScreenVersion(scope: ScreenScope): Promise<LeagueVersi
     return checkVersion(scope, true)
 }
 
+// Home with nothing saved would stay empty through the read that replaces an overtaken reply, so that reply can be shown
+// until then. It lives only as long as its read and is never saved, so nothing can take it for the latest.
+export function overtakenScreenView<T>(scope: ScreenScope): T | undefined {
+    return readTokens.get(screenCacheKey(scope))?.overtaken as T | undefined
+}
+
 export async function readScreenView<T>(scope: ScreenScope, options: { force?: boolean; checkVersion?: boolean } = {}): Promise<T> {
     const key = screenCacheKey(scope)
     const existing = pending.get(key)
@@ -920,7 +927,7 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
     }
     const requestEpoch = epoch
     const generation = sessionGeneration()
-    const token: { generation: number; epoch: number; version?: string } = { generation, epoch: requestEpoch }
+    const token: ReadToken = { generation, epoch: requestEpoch }
     readTokens.set(key, token)
     const current = () => requestEpoch === epoch && generation === sessionGeneration() && readTokens.get(key) === token
     const task = Promise.resolve().then(async () => {
@@ -952,7 +959,7 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
             do {
                 const params = partialSection ? { ...scope.params, section: partialSection, matchupId: (partialBase as { matchup?: { id?: string } }).matchup?.id }
                     : offset ? { ...scope.params, offset } : scope.params ?? {}
-                const home = scope.screen === 'home' && partialSection !== 'forecast' ? prepareHomeRead(partialBase ?? selected?.value) : undefined
+                const home = scope.screen === 'home' && partialSection !== 'forecast' ? prepareHomeRead(partialBase ?? selected?.value ?? token.overtaken) : undefined
                 const response = await readView<T>(scope, home ? { ...params, homeTags: home.homeTags } : params, auth.token)
                 if (!current()) throw new Error('Your account or league changed. Please retry.')
                 const view = home ? home.decode(response) : response
@@ -982,6 +989,10 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
 
             const stale = scope.leagueId && screenAffected(scope, leagueVersionSnapshot(scope.leagueId), version, value)
             if (!stale && revision === (revisions.get(key) ?? 0)) break
+            if (scope.screen === 'home' && !partialSection && !cachedScreenView(scope) && (value as { matchup?: unknown } | null)?.matchup) {
+                token.overtaken = value
+                publish(key)
+            }
             const older = stale && compareLeagueVersions(version, startVersion) < 0
             if (scope.screen === 'league-schedule' || older) {
                 // Two lower HTTP observations can confirm a cursor reset. Never cache a known stale reply as current.
