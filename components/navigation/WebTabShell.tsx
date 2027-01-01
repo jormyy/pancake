@@ -8,6 +8,7 @@ import { Link, useGlobalSearchParams, usePathname, useRouter } from '@/lib/navig
 import { prepareTab } from '@/contexts/kept-tab'
 import { useLeagueContext } from '@/contexts/league-context'
 import { usePendingTradeCount } from '@/hooks/use-pending-trade-count'
+import { useTabReads } from '@/hooks/use-tab-reads'
 import { brand, breakpoints, colors, controlSize, spacing, themeVariablesCss, webBackgrounds, webOverlays } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import { ScrollArea } from '@/components/ui/ScrollArea'
@@ -288,9 +289,13 @@ function SidebarNavButton({
     badge?: number
     'aria-label'?: string
 }) {
+    const readTab = useTabReads()
     return (
         <Link href={href} dismissTo
-            onPointerDown={() => prepareTab(href)}
+            onPointerDown={event => {
+                readTab(href, event)
+                prepareTab(href)
+            }}
             className={active ? styles.sideNavItemActive : styles.sideNavItem}
             aria-label={ariaLabel ?? label}
             aria-selected={active}
@@ -384,6 +389,7 @@ function MobileBottomNav() {
     const params = useGlobalSearchParams<{ tradeId?: string | string[] }>()
     const router = useRouter()
     const pendingTradeCount = usePendingTradeCount()
+    const readTab = useTabReads()
 
     return (
         <div ref={bar} className={styles.mobileBottomNav} role="navigation" aria-label="Primary">
@@ -397,6 +403,7 @@ function MobileBottomNav() {
                         key={item.href}
                         type="button"
                         onPointerDown={event => {
+                            readTab(item.href, event)
                             // Revealing a kept page during a touch can suppress the click in installed iOS apps.
                             if (event.pointerType !== 'touch') prepareTab(item.href)
                         }}

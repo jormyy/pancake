@@ -6,6 +6,7 @@ import { useIsFocused } from '@/lib/navigation'
 import { usePanelActivity } from '@/contexts/panel-activity'
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { cachedScreenView, overtakenScreenView, previousScreenDay, subscribeScreenContext, invalidateScreenView, invalidateScreenViews, readScreenView as readCachedScreenView, revalidateScreenVersion, saveScreenView, screenCacheKey, subscribeScreenView, type ScreenScope, type ViewContext } from '@/lib/cache/screen-cache'
+import { answeredByPress, endPress } from '@/lib/cache/press-reads'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { useSessionGeneration } from '@/hooks/use-session-generation'
 import { useOnlineStatus } from '@/hooks/use-online-status'
@@ -42,11 +43,13 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
     const refreshWindow = useRef(options.refreshWindow)
     refreshWindow.current = options.refreshWindow
     const initial = scope ? cachedScreenView<T>(scope) : undefined
-    const primed = useRef<{ key: string; generation: number; value: Promise<T>; ok: boolean } | null>(null)
+    const primed = useRef<{ key: string; generation: number; value: Promise<T>; ok: boolean; pressed: boolean } | null>(null)
     const effectRun = useRef(false)
-    if (scope && key && autoLoad && admitted && online && !initial && !effectRun.current && primed.current === null) {
-        const value = readScreenView<T>(scope, { checkVersion: false })
-        const entry = { key, generation, value, ok: false }
+    if (scope && key && autoLoad && admitted && online && !effectRun.current && primed.current === null && (!initial || !initial.dirty && answeredByPress(scope))) {
+        // A caller's own read can add a check, so it still runs on an answer the press already has.
+        const taken = initial && readScreenView === readCachedScreenView ? initial.value : undefined
+        const value = taken === undefined ? readScreenView<T>(scope, { checkVersion: false }) : Promise.resolve(taken)
+        const entry = { key, generation, value, ok: taken !== undefined, pressed: Boolean(initial) }
         void value.then(() => { entry.ok = true }, () => {})
         primed.current = entry
     }
@@ -137,6 +140,7 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
                     ? { ...shown, data: overtaken } : shown)
             }
         }) : () => {}
+        if (admitted && online) endPress(selected)
         const stopHints = admitted && online && selected.screen === 'home' && selected.leagueId ? listenForLeagueChanges(selected.leagueId, change => {
             if (!['score', 'stat', 'player_stats', 'game'].includes(change.topic)) return
             invalidateScreenViews(selected.leagueId!, entry => {
@@ -157,12 +161,12 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
             if (secondFrame !== undefined) cancelAnimationFrame(secondFrame)
         }
         cancelScheduled.current = cancel
-        const primedRead = cached ? null : primedEntry
+        const primedRead = cached && (cached.dirty || !primedEntry?.pressed) ? null : primedEntry
         if (admitted && online && autoLoad && !primedPopulated) {
             // Nothing announces a name changed on another device, and Profile is one small read, so it starts at once.
-            if (cached && selected.screen !== 'profile' && typeof requestAnimationFrame === 'function') {
+            if (cached && !primedRead && selected.screen !== 'profile' && typeof requestAnimationFrame === 'function') {
                 firstFrame = requestAnimationFrame(() => { secondFrame = requestAnimationFrame(() => { background = setTimeout(() => { void refresh(false, !resumingHome || recoveryFailed.current) }, 100) }) })
-            } else if (cached) void refresh(false, !resumingHome || recoveryFailed.current)
+            } else if (cached && !primedRead) void refresh(false, !resumingHome || recoveryFailed.current)
             else if (primedRead) {
                 const sequence = ++request.current
                 const primedTicket = scopeTicket.latest(() => current.current === key && sequence === request.current)
