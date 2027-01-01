@@ -240,9 +240,9 @@ describe('History cancellation', () => {
         completedAt: null,
         vetoWindowExpiresAt: expiresAt,
     })
-    const view = (row: Trade) => (
+    const view = (row: Trade, disabled = false) => (
         <FeedbackProvider>
-            <TradeReviewCancellation trade={row} memberId="member-a" />
+            <TradeReviewCancellation trade={row} memberId="member-a" disabled={disabled} />
         </FeedbackProvider>
     )
     const cancel = () => screen.getByRole('button', { name: 'Cancel trade' })
@@ -255,6 +255,21 @@ describe('History cancellation', () => {
         })
         expect(screen.queryByRole('button', { name: 'Cancel trade' })).toBeNull()
         expect(data.post).not.toHaveBeenCalled()
+    })
+
+    // The error was dropped with the old row, which left Cancel trade looking as if it had never been pressed.
+    it.each([
+        ['the row refreshes', { ...accepted, version: 2 }, false],
+        ['the connection drops', accepted, true],
+    ])('says a cancellation failed after %s', async (_change, row, disabled) => {
+        const reply = Promise.withResolvers<void>()
+        data.post.mockReturnValueOnce(reply.promise)
+        const tree = render(view(accepted))
+        await click(cancel())
+        await confirm('Cancel trade')
+        tree.rerender(view(row, disabled))
+        await act(async () => reply.reject(new Error('This trade can no longer be cancelled.')))
+        expect(screen.getByText('This trade can no longer be cancelled.')).toBeTruthy()
     })
 
     it.each(['elapsed', 'replaced', 'completed', 'new version'])(

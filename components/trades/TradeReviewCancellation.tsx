@@ -71,14 +71,14 @@ export function TradeReviewCancellation({
                 setError(null)
                 try {
                     await withdrawTrade(confirmedId, memberId)
-                    // A refresh can change the trade before this reply arrives. The cancellation still went through.
+                    // A refresh can change the trade before this reply arrives. Its outcome still belongs to the press.
                     savingTrade.commit(() => {
                         setCancelled(true)
                         showSuccess('Trade cancelled', 'Saved roster choices did not run.')
                         onConfirmed?.()
                     })
                 } catch (cause) {
-                    decision.commit(() => setError(getErrorMessage(cause)))
+                    savingTrade.commit(() => setError(getErrorMessage(cause)))
                 } finally {
                     pending.current = false
                     savingTrade.commit(() => setSaving(false))
