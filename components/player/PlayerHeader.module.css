@@ -87,6 +87,18 @@
     justify-content: center;
 }
 
+.saveSpace { display: none; }
+
+/* A late bookmark would otherwise wrap a phone's header and slide into the place of Lineup or View claim. */
+@media (max-width: 599px) {
+    .saveSpace {
+        composes: view from '../ui/base.module.css';
+        display: block;
+        width: var(--pancake-touch);
+        height: var(--pancake-touch);
+    }
+}
+
 .saveTarget:active { opacity: var(--pancake-pressed-opacity); }
 
 .saveBtn {

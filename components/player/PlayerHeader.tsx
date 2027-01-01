@@ -94,6 +94,7 @@ type Props = {
     saveError?: string | null
     onRetrySaved?: () => void
     onToggleSave?: () => void
+    reserveSave?: boolean
     compact?: boolean
     padX?: number
     detail?: ReactNode
@@ -178,7 +179,7 @@ export function playerAvailability(rosterStatus: Props['rosterStatus'], ownTeamN
 
 export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, action, backControl,
     leagueActive, actionsReady = true, dropDisabled = false, onDrop, saved = false, saveDisabled = false,
-    saveError = null, onRetrySaved, onToggleSave, compact = false,
+    saveError = null, onRetrySaved, onToggleSave, reserveSave = false, compact = false,
     padX = spacing.none, detail }: Props) {
     const headshotSize = compact ? controlSize.avatar.md : controlSize.avatar.lg
     const eligiblePositions = getEligiblePositions(player)
@@ -218,7 +219,7 @@ export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, ac
                                     />
                                 </div>
                             </button>
-                        ) : null}
+                        ) : reserveSave ? <div className={styles.saveSpace} aria-hidden="true" data-testid="player-bookmark-space" /> : null}
                         {action ? (
                             <Button size="sm" title={action.label}
                                 variant={action.blockedReason ? 'secondary' : 'primary'}

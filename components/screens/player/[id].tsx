@@ -396,6 +396,7 @@ export default function PlayerDetailScreen() {
                     onRetrySaved={membershipValidated && online && !savedPlayers.verified && !savedPlayers.loading ? savedPlayers.refresh : undefined}
                     saveError={savedPlayers.error}
                     onToggleSave={showBookmark ? toggleSavePlayer : undefined}
+                    reserveSave={!!leagueId && !!memberId}
                     backControl={<BackButton onClick={goBack} />}
                     compact={usableWidth < 600}
                     padX={padX}
