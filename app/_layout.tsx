@@ -6,9 +6,9 @@ import { STATIC_DOCUMENTS } from '@/web/static-documents'
 import styles from './_layout.module.css'
 
 import { AuthProvider, useAuth } from '@/hooks/use-auth'
-import { LeagueProvider } from '@/contexts/league-context'
+import { LeagueProvider, useLeagueContext } from '@/contexts/league-context'
 import { useWebPushNotifications } from '@/hooks/use-web-push-notifications'
-import { FeedbackProvider } from '@/components/ui/feedback'
+import { FeedbackProvider, feedbackBridge } from '@/components/ui/feedback'
 import { WebAppShell } from '@/components/navigation/WebTabShell'
 import { LeagueAccessNotice } from '@/components/LeagueAccessNotice'
 import { PerfBeacon } from '@/hooks/use-perf-beacon'
@@ -94,6 +94,7 @@ function RootContent() {
             {/* Retire private dialogs and their update holds on account changes without remounting the shell. */}
             <FeedbackProvider key={session?.user.id}>{null}</FeedbackProvider>
             {authenticated ? <AuthenticatedRuntime /> : null}
+            <ForgetMessagesAcrossLeagues />
             <WebAppShell chrome={authenticated}>
                 <AuthHydrationFrame route={route}>
                     <div className={styles.stack}>
@@ -110,6 +111,18 @@ function RootContent() {
             </WebAppShell>
         </LeagueProvider>
     )
+}
+
+// A message about one league says nothing true in another.
+function ForgetMessagesAcrossLeagues() {
+    const leagueId = useLeagueContext().currentLeague?.id
+    const last = useRef(leagueId)
+    useEffect(() => {
+        if (!leagueId) return
+        if (last.current && last.current !== leagueId) feedbackBridge.api?.clear()
+        last.current = leagueId
+    }, [leagueId])
+    return null
 }
 
 function AuthenticatedRuntime() {

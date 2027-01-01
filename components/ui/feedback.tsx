@@ -13,7 +13,9 @@ import { scheduleWebFocusRecovery } from './webFocus'
 type ToastVariant = 'info' | 'success' | 'warning' | 'error'
 
 type ToastInput = { message: string; title?: string; variant?: ToastVariant; duration?: number }
-type Toast = Required<Omit<ToastInput, 'title'>> & { id: number; title?: string; leaving?: boolean }
+type Toast = Required<Omit<ToastInput, 'title'>> & { id: number; title?: string; leaving?: boolean; path?: string }
+// One message is on screen. A notice that arrives over an unread error waits; only the latest one does.
+type Messages = { shown?: Toast; waiting?: Toast }
 
 type ConfirmInput = {
     title: string
@@ -40,6 +42,8 @@ type FeedbackApi = {
     error: (message: string, title?: string) => void
     info: (message: string, title?: string) => void
     confirm: (input: ConfirmInput) => Promise<boolean>
+    /** Forgets every message, as when the league it was about is left. */
+    clear: () => void
 }
 
 const FeedbackContext = createContext<FeedbackApi | null>(null)
@@ -63,6 +67,9 @@ const REPEAT_PRESS_MS = 500
 const LONGEST_FRAME_MS = 50
 // Animated.timing's lengths for a toast's fade.
 const TOAST_LEAVE_MS = 140
+// A closed message stays, unseen, where it was for this long, so a late press reaches nothing under it.
+const LATE_PRESS_MS = 400
+const currentPath = () => typeof window === 'undefined' ? undefined : window.location?.pathname
 
 function isRepeatPress({ openingClick, readableAt = Infinity }: Confirmation, event: PointerEvent) {
     // Browsers move a touch onto a nearby button before they click it, so a touch's position
@@ -93,7 +100,7 @@ function whenReadable(report: (at: number) => void) {
 
 export function FeedbackProvider({ children }: { children: ReactNode }) {
     const bottomSheet = useWindowDimensions().width < breakpoints.compact
-    const [toasts, setToasts] = useState<Toast[]>([])
+    const [{ shown, waiting }, setMessages] = useState<Messages>({})
     const [confirmState, setConfirmState] = useState<Confirmation | null>(null)
     const [confirmVisible, setConfirmVisible] = useState(false)
     const activeConfirm = useRef<Confirmation | null>(null)
@@ -102,7 +109,6 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     const lastPointerClick = useRef<PointerClick | null>(null)
     const freshPressFor = useRef<number | null>(null)
     const mounted = useRef(true)
-    const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map())
     const dialogId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
     const dialogContainerId = `${dialogId}-confirm-dialog`
     const dialogTitleId = `${dialogId}-confirm-title`
@@ -119,24 +125,29 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     }, [])
 
     const dismiss = useCallback((id: number) => {
-        setToasts((prev) => prev.map((t) => t.id === id ? { ...t, leaving: true } : t))
-        const timer = timers.current.get(id)
-        if (timer) {
-            clearTimeout(timer)
-            timers.current.delete(id)
-        }
+        setMessages(now => now.shown?.id === id ? { ...now, shown: { ...now.shown, leaving: true } } : now)
     }, [])
 
-    const toast = useCallback(
-        (input: ToastInput) => {
-            const variant = input.variant ?? 'info'
-            const duration = input.duration ?? (variant === 'error' ? 6000 : 4200)
-            const id = toastSeq++
-            setToasts((prev) => [...prev.slice(-2), { id, message: input.message, title: input.title, variant, duration }])
-            timers.current.set(id, setTimeout(() => dismiss(id), duration))
-        },
-        [dismiss],
-    )
+    const toast = useCallback((input: ToastInput) => {
+        const variant = input.variant ?? 'info'
+        const duration = input.duration ?? (variant === 'error' ? 6000 : 4200)
+        const next = { id: toastSeq++, message: input.message, title: input.title, variant, duration, path: currentPath() }
+        // A new id restarts the time, also for a repeat.
+        setMessages(now => now.shown?.variant === 'error' && !now.shown.leaving && variant !== 'error'
+            ? { shown: now.shown, waiting: next } : { shown: next, waiting: now.waiting })
+    }, [])
+
+    const shownId = shown?.id
+    const shownDuration = shown?.duration
+    useEffect(() => {
+        if (shownId === undefined) return
+        const timer = setTimeout(() => dismiss(shownId), shownDuration)
+        return () => clearTimeout(timer)
+    }, [shownId, shownDuration, dismiss])
+
+    // A success still says what happened on the next screen. Any other notice belongs to the screen that raised it.
+    const showWaiting = () => setMessages(({ waiting: next }) =>
+        next && (next.variant === 'success' || next.path === currentPath()) ? { shown: next } : {})
 
     const advanceConfirm = useCallback(() => {
         if (!mounted.current || activeConfirm.current) return
@@ -172,15 +183,12 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 
     useEffect(() => {
         mounted.current = true
-        const toastTimers = timers.current
         const queued = confirmQueue.current
         return () => {
             mounted.current = false
             activeConfirm.current?.resolve(false)
             activeConfirm.current = null
             queued.splice(0).forEach(request => request.resolve(false))
-            toastTimers.forEach(timer => clearTimeout(timer))
-            toastTimers.clear()
         }
     }, [])
 
@@ -188,7 +196,11 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         () => ({
             toast,
             success: (message, title) => toast({ message, title, variant: 'success' }),
-            clearSuccess: () => setToasts(current => current.filter(item => item.variant !== 'success')),
+            clearSuccess: () => setMessages(({ shown, waiting }) => ({
+                shown: shown?.variant === 'success' ? undefined : shown,
+                waiting: waiting?.variant === 'success' ? undefined : waiting,
+            })),
+            clear: () => setMessages({}),
             error: (message, title) => toast({ message, title, variant: 'error' }),
             info: (message, title) => toast({ message, title, variant: 'info' }),
             confirm,
@@ -237,21 +249,15 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         <FeedbackContext.Provider value={api}>
             {children}
             <div className={styles.toastHost}>
-                {toasts.map((t) => {
-                    const meta = VARIANT_META[t.variant]
-                    return (
-                        <ToastView key={t.id} toast={t} onExited={() => setToasts(prev => prev.filter(item => item.id !== t.id))}>
-                            <MaterialIcons name={meta.icon} size={controlSize.icon.md} color={meta.color} />
-                            <div className={styles.toastBody}>
-                                {t.title ? <span className={styles.toastTitle}>{t.title}</span> : null}
-                                <span className={styles.toastMessage}>{t.message}</span>
-                            </div>
-                            <button type="button" onClick={() => dismiss(t.id)} className={styles.toastDismiss} aria-label="Dismiss">
-                                <MaterialIcons name="close" size={layout.feedback.dismissIconSize} color={colors.textMuted} />
-                            </button>
-                        </ToastView>
-                    )
-                })}
+                {/* Both regions stay mounted, so each message in them is announced. */}
+                {(['alert', 'status'] as const).map(role => (
+                    <div key={role} role={role} className={styles.toastRegion}>
+                        {shown && (shown.variant === 'error') === (role === 'alert') ? (
+                            <ToastView key={shown.id} toast={shown} linger={waiting ? 0 : LATE_PRESS_MS}
+                                onDismiss={() => dismiss(shown.id)} onExited={showWaiting} />
+                        ) : null}
+                    </div>
+                ))}
             </div>
 
             {confirmState ? <ModalLayer visible={confirmVisible} onRequestClose={() => closeConfirm(false)}>
@@ -298,20 +304,32 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     )
 }
 
-function ToastView({ toast, onExited, children }: { toast: Toast; onExited: () => void; children: ReactNode }) {
+function ToastView({ toast, linger, onDismiss, onExited }: { toast: Toast; linger: number; onDismiss: () => void; onExited: () => void }) {
     const reduced = useReducedMotion()
     const finish = useRef(onExited)
     finish.current = onExited
+    const readableAt = useRef(Infinity)
+    const meta = VARIANT_META[toast.variant]
+    useEffect(() => whenReadable(at => { readableAt.current = at }), [])
     useEffect(() => {
         if (!toast.leaving) return
         // A timer ends the fade, so a toast also leaves where animation events never fire.
-        const timer = setTimeout(() => finish.current(), reduced ? 0 : TOAST_LEAVE_MS)
+        const timer = setTimeout(() => finish.current(), (reduced ? 0 : TOAST_LEAVE_MS) + linger)
         return () => clearTimeout(timer)
-    }, [reduced, toast.leaving])
+    }, [reduced, linger, toast.leaving])
     return (
         <div className={cx(styles.toast, !reduced && (toast.leaving ? styles.toastLeaving : styles.toastEntering), reduced && toast.leaving && styles.toastGone)}
-            style={{ borderLeftColor: VARIANT_META[toast.variant].color }}>
-            {children}
+            style={{ borderLeftColor: meta.color }}>
+            <MaterialIcons name={meta.icon} size={controlSize.icon.md} color={meta.color} aria-hidden />
+            <div className={styles.toastBody}>
+                {toast.title ? <span className={styles.toastTitle}>{toast.title}</span> : null}
+                <span className={styles.toastMessage}>{toast.message}</span>
+            </div>
+            {/* A press meant for what was here before must not throw away an unread message. Keys have no such aim. */}
+            <button type="button" className={styles.toastDismiss} aria-label="Dismiss"
+                onClick={event => { if (event.detail === 0 || event.timeStamp >= readableAt.current) onDismiss() }}>
+                <MaterialIcons name="close" size={layout.feedback.dismissIconSize} color={colors.textMuted} aria-hidden />
+            </button>
         </div>
     )
 }

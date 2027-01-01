@@ -79,6 +79,7 @@
     "scripts/season-sim/edge.mjs",
     "components/ui/index.ts",
     "tests/e2e/navigation-walkthrough.mjs",
+    "tests/ui/feedback-placement.mjs",
     "tests/ui/release-design-capture.mjs",
     "tests/lib/timeline/browser/{main.tsx,supabase.ts,vite.config.mjs}",
     "scripts/season-sim/sql-session-fixture.mjs",

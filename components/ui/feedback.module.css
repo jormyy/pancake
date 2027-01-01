@@ -6,13 +6,13 @@
     left: 0;
     right: 0;
     align-items: center;
-    gap: var(--pancake-space-md);
     z-index: 9999;
     padding: 0 var(--pancake-space-lg);
     pointer-events: none;
 }
 
-.toastHost > * { pointer-events: auto; }
+/* Takes no room and no input beside its message. */
+.toastRegion { composes: view from './base.module.css'; width: 100%; align-items: center; }
 
 .toast {
     composes: view from './base.module.css';
@@ -21,7 +21,8 @@
     gap: var(--pancake-space-md);
     width: 100%;
     max-width: var(--pancake-layout-feedback-toast-max-width);
-    padding: var(--pancake-space-lg);
+    padding: var(--pancake-space-sm) var(--pancake-space-lg);
+    pointer-events: auto;
     border-radius: var(--pancake-radius-xl);
     border: var(--pancake-border-thin) solid var(--pancake-border-light);
     border-left-width: var(--pancake-layout-feedback-toast-accent-width);
