@@ -117,6 +117,23 @@ it('holds the form still while a save is in flight', async () => {
     expect(button('Edit').props.disabled).toBe(false)
 })
 
+it('shows an earlier save as in progress after leaving and coming back, and says how it ended', async () => {
+    let finish!: () => void
+    mocks.saveNames.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+    await act(async () => input('Team name').props.onChange('New team'))
+    let pending!: Promise<void>
+    await act(async () => { pending = input('Team name').props.onSubmit() })
+    screen.unmount()
+    await act(async () => { screen = render(React.createElement(ProfileScreen)) })
+    const edit = button('Edit').props.disabled
+    await act(async () => { mocks.serverTeam = 'New team'; finish(); await pending })
+    expect(edit).toBe(true)
+    expect(button('Edit').props.disabled).toBe(false)
+    expect(mocks.saveNames).toHaveBeenCalledOnce()
+    expect(mocks.success).toHaveBeenCalledExactlyOnceWith('Saved', 'Your profile has been updated.')
+    expect(mocks.refresh).toHaveBeenCalled()
+})
+
 it('keeps a cleared team name editable without writing or reporting success', async () => {
     await act(async () => input('Team name').props.onChange('   '))
     await act(async () => button('Save').props.onClick())
@@ -148,6 +165,7 @@ it('does not leave the next account saving while an old account request is pendi
     let pending!: Promise<void>
     await act(async () => { pending = input('Team name').props.onSubmit() })
     mocks.userId = 'next-user'
+    mocks.session += 1
     await act(async () => { screen.rerender(React.createElement(ProfileScreen)) })
     await act(async () => button('Edit').props.onClick())
     const busy = button('Save').props.loading
@@ -170,6 +188,7 @@ it('keeps the next account save guarded after the old account request finishes',
     const oldSubmit = input('Team name').props.onSubmit
     await act(async () => { oldRequest = oldSubmit() })
     mocks.userId = 'next-user'
+    mocks.session += 1
     await act(async () => { screen.rerender(React.createElement(ProfileScreen)) })
     await act(async () => button('Edit').props.onClick())
     const newSubmit = input('Team name').props.onSubmit

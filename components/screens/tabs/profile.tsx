@@ -5,6 +5,7 @@ import { pickImage } from '@/lib/pick-image'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useAuth } from '@/hooks/use-auth'
 import { saveProfileNames, uploadAvatar, signOut } from '@/lib/auth'
+import { useSending } from '@/hooks/use-sending'
 import { useProfileResource } from '@/hooks/use-profile-resource'
 import { useLeagueContext } from '@/contexts/league-context'
 import { colors, controlSize, layout } from '@/constants/tokens'
@@ -15,7 +16,7 @@ import styles from './profile.module.css'
 import { Avatar } from '@/components/Avatar'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup'
 import { Button, ErrorBanner, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
-import { showAlert, showSuccess, confirmAction } from '@/lib/alert'
+import { showAlert, confirmAction } from '@/lib/alert'
 import { decide } from '@/lib/decision'
 import { hasBlockingMutations, isSendingMutation } from '@/lib/cache/mutation-queue'
 import { errorCode, getErrorMessage } from '@/lib/shared/errors'
@@ -44,9 +45,6 @@ export default function ProfileScreen() {
     const [teamDraft, setTeamDraft] = useState<{ owner: string | null; value: string }>({ owner: null, value: '' })
     const teamName = teamDraft.owner === teamOwner ? teamDraft.value : current?.team_name ?? ''
     const setTeamName = (value: string) => setTeamDraft({ owner: teamOwner, value })
-    const [savingOwners, setSavingOwners] = useState<Set<string>>(() => new Set())
-    const submittingOwnersRef = useRef(new Set<string>())
-    const saving = savingOwners.has(user?.id ?? '')
     const [avatarOwners, setAvatarOwners] = useState<Set<string>>(() => new Set())
     const pickingAvatarOwnersRef = useRef(new Set<string>())
     const avatarUploading = avatarOwners.has(user?.id ?? '')
@@ -62,6 +60,7 @@ export default function ProfileScreen() {
     }, [preferenceUserId])
     const { profile, profileLoaded, profileError, retryProfile, setProfile } =
         useProfileResource(preferenceUserId)
+    const { target: saving, run: send } = useSending(user ? `account:names:${user.id}` : null, () => Promise.allSettled([retryProfile(), refresh()]))
     useUnsentFormUpdate(editing && (displayName !== (profile?.display_name ?? '') || teamName !== (current?.team_name ?? '')), 'profile form')
     useEffect(() => {
         setEditing(false)
@@ -77,7 +76,7 @@ export default function ProfileScreen() {
     }, [current?.team_name, teamOwner])
 
     async function handleSave() {
-        if (!user || submittingOwnersRef.current.has(user.id)) return
+        if (!user) return
         const ownerId = user.id
         const trimmedDisplay = displayName.trim()
         const trimmedTeam = teamName.trim()
@@ -91,30 +90,24 @@ export default function ProfileScreen() {
         }
         const team = current && trimmedTeam !== current.team_name ? { memberId: current.id, name: trimmedTeam } : undefined
         const decision = decide('save your profile')
-        submittingOwnersRef.current.add(ownerId)
-        setSavingOwners((current) => new Set(current).add(ownerId))
-        try {
-            await saveProfileNames(ownerId, trimmedDisplay, team)
-            if (activeUserIdRef.current !== ownerId) return
-            // Closing the form first would show the old team name beside the confirmation.
-            if (team) await refresh()
-            if (activeUserIdRef.current !== ownerId) return
-            setEditing(false)
-            showSuccess('Saved', 'Your profile has been updated.')
-        } catch (e) {
-            const message = errorCode(e) === '55P03' ? 'Other updates are running. Try again.' : getErrorMessage(e)
-            // A lost response can hide a stored name, so read both again. The form keeps what was typed.
-            if (activeUserIdRef.current === ownerId) await Promise.allSettled([retryProfile(), refresh()])
-            if (activeUserIdRef.current === ownerId) showAlert('Not saved', message)
-            else decision.fail(new Error(message))
-        } finally {
-            submittingOwnersRef.current.delete(ownerId)
-            setSavingOwners((current) => {
-                const next = new Set(current)
-                next.delete(ownerId)
-                return next
-            })
-        }
+        const session = sessionGeneration()
+        await send(decision, 'names', async () => {
+            try {
+                await saveProfileNames(ownerId, trimmedDisplay, team)
+                // Closing the form first would show the old team name beside the confirmation.
+                if (team && session === sessionGeneration()) await refresh()
+            } catch (e) {
+                const message = errorCode(e) === '55P03' ? 'Other updates are running. Try again.' : getErrorMessage(e)
+                // A lost response can hide a stored name, so read both again. The form keeps what was typed.
+                if (activeUserIdRef.current === ownerId) await Promise.allSettled([retryProfile(), refresh()])
+                if (activeUserIdRef.current === ownerId) showAlert('Not saved', message)
+                else decision.fail(new Error(message))
+                return
+            }
+            if (activeUserIdRef.current === ownerId) setEditing(false)
+            decision.done('Saved', 'Your profile has been updated.')
+            return true
+        })
     }
 
     function handleCancel() {
@@ -213,11 +206,11 @@ export default function ProfileScreen() {
                 onBack={goBack}
                 actions={editing ? (
                     <>
-                        <Button title="Cancel" variant="ghost" size="sm" disabled={saving} onClick={handleCancel} />
-                        <Button title="Save" size="sm" onClick={handleSave} loading={saving} />
+                        <Button title="Cancel" variant="ghost" size="sm" disabled={saving !== null} onClick={handleCancel} />
+                        <Button title="Save" size="sm" onClick={handleSave} loading={saving !== null} />
                     </>
                 ) : (
-                    <Button title="Edit" variant="outline" size="sm" icon="edit" disabled={!profileLoaded || !user || saving} onClick={() => {
+                    <Button title="Edit" variant="outline" size="sm" icon="edit" disabled={!profileLoaded || !user || saving !== null} onClick={() => {
                         setDisplayName(profile?.display_name ?? '')
                         setTeamName(current?.team_name ?? '')
                         setEditing(true)
@@ -269,7 +262,7 @@ export default function ProfileScreen() {
                                 <TextField
                                     className={styles.input}
                                     value={displayName}
-                                    readOnly={saving}
+                                    readOnly={saving !== null}
                                     onChange={setDisplayName}
                                     aria-label="Display name"
                                 />
@@ -290,7 +283,7 @@ export default function ProfileScreen() {
                                     className={styles.input}
                                     value={teamName}
                                     maxLength={40}
-                                    readOnly={saving}
+                                    readOnly={saving !== null}
                                     onChange={setTeamName}
                                     onSubmit={handleSave}
                                     placeholder="Your team name"

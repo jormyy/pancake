@@ -31,7 +31,7 @@
   },
   "components/screens/tabs/profile.tsx": {
     "pancake/scoped-resource": {
-      "count": 3
+      "count": 2
     }
   },
   "components/screens/tabs/roster.tsx": {
