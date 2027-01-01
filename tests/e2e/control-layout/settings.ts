@@ -1,4 +1,29 @@
 import { EMPTY_COMMISSIONER_SETTINGS_DRAFT } from '@/lib/commissioner-settings-draft'
+import type { LeagueInfo } from '@/types/app'
+
+type LeagueFixture = {
+    user: { id: string } | null
+    current: { id: string; leagues: LeagueInfo } | null
+    currentLeague: LeagueInfo | null
+    membershipValidated: boolean
+    membershipError: Error | null
+    refresh: () => Promise<void>
+}
+
+const defaults: LeagueFixture = {
+    user: null,
+    current: null,
+    currentLeague: null,
+    membershipValidated: false,
+    membershipError: null,
+    refresh: async () => {},
+}
+
+let active: LeagueFixture = defaults
+
+export function setControlLayoutLeague(next: LeagueFixture | null) {
+    active = next ?? defaults
+}
 
 export function useCommissionerSettingsController() {
     return {
@@ -10,5 +35,11 @@ export function useCommissionerSettingsController() {
     }
 }
 
-export const useLeagueContext = () => ({ currentLeague: null })
-export const useAuth = () => ({ user: null })
+export const useLeagueContext = () => ({
+    current: active.current,
+    currentLeague: active.currentLeague,
+    membershipValidated: active.membershipValidated,
+    membershipError: active.membershipError,
+    refresh: active.refresh,
+})
+export const useAuth = () => ({ user: active.user })

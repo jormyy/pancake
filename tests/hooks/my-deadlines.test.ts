@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { boundary, held } from '../helpers/screen-view-boundary'
 import { memberTransactionState } from '../helpers/fixtures'
 import { useMyDeadlines } from '@/hooks/use-my-deadlines'
+import { invalidateScreenViews } from '@/lib/cache/screen-cache'
 import { notifyMemberClaimsChanged } from '@/lib/claim-updates'
 import { todayLeague } from '@/lib/timezone'
 
@@ -132,4 +133,51 @@ it('keeps this week’s adds on focus and withdraws them if the recheck fails', 
         expect(view.result.current.data).toBeNull()
         expect(view.result.current.failed).toBe(true)
     } finally { view.unmount() }
+})
+
+// Returning to League Settings with clean saved data keeps verified deadlines on frame one while still rechecking.
+it('hydrates verified deadlines on remount, skips dirty or post-offline copies, and resolves setup leagues synchronously', async () => {
+    state.league = { ...state.league, status: 'setup' }
+    const setupView = renderHook(() => useMyDeadlines(settings()))
+    expect(setupView.result.current.status).toBeNull()
+    expect(setupView.result.current.data?.trades.title).toBe('Trades open after the startup draft')
+    expect(boundary.read).not.toHaveBeenCalled()
+    setupView.unmount()
+
+    state.league = { ...state.league, status: 'active' }
+    const recheck = held<ReturnType<typeof snapshot>>()
+    const dirtyCheck = held<ReturnType<typeof snapshot>>()
+    const reconnect = held<ReturnType<typeof snapshot>>()
+    boundary.read.mockResolvedValueOnce(snapshot(3)).mockReturnValueOnce(recheck.promise)
+        .mockReturnValueOnce(dirtyCheck.promise).mockReturnValueOnce(reconnect.promise)
+    const first = renderHook(() => useMyDeadlines(settings()))
+    await waitFor(() => expect(first.result.current.data?.adds?.count).toBe('2 of 5'))
+    first.unmount()
+
+    const returned = renderHook(() => useMyDeadlines(settings()))
+    expect(returned.result.current.status).toBeNull()
+    expect(returned.result.current.data?.adds?.count).toBe('2 of 5')
+    await waitFor(() => expect(boundary.read).toHaveBeenCalledTimes(2))
+    await act(async () => recheck.resolve(snapshot(4)))
+    expect(returned.result.current.data?.adds?.count).toBe('1 of 5')
+    returned.unmount()
+
+    invalidateScreenViews('league')
+    const afterInvalidation = renderHook(() => useMyDeadlines(settings()))
+    try {
+        expect(afterInvalidation.result.current.status).toBe('Checking…')
+        expect(afterInvalidation.result.current.data).toBeUndefined()
+        await waitFor(() => expect(boundary.read).toHaveBeenCalledTimes(3))
+        await act(async () => dirtyCheck.resolve(snapshot(4)))
+        expect(afterInvalidation.result.current.data?.adds?.count).toBe('1 of 5')
+
+        act(() => { boundary.online = false; window.dispatchEvent(new Event('offline')) })
+        expect(afterInvalidation.result.current.status).toMatch(/Offline/)
+        expect(afterInvalidation.result.current.data).toBeUndefined()
+        act(() => { boundary.online = true; window.dispatchEvent(new Event('online')) })
+        expect(afterInvalidation.result.current.status).toBe('Checking…')
+        expect(afterInvalidation.result.current.data).toBeUndefined()
+        await act(async () => reconnect.resolve(snapshot(5)))
+        expect(afterInvalidation.result.current.data?.adds?.count).toBe('0 of 5')
+    } finally { afterInvalidation.unmount() }
 })
