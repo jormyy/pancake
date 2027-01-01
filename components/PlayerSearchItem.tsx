@@ -11,6 +11,8 @@ import { formatAvgPoints, formatStat } from '@/lib/format'
 import { OwnedEntry } from '@/lib/roster'
 import { colors, componentTokens, spacing, table } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
+import { preparePlayer } from '@/lib/prepare-player'
+import { onPressIntent } from '@/lib/press-intent'
 import styles from './PlayerSearchItem.module.css'
 
 import { PressButton, MotionView } from '@/components/Motion'
@@ -114,6 +116,7 @@ function PlayerSearchItemImpl({
                 disabled={preview}
                 onClick={() => onClick(item)}
                 onTouchStart={onPrepare ? () => onPrepare(item) : undefined}
+                {...onPressIntent(() => preparePlayer(item.id))}
                 aria-label={`Open ${item.display_name}`}
             >
                 <PendingMutationBadge rowId={item.id} />

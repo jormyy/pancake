@@ -3,17 +3,20 @@
 // the page joins it, and a touch sends it only once the finger lifts, which a scroll never does.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { PlayerSearchItem } from '@/components/PlayerSearchItem'
 import { PlayerPreparation } from '@/components/navigation/PlayerPreparation'
 import { TradePlayerLink } from '@/components/trades/TradePlayerLink'
 import { usePlayerScreenData } from '@/hooks/use-player-screen-data'
 import { clearScreenViews } from '@/lib/cache/screen-cache'
 import { notifyMemberClaimsChanged } from '@/lib/claim-updates'
+import { playerRow } from '@/tests/helpers/fixtures'
 import { playerPayload } from '@/tests/helpers/player-view-fixture'
 
 const state = vi.hoisted(() => ({ owner: 'account', validated: true, reads: [] as string[], reply: async (): Promise<object> => ({}) }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'member' }, currentLeague: { id: 'league' }, membershipValidated: state.validated }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'account' } }) }))
+vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 vi.mock('@/lib/deferred-screens', () => ({ deferredPlayerDetail: { preload: async () => undefined } }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => state.owner, sessionGeneration: () => 0, onSessionCachesCleared: () => {} }))
 vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: state.owner }, access_token: 'fixture' } } }) } }, readStoredAuthState: () => ({ session: null, status: 'missing' }) }))
@@ -24,7 +27,7 @@ function PlayerPage() {
 }
 const app = (page: boolean) => <><PlayerPreparation /><TradePlayerLink playerId="p1" name="Player One" />{page && <PlayerPage />}</>
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(20) })
-const press = (type: 'pointerDown' | 'pointerUp', init: PointerEventInit) => fireEvent[type](screen.getByRole('button'), { isPrimary: true, button: 0, ...init })
+const press = (type: 'pointerDown' | 'pointerUp', init: PointerEventInit, label = 'View Player One stats') => fireEvent[type](screen.getByLabelText(label), { isPrimary: true, button: 0, ...init })
 const overviews = () => state.reads.filter(read => read.includes('overview'))
 
 beforeEach(() => {
@@ -104,4 +107,22 @@ it.each([
     press('pointerDown', { pointerType: 'mouse' })
     await settle()
     expect(state.reads).toEqual([])
+})
+
+it('starts the read for a press on a Players row, and not for one on its Claim button or on a row that cannot open yet', async () => {
+    const player = playerRow()
+    render(<><PlayerPreparation /><PlayerSearchItem item={player} currentMemberId="member" ownedMap={new Map()} waiverIds={new Set()}
+        isAdding={false} animate={false} onAdd={vi.fn()} onClick={vi.fn()} /></>)
+    press('pointerDown', { pointerType: 'mouse' }, `Claim ${player.display_name}`)
+    await settle()
+    screen.getByLabelText<HTMLButtonElement>(`Open ${player.display_name}`).disabled = true
+    press('pointerDown', { pointerType: 'mouse' }, `Open ${player.display_name}`)
+    await settle()
+    expect(state.reads).toEqual([])
+
+    screen.getByLabelText<HTMLButtonElement>(`Open ${player.display_name}`).disabled = false
+    press('pointerDown', { pointerType: 'mouse' }, `Open ${player.display_name}`)
+    await settle()
+    expect(overviews()).toHaveLength(1)
+    expect(overviews()[0]).toContain(player.id)
 })
