@@ -57,11 +57,14 @@ export async function loadPickupState(
     leagueId: string,
     canRead?: () => boolean,
     pickupHint = false,
+    options?: { force?: boolean; checkVersion?: boolean },
 ): Promise<{ status: PlayerRosterStatus; transactionState: MemberTransactionState | null; claimPending: boolean; roster: RosterOccupancy[] }> {
     assertReadActive(canRead)
     const scope = screenScope('player', leagueId, memberId, { playerId, seasonYear: currentSeasonYear(), section: 'overview' })
-    const cached = cachedScreenView<PlayerView>(scope)
-    const view = cached && !cached.dirty ? cached.value : await readScreenView<PlayerView>(scope)
+    const cached = options?.force ? undefined : cachedScreenView<PlayerView>(scope)
+    const view = cached && !cached.dirty && !options?.checkVersion
+        ? cached.value
+        : options?.force ? await readScreenView<PlayerView>(scope, { force: true }) : await readScreenView<PlayerView>(scope)
     assertReadActive(canRead)
     if (view.pickup) return view.pickup
     const own = view.roster.roster.find(row => row.players.id === playerId)
