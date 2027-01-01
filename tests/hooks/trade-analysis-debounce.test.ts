@@ -75,3 +75,22 @@ it('cancels a delayed forecast when the analyzer closes', async () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(300) })
     expect(mocks.requestTradeEstimate).not.toHaveBeenCalled()
 })
+
+it('values the terms a form opened with at once, and waits for a pause only after an edit', async () => {
+    let renderer!: RenderResult
+    const Probe = ({ playerId }: { playerId: string }) => {
+        useDynastyTradeAnalysis({ ...baseInput, debounceMs: 300, openedWithTerms: true,
+            items: [{ ...baseInput.items[0], playerId }],
+        } as unknown as Parameters<typeof useDynastyTradeAnalysis>[0])
+        return null
+    }
+    await act(async () => { renderer = render(React.createElement(Probe, { playerId: 'player-1' })) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(mocks.requestTradeEstimate).toHaveBeenCalledOnce()
+    await act(async () => { renderer.rerender(React.createElement(Probe, { playerId: 'player-2' })) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(299) })
+    expect(mocks.requestTradeEstimate).toHaveBeenCalledOnce()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(mocks.requestTradeEstimate).toHaveBeenCalledTimes(2)
+    await act(async () => { renderer.unmount() })
+})

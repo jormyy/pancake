@@ -442,15 +442,17 @@ export default function ProposeTradeScreen() {
     }, [items, myMemberId, ownPlanRoster, rosterPlanDraft])
     const rosterPlans = useMemo(() => ({ ...otherPlans, [myMemberId]: rosterPlan }), [otherPlans, myMemberId, rosterPlan])
     const legalityInput = JSON.stringify({ leagueId, memberIds: participantIds, items, plans: rosterPlans })
+    const firstCheckAtOnce = useRef(sourceTradeId !== null)
     useEffect(() => {
         let cancelled = false
         if (!leagueId || items.length === 0 || !composer.assetsReady) return
         setRosterPreviews({ teams: [], input: legalityInput })
         const timer = setTimeout(() => {
+            firstCheckAtOnce.current = false
             void previewTradeLegality(JSON.parse(legalityInput)).then(teams => {
                 if (!cancelled) { setRosterPreviews({ teams, input: legalityInput }); setLegalityError(null) }
             }).catch(error => { if (!cancelled) setLegalityError(getErrorMessage(error)) })
-        }, 200)
+        }, firstCheckAtOnce.current ? 0 : 200)
         return () => { cancelled = true; clearTimeout(timer) }
     }, [legalityInput, leagueId, items.length, composer.assetsReady, legalityAttempt])
     // The first render of edited terms precedes the effect that clears the previous approval.
@@ -463,6 +465,7 @@ export default function ProposeTradeScreen() {
     }
     const tradeAnalysis = useDynastyTradeAnalysis({
         debounceMs: 300,
+        openedWithTerms: sourceTradeId !== null,
         enabled: ready && composer.assetsReady,
         leagueId,
         memberId: myMemberId,
