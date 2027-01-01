@@ -125,6 +125,8 @@ export function LeaguePlayoffs({ standings, playoffEntrants, renderPanel, retryS
     const requestRef = useRef(0)
     const retryStandingsRef = useRef(retryStandings)
     retryStandingsRef.current = retryStandings
+    // Limit automatic season-rollover Standings reloads to one per attempt/lifecycle cycle.
+    const rolloverReloadRef = useRef<string | null>(null)
     const owned = resourceKey !== null && resource.key === resourceKey
     const ready = owned && resource.status === 'ready'
     const seasonStale = owned && Boolean(resource.seasonChanged)
@@ -179,12 +181,16 @@ export function LeaguePlayoffs({ standings, playoffEntrants, renderPanel, retryS
             } catch (e) {
                 if (requestRef.current !== requestId || !isCurrent(generation)) return
                 console.error(e)
-                // Server confirmed a season rollover: drop the old season's games immediately and reload Standings.
+                // Server confirmed a season rollover: drop the old season's games immediately and reload Standings once per cycle.
                 const seasonChanged = e instanceof Error && e.message === 'The current season changed.'
+                const rolloverCycle = `${resourceKey}:${epoch}:${attempt}`
                 setRefreshError(!seasonChanged)
                 setResource(previous => !seasonChanged && previous.key === resourceKey && previous.status === 'ready'
                     ? previous : { key: resourceKey, bracket: null, status: 'error', seasonChanged })
-                if (seasonChanged) retryStandingsRef.current?.()
+                if (seasonChanged && retryStandingsRef.current && rolloverReloadRef.current !== rolloverCycle) {
+                    rolloverReloadRef.current = rolloverCycle
+                    retryStandingsRef.current()
+                }
             } finally {
                 if (requestRef.current === requestId && isCurrent(generation)) setRefreshing(false)
             }
@@ -203,8 +209,12 @@ export function LeaguePlayoffs({ standings, playoffEntrants, renderPanel, retryS
                     <ErrorBanner
                         message="Could not refresh the bracket."
                         onRetry={() => {
-                            if (standingsError) retryStandings?.()
-                            setAttempt(value => value + 1)
+                            const nextAttempt = attempt + 1
+                            if (standingsError) {
+                                if (retryStandings) rolloverReloadRef.current = `${resourceKey}:${epoch}:${nextAttempt}`
+                                retryStandings?.()
+                            }
+                            setAttempt(nextAttempt)
                         }}
                     />
                 ) : null}
@@ -218,8 +228,12 @@ export function LeaguePlayoffs({ standings, playoffEntrants, renderPanel, retryS
                         onAction={isOffline ? undefined : () => {
                             if (membershipError) void refresh()
                             else {
-                                if (!source || standingsError || seasonStale) retryStandings?.()
-                                setAttempt(value => value + 1)
+                                const nextAttempt = attempt + 1
+                                if (!source || standingsError || seasonStale) {
+                                    if (retryStandings) rolloverReloadRef.current = `${resourceKey}:${epoch}:${nextAttempt}`
+                                    retryStandings?.()
+                                }
+                                setAttempt(nextAttempt)
                             }
                         }}
                     />

@@ -454,3 +454,78 @@ it('drops old season games and reloads Standings when the server reports a seaso
         consoleError.mockRestore()
     }
 })
+
+// A persistent season-rollover error reloads Standings once per change and stops until a press, reconnect, or fresh Standings answer.
+it('stops after one Standings reload when the server keeps reporting a season rollover', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+        publishStandings('season-a')
+        const page = mountLeague()
+        await act(async () => {})
+        expect(screen.getByRole('button', { name: 'Open Alpha Team 1 versus Alpha Team 4' })).toBeTruthy()
+
+        state.read.mockRejectedValue(new Error('The current season changed.'))
+        state.retryTab.mockImplementation(() => {
+            if (state.retryTab.mock.calls.length <= 10) publishStandings('season-a')
+        })
+
+        await act(async () => { page.setOffline(true) })
+        await act(async () => { page.setOffline(false) })
+        for (let i = 0; i < 4; i += 1) await act(async () => {})
+
+        expect(state.retryTab).toHaveBeenCalledTimes(1)
+        expect(screen.queryByRole('button', { name: /Alpha Team 1/ })).toBeNull()
+        expect(screen.getByText("Couldn't load the bracket")).toBeTruthy()
+        expect(screen.getByRole('button', { name: 'Try Again' })).toBeTruthy()
+
+        const readsAtRest = state.read.mock.calls.length
+        await act(async () => {})
+        expect(state.read).toHaveBeenCalledTimes(readsAtRest)
+
+        // Reconnecting starts one new reload cycle, then stops again if Standings still reports the old season.
+        await act(async () => { page.setOffline(true) })
+        await act(async () => { page.setOffline(false) })
+        for (let i = 0; i < 4; i += 1) await act(async () => {})
+        expect(state.retryTab).toHaveBeenCalledTimes(2)
+
+        // A fresh Standings answer for the new season loads the new bracket without another Try Again press.
+        state.read.mockResolvedValueOnce(semifinalsBracket('SeasonB'))
+        await act(async () => { publishStandings('season-b') })
+        expect(screen.getByRole('button', { name: 'Open SeasonB Team 1 versus SeasonB Team 4' })).toBeTruthy()
+    } finally {
+        consoleError.mockRestore()
+    }
+})
+
+// One press of Try Again after a season rollover reloads Standings once, not twice.
+it('reloads Standings only once per Try Again press after a season rollover', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+        publishStandings('season-a')
+        const page = mountLeague()
+        await act(async () => {})
+        expect(screen.getByRole('button', { name: 'Open Alpha Team 1 versus Alpha Team 4' })).toBeTruthy()
+
+        state.read.mockRejectedValue(new Error('The current season changed.'))
+        await act(async () => { page.setOffline(true) })
+        await act(async () => { page.setOffline(false) })
+        expect(state.retryTab).toHaveBeenCalledTimes(1)
+
+        state.retryTab.mockClear()
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try Again' })) })
+        await act(async () => {})
+        expect(state.retryTab).toHaveBeenCalledTimes(1)
+
+        // Even if Standings answers with the same old season on retry, one press still reloads Standings once.
+        state.retryTab.mockImplementation(() => {
+            if (state.retryTab.mock.calls.length <= 10) publishStandings('season-a')
+        })
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try Again' })) })
+        for (let i = 0; i < 4; i += 1) await act(async () => {})
+
+        expect(state.retryTab).toHaveBeenCalledTimes(2)
+        expect(screen.getByRole('button', { name: 'Try Again' })).toBeTruthy()
+    } finally {
+        consoleError.mockRestore()
+    }
+})
