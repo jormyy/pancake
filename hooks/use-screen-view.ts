@@ -7,6 +7,7 @@ import { usePanelActivity } from '@/contexts/panel-activity'
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { cachedScreenView, previousScreenDay, subscribeScreenContext, invalidateScreenView, invalidateScreenViews, readScreenView as readCachedScreenView, revalidateScreenVersion, saveScreenView, screenCacheKey, subscribeScreenView, type ScreenScope, type ViewContext } from '@/lib/cache/screen-cache'
 import { sessionGeneration } from '@/lib/session-cache-registry'
+import { useSessionGeneration } from '@/hooks/use-session-generation'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { deferLeagueRefresh, listenForLeagueChanges } from '@/lib/league-changes'
 import { useLiveViewRecovery } from '@/hooks/use-live-view-recovery'
@@ -31,7 +32,7 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
     const admitted = enabled && focused && panelActive && activity.active
     const autoLoad = options.autoLoad !== false
     const key = scope ? screenCacheKey(scope) : null
-    const generation = sessionGeneration()
+    const generation = useSessionGeneration()
     const scopeTicket = useScope('use-screen-view', key, generation)
     const online = useOnlineStatus()
     const current = useRef(key)
