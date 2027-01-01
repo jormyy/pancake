@@ -5,6 +5,8 @@ import { Button, Input } from '@/components/ui'
 import { colors, componentTokens, fontWeight, spacing, typeScale } from '@/constants/tokens'
 import styles from './AuthForms.module.css'
 
+export const MISSING_FIELDS = 'Please fill in all fields.'
+
 const SIGN_IN_HERO: AuthHeroContent = {
     title: 'A calmer command center for serious dynasty leagues.',
     copy: 'Live scoring, future picks, waivers, auctions, and rookie drafts in one fast app.',

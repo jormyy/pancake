@@ -30,12 +30,16 @@ it.each(['sign-in', 'sign-up'])('keeps the document form until the lazy %s route
     })
     expect(documentPresent).toBe(true)
     expect(remove).not.toHaveBeenCalled()
-    expect([...screen.baseElement.querySelector<HTMLElement>('[aria-busy="true"]')!.querySelectorAll<HTMLElement>('div')].at(-1)?.style.visibility).toBe('hidden')
+    const pending = screen.baseElement.querySelector<HTMLElement>('[aria-busy="true"]')!
+    expect(pending.hasAttribute('inert')).toBe(true)
+    expect(pending.style.visibility).toBe('hidden')
     expect([...screen.baseElement.querySelectorAll<HTMLElement>('input')]).toHaveLength(0)
     await act(async () => { finish({ default: ReadyForm }) })
     expect(documentPresent).toBe(false)
     expect(remove).toHaveBeenCalledOnce()
-    expect([...screen.baseElement.querySelector<HTMLElement>('[aria-busy="false"]')!.querySelectorAll<HTMLElement>('div')].at(-1)?.style.visibility).toBe('')
+    const live = screen.baseElement.querySelector<HTMLElement>('[aria-busy="false"]')!
+    expect(live.style.visibility).toBe('')
+    expect(live.querySelector('input')!.closest('[inert]')).toBeNull()
     expect([...screen.baseElement.querySelectorAll<HTMLElement>('input')]).toHaveLength(1)
 })
 

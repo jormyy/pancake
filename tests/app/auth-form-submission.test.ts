@@ -19,6 +19,7 @@ vi.mock('@/components/ui/ModalScreen', () => ({
 vi.mock('@/components/auth/AuthScaffold', () => ({ AuthScaffold: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => mocks.back }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ loading: false, restorationStatus: null }) }))
+vi.mock('@/lib/supabase', () => ({ readStoredAuthState: () => ({ status: 'missing' }) }))
 vi.mock('@/lib/auth', () => ({ signIn: mocks.signIn, signUp: mocks.signUp, changePassword: mocks.changePassword }))
 vi.mock('@/lib/alert', () => ({ showSuccess: mocks.success }))
 
