@@ -29,3 +29,13 @@ it('loads a full rankings page without exceeding the metadata request limit', as
     expect(rows.every(row => row.career_regular_season_games === 64)).toBe(true)
     expect(mocks.in).toHaveBeenCalledTimes(6)
 })
+
+it('asks for every metadata page at once', async () => {
+    const pages = Promise.withResolvers<void>()
+    mocks.rpc.mockResolvedValue({ data: Array.from({ length: 600 }, (_, index) => ({ player_id: String(index) })), error: null })
+    mocks.in.mockImplementation(async (_column: string, values: string[]) => { await pages.promise; return { data: values.map(id => ({ id, career_regular_season_games: Number(id) })), error: null } })
+    const read = getDynastyDecisionInputs({ leagueId: 'league', memberId: 'member', seasonYear: 2027 })
+    await vi.waitFor(() => expect(mocks.in).toHaveBeenCalledTimes(6))
+    pages.resolve()
+    expect((await read).map(row => row.career_regular_season_games)).toEqual(Array.from({ length: 600 }, (_, index) => index))
+})

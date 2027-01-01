@@ -5,6 +5,7 @@ import { leagueResourceAffects, leagueSnapshotRevision, listenForLeagueChanges }
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { todayLeague } from '@/lib/timezone'
 import { leagueTimezone } from '@/lib/league-timezones'
+import { latestScreenContext } from '@/lib/cache/screen-cache'
 import { usePanelActivity } from '@/contexts/panel-activity'
 import {
     dynastyDecisionCacheKey,
@@ -399,6 +400,15 @@ export function useDynastyRankings({
             failedRef.current = false
             try {
                 const fallbackSeasonYear = currentSeasonYear()
+                const read = (seasonYear: number) => Promise.all([
+                    getDynastyDecisionInputs({ leagueId, memberId, seasonYear, limit: MAX_RANKINGS }),
+                    getUnmatchedRookieRankings(),
+                ])
+                // With nothing to show, read the last known season beside its check. Another season is read again below.
+                const expectedYear = hasDataRef.current ? undefined : latestScreenContext(userId, leagueId)?.seasonYear
+                const early = expectedYear === undefined || readPersistentCache(dynastyDecisionCacheKey({ userId, memberId, leagueId, seasonYear: expectedYear, scoringSignature }))
+                    ? null : read(expectedYear)
+                early?.catch(() => {})
                 const season = await getCurrentSeason(leagueId)
                 if (requestSeqRef.current !== requestId || epoch !== networkEpochRef.current || sessionGeneration() !== generation) return
                 currentSeasonRef.current = season?.id ?? null
@@ -432,15 +442,7 @@ export function useDynastyRankings({
                 }
                 setLoading(!hasData)
                 setRefreshing(hasData)
-                const [inputs, unmatchedRookies] = await Promise.all([
-                    getDynastyDecisionInputs({
-                        leagueId,
-                        memberId,
-                        seasonYear,
-                        limit: MAX_RANKINGS,
-                    }),
-                    getUnmatchedRookieRankings(),
-                ])
+                const [inputs, unmatchedRookies] = await (early && seasonYear === expectedYear ? early : read(seasonYear))
                 if (requestSeqRef.current !== requestId || activeKeyRef.current !== cacheKey || epoch !== networkEpochRef.current || sessionGeneration() !== generation) return
                 const savedAt = Date.now()
                 setInputs(inputs)

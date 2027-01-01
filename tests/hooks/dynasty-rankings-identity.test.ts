@@ -4,6 +4,7 @@ import { act, render, renderHook, type RenderResult } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDynastyRankings } from '@/hooks/use-dynasty-rankings'
 import { valueDynastyRankingAsset } from '@/lib/dynasty-ranking-values'
+import { clearScreenViews, saveScreenView } from '@/lib/cache/screen-cache'
 
 vi.mock('@/lib/dynasty-ranking-values', { spy: true })
 
@@ -161,6 +162,24 @@ describe('dynasty rankings identity', () => {
             'Michael Ajayi', 'Nick Boyd', 'Aaron Nkrumah',
         ])
         await act(async () => { renderer.unmount() })
+    })
+
+    it.each([2026, 2027])('reads the last known season beside its check, and shows only the checked season (%i)', async checkedYear => {
+        const memberId = `early-${checkedYear}`
+        clearScreenViews()
+        saveScreenView({ screen: 'players', accountId: 'user', leagueId: 'league', memberId, seasonId: null }, { context: { leagueId: 'league', memberId, seasonYear: 2026 }, players: [] }, '1')
+        const season = deferred<{ seasonYear: number }>()
+        mocks.getCurrentSeason.mockReturnValue(season.promise)
+        mocks.getDynastyDecisionInputs.mockImplementation(async ({ seasonYear }: { seasonYear: number }) => [decisionRow(String(seasonYear))])
+        const { result, unmount } = renderHook(() => useDynastyRankings({ userId: 'user', memberId, leagueId: 'league', scoringSettings, teamCount: 12 }))
+        await act(flush)
+        expect(mocks.getDynastyDecisionInputs.mock.calls.map(([args]) => args.seasonYear)).toEqual([2026])
+        expect(result.current).toMatchObject({ players: [], loading: true })
+        await act(async () => { season.resolve({ seasonYear: checkedYear }); await flush() })
+        expect(result.current.players.map(row => row.displayName)).toEqual([`Player ${checkedYear}`])
+        expect(mocks.getDynastyDecisionInputs.mock.calls.map(([args]) => args.seasonYear)).toEqual([...new Set([2026, checkedYear])])
+        unmount()
+        clearScreenViews()
     })
 
     it('hides prior-league rows before the next season lookup settles', async () => {
