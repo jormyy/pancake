@@ -96,7 +96,7 @@ async function mountRoom() {
 }
 
 // A phone can send pointerup and click to the prospect that replaced Retry during reconnection.
-it.each([true, false])('requires a new press after a held Retry becomes a rookie choice (mock: %s)', async isMock => {
+async function holdRetryThroughRecovery(isMock: boolean) {
     const prospect = { ...players[1].players, taxi_eligible: true, draft_overall_pick: 1 }
     const pick = {
         overallPick: 1, round: 1, pickInRound: 1, memberId: 'manager', teamName: 'Comets',
@@ -107,15 +107,34 @@ it.each([true, false])('requires a new press after a held Retry becomes a rookie
         picks: [pick], nextPick: pick, prospects: [prospect],
     })
     await mountRoom()
-    const touch = { pointerType: 'touch', pointerId: 2 }
+    const touch = { pointerType: 'touch', pointerId: 2, button: 0, isPrimary: true }
     fireEvent.pointerDown(button('Could not load this draft. Tap to retry.'), touch)
     await act(async () => { await room.reconnect() })
     const choice = button(`${isMock ? 'Pick' : 'Select'} Isaiah Cole`)
     expect(choice).toHaveProperty('disabled', false)
     const release = () => act(async () => {
         fireEvent.pointerUp(choice, touch)
-        fireEvent.click(choice, { detail: 1 })
+        fireEvent(choice, new PointerEvent('click', { ...touch, bubbles: true, detail: 1 }))
     })
+    return { choice, prospect, touch, release }
+}
+
+// In the recovery trace, the mouse can reach the new button while the original finger is still down.
+it.each([true, false].flatMap(isMock => ['right click', 'drag off', 'held left button'].map(mouse => ({ isMock, mouse }))))(
+    'does not let a $mouse on a rookie authorize the Retry touch (mock: $isMock)', async ({ isMock, mouse }) => {
+        const { choice, release } = await holdRetryThroughRecovery(isMock)
+        const pointer = { pointerType: 'mouse', pointerId: 1, button: mouse === 'right click' ? 2 : 0, isPrimary: true }
+        fireEvent.pointerDown(choice, pointer)
+        if (mouse === 'right click') fireEvent.pointerUp(choice, pointer)
+        if (mouse === 'drag off') fireEvent.pointerUp(document.body, pointer)
+        await release()
+        expect(room.post).not.toHaveBeenCalled()
+        expect(screen.queryByRole('dialog')).toBeNull()
+    },
+)
+
+it.each([true, false])('requires a new press after a held Retry becomes a rookie choice (mock: %s)', async isMock => {
+    const { choice, prospect, touch, release } = await holdRetryThroughRecovery(isMock)
     await release()
     expect(room.post).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).toBeNull()

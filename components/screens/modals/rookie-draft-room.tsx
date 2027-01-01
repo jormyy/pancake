@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { type PointerEvent, useEffect, useRef, useState } from 'react'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { RookiePickRow, rookiePickRowStyles } from '@/components/league/draft-room/RookiePickRow'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
@@ -38,6 +38,12 @@ import { LoadingState } from '@/components/ui/LoadingState'
 import { partitionRoster, planRookiePlacement, rosterLimits, type RosterLimits } from '@/lib/roster-capacity'
 import type { RosterPlayer } from '@/lib/roster'
 
+function primaryButton(event: PointerEvent) {
+    if (!event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return null
+    const button = event.target.closest('button')
+    return button?.disabled ? null : button
+}
+
 export default function RookieDraftRoomScreen() {
     const { draftId } = useLocalSearchParams<{ draftId: string }>()
     const { current, currentLeague, isCommissioner, online } = useLeagueContext()
@@ -48,7 +54,7 @@ export default function RookieDraftRoomScreen() {
 
     const isDesktop = width >= breakpoints.desktop && !compactLandscape
     const myMemberId = current?.id
-    const pressedButton = useRef<HTMLButtonElement | null>(null)
+    const press = useRef<{ button: HTMLButtonElement; pointerId: number; released: boolean } | null>(null)
 
     const {
         state,
@@ -298,16 +304,30 @@ export default function RookieDraftRoomScreen() {
                 ) : null}
                 <div className={cx(styles.body, isDesktop && styles.bodyDesktop)}
                     onPointerDownCapture={event => {
-                        const button = event.target instanceof Element ? event.target.closest('button') : null
-                        pressedButton.current = button?.disabled ? null : button
+                        const button = primaryButton(event)
+                        press.current = button && { button, pointerId: event.pointerId, released: false }
                     }}
-                    onPointerCancelCapture={() => { pressedButton.current = null }}
+                    onPointerUpCapture={event => {
+                        // A mouse can reach the recovered player while the Retry finger is still down.
+                        const start = press.current
+                        if (start && !start.released && start.pointerId === event.pointerId && start.button === primaryButton(event)) {
+                            start.released = true
+                        } else {
+                            press.current = null
+                        }
+                    }}
+                    onPointerLeave={() => { if (!press.current?.released) press.current = null }}
+                    onPointerCancelCapture={() => { press.current = null }}
                     onClickCapture={event => {
-                        // Recovery can replace Retry under a held finger. Keyboard and assistive clicks have no press.
-                        const pressed = pressedButton.current
-                        pressedButton.current = null
+                        const start = press.current
+                        press.current = null
+                        // Keyboard and assistive clicks have no press. Older browsers send a MouseEvent without a pointer ID.
+                        if (!event.detail) return
                         const button = event.target instanceof Element && event.target.closest('button')
-                        if (event.detail > 0 && button && button !== pressed) event.stopPropagation()
+                        if (button && (!start?.released || button !== start.button || button.disabled ||
+                            ('pointerId' in event.nativeEvent && event.nativeEvent.pointerId !== start.pointerId))) {
+                            event.stopPropagation()
+                        }
                     }}>
                     <div className={cx(styles.topDraftPanel, compactLandscape && styles.topDraftPanelCompact)}>
                         <div className={cx(styles.banner, compactLandscape && styles.bannerCompact, isDone && styles.bannerDone, isPaused && styles.bannerPaused)}>
