@@ -23,7 +23,7 @@ vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' }, loading: false }) }))
 vi.mock('@/hooks/use-player-screen-data', () => ({ usePlayerScreenData: () => state.data }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => state.online }))
-vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ adding: null, addBlockedReason: null, handleAdd: vi.fn(), handleClaim: vi.fn(), dropPickerPlayer: null, irModal: null, irMoveCandidates: [] }) }))
+vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ isAdding: () => false, addBlockedReason: null, handleAdd: vi.fn(), handleClaim: vi.fn(), dropPickerPlayer: null, irModal: null, irMoveCandidates: [] }) }))
 vi.mock('@/lib/roster-add-flow', () => ({ loadPickupState: state.roster }))
 vi.mock('@/lib/roster', () => ({ dropPlayer: vi.fn() }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))

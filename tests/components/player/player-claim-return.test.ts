@@ -58,7 +58,7 @@ vi.mock('@/hooks/use-saved-players', () => ({
 }))
 vi.mock('@/hooks/use-quick-add', () => ({
     useQuickAdd: () => ({
-        adding: null,
+        isAdding: () => false,
         addBlockedReason: null,
         handleAdd: vi.fn(),
         handleClaim: vi.fn(),

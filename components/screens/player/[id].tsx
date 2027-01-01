@@ -46,9 +46,10 @@ import { useSavedPlayers } from '@/hooks/use-saved-players'
 import { useSessionGeneration } from '@/hooks/use-session-generation'
 import { QuickAddModals } from '@/components/QuickAddModals'
 import wingspans from '@/lib/nba-wingspans.json'
-import { rosterLimits } from '@/lib/roster-capacity'
+import { partitionRoster, rosterLimits } from '@/lib/roster-capacity'
+import { activeRosterOverflow } from '@/lib/roster-overflow'
 import { sessionOwner } from '@/lib/session-cache-registry'
-import { dropPlayer, type RosterPlayer, type PlayerRosterStatus } from '@/lib/roster'
+import { dropPlayer, type RosterOccupancy, type PlayerRosterStatus } from '@/lib/roster'
 import { loadPickupState } from '@/lib/roster-add-flow'
 import { confirmAction } from '@/lib/alert'
 import { decide, ROSTER_CHANGED } from '@/lib/decision'
@@ -157,7 +158,7 @@ export default function PlayerDetailScreen() {
     const [pickupStateResource, setPickupStateResource] = useState<{
         ownerIdentity: string | null
         transactionState: MemberTransactionState | null
-        roster?: Pick<RosterPlayer, 'is_on_ir'>[]
+        roster?: RosterOccupancy[]
     }>({ ownerIdentity, transactionState: null })
     const pickupState = pickupStateResource.ownerIdentity === ownerIdentity ? pickupStateResource.transactionState : null
     // Hiding the app ends a read, not approval for the same mounted profile and roster entry.
@@ -294,21 +295,23 @@ export default function PlayerDetailScreen() {
         const rosterPlayerId = rosterStatus.rosterPlayerId
         const ticket = dropScope.latest()
         const decision = decide(`drop ${player.display_name}`, facts.ticket())
-        if (!free(decision, rosterPlayerId)) return
+        const rows = pickupStateResource.ownerIdentity === ownerIdentity ? pickupStateResource.roster ?? [] : []
+        const place = activeRosterOverflow(partitionRoster(rows).active.length, limits?.rosterSize ?? null) > 0
+        if (!free(decision, rosterPlayerId, { place })) return
         const held = facts.ticket(`player:${id}`)
         confirmAction(
             `Drop ${player.display_name}?`,
             'They will stay on waivers until the first league-local midnight after 48 hours.',
-            () => send(decision, rosterPlayerId, async () => {
+            () => send(decision, rosterPlayerId, async write => {
                 if (!decision.stands()) return
                 if (!held.same()) { decision.stop(ROSTER_CHANGED); return }
                 try {
-                    await dropPlayer(rosterPlayerId)
+                    await write(() => dropPlayer(rosterPlayerId))
                     ticket.commit(() => router.dismissTo('/(tabs)/roster'))
                 } catch (e) {
                     decision.fail(e, ticket.live())
                 }
-            }),
+            }, { place }),
             'Drop',
         )
     }
@@ -342,7 +345,7 @@ export default function PlayerDetailScreen() {
     } : rosterStatus?.status === 'free_agent' || rosterStatus?.status === 'on_waivers' ? {
         label: claimPending ? 'View claim' : 'Claim',
         onClick: () => { if (actionsReady) { if (claimPending) router.dismissTo('/players?section=waivers'); else void quickAdd.handleClaim(player) } },
-        disabled: !actionsReady, busy: quickAdd.adding === id,
+        disabled: !actionsReady, busy: quickAdd.isAdding(id),
     } : rosterStatus?.status === 'mine' ? {
         label: 'Lineup', onClick: () => push(`/(modals)/lineup?playerId=${encodeURIComponent(id)}`),
         disabled: !actionsReady, busy: false,

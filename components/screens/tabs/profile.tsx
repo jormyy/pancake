@@ -19,7 +19,7 @@ import { Button, ErrorBanner, Page, PageHeader, SegmentedControl, usePageMetrics
 import { showAlert, confirmAction } from '@/lib/alert'
 import { decide } from '@/lib/decision'
 import { hasBlockingMutations, isSendingMutation } from '@/lib/cache/mutation-queue'
-import { errorCode, getErrorMessage } from '@/lib/shared/errors'
+import { errorCode } from '@/lib/shared/errors'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { useGoBack } from '@/components/ui/useGoBack'
 import { DEFAULT_THEME, readThemePreference, setThemePreference, type ThemePreference } from '@/lib/theme-preference'
@@ -91,17 +91,16 @@ export default function ProfileScreen() {
         const team = current && trimmedTeam !== current.team_name ? { memberId: current.id, name: trimmedTeam } : undefined
         const decision = decide('save your profile')
         const session = sessionGeneration()
-        await send(decision, 'names', async () => {
+        await send(decision, 'names', async write => {
             try {
-                await saveProfileNames(ownerId, trimmedDisplay, team)
+                await write(() => saveProfileNames(ownerId, trimmedDisplay, team))
                 // Closing the form first would show the old team name beside the confirmation.
                 if (team && session === sessionGeneration()) await refresh()
             } catch (e) {
-                const message = errorCode(e) === '55P03' ? 'Other updates are running. Try again.' : getErrorMessage(e)
+                const failure = errorCode(e) === '55P03' ? new Error('Other updates are running. Try again.') : e
                 // A lost response can hide a stored name, so read both again. The form keeps what was typed.
                 if (activeUserIdRef.current === ownerId) await Promise.allSettled([retryProfile(), refresh()])
-                if (activeUserIdRef.current === ownerId) showAlert('Not saved', message)
-                else decision.fail(new Error(message))
+                decision.fail(failure, activeUserIdRef.current === ownerId && 'Not saved')
                 return
             }
             if (activeUserIdRef.current === ownerId) setEditing(false)

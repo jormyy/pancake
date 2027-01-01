@@ -120,7 +120,7 @@ describe('mock room action ownership', () => {
 
         expect(openA).not.toHaveBeenCalled()
         expect(openB).not.toHaveBeenCalled()
-        expect(latest.roomActionLoading).toBe(false)
+        expect(latest.sendingRooms).toBeNull()
         await act(async () => { renderer.unmount() })
     })
 

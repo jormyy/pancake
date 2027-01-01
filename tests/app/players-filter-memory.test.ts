@@ -16,7 +16,7 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' }, loa
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ memberships: [{}], current: { id: 'member' }, currentLeague: { id: state.leagueId }, loading: false, online: true, membershipValidated: true }) }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ data: undefined, loading: false, refreshing: false, loaded: true, offline: false, error: null, refresh: vi.fn() }) }))
 vi.mock('@/hooks/use-saved-players', () => ({ useSavedPlayers: () => ({ savedIds: new Set(), savedIdList: [], pendingIds: new Set(), loading: false, error: null, refresh: vi.fn(), toggleSave: vi.fn() }) }))
-vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ adding: null, addBlockedReason: null }) }))
+vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ isAdding: () => false, addBlockedReason: null }) }))
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: vi.fn(), from: vi.fn() } }))
 vi.mock('@/lib/shared/season', () => ({ currentSeasonYear: () => 2027, getCurrentSeason: vi.fn() }))
 vi.mock('@/components/QuickAddModals', () => ({ QuickAddModals: () => null }))

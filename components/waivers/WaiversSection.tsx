@@ -16,6 +16,7 @@ import { useSending } from '@/hooks/use-sending'
 import { showAlert } from '@/lib/alert'
 import { decide, type Decision } from '@/lib/decision'
 import { isSending } from '@/lib/sending'
+import { UnconfirmedError } from '@/lib/shared/errors'
 import { feedbackBridge } from '@/components/ui/feedback'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
 import { Button, Card, usePageMetrics } from '@/components/ui'
@@ -119,20 +120,23 @@ function WaiverList({ active, onFindPlayer }: Props) {
         }
         void refresh()
     }
-    const mutate = async ({ id, playerId }: WaiverClaim, decision: Decision, operation: () => Promise<unknown>, kind?: 'bid') => {
+    const targetOf = ({ id, playerId }: WaiverClaim) => `${playerId}+${id}`
+    const mutate = async (claim: WaiverClaim, decision: Decision, operation: () => Promise<unknown>, kind?: 'bid') => {
         let saved = false
-        await send(decision, id, async () => {
+        await send(decision, targetOf(claim), async write => {
             try {
-                await operation()
+                await write(operation)
                 setError(null)
                 if (currentScope.current === scope) await refresh()
                 saved = currentScope.current === scope
                 return true
             } catch (cause) {
-                setError(cause instanceof Error ? cause.message : 'Could not update this claim. Try again.', kind === 'bid' ? id : undefined)
+                // The refresh after it would clear the message in the list.
+                if (cause instanceof UnconfirmedError) { decision.fail(cause); return }
+                setError(cause instanceof Error ? cause.message : 'Could not update this claim. Try again.', kind === 'bid' ? claim.id : undefined)
                 if (!shown.current) decision.fail(cause)
             }
-        }, playerId)
+        })
         return saved
     }
     const visible = data?.scope === scope ? data : null
@@ -147,7 +151,7 @@ function WaiverList({ active, onFindPlayer }: Props) {
     const cancel = (claim: WaiverClaim) => {
         if (!active || !memberId || !leagueId || claim.status !== 'pending') return
         const decision = decide(`cancel the claim for ${claim.playerName}`)
-        if (!free(decision, claim.id, claim.playerId)) return
+        if (!free(decision, targetOf(claim))) return
         const offline = online ? '' : 'We’ll send this when you reconnect. You can’t undo it. '
         void confirmCancellation(claim.id, {
             title: `Cancel claim for ${claim.playerName}?`,
@@ -171,8 +175,8 @@ function WaiverList({ active, onFindPlayer }: Props) {
             onCancel={() => cancel(claim)}
             onEditBid={async (item, bidAmount) => { if (memberId && leagueId) return mutate(claim, decide(`change the bid for ${item.playerName}`), () => editWaiverBid(item.id, memberId, bidAmount, leagueId), 'bid') }}
             onReorder={(id, direction) => { if (memberId && leagueId) void mutate(claim, decide('move this claim'), () => reorderWaiverClaim(id, memberId, direction, leagueId)) }} />
-        {claim.status === 'pending' && scheduledClaimRunAt(claim.processDate, currentLeague?.timezone).getTime() > Date.now() ? <Button title="Edit claim and drop" variant="secondary" style={changing && !isSending(changing, claim.id) ? { ...EDIT_ACTION, opacity: 1 } : EDIT_ACTION} aria-label={`Edit claim and drop for ${claim.playerName}`}
-            disabled={changing !== null} onClick={() => router.push({ pathname: '/(modals)/claim-player', params: { playerId: claim.playerId, claimId: claim.id } })} /> : null}
+        {claim.status === 'pending' && scheduledClaimRunAt(claim.processDate, currentLeague?.timezone).getTime() > Date.now() ? <Button title="Edit claim and drop" variant="secondary" style={EDIT_ACTION} aria-label={`Edit claim and drop for ${claim.playerName}`}
+            disabled={isSending(changing, claim.id)} onClick={() => router.push({ pathname: '/(modals)/claim-player', params: { playerId: claim.playerId, claimId: claim.id } })} /> : null}
     </div>
     return <>
     <ScrollArea ref={scroll} contentClassName={styles.root}

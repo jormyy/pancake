@@ -10,7 +10,7 @@ import { textHosts } from './helpers/dom-tree'
 
 const state = vi.hoisted(() => ({ data: {} as Record<string, unknown> }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ data: state.data, loaded: true, refresh: vi.fn() }) }))
-vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => 'viewer', onSessionCachesCleared: vi.fn() }))
+vi.mock('@/lib/session-cache-registry', async original => ({ ...await original<object>(), sessionOwner: () => 'viewer', onSessionCachesCleared: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
 vi.mock('@/components/trades/TradeCard', () => ({ TradeCard: 'TradeCard' }))

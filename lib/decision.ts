@@ -1,6 +1,6 @@
 import { showAlert, showSuccess } from '@/lib/alert'
 import { sessionGeneration } from '@/lib/session-cache-registry'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { getErrorMessage, SavedUnreadError, UnconfirmedError } from '@/lib/shared/errors'
 
 export const ROSTER_CHANGED = 'Your roster changed. Check it and try again.'
 export const ROSTER_UNREAD = 'Your latest roster did not load. Check it and try again.'
@@ -34,8 +34,8 @@ export type Decision = {
     readonly stop: (reason: string) => false
     /** Says that it was sent, on whatever screen they are. */
     readonly done: (title: string, message?: string) => void
-    /** Says that the write failed. A screen still showing the action keeps its own plain title. */
-    readonly fail: (error: unknown, here?: boolean) => void
+    /** Says that the write failed, or that nobody knows. A screen still showing the action has its own plain title. */
+    readonly fail: (error: unknown, here?: boolean | string) => void
     /** Says how it ended when it was neither sent in full nor refused. */
     readonly say: (title: string, message: string) => void
 }
@@ -47,7 +47,8 @@ export type Decision = {
 export function decide(action: string, team?: FactTicket): Decision {
     const session = sessionGeneration()
     const switches = teamSwitches
-    const title = `Could not ${action.charAt(0).toLowerCase()}${action.slice(1).replace(/\?$/, '')}`
+    const words = `${action.charAt(0).toLowerCase()}${action.slice(1).replace(/\?$/, '')}`
+    const title = `Could not ${words}`
     let told = false
     const tell = (heading: string, message: string): false => {
         if (!told) showAlert(heading, message)
@@ -69,7 +70,11 @@ export function decide(action: string, team?: FactTicket): Decision {
         stands: () => holds() || stop('You switched leagues before it was sent.'),
         stop,
         done: (title, message) => { if (sameAccount()) showSuccess(title, message) },
-        fail: (error, here = false) => { say(here ? 'Error' : title, getErrorMessage(error)) },
+        fail: (error, here = false) => {
+            if (error instanceof UnconfirmedError) say('Check your last change', `We tried to ${words}, but no answer came back. It may have gone through. Check before you try again.`)
+            else if (error instanceof SavedUnreadError) say('Check your roster', error.message)
+            else say(here === true ? 'Error' : here || title, getErrorMessage(error))
+        },
         say,
     }
 }

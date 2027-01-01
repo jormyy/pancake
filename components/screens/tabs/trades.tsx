@@ -12,6 +12,7 @@ import { useLeagueContext } from '@/contexts/league-context'
 import { NoLeagueState } from '@/components/NoLeagueState'
 import { useTradeWindow } from '@/hooks/use-trade-window'
 import { type Trade } from '@/lib/trades'
+import { isSending } from '@/lib/sending'
 import { spacing } from '@/constants/tokens'
 import styles from './trades.module.css'
 import { SegmentedControl, type SegmentOption } from '@/components/ui/SegmentedControl'
@@ -321,7 +322,7 @@ function TradesScreen() {
                     managerMatch={tab === 'history' && managers ? item.trade.participants.flatMap(party => managers[party.memberId]
                         ? [`${party.teamName} · ${managers[party.memberId]}`] : []).join(' · ') : undefined}
                     tradeVetoMode={tradeVetoMode}
-                    isCommissioner={commissioner} acting={tradeActions.busyTradeId !== null} decisionsDisabled={decisionsDisabled}
+                    isCommissioner={commissioner} acting={isSending(tradeActions.busyTradeId, item.trade.id)} decisionsDisabled={decisionsDisabled}
                     onAccept={confirmed} onReject={tradeActions.reject}
                     onVeto={tradeActions.veto} onWithdraw={tradeActions.withdraw}
                     onUndoAcceptance={tradeActions.undoAcceptance}
@@ -409,7 +410,7 @@ function TradesScreen() {
         isCommissioner: rules.isCommissioner,
     } : null
     const detailActions = openTrade ? {
-        acting: tradeActions.busyTradeId !== null || decisionsDisabled || !!alertOffer.error || alertOffer.refreshing,
+        acting: isSending(tradeActions.busyTradeId, openTrade.id) || decisionsDisabled || !!alertOffer.error || alertOffer.refreshing,
         onAccept: () => tradeActions.accept(openTrade),
         onRosterPlan: (plan: import('@/lib/trades').TradeRosterPlan) => tradeActions.setRosterPlan(openTrade, plan),
         onTaxiDestination: (playerId: string, value: boolean) => tradeActions.setTaxiDestination(openTrade, playerId, value),

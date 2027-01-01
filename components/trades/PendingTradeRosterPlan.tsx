@@ -13,7 +13,8 @@ import { acceptTrade, setTradeRosterPlan, type Trade, type TradeRosterPlan, type
 import { prefillTradeRosterPlan } from '@/lib/trade-composer'
 import { previewTradeLegality } from '@/lib/trade-legality'
 import { isTradeRosterLegal } from '@/lib/trade-legality-step'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { isSending } from '@/lib/sending'
+import { getErrorMessage, UnconfirmedError } from '@/lib/shared/errors'
 import { showSuccess } from '@/lib/alert'
 import { decide } from '@/lib/decision'
 import { TradeLegalityScreen } from './TradeLegalityScreen'
@@ -59,7 +60,7 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
     const [attempt, setAttempt] = useState(0)
     const [rosterAttempt, setRosterAttempt] = useState(0)
     const { target: changing, run: send } = useSending(`trades:${memberId}`)
-    const saving = changing === trade.id
+    const saving = isSending(changing, trade.id)
     const serializedPlan = JSON.stringify(plan)
     const rosterScope = useScope(owner, rosterAttempt)
     const previewScope = useScope(owner, serializedPlan, attempt)
@@ -117,12 +118,12 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
         if (!ticket.live()) return
         const recheck = previewScope.latest()
         const decision = decide(trade.status === 'accepted' ? 'save your roster plan' : 'accept the trade')
-        await send(decision, trade.id, async () => {
+        await send(decision, trade.id, async write => {
             try {
-                if (trade.status === 'accepted') await setTradeRosterPlan(trade.id, memberId, plan)
-                else await acceptTrade(trade.id, memberId, trade.version, plan)
+                if (trade.status === 'accepted') await write(() => setTradeRosterPlan(trade.id, memberId, plan))
+                else await write(() => acceptTrade(trade.id, memberId, trade.version, plan))
             } catch (cause) {
-                if (!ticket.live()) { decision.fail(cause); return }
+                if (!ticket.live() || cause instanceof UnconfirmedError) { decision.fail(cause); return }
                 ticket.commit(() => setSubmitError({ owner, message: getErrorMessage(cause) }))
                 const teams = await previewTradeLegality({ leagueId, tradeId: trade.id, plans: { [memberId]: plan } }).catch(() => null)
                 if (teams && recheck.live()) ticket.commit(() => setResult({ owner, scope: previewScope, teams }))

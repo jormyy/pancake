@@ -225,13 +225,13 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
     const handleStartDraft = async () => {
         if (!leagueId || !admissionRef.current()) return
         const decision = decide('start draft', facts.ticket())
-        if (!free(decision, 'auction')) return
+        if (!free(decision, 'draft')) return
         confirmAction(
             'Start Auction Draft?',
             `This will begin the auction draft for all teams with a ${draftTimerSeconds}-second timer and ${NOMINATION_ORDER_MODE_LABELS[nominationMode].toLowerCase()} nomination order. This cannot be undone.`,
-            () => send(decision, 'auction', () => submitDraftAction(
+            () => send(decision, 'draft', write => submitDraftAction(
                 decision,
-                () => startDraft(leagueId, nominationMode, { isMock: false, timerSeconds: draftTimerSeconds }),
+                () => write(() => startDraft(leagueId, nominationMode, { isMock: false, timerSeconds: draftTimerSeconds })),
                 draft => {
                     setActiveDraft(draft)
                     openDraftRoom(draft.id, draft.draftType)
@@ -290,13 +290,13 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
                     ? `This draft could run past opening night. Unfinished picks will be auto-picked at ${formatLeagueDateTime(warning.openingNightCutoff!, timezone)}.`
                     : 'Unfinished picks will be auto-picked at 09:00 Eastern on opening day.'
             const decision = decide('start rookie draft', facts.ticket())
-            if (!free(decision, 'rookie')) return
+            if (!free(decision, 'draft')) return
             confirmAction(
                 'Start Rookie Draft?',
                 `${rookieRounds} rounds · ${formatDraftDuration(draftTimerSeconds)} per pick · ${ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS[rookieTimerExpiryBehavior]}. ${warningText}`,
-                () => send(decision, 'rookie', () => submitDraftAction(
+                () => send(decision, 'draft', write => submitDraftAction(
                     decision,
-                    () => startRookieDraft(leagueId, selectedOptions),
+                    () => write(() => startRookieDraft(leagueId, selectedOptions)),
                     ({ draft }) => {
                         setDraftTimerSecondsState(60)
                         setRookieRounds(3)
@@ -317,7 +317,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         if (!leagueId || !admissionRef.current()) return
         const check = prerequisite.latest(admissionRef.current)
         const decision = decide('update the pick slots', facts.ticket())
-        await send(decision, 'reseed', async () => {
+        await send(decision, 'draft', async write => {
             setCheckingDraft(true)
             try {
                 const draft = await getActiveRookieDraft(leagueId)
@@ -328,7 +328,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
                 }
                 return submitDraftAction(
                     decision,
-                    () => reseedRookieDraftPicks(draft.id),
+                    () => write(() => reseedRookieDraftPicks(draft.id)),
                     () => showSuccess('Done', 'Pick slots updated to reflect traded picks.'),
                 )
             } catch (error) {
@@ -345,7 +345,8 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         activeDraftError: options.view ? options.view.error : ownsState ? activeDraftError : null,
         activeDraftLoading: ownsState ? activeDraftLoading : Boolean(leagueId),
         activeDraftLoaded: options.view ? options.view.loaded : ownsState && activeDraftLoaded,
-        draftLoading: draftLoadingOwner === leagueId || checkingDraft || changing !== null,
+        draftLoading: draftLoadingOwner === leagueId || checkingDraft,
+        draftChanging: changing !== null,
         draftTimerSeconds,
         fetchActiveDraft,
         handleJoinDraftRoom,

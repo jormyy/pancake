@@ -26,7 +26,7 @@ import { DeferredContent } from '@/components/ui/DeferredContent'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { showAlert, confirmAction } from '@/lib/alert'
 import { confirmRosterActivation } from '@/lib/roster-activation-confirm'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { getErrorMessage, UnconfirmedError } from '@/lib/shared/errors'
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useCallback, useEffect, useState, useMemo, useRef } from 'react'
 import { useAuth } from '@/hooks/use-auth'
@@ -323,8 +323,10 @@ export default function RosterScreen() {
         await load()
     })
     // A forced screen refresh can join a read started before the drop. Only direct reads supply trim choices.
+    const dropRunning = useRef(false)
     useEffect(() => {
-        if (readOnly || !online || changing || checked !== undefined || !getRosterProblems(savedRoster, limits?.rosterSize ?? null).length) return
+        // That drop reads the rows itself, before and after. Any other change may wait in the queue for long.
+        if (readOnly || !online || dropRunning.current || checked !== undefined || !getRosterProblems(savedRoster, limits?.rosterSize ?? null).length) return
         void verifyRoster(dropScope.latest())
     }, [readOnly, online, changing, checked, savedRoster, limits, verifyRoster, dropScope])
     const facts = useFacts({ member: memberId, league: leagueId, limits })
@@ -484,10 +486,10 @@ export default function RosterScreen() {
 
         const title = toIR ? 'Move to IR?' : 'Activate from IR?'
         const message = toIR ? `Move ${name} to the injured reserve slot?` : `Move ${name} back to your active roster?`
-        confirmAction(title, message, () => send(decision, item.id, async () => {
+        confirmAction(title, message, () => send(decision, item.id, async write => {
             if (!decision.stands() || !limitsStillHold(limits)) return
             try {
-                await toggleIR(item.id, toIR)
+                await write(() => toggleIR(item.id, toIR))
                 if (isCurrentAction(generation, identity)) await load()
             } catch (e) {
                 decision.fail(e, isCurrentAction(generation, identity))
@@ -509,10 +511,10 @@ export default function RosterScreen() {
             setActivationPending({ rosterPlayerId: item.id, source: 'taxi', limits })
             return
         }
-        confirmRosterActivation({ source: 'taxi', reserveName: item.players.display_name }, () => send(decision, item.id, async () => {
+        confirmRosterActivation({ source: 'taxi', reserveName: item.players.display_name }, () => send(decision, item.id, async write => {
             if (!decision.stands() || !limitsStillHold(limits)) return
             try {
-                await toggleTaxi(item.id, false)
+                await write(() => toggleTaxi(item.id, false))
                 if (isCurrentAction(generation, identity)) await load()
             } catch (e) {
                 decision.fail(e, isCurrentAction(generation, identity))
@@ -560,10 +562,12 @@ export default function RosterScreen() {
         const freeing = { name: chosen.players.display_name, action: freeAction }
         const decision = decide(`${freeAction === 'drop' ? `drop ${freeing.name}` : `move ${freeing.name} to IR`} and activate ${reserve.players.display_name}`, facts.ticket())
         const target = `${reserve.id}+${chosen.id}`
-        if (!free(decision, target)) return
+        const needs = { place: freeAction === 'drop' }
+        if (!free(decision, target, needs)) return
         confirmRosterActivation({ source: pending.source, reserveName: reserve.players.display_name, freeing }, async () => {
             if (!decision.stands() || (here() && !currentChoice())) return
-            await send(decision, target, async () => {
+            const opened = scope.ticket(here)
+            const waiting = await send(decision, target, async write => {
                 try {
                     const lockMessage = await getRosterStatusChangeLockMessage(chosen)
                     const read = here() ? undefined : await readDropRoster(memberId, leagueId, roster)
@@ -572,14 +576,16 @@ export default function RosterScreen() {
                         showAlert('Roster locked', lockMessage)
                         return
                     }
-                    await activateRosterPlayerWithOverflow(reserve.id, pending.source, chosen.id, freeAction)
+                    await write(() => activateRosterPlayerWithOverflow(reserve.id, pending.source, chosen.id, freeAction))
                     if (!here()) return
                     setActivationPending(null)
                     await load()
                 } catch (error) {
                     decision.fail(error, here())
+                    if (error instanceof UnconfirmedError) opened.commit(() => setActivationPending(null))
                 }
-            })
+            }, needs)
+            if (waiting) opened.commit(() => setActivationPending(null))
         })
     }
 
@@ -606,7 +612,7 @@ export default function RosterScreen() {
             freeing: { name: injured.players.display_name, action: 'ir' },
         }, async () => {
             if (!decision.stands() || !irSwapLimitsStillHold(expectedLimits)) return
-            await send(decision, target, async () => {
+            const waiting = await send(decision, target, async write => {
                 try {
                     const lockMessage = onlineRef.current
                         ? (await getRosterStatusChangeLockMessage(injured)) ?? (await getRosterStatusChangeLockMessage(irPlayer))
@@ -616,14 +622,16 @@ export default function RosterScreen() {
                         showAlert('Roster locked', lockMessage)
                         return
                     }
-                    await activateRosterPlayerWithOverflow(irPlayer.id, 'ir', injured.id, 'ir')
+                    await write(() => activateRosterPlayerWithOverflow(irPlayer.id, 'ir', injured.id, 'ir'))
                     if (!ticket.live() || !isCurrentAction(generation, identity)) return
                     ticket.commit(() => setIrSwapPending(null))
                     await load()
                 } catch (error) {
                     decision.fail(error, ticket.live() && isCurrentAction(generation, identity))
+                    if (error instanceof UnconfirmedError) ticket.commit(() => setIrSwapPending(null))
                 }
             })
+            if (waiting) ticket.commit(() => setIrSwapPending(null))
         })
     }
 
@@ -632,7 +640,8 @@ export default function RosterScreen() {
         const identity = ownerIdentity
         if (!identity || !isCurrentAction(generation, identity)) return
         const decision = decide(`drop ${item.players.display_name}`, facts.ticket())
-        if (!free(decision, item.id)) return
+        const needs = { place: reason === 'trim' || rosterOverflow > 0 }
+        if (!free(decision, item.id, needs)) return
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
             showAlert('Offline', 'Connect to the internet to drop a player.')
             return
@@ -650,14 +659,15 @@ export default function RosterScreen() {
         confirmAction(
             `Drop ${item.players.display_name}?`,
             'They will stay on waivers until the first league-local midnight after 48 hours.',
-            () => send(decision, item.id, async () => {
+            () => send(decision, item.id, async write => {
                 if (!decision.stands() || !dayStillHolds()) return
+                dropRunning.current = true
                 try {
                     const before = await verifyRoster(ticket)
                     if (!decision.stands() || !dayStillHolds()) return
                     if (!confirmedLimits.same() || !applies(before)) { decision.stop(before ? ROSTER_CHANGED : ROSTER_UNREAD); return }
                     let failure: unknown
-                    try { await dropPlayer(item.id) } catch (error) { failure = error }
+                    try { await write(() => dropPlayer(item.id)) } catch (error) { failure = error }
                     if (failure === undefined && !isCurrentAction(generation, identity)) return
                     // A reply can be lost after the drop was saved.
                     const after = await verifyRoster(ticket, true)
@@ -666,11 +676,13 @@ export default function RosterScreen() {
                     if (isCurrentAction(generation, identity)) await load()
                 } catch (error) {
                     decision.fail(error, ticket.live())
+                } finally {
+                    dropRunning.current = false
                 }
-            }),
+            }, needs),
             'Drop',
         )
-    }, [ownerIdentity, isCurrentAction, dayStillHolds, timezone, day, facts, scope, dropScope, limits, checked, verifyRoster, load, free, send])
+    }, [ownerIdentity, isCurrentAction, dayStillHolds, timezone, day, facts, scope, dropScope, limits, rosterOverflow, checked, verifyRoster, load, free, send])
 
     const handleOpenRosterPlayer = useCallback((item: RosterPlayer) => {
         setSheetPlayerId(item.id)

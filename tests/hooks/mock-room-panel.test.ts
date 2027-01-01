@@ -26,7 +26,7 @@ const room = (id: string, offset: number): MockDraftRoom => ({
 })
 const props = (rooms: MockDraftRoom[]) => ({
     rooms, roomName: '', onRoomNameChange: noop, roomDraftType: 'auction' as const, onRoomDraftTypeChange: noop,
-    roomScheduledAt: '', onRoomScheduledAtChange: noop, roomSubmitting: false, draftLoading: false,
+    roomScheduledAt: '', onRoomScheduledAtChange: noop, roomSubmitting: false, draftLoading: false, sendingRooms: null,
     nominationMode: 'user_nominated' as const, onNominationModeChange: noop, draftTimerSeconds: 30,
     onDraftTimerSecondsChange: noop, rookieRounds: 3 as const, onRookieRoundsChange: noop,
     rookieTimerExpiryBehavior: 'auto_pick' as const, onRookieTimerExpiryBehaviorChange: noop,
@@ -57,7 +57,7 @@ function practiceLobby() {
             leagueId: row.leagueId, memberId: 'creator', openDraftRoom: open, refreshRooms: vi.fn(),
         })
         return React.createElement(MockRoomsPanel, {
-            ...props([row]), draftLoading: controller.roomActionLoading,
+            ...props([row]), sendingRooms: controller.sendingRooms,
             onStartRoom: controller.handleStartMockRoom, onOpenRoom: open,
         })
     }

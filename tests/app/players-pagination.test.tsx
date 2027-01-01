@@ -11,7 +11,7 @@ vi.doMock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () =
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'account' }, loading: false }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ memberships: [{}], current: { id: 'member' }, currentLeague: { id: 'league' }, loading: false, online: true, membershipValidated: true }) }))
 vi.mock('@/hooks/use-saved-players', () => ({ useSavedPlayers: () => ({ savedIds: new Set(), savedIdList: [], pendingIds: new Set() }) }))
-vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ adding: null, addBlockedReason: null }) }))
+vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ isAdding: () => false, addBlockedReason: null }) }))
 vi.mock('@/components/QuickAddModals', () => ({ QuickAddModals: () => null }))
 vi.mock('@/components/PlayerSearchItem', () => ({
     PlayerSearchItem: ({ item, rowRef }: { item: { id: string }; rowRef?: Ref<HTMLDivElement> }) => (

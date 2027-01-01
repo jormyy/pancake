@@ -4,8 +4,24 @@ export function createRequestId(): string {
     return globalThis.crypto.randomUUID()
 }
 
+let givenId: string | undefined
+
+/** Gives `id` to the first write that `act` starts, so whoever asked for it can recognise its request. */
+export function withRequestId<T>(id: string, act: () => T): T {
+    const before = givenId
+    givenId = id
+    try { return act() } finally { givenId = before }
+}
+
+/** The id for the write being started now. Only one request may carry it. */
+export function takeRequestId(): string | undefined {
+    const id = givenId
+    givenId = undefined
+    return id
+}
+
 export function requestId(value?: string): string {
-    const id = value ?? createRequestId()
+    const id = value ?? takeRequestId() ?? createRequestId()
     if (!uuidPattern.test(id)) throw new Error('Request ID must be a UUID.')
     return id
 }

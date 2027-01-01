@@ -27,11 +27,11 @@ type Props = {
     irOverLimit?: boolean
     serverMessage?: string | null
     onRefresh?: () => void
-    onActivate: (player: RosterPlayer) => Promise<void>
-    onDropAndActivate: (dropPlayer: Confirmed<'drop', RosterPlayer>, activatePlayer: RosterPlayer) => Promise<void>
-    onSwapWithInjured?: (healthyIrPlayer: RosterPlayer, injuredPlayer: RosterPlayer) => Promise<void>
-    onDrop?: (player: Confirmed<'drop', RosterPlayer>) => Promise<void>
-    onMoveToIR?: (player: RosterPlayer) => Promise<void>
+    onActivate: (player: RosterPlayer) => Promise<unknown>
+    onDropAndActivate: (dropPlayer: Confirmed<'drop', RosterPlayer>, activatePlayer: RosterPlayer) => Promise<unknown>
+    onSwapWithInjured?: (healthyIrPlayer: RosterPlayer, injuredPlayer: RosterPlayer) => Promise<unknown>
+    onDrop?: (player: Confirmed<'drop', RosterPlayer>) => Promise<unknown>
+    onMoveToIR?: (player: RosterPlayer) => Promise<unknown>
     onCancel: () => void
 }
 
@@ -74,7 +74,7 @@ export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterS
         if (!activatingPlayer) setSelection(null)
     }, [activatingPlayer])
 
-    async function run(player: RosterPlayer, action: () => Promise<void>) {
+    async function run(player: RosterPlayer, action: () => Promise<unknown>) {
         if (loadingId !== null) return
         setLoadingId(player.id)
         try { await action() } finally { setLoadingId(null) }

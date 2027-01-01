@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { isSending } from '@/lib/sending'
 import React from 'react'
 import { act, fireEvent, render, type RenderResult } from '@testing-library/react'
 import { FeedbackProvider } from '@/components/ui/feedback'
@@ -110,7 +111,7 @@ it('refreshes only Waivers after bid, reorder and confirmed cancellation, blocki
     expect(screen.baseElement.textContent).toContain('Cancel claim for Player?')
     await act(async () => { fireEvent.click(screen.getByLabelText('Cancel claim')) })
     expect(screen.queryByLabelText('Cancel claim')).toBeNull()
-    expect(row().props.cancellingId).toBe('claim')
+    expect(isSending(row().props.cancellingId, 'claim')).toBe(true)
     await act(async () => { row().props.onCancel('claim') })
     expect(screen.queryByLabelText('Cancel claim')).toBeNull()
     expect(mocks.post).toHaveBeenCalledTimes(3)

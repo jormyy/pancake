@@ -14,7 +14,7 @@ vi.mock('@/lib/league', () => ({ getLeagueMembers: async () => [{ id: 'a', team_
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
     current: { id: 'a' }, currentLeague: { id: 'league' }, membershipValidated: true, online: navigator.onLine,
 }) }))
-vi.mock('@/lib/session-cache-registry', () => ({ sessionGeneration: () => mocks.generation }))
+vi.mock('@/lib/session-cache-registry', async original => ({ ...await original<object>(), sessionGeneration: () => mocks.generation }))
 const event = (id: string): TimelineEvent => ({ id, createdAt: '2026-10-27T10:00:00Z', kind: 'claim.failed',
     summary: 'Waiver claim failed', reason: 'Another team bid more.', memberId: 'a', entityId: id, detail: { bid_amount: 12 } })
 const page = (ids: string[], more = false): TimelinePage => ({ events: ids.map(event), hasMore: more,

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useRosterLegality } from '@/hooks/use-roster-legality'
 import type { RosterLimits } from '@/lib/roster-capacity'
 import { rosterPlayer } from '../helpers/fixtures'
+import { signInWithQueue } from '../helpers/queued-change'
 
 const state = vi.hoisted(() => ({ roster: vi.fn(), drop: vi.fn(), move: vi.fn(), activate: vi.fn(), swap: vi.fn(), changed: vi.fn(), alert: vi.fn() }))
 vi.mock('@/lib/roster', () => ({ getRoster: state.roster, dropPlayer: state.drop, toggleIR: state.move }))
@@ -59,7 +60,7 @@ it('swaps a healthy IR player with an injured active player through the overflow
     state.swap.mockResolvedValue({ status: 'resolved', roster: [], remaining: [] })
     await act(async () => latest.modalProps.onSwapWithInjured(healthyIr, injured))
     expect(state.swap).toHaveBeenCalledExactlyOnceWith({
-        memberId: 'member', leagueId: 'league', healthyIrPlayer: healthyIr, injuredPlayer: injured, rosterSize: 1,
+        memberId: 'member', leagueId: 'league', healthyIrPlayer: healthyIr, injuredPlayer: injured, rosterSize: 1, write: expect.any(Function),
         stillValid: expect.any(Function),
     })
     expect(state.changed).toHaveBeenCalledOnce()
@@ -189,11 +190,24 @@ it('does not apply a pending overflow drop when the limit changes during verific
     await act(async () => { await latest.check() })
     const pending = Promise.withResolvers<typeof rows>()
     state.roster.mockReturnValueOnce(pending.promise)
-    let action!: Promise<void>
+    let action!: Promise<unknown>
     await act(async () => { action = latest.modalProps.onDrop(active) })
     await act(async () => screen.rerender(React.createElement(Probe, { limits: { rosterSize: 2, irSlots: 2, taxiSlots: 0 } })))
     await act(async () => { pending.resolve(rows); await action })
     expect(state.drop).not.toHaveBeenCalled()
+    expect(latest.modalProps.visible).toBe(false)
+})
+
+it('keeps checking the roster while a chosen drop waits in the queue', async () => {
+    const waitInQueue = signInWithQueue()
+    await act(async () => { await latest.check() })
+    state.drop.mockImplementationOnce(waitInQueue)
+    await act(async () => latest.modalProps.onDrop(taxi))
+    await act(async () => latest.modalProps.onDrop(taxi))
+    expect(state.drop).toHaveBeenCalledOnce()
+    expect(state.alert).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Could not drop/), 'An earlier change is still pending. Try again once it is sent.')
+    state.roster.mockResolvedValue([])
+    await act(async () => { expect(await latest.check()).toBe(true) })
     expect(latest.modalProps.visible).toBe(false)
 })
 

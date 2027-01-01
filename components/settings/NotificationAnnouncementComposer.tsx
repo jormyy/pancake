@@ -8,6 +8,8 @@ import { publishLeagueAnnouncement } from '@/lib/notification-preferences'
 import { holdPwaUpdate } from '@/lib/pwa-update-guard'
 import { decide } from '@/lib/decision'
 import { useSending } from '@/hooks/use-sending'
+import { isSending } from '@/lib/sending'
+import { UnconfirmedError } from '@/lib/shared/errors'
 import styles from './NotificationAnnouncementComposer.module.css'
 
 const FIELD = { flex: 1, minWidth: 0 }
@@ -22,9 +24,11 @@ export function NotificationAnnouncementComposer() {
     useEffect(() => { open.current = true; return () => { open.current = false } }, [])
     const [state, setState] = useState({ key, body: '', requestId: crypto.randomUUID(), status: '' })
     const { target: sending, run: send } = useSending(currentLeague ? `league:announcement:${currentLeague.id}` : null)
-    const busy = sending !== null
     const owned = state.key === key
     const body = owned ? state.body : ''
+    // Any words may be typed, and a plus sign would split the name of what is being sent.
+    const target = encodeURIComponent(body.trim())
+    const busy = isSending(sending, target)
     const hasInput = body.length > 0
     useEffect(() => key && hasInput ? holdPwaUpdate('announcement editor') : undefined, [key, hasInput])
     if (!key || !currentLeague) return null
@@ -35,14 +39,15 @@ export function NotificationAnnouncementComposer() {
         if (!body.trim() || !currentLeague) return
         const requestId = state.requestId
         const decision = decide('publish your announcement')
-        await send(decision, body.trim(), async () => {
+        await send(decision, target, async write => {
             setState(value => ({ ...value, status: '' }))
             try {
-                await publishLeagueAnnouncement(currentLeague.id, body, requestId)
+                await write(() => publishLeagueAnnouncement(currentLeague.id, body, requestId), requestId)
                 if (latest.current === key) setState({ key, body: '', requestId: crypto.randomUUID(), status: 'Published' })
             } catch (error) {
-                if (latest.current === key) setState(value => ({ ...value, status: 'Publish failed. Retry.' }))
-                if (!open.current || latest.current !== key) decision.fail(error)
+                const unconfirmed = error instanceof UnconfirmedError
+                if (latest.current === key && !unconfirmed) setState(value => ({ ...value, status: 'Publish failed. Retry.' }))
+                if (unconfirmed || !open.current || latest.current !== key) decision.fail(error)
             }
         })
     }

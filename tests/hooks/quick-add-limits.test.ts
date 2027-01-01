@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useQuickAdd } from '@/hooks/use-quick-add'
 import type { RosterLimits } from '@/lib/roster-capacity'
 import { rosterPlayer } from '../helpers/fixtures'
+import { signInWithQueue } from '../helpers/queued-change'
 
 const mocks = vi.hoisted(() => ({
     toggleIR: vi.fn(),
@@ -76,6 +77,24 @@ it('moves a player to IR and adds once limits are known', async () => {
     expect(mocks.toggleIR).toHaveBeenCalledExactlyOnceWith('drop', true)
     expect(mocks.loadGate).toHaveBeenCalledOnce()
     expect(mocks.addOrRequestDrop).toHaveBeenCalledOnce()
+})
+
+it('closes the picker when its change waits in the queue, and leaves other players usable', async () => {
+    const waitInQueue = signInWithQueue()
+    await mount({ rosterSize: 20, irSlots: 2, taxiSlots: 0 })
+    mocks.toggleIR.mockImplementationOnce(waitInQueue)
+    await act(async () => latest.setDropPickerPlayer(incoming))
+    await act(async () => latest.handleMoveToIRAndAdd(rosterPlayer({ id: 'drop' })))
+    expect([latest.dropPickerPlayer, latest.dropping]).toEqual([null, null])
+    expect([latest.isAdding(incoming.id), latest.isAdding('player-c')]).toEqual([true, false])
+
+    await act(async () => latest.setDropPickerPlayer(incoming))
+    await act(async () => latest.handleMoveToIRAndAdd(rosterPlayer({ id: 'drop' })))
+    expect(mocks.toggleIR).toHaveBeenCalledOnce()
+    expect(mocks.alert).toHaveBeenCalledExactlyOnceWith('Could not add Player B', 'An earlier change is still pending. Try again once it is sent.')
+    await act(async () => latest.setDropPickerPlayer({ id: 'player-c', display_name: 'Player C' }))
+    await act(async () => latest.handleMoveToIRAndAdd(rosterPlayer({ id: 'other' })))
+    expect(mocks.toggleIR).toHaveBeenLastCalledWith('other', true)
 })
 
 it('uses limits that arrive after mount for a drop-and-add', async () => {
@@ -287,7 +306,7 @@ it.each([
     }
     mocks.resolveIR.mockImplementation(capture)
     mocks.swap.mockImplementation(capture)
-    let pending!: Promise<void>
+    let pending!: Promise<unknown>
     await act(async () => {
         if (action === 'activate') pending = latest.handleIRActivate(injured)
         else if (action === 'drop-and-activate') pending = latest.handleDropAndIRActivate(drop, injured)

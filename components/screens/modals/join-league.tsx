@@ -10,7 +10,8 @@ import { fontWeight, typeScale } from '@/constants/tokens'
 import { Button, Input } from '@/components/ui'
 import { ModalForm, modalFormStyles, useCompactFormLayout } from '@/components/ui/ModalForm'
 import { ModalScreen } from '@/components/ui/ModalScreen'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { isSending } from '@/lib/sending'
+import { getErrorMessage, UnconfirmedError } from '@/lib/shared/errors'
 import { decide } from '@/lib/decision'
 import { useGoBack } from '@/components/ui/useGoBack'
 
@@ -27,19 +28,22 @@ export default function JoinLeagueScreen() {
     useUnsentFormUpdate(typed, 'join league form')
     const isCompactLandscape = useCompactFormLayout()
 
+    // Any code may be typed, and a plus sign would split the name of what is being sent.
+    const joinTarget = encodeURIComponent(inviteCode.trim())
+
     async function handleJoin() {
         if (!inviteCode.trim() || !teamName.trim()) {
             setError('Invite code and team name are required.')
             return
         }
         const decision = decide('join the league')
-        await send(decision, inviteCode.trim(), async () => {
+        await send(decision, joinTarget, async write => {
             const ticket = visit.latest()
             setError(null)
             try {
-                await joinLeague(inviteCode.trim(), user!.id, teamName.trim())
+                await write(() => joinLeague(inviteCode.trim(), user!.id, teamName.trim()))
             } catch (e) {
-                if (!ticket.commit(() => setError(getErrorMessage(e) ?? 'Something went wrong.'))) decision.fail(e)
+                if (e instanceof UnconfirmedError || !ticket.commit(() => setError(getErrorMessage(e) ?? 'Something went wrong.'))) decision.fail(e)
                 return false
             }
             await refresh()
@@ -77,7 +81,7 @@ export default function JoinLeagueScreen() {
             <ModalScreen
                 title="Join League"
                 onBack={() => goBack()}
-                actions={<Button title="Join" size="sm" onClick={handleJoin} loading={joining !== null} aria-label="Join league" />}
+                actions={<Button title="Join" size="sm" onClick={handleJoin} loading={isSending(joining, joinTarget)} aria-label="Join league" />}
             >
                 <ModalForm compact={isCompactLandscape} rowFields={[codeField, teamField]} error={error} />
             </ModalScreen>

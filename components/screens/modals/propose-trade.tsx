@@ -38,7 +38,8 @@ import { isMultiTeamTradeSubmittable } from '@/lib/multi-team-trade-state'
 import type { TradeComposerMember } from '@/lib/trade-ui-model'
 import { confirmAction, showAlert } from '@/lib/alert'
 import { decide, type Decision } from '@/lib/decision'
-import { getErrorMessage, RequestError } from '@/lib/shared/errors'
+import { isSending, type Write } from '@/lib/sending'
+import { getErrorMessage, RequestError, UNANSWERED } from '@/lib/shared/errors'
 import { getLeagueMembers } from '@/lib/league'
 import { checkRosterPick } from '@/lib/roster-pick-request'
 import { rosterLimits } from '@/lib/roster-capacity'
@@ -147,6 +148,7 @@ export default function ProposeTradeScreen() {
     }, [ownerIdentity, leagueId, online, membersAttempt])
     const formOwnerRef = useRef(ownerIdentity)
     const writeDecision = useRef<Decision>(undefined)
+    const gate = useRef<Write>(undefined)
     const tradePrefillKey = useRef<string | null>(null)
     const activeOwnerRef = useRef(ownerIdentity)
     activeOwnerRef.current = ownerIdentity
@@ -510,11 +512,11 @@ export default function ProposeTradeScreen() {
         participantIds, items, notes, expirationDays, rosterPlan, rosterPlans: otherPlans }
     const intent = JSON.stringify(proposal)
     // What a repeat would send twice: the same offer being answered, or a new one with the same terms.
-    const offerTarget = `offer:${mode}:${sourceTradeId ?? JSON.stringify([[...participantIds].sort(), items.map(item => JSON.stringify(item)).sort()])}`
+    const offerTarget = `offer:${mode}:${sourceTradeId ?? encodeURIComponent(JSON.stringify([[...participantIds].sort(), items.map(item => JSON.stringify(item)).sort()]))}`
     const { target: changing, run: sendTrade } = useSending(myMemberId ? `trades:${myMemberId}` : null, (sent, target) => {
-        if (sent && target === offerTarget) finish()
+        if (sent && isSending(target, offerTarget)) finish()
     })
-    const submitting = sendingHere || changing === offerTarget
+    const submitting = sendingHere || isSending(changing, offerTarget)
     const retainedAttempt = retainedAttemptRef.current?.ownerIdentity === ownerIdentity &&
         retainedAttemptRef.current.intent === intent ? retainedAttemptRef.current : null
     useEffect(() => {
@@ -590,7 +592,7 @@ export default function ProposeTradeScreen() {
         if (retainedAttempt) ask('Leave this trade?', 'It may already have been sent. Check your offers before you send it again.', 'Leave')
         else ask('Discard this trade?', 'The players and picks you picked will be cleared.', 'Discard')
     }
-    const submitOffer = useCallback(async (decision: Decision) => {
+    const submitOffer = useCallback(async (decision: Decision, write: Write) => {
         if (!ownerIdentity) return
         const submission = { ownerIdentity, token: Symbol('trade-submission') }
         submissionRef.current = submission
@@ -628,6 +630,7 @@ export default function ProposeTradeScreen() {
                 }
             }
             writeDecision.current = decision
+            gate.current = write
             let attempt = retainedAttemptRef.current
             if (attempt?.ownerIdentity !== ownerIdentity || attempt.intent !== intent) attempt = null
             if (!attempt) {
@@ -641,7 +644,8 @@ export default function ProposeTradeScreen() {
                     if (!seasonId) seasonId = await getCurrentSeasonId(leagueId)
                     return seasonId
                 }
-                const guarded = <Args extends unknown[], Result>(write: (...args: Args) => Promise<Result>) => async (...args: Args) => {
+                // A later try of this same offer passes its own gate and keeps the request id.
+                const guarded = <Args extends unknown[], Result>(act: (...args: Args) => Promise<Result>) => (...args: Args) => gate.current!(() => {
                     if (!writeDecision.current?.stands()) throw new Error('Return to this trade and try again.')
                     if (!retainedAttemptRef.current) {
                         if (closedRef.current) throw new Error('Trading is closed in this league.')
@@ -650,8 +654,8 @@ export default function ProposeTradeScreen() {
                         written = true
                         clearTradeComposerDraft(visit)
                     }
-                    return write(...args)
-                }
+                    return act(...args)
+                }, requestId)
                 let send: () => Promise<void>
                 if (multiTeamMode) {
                     const input = {
@@ -702,8 +706,9 @@ export default function ProposeTradeScreen() {
             }
             return true
         } catch (error) {
-            const rejected = error instanceof RequestError && (error.code === 'P0001' || error.code === 'PT001' || error.code === 'PA010' ||
-                (error.code === '22023' && error.message !== 'This request key already belongs to different trade terms.'))
+            // The database gives every refusal a code. A used key means an earlier try was saved.
+            const rejected = error instanceof RequestError && Boolean(error.code) && error.code !== UNANSWERED
+                && error.message !== 'This request key already belongs to different trade terms.'
             if (!inReview()) {
                 if (written && !rejected) decision.say('Check your offers', 'The trade may already have been sent. Check your offers before you send it again.')
                 else decision.fail(error)
@@ -747,10 +752,14 @@ export default function ProposeTradeScreen() {
         checkSource,
         twoTeamDraft,
     ])
-    const handleSubmit = () => {
-        if (!canAct() || !ownsOwner(ownerIdentity) || submissionRef.current || askingToLeave.current || !canSubmit) return
+    const handleSubmit = async () => {
+        if (!canAct() || !ownsOwner(ownerIdentity) || askingToLeave.current || !canSubmit) return
         const decision = decide(mode === 'edit' ? 'save the offer' : mode === 'counter' ? 'send the counteroffer' : 'send the trade')
-        void sendTrade(decision, offerTarget, () => submitOffer(decision))
+        const waiting = await sendTrade(decision, sourceTradeId ? `${offerTarget}+${sourceTradeId}` : offerTarget, write => submitOffer(decision, write))
+        // The queue sends it now, without this screen.
+        if (!waiting || !submissionRef.current || !ownsOwner(ownerIdentity)) return
+        submissionRef.current = null
+        finish()
     }
 
     const multiTeamBuilderProps = {
@@ -837,8 +846,8 @@ export default function ProposeTradeScreen() {
             <BeforeTradePlayer.Provider value={() => remember({ review: reviewTop.current, details: valueDetailsOpen })}>
             <TradeLegalityScreen scrollPosition={reviewReady ? reviewTop : undefined} trade={draft} memberId={myMemberId} teams={rosterPreviews}
                 loading={!sendBlock && (!canSubmit || rosterPreviews.length === 0)} sendBlock={sendBlock}
-                saving={submitting} error={checkError ?? composer.rosterError ?? legalityError}
-                onRetry={checkError ? () => setCheckAttempt(n => n + 1) : composer.rosterError ? composer.retry : () => { setLegalityError(null); setLegalityAttempt(value => value + 1) }}
+                saving={submitting} error={membersError ?? checkError ?? composer.rosterError ?? legalityError}
+                onRetry={membersError ? () => setMembersAttempt(value => value + 1) : checkError ? () => setCheckAttempt(n => n + 1) : composer.rosterError ? composer.retry : () => { setLegalityError(null); setLegalityAttempt(value => value + 1) }}
                 onClose={() => { setReviewing(false); if (pickUnavailable) composer.retry() }} onSubmit={handleSubmit} mode="propose" retrying={Boolean(retainedAttempt)}
                 value={valueCard(false)}
                 pinnedPlan={pinPlan && <ProposalPlan proposal={completion} myMemberId={myMemberId} pinned />}

@@ -220,7 +220,7 @@ function PlayerSearchSection({
     const addDisabled = actionsBlocked || (isSavedMode && membershipPending)
     const saveDisabled = actionsBlocked || membershipPending
     const addBlockedReason = quickAdd.addBlockedReason
-    const { handleAdd: quickAddHandleAdd, handleClaim: quickAddHandleClaim } = quickAdd
+    const { handleAdd: quickAddHandleAdd, handleClaim: quickAddHandleClaim, isAdding } = quickAdd
     const handleAddPlayer = useCallback((player: PlayerRow) => {
         if (addDisabled || actionsChanged?.()) return
         if (playerSupportForLeague?.pendingClaimIds.has(player.id)) push('/players?section=waivers')
@@ -246,7 +246,7 @@ function PlayerSearchSection({
             waiverIds={waiverIds}
             waiverClearsAt={playerSupportForLeague?.waiverClearsAt.get(item.id) ?? null}
             claimPending={playerSupportForLeague?.pendingClaimIds.has(item.id) ?? false}
-            isAdding={quickAdd.adding === item.id}
+            isAdding={isAdding(item.id)}
             addDisabled={addDisabled}
             preview={preview}
             checking={playerSupportRefreshing || preview}
@@ -261,7 +261,7 @@ function PlayerSearchSection({
             onClick={handleOpenPlayer}
             onPrepare={handlePreparePlayer}
         />
-    ), [windowStats, current?.id, addDisabled, saveDisabled, preview, playerSupportRefreshing, ownedMap, waiverIds, playerSupportForLeague?.waiverClearsAt, playerSupportForLeague?.pendingClaimIds, quickAdd.adding, savedPlayers.savedIds, savedPlayers.pendingIds, handleToggleSave, showStatTable, addBlockedReason, handleAddPlayer, handleOpenPlayer, handlePreparePlayer])
+    ), [windowStats, current?.id, addDisabled, saveDisabled, preview, playerSupportRefreshing, ownedMap, waiverIds, playerSupportForLeague?.waiverClearsAt, playerSupportForLeague?.pendingClaimIds, isAdding, savedPlayers.savedIds, savedPlayers.pendingIds, handleToggleSave, showStatTable, addBlockedReason, handleAddPlayer, handleOpenPlayer, handlePreparePlayer])
     const showInitialShell = authLoading || (leagueLoading && memberships.length === 0)
     const hasNoSavedPlayers = isSavedMode && savedPlayers.savedIdList.length === 0
     const resultCount = hasNoSavedPlayers ? 0 : visibleRows.length

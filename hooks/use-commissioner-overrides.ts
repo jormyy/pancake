@@ -1,6 +1,7 @@
 import { useFacts } from '@/hooks/use-facts'
 import { useScope } from '@/hooks/use-scope'
 import { useSending } from '@/hooks/use-sending'
+import { isSending } from '@/lib/sending'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { useEffect, useRef, useState } from 'react'
 import { adjustFaabBalance, overrideWeeklyAddCount } from '@/lib/league'
@@ -51,11 +52,11 @@ export function useCommissionerOverrides(
             return
         }
         // The write belongs to the league, but only the submitted team still owns the draft.
-        await send(decision, `override+${label}+${memberId}`, async () => {
+        await send(decision, `${label}:${memberId}`, async write => {
             const draft = recipient.latest()
             try {
                 if (authorize && !await authorize(decision)) return
-                await update(numericValue)
+                await write(() => update(numericValue))
                 draft.commit(() => {
                     clear()
                     showSuccess('Done', `${label} updated.`)
@@ -73,7 +74,8 @@ export function useCommissionerOverrides(
         overrideAdds: ownsFields ? adds : '',
         overrideFaab: ownsFields ? faab : '',
         overrideMemberId: ownsFields ? memberId : null,
-        overrideSaving: changing !== null,
+        overrideFaabSaving: isSending(changing, `FAAB balance:${memberId}`),
+        overrideAddsSaving: isSending(changing, `Weekly add count:${memberId}`),
         setOverrideAdds: setAdds,
         setOverrideFaab: setFaab,
         setOverrideMemberId: setMemberId,

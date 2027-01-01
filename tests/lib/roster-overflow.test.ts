@@ -24,12 +24,12 @@ describe('active roster overflow', () => {
 
         const first = runRecovery(async () => { calls.push('first'); await firstRecovery })
         const blocked = await runRecovery(async () => { calls.push('second') })
-        expect(blocked).toBe(false)
+        expect(blocked).toBe('blocked')
         expect(calls).toEqual(['first'])
 
         finishFirst()
-        await expect(first).resolves.toBe(true)
-        await expect(runRecovery(async () => { calls.push('third') })).resolves.toBe(true)
+        await expect(first).resolves.toBe('ended')
+        await expect(runRecovery(async () => { calls.push('third') })).resolves.toBe('ended')
         expect(calls).toEqual(['first', 'third'])
     })
 })

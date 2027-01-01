@@ -7,6 +7,7 @@ import { invalidateWeekNumberCache } from '@/lib/shared/week'
 import { deleteLeague } from '@/lib/league'
 import { useScope } from '@/hooks/use-scope'
 import { useSending } from '@/hooks/use-sending'
+import { isSending } from '@/lib/sending'
 import { confirmAction, showAlert, showSuccess } from '@/lib/alert'
 import { decide, type Decision } from '@/lib/decision'
 import { todayLeague } from '@/lib/timezone'
@@ -37,7 +38,7 @@ export function useCommissionerAdminActions({
 }) {
     const ownerKey = ownerId && league ? `${ownerId}:${league.id}` : null
     const scope = useScope(ownerKey)
-    const { target: busyAction, free, run: send } = useSending(league ? `league:${league.id}` : null)
+    const { target: changing, free, run: send } = useSending(league ? `league:${league.id}` : null)
 
     const resetOffered = useRef(false)
     resetOffered.current = Boolean(scheduleStart && scheduleStart > todayLeague(league?.timezone))
@@ -50,11 +51,11 @@ export function useCommissionerAdminActions({
         body: Record<string, unknown> = {},
     ) => {
         if (!ownerKey || !decision.stands()) return
-        await send(decision, action, async () => {
+        await send(decision, 'season', async write => {
             const visit = scope.ticket()
             try {
                 if (action !== 'reset-schedule' && authorize && !await authorize(decision)) return
-                const result = await apiPost<{ skipped?: boolean }>(path, body)
+                const result = await write(() => apiPost<{ skipped?: boolean }>(path, body))
                 visit.commit(() => {
                     if (action === 'generate-schedule' && result?.skipped) {
                         showAlert('Schedule already exists', 'A schedule already exists.' + (resetOffered.current ? ' Use Reset & Regenerate Schedule to rebuild it.' : ''), 'info')
@@ -83,7 +84,7 @@ export function useCommissionerAdminActions({
                 description: 'Rebuilds the season schedule for every current member before the first week starts.',
                 onClick: () => {
                     const decision = decide('reset the schedule')
-                    if (!free(decision, 'reset-schedule')) return
+                    if (!free(decision, 'season')) return
                     confirmAction(
                         'Reset Schedule',
                         'This rebuilds the schedule for every current member. Continue?',
@@ -113,15 +114,15 @@ export function useCommissionerAdminActions({
             onClick: () => {
                 if (!league) return
                 const decision = decide('advance the season')
-                if (!free(decision, 'advance-season')) return
+                if (!free(decision, 'season')) return
                 confirmAction(
                     'Advance Season',
                     'This will create a new season, carry rosters forward, and set the league to offseason. Continue?',
-                    () => send(decision, 'advance-season', async () => {
+                    () => send(decision, 'season', async write => {
                     if (!decision.stands()) return
                     const visit = scope.ticket()
                     try {
-                        await advanceSeason(league.id)
+                        await write(() => advanceSeason(league.id))
 
                         invalidateSeasonCache(league.id)
                         invalidateWeekNumberCache()
@@ -148,15 +149,15 @@ export function useCommissionerAdminActions({
     const handleDeleteLeague = () => {
         if (!league) return
         const decision = decide('archive the league')
-        if (!free(decision, 'delete-league')) return
+        if (!free(decision, 'season')) return
         confirmAction(
             'Archive League',
             `${ARCHIVE_LEAGUE_DESCRIPTION} Archive ${league.name}?`,
-            () => send(decision, 'delete-league', async () => {
+            () => send(decision, 'season', async write => {
                 if (!decision.stands()) return
                 const visit = scope.ticket()
                 try {
-                    await deleteLeague(league.id)
+                    await write(() => deleteLeague(league.id))
                     if (!visit.live()) return
                     await refresh()
                     visit.commit(() => {
@@ -172,5 +173,5 @@ export function useCommissionerAdminActions({
         )
     }
 
-    return { ...actions, busyAction, handleDeleteLeague }
+    return { ...actions, seasonChanging: isSending(changing, 'season'), handleDeleteLeague }
 }

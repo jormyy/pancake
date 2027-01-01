@@ -35,11 +35,8 @@ type Props = {
 export function DropPlayerPickerModal({ visible, title, roster, dropping, onDrop, onCancel, irMoveCandidates = [], onMoveToIR, onAdd, onAddToTaxi, holdConflicts = [], onUndoHold, undoingHoldTradeId = null, holdNotice = null, destinations }: Props) {
     const dropGroups = useMemo(() => groupRosterOptions(orderRosterOptions(roster)), [roster])
     const irOptions = useMemo(() => orderRosterOptions(irMoveCandidates), [irMoveCandidates])
-    const close = () => {
-        if (dropping === null) onCancel()
-    }
     return (
-        <Sheet visible={visible} onClose={close} title={title}>
+        <Sheet visible={visible} onClose={onCancel} title={title}>
             <span className={styles.sub}>{onAdd ? 'Choose where to add this player.' : 'Roster full'}</span>
             <RosterHoldWarning conflicts={holdConflicts} onUndoAcceptance={onUndoHold} undoingTradeId={undoingHoldTradeId} notice={holdNotice} />
             {onAdd || onAddToTaxi ? <div className={sheetList.row}>

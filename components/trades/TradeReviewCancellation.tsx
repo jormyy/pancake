@@ -11,7 +11,8 @@ import { decide, OFFLINE } from '@/lib/decision'
 import { confirmTarget } from '@/lib/confirmed-action'
 import { isOnline } from '@/lib/lifecycle'
 import { serverClockOffset } from '@/lib/server-clock'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { isSending } from '@/lib/sending'
+import { getErrorMessage, UnconfirmedError } from '@/lib/shared/errors'
 import { withdrawTrade, type Trade } from '@/lib/trades'
 
 export function TradeReviewCancellation({
@@ -39,7 +40,7 @@ export function TradeReviewCancellation({
     const now = useOfferClock([trade.vetoWindowExpiresAt])
     const deadline = Date.parse(trade.vetoWindowExpiresAt ?? '')
     const { target: changing, free, run: send } = useSending(`trades:${memberId}`)
-    const saving = changing === trade.id
+    const saving = isSending(changing, trade.id)
     const [cancelled, setCancelled] = useState(false)
     const [error, setError] = useState<string | null>(null)
     useStartsOverOnReturn(saving)
@@ -69,13 +70,13 @@ export function TradeReviewCancellation({
             async (confirmedId) => {
                 if (!decision.stands() || !available()) return
                 if (!isOnline()) { decision.stop(OFFLINE); return }
-                await send(decision, trade.id, async () => {
+                await send(decision, trade.id, async write => {
                     const savingTrade = owner.ticket()
                     setError(null)
                     try {
-                        await withdrawTrade(confirmedId, memberId)
+                        await write(() => withdrawTrade(confirmedId, memberId))
                     } catch (cause) {
-                        if (!savingTrade.commit(() => setError(getErrorMessage(cause)))) decision.fail(cause)
+                        if (cause instanceof UnconfirmedError || !savingTrade.commit(() => setError(getErrorMessage(cause)))) decision.fail(cause)
                         return
                     }
                     // A refresh can change the trade before this reply arrives. Its outcome still belongs to the press.

@@ -27,6 +27,7 @@ import panelStyles from '@/components/league/draftPanel.module.css'
 import { PANEL_SCROLL, PANEL_SCROLL_COMPACT_LANDSCAPE } from '@/components/league/draftPanelScroll'
 import styles from './MockRoomsPanel.module.css'
 import { useWebViewport } from '@/hooks/use-web-viewport'
+import { isSending } from '@/lib/sending'
 import { Button, usePageMetrics } from '@/components/ui'
 
 const ROOM_STATUS_LABELS: Record<MockDraftRoomStatus, string> = {
@@ -88,6 +89,7 @@ function PanelButton({ label, onClick, disabled, primary = false, singleLine = f
 function RoomAction({
     room,
     draftLoading,
+    sending,
     onOpen,
     onJoin,
     onLeave,
@@ -95,6 +97,7 @@ function RoomAction({
 }: {
     room: MockDraftRoom
     draftLoading: boolean
+    sending: boolean
     onOpen: (draftId: string, draftType: string) => void
     onJoin: (room: MockDraftRoom) => void
     onLeave: (room: MockDraftRoom) => void
@@ -104,7 +107,7 @@ function RoomAction({
     if (room.roomStatus === 'live' || room.roomStatus === 'completed') {
         const actionLabel = room.roomStatus === 'live' ? `Enter ${roomName}` : `View ${roomName}`
         return (
-            <PanelButton label={actionLabel} onClick={() => onOpen(room.id, room.draftType)} disabled={draftLoading}>
+            <PanelButton label={actionLabel} onClick={() => onOpen(room.id, room.draftType)} disabled={draftLoading || sending}>
                 {room.roomStatus === 'live' ? 'Enter Room' : 'View Room'}
             </PanelButton>
         )
@@ -112,7 +115,7 @@ function RoomAction({
     if (!room.isJoined) {
         const actionLabel = `Join ${roomName}`
         return (
-            <PanelButton label={actionLabel} onClick={() => onJoin(room)} disabled={draftLoading}>
+            <PanelButton label={actionLabel} onClick={() => onJoin(room)} disabled={draftLoading || sending}>
                 Join Room
             </PanelButton>
         )
@@ -120,19 +123,19 @@ function RoomAction({
     if (room.isCreator && room.roomStatus === 'active') {
         const startBlockedCopy = roomStartBlockedCopy(room)
         const canStart = !startBlockedCopy
-        const actionLabel = draftLoading && canStart
+        const actionLabel = sending && canStart
             ? `Starting ${roomName}`
             : startBlockedCopy
               ? `Start ${roomName} unavailable. ${startBlockedCopy}.`
               : `Start ${roomName}`
         const missing = Math.max(0, 2 - room.participants.length)
-        const buttonText = draftLoading && canStart
+        const buttonText = sending && canStart
             ? 'Starting...'
             : startBlockedCopy
               ? `Needs ${missing} ${missing === 1 ? 'Team' : 'Teams'}`
               : 'Start Room'
         return (
-            <PanelButton label={actionLabel} onClick={() => onStart(room)} disabled={draftLoading || !canStart} primary={canStart} singleLine className={cx(styles.startButton, (draftLoading || !canStart) && styles.disabled)}>
+            <PanelButton label={actionLabel} onClick={() => onStart(room)} disabled={draftLoading || sending || !canStart} primary={canStart} singleLine className={cx(styles.startButton, (draftLoading || sending || !canStart) && styles.disabled)}>
                 {buttonText}
             </PanelButton>
         )
@@ -140,7 +143,7 @@ function RoomAction({
     if (!room.isCreator) {
         const actionLabel = `Leave ${roomName}`
         return (
-            <PanelButton label={actionLabel} onClick={() => onLeave(room)} disabled={draftLoading}>
+            <PanelButton label={actionLabel} onClick={() => onLeave(room)} disabled={draftLoading || sending}>
                 Leave Room
             </PanelButton>
         )
@@ -151,6 +154,7 @@ function RoomAction({
 function RoomCard({
     room,
     draftLoading,
+    sending,
     compact,
     onOpen,
     onJoin,
@@ -160,6 +164,7 @@ function RoomCard({
 }: {
     room: MockDraftRoom
     draftLoading: boolean
+    sending: boolean
     compact?: boolean
     onOpen: (draftId: string, draftType: string) => void
     onJoin: (room: MockDraftRoom) => void
@@ -175,13 +180,14 @@ function RoomCard({
             <RoomAction
                 room={room}
                 draftLoading={draftLoading}
+                sending={sending}
                 onOpen={onOpen}
                 onJoin={onJoin}
                 onLeave={onLeave}
                 onStart={onStart}
             />
             {deletable ? (
-                <PanelButton label={`Delete ${room.roomName}`} onClick={() => onDelete(room)} disabled={draftLoading}>
+                <PanelButton label={`Delete ${room.roomName}`} onClick={() => onDelete(room)} disabled={draftLoading || sending}>
                     Delete
                 </PanelButton>
             ) : null}
@@ -254,6 +260,7 @@ export function MockRoomsPanel({
     onRoomScheduledAtChange,
     roomSubmitting,
     draftLoading,
+    sendingRooms,
     rooms,
     nominationMode,
     onNominationModeChange,
@@ -279,6 +286,7 @@ export function MockRoomsPanel({
     onRoomScheduledAtChange: (value: string) => void
     roomSubmitting: boolean
     draftLoading: boolean
+    sendingRooms: string | null
     rooms: MockDraftRoom[]
     onCreateRoom: () => Promise<boolean | undefined>
     onOpenRoom: (draftId: string, draftType: string) => void
@@ -330,6 +338,7 @@ export function MockRoomsPanel({
                             key={room.id}
                             room={room}
                             draftLoading={draftLoading}
+                            sending={isSending(sendingRooms, room.id)}
                             compact={compactComposer}
                             onOpen={onOpenRoom}
                             onJoin={onJoinRoom}

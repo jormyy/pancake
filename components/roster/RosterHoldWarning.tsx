@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/Button'
 import styles from './RosterHoldWarning.module.css'
 import type { RosterHoldConflict } from '@/lib/waivers'
+import { isSending } from '@/lib/sending'
 
 export function RosterHoldWarning({
     conflicts,
@@ -38,8 +39,7 @@ export function RosterHoldWarning({
                                 {conflict.canWithdraw && onUndoAcceptance ? (
                                     <Button title="Undo acceptance" size="sm" variant="secondary"
                                         onClick={() => onUndoAcceptance(conflict)}
-                                        loading={undoingTradeId === conflict.tradeId}
-                                        disabled={undoingTradeId !== null}
+                                        loading={isSending(undoingTradeId, conflict.tradeId)}
                                         aria-label={`Undo acceptance of the trade with ${conflict.partnerTeamNames.join(', ')}`} />
                                 ) : null}
                             </div>

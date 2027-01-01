@@ -1,8 +1,10 @@
-import { requestId } from '@/lib/api-client'
+import { createRequestId, requestId } from '@/lib/api-client'
 import { sessionOwner, onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
 import { onLifecycle } from '@/lib/lifecycle'
 
-export type QueuedMutation = { transport?: 'api' | 'rpc'; id: string; accountId: string; leagueId: string | null; memberId?: string; rowIds: string[]; path: string; body: string; status: 'pending' | 'failed'; error: string | null; permanent?: boolean; createdAt: number; order?: number }
+/** What a waiting action changes, in the words of `lib/sending`, so that no screen offers the same change again. */
+export type WaitingChange = { lock: string; target: string; action: string; place?: boolean }
+export type QueuedMutation = { change?: WaitingChange; transport?: 'api' | 'rpc'; id: string; accountId: string; leagueId: string | null; memberId?: string; rowIds: string[]; path: string; body: string; status: 'pending' | 'failed'; error: string | null; permanent?: boolean; createdAt: number; order?: number }
 export type MutationInput = Pick<QueuedMutation, 'accountId' | 'leagueId' | 'memberId' | 'rowIds' | 'path' | 'body' | 'transport'>
 type FailureFact = { error: string; permanent?: boolean }
 type LegacySnapshot = { kind: 'available'; jobs: QueuedMutation[] } | { kind: 'unavailable' }
@@ -54,6 +56,14 @@ export function holdMutationReplay(next: boolean): void {
     held = next
     if (held) authorization++
     else void replayMutations()
+}
+
+const expected = new Map<string, { change: WaitingChange; queued: () => void }>()
+
+/** Files `change` with the request `id` if that has to wait in the queue, and says when it does. */
+export function expectRequest(id: string, change: WaitingChange, queued: () => void): () => void {
+    expected.set(id, { change, queued })
+    return () => { expected.delete(id) }
 }
 
 const listeners = new Set<() => void>()
@@ -162,7 +172,7 @@ function withOrder(job: QueuedMutation, fallback: number): QueuedMutation {
 }
 
 function factId(): string {
-    try { return requestId() }
+    try { return createRequestId() }
     catch { return `${Date.now()}:${++fallbackFactSequence}:${Math.random()}` }
 }
 
@@ -601,6 +611,12 @@ export function pendingMutations(accountId = sessionOwner()): QueuedMutation[] {
     return mutationSnapshot().filter(job => job.accountId === accountId)
 }
 
+/** The changes of this account that are still in the queue. Only a press may read the disk. */
+export function waitingChanges(readDisk = false): WaitingChange[] {
+    return (readDisk ? pendingMutations() : mutationBadgeSnapshot()).flatMap(({ accountId, change, ...job }) =>
+        accountId === sessionOwner() && isBlockingMutation(job) && typeof change?.lock === 'string' && typeof change.target === 'string' ? [change] : [])
+}
+
 /** An action on its way can no longer be taken back. */
 export function isSendingMutation(accountId = sessionOwner()): boolean {
     return pendingMutations(accountId).some(job => sending.has(job.id))
@@ -651,7 +667,8 @@ export function queueMutation<T>(input: MutationInput, id?: string): Promise<T> 
     cleanStorage()
     const previous = read()
     const job: QueuedMutation = previous.find(item => item.id === selectedId && item.accountId === input.accountId)
-        ?? withOrder({ ...input, id: selectedId, status: 'pending', error: null, createdAt: Date.now(), order: Math.max(Date.now(), highestOrder + 1) }, 0)
+        ?? withOrder({ ...input, id: selectedId, status: 'pending', error: null, createdAt: Date.now(), order: Math.max(Date.now(), highestOrder + 1),
+            ...(expected.has(selectedId) ? { change: expected.get(selectedId)!.change } : {}) }, 0)
     if (!previous.includes(job)) jobs = [...previous, job]
     const previousUnsaved = unsaved.get(jobKey(job))
     unsaved.set(jobKey(job), job)
@@ -664,6 +681,7 @@ export function queueMutation<T>(input: MutationInput, id?: string): Promise<T> 
         return promise as Promise<T>
     }
     read()
+    expected.get(selectedId)?.queued()
     void replayMutations()
     return promise as Promise<T>
 }

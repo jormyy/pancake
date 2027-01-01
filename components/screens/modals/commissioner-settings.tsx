@@ -30,10 +30,10 @@ export default function CommissionerSettingsScreen() {
     const compactMobile = width <= 400
     const { padX } = usePageMetrics()
     const {
-        adjustSlot, authorityReady, busyAction, draft, hasDraft, handleAddCountOverride, handleDeleteLeague,
+        adjustSlot, authorityReady, seasonChanging, draft, hasDraft, handleAddCountOverride, handleDeleteLeague,
         handleFaabOverride, isCommissioner, lifecycle, loadError, loadState, lowerPriorityActions,
         members, playoffCalendar, playoffFitMessage, playoffFitStatus, playoffRoundsNeedReview, navigateBack, overrideAdds, overrideFaab, overrideMemberId,
-        overrideSaving, retryLoad, save, saving, setOverrideAdds, setOverrideFaab,
+        overrideAddsSaving, overrideFaabSaving, retryLoad, save, saving, setOverrideAdds, setOverrideFaab,
         setOverrideMemberId, tradeVetoModeDescription, updateField, updateScoring,
     } = useCommissionerSettingsController()
     const {
@@ -86,9 +86,9 @@ export default function CommissionerSettingsScreen() {
                 className={cx(styles.actionButton, grid && !action.description && styles.actionButtonGrid)}
                 style={{ borderColor: color }}
                 onClick={action.onClick}
-                disabled={busyAction !== null || !authorityReady}
+                disabled={seasonChanging || !authorityReady}
                 aria-label={ariaLabel}
-                aria-disabled={busyAction !== null || !authorityReady}
+                aria-disabled={seasonChanging || !authorityReady}
             >
                 <span className={styles.actionButtonText} style={{ color }}>{action.label}</span>
             </button>
@@ -268,7 +268,7 @@ export default function CommissionerSettingsScreen() {
                         <span className={styles.settingHint}>Team count locks after setup. Taxi rules apply at acquisition and season rollover. Expired tenure promotes the player; roster overflow needs resolution.</span>
                     </div>
 
-                    <FuturePickYearsSetting disabled={!authorityReady || saving || busyAction !== null} />
+                    <FuturePickYearsSetting disabled={!authorityReady || seasonChanging} />
 
                     <span className={styles.sectionTitle} role="heading" aria-level={2}>Playoffs</span>
                     <div className={styles.card}>
@@ -409,7 +409,7 @@ export default function CommissionerSettingsScreen() {
                                 placeholder="FAAB balance"
                                 placeholderColor={colors.inputPlaceholder}
                             />
-                            <button type="button" className={styles.overrideButton} onClick={handleFaabOverride} disabled={overrideSaving || !authorityReady}>
+                            <button type="button" className={styles.overrideButton} onClick={handleFaabOverride} disabled={overrideFaabSaving || !authorityReady}>
                                 <span className={cx(styles.chipText, styles.chipTextActive)}>Set FAAB</span>
                             </button>
                         </div>
@@ -422,7 +422,7 @@ export default function CommissionerSettingsScreen() {
                                 placeholder="Weekly adds used"
                                 placeholderColor={colors.inputPlaceholder}
                             />
-                            <button type="button" className={styles.overrideButton} onClick={handleAddCountOverride} disabled={overrideSaving || !authorityReady}>
+                            <button type="button" className={styles.overrideButton} onClick={handleAddCountOverride} disabled={overrideAddsSaving || !authorityReady}>
                                 <span className={cx(styles.chipText, styles.chipTextActive)}>Set Adds</span>
                             </button>
                         </div>

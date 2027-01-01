@@ -11,11 +11,12 @@ import { useFacts } from '@/hooks/use-facts'
 import { sayLimitsLoading, useLimitsStillHold } from '@/hooks/use-limits-still-hold'
 import { useScope } from '@/hooks/use-scope'
 import { useSending } from '@/hooks/use-sending'
+import { isSending, type Write } from '@/lib/sending'
 import { decide, ROSTER_CHANGED, ROSTER_UNREAD, type Decision } from '@/lib/decision'
 import { isIREligible, isTaxiEligible } from '@pancake/core'
 import { canAddToIR, hasOpenIRSlot, pickupDestinations, reportPickupError, type PickupDestination } from '@/lib/pickup'
 import { showAlert, showSuccess } from '@/lib/alert'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { getErrorMessage, SavedUnreadError, UnconfirmedError } from '@/lib/shared/errors'
 import type { MemberTransactionState } from '@/lib/league'
 import { getRosterProblems } from '@/lib/roster-problems'
 import { readDropRoster, dropStillApplies } from '@/lib/roster-drop'
@@ -74,6 +75,8 @@ export function useQuickAdd({
     const [irModal, setIrModal] = useState<IRModalState>(null)
     const displayedResolution = useRef(irModal)
     displayedResolution.current = irModal
+    const displayedPicker = useRef(dropPickerPlayer)
+    displayedPicker.current = dropPickerPlayer
     const ownerIdentity = memberId && leagueId ? `${memberId}:${leagueId}` : null
     const renderedOwnerRef = useRef(ownerIdentity)
     const activeOwnerRef = useRef(ownerIdentity)
@@ -154,16 +157,15 @@ export function useQuickAdd({
             : undefined,
     }), [onChanged, onClaimInstead, leagueId, checkIR, knownLimits])
 
-    const addFreeAgent = useCallback(async (player: QuickAddPlayer, lid: string, roster: RosterPlayer[], toTaxi = false,
-        decision = decide(`add ${player.display_name}`, facts.ticket())) => {
+    const addFreeAgent = useCallback(async (player: QuickAddPlayer, lid: string, roster: RosterPlayer[], decision: Decision, write: Write, toTaxi = false) => {
         if (!memberId || !decision.stands() || !limitsStillHold(knownLimits)) return
         const generation = generationRef.current
         const identity = ownerIdentity
         setAdding(player.id)
         try {
             const toIr = !toTaxi && allowIR && irSlots != null && canAddToIR(player.injury_status, roster, irSlots)
-            const result = toTaxi ? await addFreeAgentOrRequestDrop(memberId, lid, player.id, roster, false, true)
-                : await addFreeAgentOrRequestDrop(memberId, lid, player.id, roster, toIr)
+            const result = await write(() => toTaxi ? addFreeAgentOrRequestDrop(memberId, lid, player.id, roster, false, true)
+                : addFreeAgentOrRequestDrop(memberId, lid, player.id, roster, toIr))
             if (!isCurrent(generation, identity)) {
                 if (result.status === 'roster_full') decision.stop('Your roster is full. Choose someone to drop and try again.')
                 return
@@ -180,28 +182,28 @@ export function useQuickAdd({
             showSuccess('Added', `${player.display_name} added to ${toIr ? 'IR' : toTaxi ? 'taxi' : 'your roster'}.`)
             onChanged()
         } catch (e) {
-            if (isCurrent(generation, identity)) report(e, player)
+            if (isCurrent(generation, identity) && !(e instanceof UnconfirmedError)) report(e, player)
             else decision.fail(e)
         } finally {
             if (isCurrent(generation, identity)) setAdding((current) => current === player.id ? null : current)
         }
-    }, [memberId, ownerIdentity, onChanged, isCurrent, report, allowIR, irSlots, knownLimits, limitsStillHold, facts])
+    }, [memberId, ownerIdentity, onChanged, isCurrent, report, allowIR, irSlots, knownLimits, limitsStillHold])
 
-    const beginAdd = useCallback(async (player: QuickAddPlayer, lid: string, roster: RosterPlayer[]) => {
+    const beginAdd = useCallback(async (player: QuickAddPlayer, lid: string, roster: RosterPlayer[], write: Write) => {
         if (rosterSize == null || irSlots == null || taxiSlots == null) return
         const toIr = allowIR && canAddToIR(player.injury_status, roster, irSlots)
         const canTaxi = !toIr && taxiSlots > partitionRoster(roster).taxi.length
             && isTaxiEligible(player.years_exp ?? null, player.career_regular_season_games ?? null) && !taxiExits.current.has(player.id)
         setTaxiAvailable(canTaxi)
-        if (!canTaxi) { await addFreeAgent(player, lid, roster); return }
+        if (!canTaxi) { await addFreeAgent(player, lid, roster, decide(`add ${player.display_name}`, facts.ticket()), write); return }
         const active = partitionRoster(roster).active
         setPlacementRoster(roster)
         setMyRoster(active.length >= rosterSize ? roster : [])
         setDropPickerPlayer(player)
         setOpenIR(allowIR && hasOpenIRSlot(roster, irSlots))
-    }, [allowIR, irSlots, taxiSlots, rosterSize, addFreeAgent])
+    }, [allowIR, irSlots, taxiSlots, rosterSize, addFreeAgent, facts])
 
-    const continueAfterIRResolution = useCallback(async (lid: string, roster: RosterPlayer[], remaining: RosterPlayer[]) => {
+    const continueAfterIRResolution = useCallback(async (lid: string, roster: RosterPlayer[], remaining: RosterPlayer[], write: Write) => {
         if (remaining.length > 0 || (rosterSize != null && getRosterProblems(roster, rosterSize).length > 0)) {
             setIrModal((prev) => prev ? { ...prev, ineligible: remaining, roster } : null)
             return
@@ -218,7 +220,7 @@ export function useQuickAdd({
             sayLimitsLoading()
             return
         }
-        await beginAdd(pendingPlayer, lid, roster)
+        await beginAdd(pendingPlayer, lid, roster, write)
     }, [irModal, beginAdd, explainBlock, onClaimInstead, onChanged, rosterSize, knownLimits])
 
     const resolutionTicket = useCallback(() => {
@@ -233,7 +235,7 @@ export function useQuickAdd({
         showAlert('Check your roster', failure === undefined
             ? 'Your latest roster did not load. Check it before you make another change.' : getErrorMessage(failure))
     }, [onChanged])
-    const recheckResolution = useCallback(async (size: number, failure?: unknown) => {
+    const recheckResolution = useCallback(async (size: number, decision: Decision, write: Write, failure?: unknown) => {
         if (!memberId || !leagueId) return
         const ticket = team.latest()
         let gate: Awaited<ReturnType<typeof loadRosterAddGate>>
@@ -244,8 +246,8 @@ export function useQuickAdd({
             return
         }
         if (!ticket.live()) return
-        if (failure !== undefined && getRosterProblems(gate.roster, size).length > 0) showAlert('Error', getErrorMessage(failure))
-        await continueAfterIRResolution(leagueId, gate.roster, gate.ineligible)
+        if (failure !== undefined && getRosterProblems(gate.roster, size).length > 0) decision.fail(failure, true)
+        await continueAfterIRResolution(leagueId, gate.roster, gate.ineligible, write)
     }, [memberId, leagueId, team, closeUnreadableRoster, continueAfterIRResolution])
 
     const handleAdd = useCallback(async (player: QuickAddPlayer) => {
@@ -286,7 +288,7 @@ export function useQuickAdd({
         setDropping(rosterPlayer.id)
         try {
             const roster = await checkIR(dropPickerPlayer, leagueId, 'claim', rosterPlayer.id)
-            if (!roster || !isCurrent(generation, identity) || !limitsStillHold(knownLimits)) return
+            if (!roster || !isCurrent(generation, identity) || displayedPicker.current !== dropPickerPlayer || !limitsStillHold(knownLimits)) return
             if (!pickupDestinations(dropPickerPlayer, roster, { rosterSize, taxiSlots, irSlots, allowIR }, taxiExits.current, rosterPlayer)[destination]) {
                 showAlert('Select destination', 'This drop does not free space for an eligible pickup in that slot.')
                 return
@@ -308,62 +310,70 @@ export function useQuickAdd({
         const generation = generationRef.current
         const identity = ownerIdentity
         const decision = decide(`add ${dropPickerPlayer.display_name}`, facts.ticket())
-        await send(decision, dropPickerPlayer.id, async () => {
-            setDropping(rosterPlayer.id)
+        setDropping(rosterPlayer.id)
+        const opened = team.ticket(() => isCurrent(generation, identity))
+        const waiting = await send(decision, `${dropPickerPlayer.id}+${rosterPlayer.id}`, async write => {
             try {
-                await toggleIR(rosterPlayer.id, true)
+                await write(() => toggleIR(rosterPlayer.id, true))
                 if (isCurrent(generation, identity)) { setDropPickerPlayer(null); onChanged() }
                 const roster = await checkIR(dropPickerPlayer, leagueId, 'add', undefined, true, decision)
-                if (roster) await addFreeAgent(dropPickerPlayer, leagueId, roster, false, decision)
+                if (roster) await addFreeAgent(dropPickerPlayer, leagueId, roster, decision, write)
             } catch (error) {
-                if (isCurrent(generation, identity)) report(error, dropPickerPlayer)
+                if (isCurrent(generation, identity) && !(error instanceof UnconfirmedError)) report(error, dropPickerPlayer)
                 else decision.fail(error)
-            } finally {
-                if (isCurrent(generation, identity)) setDropping(null)
             }
         })
-    }, [memberId, leagueId, dropPickerPlayer, ownsState, rosterSize, taxiSlots, irSlots, explainBlock, ownerIdentity, isCurrent, onChanged, checkIR, addFreeAgent, report, facts, send])
+        opened.commit(() => {
+            setDropping(null)
+            if (waiting) setDropPickerPlayer(null)
+        })
+    }, [memberId, leagueId, dropPickerPlayer, ownsState, rosterSize, taxiSlots, irSlots, explainBlock, ownerIdentity, isCurrent, onChanged, checkIR, addFreeAgent, report, team, facts, send])
 
-    const runIRResolution = useCallback(async (decision: Decision, resolve: (context: { memberId: string; leagueId: string; rosterSize: number; stillValid: () => boolean }) => Promise<IRResolution>) => {
+    const runIRResolution = useCallback(async (decision: Decision, write: Write, resolve: (context: { memberId: string; leagueId: string; write: Write; rosterSize: number; stillValid: () => boolean }) => Promise<IRResolution>) => {
         if (!memberId || !leagueId) return
         const expected = irModal ? irModal.limits : knownLimits
         if (!limitsStillHold(expected) || !expected) { setIrModal(null); return }
         const ticket = resolutionTicket()
         try {
             const result = await resolve({
-                memberId, leagueId, rosterSize: expected.rosterSize,
+                memberId, leagueId, write, rosterSize: expected.rosterSize,
                 stillValid: () => decision.stands() && limitsStillHold(expected),
             })
             if (result.status === 'locked') decision.say('Roster locked', result.message)
             if (!ticket.live()) return
             if (result.status === 'stale') setIrModal(null)
             else if (result.status === 'resolved') {
-                await continueAfterIRResolution(leagueId, result.roster, result.remaining)
+                await continueAfterIRResolution(leagueId, result.roster, result.remaining, write)
             }
         } catch (error) {
-            if (ticket.live()) await recheckResolution(expected.rosterSize, error)
+            if (ticket.live()) await recheckResolution(expected.rosterSize, decision, write, error instanceof SavedUnreadError ? undefined : error)
             else decision.fail(error)
         }
     }, [memberId, leagueId, continueAfterIRResolution, recheckResolution, resolutionTicket, irModal, knownLimits, limitsStillHold])
 
+    // Once its change is saved, the dialog goes on to add the player who was waiting for it.
+    const withPending = useCallback((...ids: string[]) => [...ids, ...(irModal ? [irModal.pendingPlayer.id] : [])].join('+'), [irModal])
     const handleIRActivate = useCallback((activatePlayer: RosterPlayer) => {
         const decision = decide(`activate ${activatePlayer.players.display_name}`, facts.ticket())
-        return send(decision, activatePlayer.id, () => runIRResolution(decision, context => resolveRosterAddIRConflict({ ...context, activatePlayer })))
-    }, [runIRResolution, facts, send])
+        return send(decision, withPending(activatePlayer.id), write => runIRResolution(decision, write, context => resolveRosterAddIRConflict({ ...context, activatePlayer })))
+    }, [runIRResolution, withPending, facts, send])
     const handleSwapWithInjured = useCallback((healthyIrPlayer: RosterPlayer, injuredPlayer: RosterPlayer) => {
         const decision = decide(`swap ${healthyIrPlayer.players.display_name} with ${injuredPlayer.players.display_name}`, facts.ticket())
-        return send(decision, `${healthyIrPlayer.id}+${injuredPlayer.id}`, () =>
-            runIRResolution(decision, context => swapHealthyIrWithInjured({ ...context, healthyIrPlayer, injuredPlayer })))
-    }, [runIRResolution, facts, send])
+        return send(decision, withPending(healthyIrPlayer.id, injuredPlayer.id), write =>
+            runIRResolution(decision, write, context => swapHealthyIrWithInjured({ ...context, healthyIrPlayer, injuredPlayer })))
+    }, [runIRResolution, withPending, facts, send])
 
     const handlePlacement = useCallback(async (toTaxi: boolean) => {
         if (!dropPickerPlayer || !leagueId || !ownsState || pendingDropAndAdd.current || explainBlock()) return
         const decision = decide(`add ${dropPickerPlayer.display_name}`, facts.ticket())
-        await send(decision, dropPickerPlayer.id, async () => {
+        const generation = generationRef.current
+        const opened = team.ticket(() => isCurrent(generation, ownerIdentity))
+        const waiting = await send(decision, dropPickerPlayer.id, async write => {
             const roster = await checkIR(dropPickerPlayer, leagueId, 'add', undefined, false, decision)
-            if (roster) await addFreeAgent(dropPickerPlayer, leagueId, roster, toTaxi, decision)
+            if (roster) await addFreeAgent(dropPickerPlayer, leagueId, roster, decision, write, toTaxi)
         })
-    }, [dropPickerPlayer, leagueId, ownsState, explainBlock, checkIR, addFreeAgent, facts, send])
+        if (waiting) opened.commit(() => setDropPickerPlayer(null))
+    }, [dropPickerPlayer, leagueId, ownsState, ownerIdentity, isCurrent, explainBlock, checkIR, addFreeAgent, team, facts, send])
 
     const handleResolutionChange = useCallback(async (player: RosterPlayer, action: 'moveToIR' | 'trim' | { activate: RosterPlayer }) => {
         if (!memberId || !leagueId || !irModal || !ownsState || pendingDropAndAdd.current) return
@@ -375,7 +385,7 @@ export function useQuickAdd({
         const name = player.players.display_name
         const decision = decide(action === 'moveToIR' ? `move ${name} to IR` : action === 'trim' ? `drop ${name}`
             : `drop ${name} and activate ${action.activate.players.display_name}`, facts.ticket())
-        const change = async () => {
+        const change = async (write: Write) => {
             let failure: unknown
             if (action !== 'moveToIR') {
                 const needsSize = action !== 'trim' || rosterLocation(player) === 'active'
@@ -397,19 +407,18 @@ export function useQuickAdd({
                 if (!needed) {
                     if (!ticket.live()) { decision.stop(ROSTER_CHANGED); return }
                     const remaining = getRosterProblems(rows, size).flatMap(problem => problem.player ? [problem.player] : [])
-                    await continueAfterIRResolution(leagueId, rows, remaining)
+                    await continueAfterIRResolution(leagueId, rows, remaining, write)
                     return
                 }
                 if (action !== 'trim') {
-                    await runIRResolution(decision, context => resolveRosterAddIRConflict({
+                    await runIRResolution(decision, write, context => resolveRosterAddIRConflict({
                         ...context, activatePlayer: action.activate, dropPlayer: player, requireOverflow: true,
                     }))
                     return
                 }
             }
             try {
-                if (action === 'moveToIR') await toggleIR(player.id, true)
-                else await dropForResolution(memberId, leagueId, player)
+                await write(() => action === 'moveToIR' ? toggleIR(player.id, true) : dropForResolution(memberId, leagueId, player))
             } catch (error) { failure = error }
             if (!ticket.live()) {
                 if (failure !== undefined) decision.fail(failure)
@@ -421,14 +430,15 @@ export function useQuickAdd({
                 if (!knownLimits) sayLimitsLoading()
                 return
             }
-            await recheckResolution(knownLimits.rosterSize, failure)
+            await recheckResolution(knownLimits.rosterSize, decision, write, failure)
         }
-        await send(decision, typeof action === 'string' ? player.id : `${player.id}+${action.activate.id}`, change)
+        await send(decision, withPending(player.id, ...(typeof action === 'string' ? [] : [action.activate.id])), change, { place: action !== 'moveToIR' })
     }, [memberId, leagueId, irModal, ownsState, knownLimits, limitsStillHold, onChanged,
-        resolutionTicket, recheckResolution, closeUnreadableRoster, continueAfterIRResolution, runIRResolution, facts, send])
+        resolutionTicket, recheckResolution, closeUnreadableRoster, continueAfterIRResolution, runIRResolution, withPending, facts, send])
 
+    const isAdding = useCallback((playerId: string) => ownsState && (adding === playerId || isSending(changing, playerId)), [ownsState, adding, changing])
     return useMemo(() => ({
-        adding: ownsState ? adding ?? changing : null,
+        isAdding,
         dropPickerPlayer: ownsState ? dropPickerPlayer : null, setDropPickerPlayer,
         myRoster: ownsState ? myRoster : [],
         dropping: ownsState ? dropping : null,
@@ -452,7 +462,7 @@ export function useQuickAdd({
         handleDropAndIRActivate: (drop: RosterPlayer, activate: RosterPlayer) => handleResolutionChange(drop, { activate }),
         handleSwapWithInjured,
     }), [
-        ownsState, openIR, taxiAvailable, placementRoster, rosterSize, taxiSlots, irSlots, allowIR, handlePlacement, handleResolutionChange, adding, changing, dropPickerPlayer, myRoster, dropping, irModal, addBlockedReason,
+        ownsState, openIR, taxiAvailable, placementRoster, rosterSize, taxiSlots, irSlots, allowIR, handlePlacement, handleResolutionChange, isAdding, dropPickerPlayer, myRoster, dropping, irModal, addBlockedReason,
         handleAdd, handleClaim, handleDropAndAdd, handleMoveToIRAndAdd, handleIRActivate, handleSwapWithInjured,
     ])
 }

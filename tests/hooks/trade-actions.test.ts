@@ -206,7 +206,7 @@ describe('useTradeActions', () => {
         expect(onAction).not.toHaveBeenCalled()
     })
 
-    it('serializes mutations so another trade cannot supersede or re-enable the first', async () => {
+    it('sends an answer to another trade meanwhile, which neither replaces nor frees the first', async () => {
         const first = deferred<void>()
         mocks.acceptTrade.mockReturnValueOnce(first.promise)
         const onAction = vi.fn()
@@ -222,10 +222,12 @@ describe('useTradeActions', () => {
             pending = latest.accept(trade('trade-a'))
             await latest.accept(trade('trade-b'))
         })
-        expect(mocks.acceptTrade).toHaveBeenCalledTimes(1)
+        expect(mocks.acceptTrade.mock.calls.map(([id]) => id)).toEqual(['trade-a', 'trade-b'])
         expect(latest.busyTradeId).toBe('trade-a')
+        await act(async () => { await latest.accept(trade('trade-a')) })
+        expect(mocks.acceptTrade).toHaveBeenCalledTimes(2)
         await act(async () => { first.resolve(); await pending })
-        expect(onAction).toHaveBeenCalledOnce()
+        expect(onAction).toHaveBeenCalledTimes(2)
         expect(latest.busyTradeId).toBeNull()
         await act(async () => { renderer.unmount() })
     })

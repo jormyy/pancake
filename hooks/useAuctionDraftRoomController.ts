@@ -382,14 +382,13 @@ export function useAuctionDraftRoomController({
         const nominationId = visibleState.openNomination.id
         const leagueId = visibleState.draft.leagueId
         const decision = decide('place your bid')
-        await send(decision, `bid+${nominationId}+${amount}`, async () => {
+        await send(decision, `bid:${nominationId}+bid:${nominationId}:${amount}`, async write => {
             try {
-                await placeBid(draftId, memberId, nominationId, amount, bidToTaxi, leagueId)
+                await write(() => placeBid(draftId, memberId, nominationId, amount, bidToTaxi, leagueId))
                 if (!isCurrent(actionEpoch) || activeDraftIdRef.current !== requestedDraftId) return
                 await load()
             } catch (e) {
-                if (isCurrent(actionEpoch) && activeDraftIdRef.current === requestedDraftId) showAlert('Bid failed', getErrorMessage(e))
-                else decision.fail(e)
+                decision.fail(e, isCurrent(actionEpoch) && activeDraftIdRef.current === requestedDraftId && 'Bid failed')
             }
         })
     }
@@ -401,14 +400,13 @@ export function useAuctionDraftRoomController({
         const actionEpoch = capture()
         const nominationId = visibleState.openNomination.id
         const decision = decide('withdraw your nomination')
-        await send(decision, `withdraw+${nominationId}`, async () => {
+        await send(decision, `withdraw:${nominationId}`, async write => {
             try {
-                await withdrawNomination(draftId, memberId, nominationId)
+                await write(() => withdrawNomination(draftId, memberId, nominationId))
                 if (!isCurrent(actionEpoch) || activeDraftIdRef.current !== requestedDraftId) return
                 void load()
             } catch (e) {
-                if (isCurrent(actionEpoch) && activeDraftIdRef.current === requestedDraftId) showAlert('Could not withdraw', getErrorMessage(e))
-                else decision.fail(e)
+                decision.fail(e, isCurrent(actionEpoch) && activeDraftIdRef.current === requestedDraftId && 'Could not withdraw')
             }
         })
     }
@@ -422,15 +420,14 @@ export function useAuctionDraftRoomController({
             return
         }
         const decision = decide('nominate the player')
-        await send(decision, `nominate+${playerId}`, async () => {
+        await send(decision, `nominate+nominate:${playerId}`, async write => {
             try {
-                await nominatePlayer(draftId, memberId, playerId)
+                await write(() => nominatePlayer(draftId, memberId, playerId))
                 if (!isCurrent(actionEpoch) || activeDraftIdRef.current !== requestedDraftId) return
                 cancelNominating()
                 void load()
             } catch (e) {
-                if (isCurrent(actionEpoch) && activeDraftIdRef.current === requestedDraftId) showAlert('Nomination failed', getErrorMessage(e))
-                else decision.fail(e)
+                decision.fail(e, isCurrent(actionEpoch) && activeDraftIdRef.current === requestedDraftId && 'Nomination failed')
             }
         })
     }
@@ -477,8 +474,8 @@ export function useAuctionDraftRoomController({
         bidText,
         bidToTaxi,
         setBidToTaxi,        setBidText,
-        bidding: isSending(changing, 'bid'),
-        withdrawing: isSending(changing, 'withdraw'),
+        bidding: isSending(changing, `bid:${visibleState?.openNomination?.id}`),
+        withdrawing: isSending(changing, `withdraw:${visibleState?.openNomination?.id}`),
         nominating,
         setNominating,
         searchQuery,

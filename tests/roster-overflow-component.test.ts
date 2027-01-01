@@ -30,7 +30,7 @@ const player = (id: string): RosterPlayer => ({
 })
 
 describe('roster overflow recovery ownership', () => {
-    it('disables every recovery action while any roster mutation is in flight', async () => {
+    it('disables only the recovery action that is being sent', async () => {
         let renderer!: RenderResult
         const onDrop = vi.fn()
         const props = { players: [player('one'), player('two')], excess: 1, irAvailable: false,
@@ -41,8 +41,7 @@ describe('roster overflow recovery ownership', () => {
         const dropActions = elements(renderer.baseElement).filter((node) =>
             (node.tagName === 'BUTTON') && String(labelOf(node) ?? '').startsWith('Drop '))
 
-        expect(dropActions).toHaveLength(2)
-        expect(dropActions.every((node) => (node as HTMLButtonElement).disabled === true)).toBe(true)
+        expect(dropActions.map((node) => (node as HTMLButtonElement).disabled)).toEqual([true, false])
         await act(async () => { renderer.rerender(React.createElement(RosterTrimBanner, { ...props, busyId: null })) })
         const ready = pressables(renderer.baseElement)
         expect(ready).toHaveLength(2)

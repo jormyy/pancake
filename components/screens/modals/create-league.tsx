@@ -9,7 +9,8 @@ import styles from './create-league.module.css'
 import { Button, Input } from '@/components/ui'
 import { ModalForm, modalFormStyles, useCompactFormLayout } from '@/components/ui/ModalForm'
 import { ModalScreen } from '@/components/ui/ModalScreen'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { isSending } from '@/lib/sending'
+import { getErrorMessage, UnconfirmedError } from '@/lib/shared/errors'
 import { useGoBack } from '@/components/ui/useGoBack'
 import { shareInviteMessage } from '@/lib/invite-share'
 import { clearEditorDraft, readEditorDraft, saveEditorDraft } from '@/lib/editor-draft'
@@ -28,7 +29,9 @@ export default function CreateLeagueScreen() {
     const [auctionBudget, setAuctionBudget] = useState('200')
     const typed = Boolean(leagueName || teamName || auctionBudget !== '200')
     const { target: creating, run: send } = useSending('league:create', sent => { if (sent && !typed) goBack() })
-    const loading = creating !== null
+    // Any name may be typed, and a plus sign would split the name of what is being sent.
+    const createTarget = encodeURIComponent(leagueName.trim())
+    const loading = isSending(creating, createTarget)
     const [error, setError] = useState<string | null>(null)
     const [confirmation, setConfirmation] = useState<{ owner: string; generation: number; code: string | null; recoverable: boolean } | null>(null)
     const owner = user?.id
@@ -70,10 +73,10 @@ export default function CreateLeagueScreen() {
             return
         }
         const decision = decide('create the league')
-        await send(decision, leagueName.trim(), async () => {
+        await send(decision, createTarget, async write => {
             setError(null)
             try {
-                const league = await createLeague(owner, leagueName.trim(), teamName.trim(), budget)
+                const league = await write(() => createLeague(owner, leagueName.trim(), teamName.trim(), budget))
                 if (generation !== sessionGeneration()) return
                 if (activeRef.current) {
                     const saved = saveEditorDraft(confirmationKind, owner, league.invite_code)
@@ -82,7 +85,7 @@ export default function CreateLeagueScreen() {
                 await refresh()
                 return true
             } catch (e) {
-                if (activeRef.current) setError(getErrorMessage(e) ?? 'Something went wrong.')
+                if (activeRef.current && !(e instanceof UnconfirmedError)) setError(getErrorMessage(e) ?? 'Something went wrong.')
                 else decision.fail(e)
             }
         })

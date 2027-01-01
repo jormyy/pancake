@@ -67,7 +67,7 @@ function submit(transport: Transport, id: string) {
         ? apiPost('/waivers/claims/claim/cancel', { memberId: 'member', requestId: id }, { queueLeagueId: 'league' })
         : sdk.rpc!(`${fixtureProject}/rest/v1/rpc/cancel_waiver_claim_atomic`, {
             method: 'POST', body: JSON.stringify({ p_claim_id: 'claim', p_request_id: id }),
-        }).then(response => response.json())
+        }).then(async response => response.ok ? response.json() : Promise.reject({ status: response.status, ...await response.json() }))
 }
 
 let revision = 0

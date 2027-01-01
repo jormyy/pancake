@@ -3,6 +3,7 @@ import { rememberLeagueTimezone } from '@/lib/league-timezones'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { assertAccount } from '@/lib/session-fetch'
 import { notifyLeagueChange } from '@/lib/league-changes'
+import { rpcError } from '@/lib/shared/errors'
 import { withPwaMutation } from '@/lib/shared/pwa-mutation'
 import { supabase } from '@/lib/supabase'
 import { todayLeague } from '@/lib/timezone'
@@ -134,7 +135,7 @@ export async function joinLeague(inviteCode: string, userId: string, teamName: s
             p_team_name: teamName,
         })
 
-        if (error) throw new Error(error.message)
+        if (error) throw rpcError(error)
         return joinedLeagueFromJson(data)
     })
 }

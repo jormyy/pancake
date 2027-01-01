@@ -13,6 +13,8 @@ import { holdPwaUpdate } from '@/lib/pwa-update-guard'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { useRosterLegality } from '@/hooks/use-roster-legality'
 import { useSending } from '@/hooks/use-sending'
+import { isSending } from '@/lib/sending'
+import { UnconfirmedError } from '@/lib/shared/errors'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { getLeagueMembers } from '@/lib/league'
 import { useDraftActivity as useModalActivity } from '@/components/league/draft-room/useDraftActivity'
@@ -137,8 +139,8 @@ export default function ClaimPlayerScreen() {
             }),
         })
     }, [draftOwner, ownerKey, confirmed, bidInput, selectedDrop, irChoice, taxiChoice, undone])
-    const claimTarget = claimId ? `edit+${claimId}` : 'new'
-    const { target: changing, run: send } = useSending(memberId && playerId ? `claim:${memberId}:${playerId}` : null, (sent, target) => {
+    const claimTarget = `${playerId}+${claimId ?? `new:${playerId}`}`
+    const { target: changing, run: send } = useSending(memberId ? `claim:${memberId}` : null, (sent, target) => {
         // Already told. The form it came from would only offer to send it again.
         if (sent && target === claimTarget) goBack()
     })
@@ -150,7 +152,7 @@ export default function ClaimPlayerScreen() {
     const [loadAttempt, setLoadAttempt] = useState(0)
     const ownerRef = useRef({ key: ownerKey })
     if (ownerRef.current.key !== ownerKey) ownerRef.current = { key: ownerKey }
-    const submitting = changing === claimTarget
+    const submitting = isSending(changing, playerId)
     useEffect(() => () => { ownerRef.current = { key: ownerRef.current.key } }, [])
     const loads = useScope(ownerKey)
 
@@ -375,7 +377,7 @@ export default function ClaimPlayerScreen() {
         const here = () => ownerRef.current === owner
         const decision = decide(`${claimId ? 'save the claim for' : 'claim'} ${player.display_name}`)
         const draftScope = draftOwnerRef.current?.scope
-        await send(decision, claimTarget, async () => { try {
+        await send(decision, claimTarget, async write => { try {
             const members = online ? await getLeagueMembers(currentLeague.id) : [{ id: current.id, user_id: user.id }]
             if (!decision.stands()) return
             if (!members.some(member => member.id === current.id && member.user_id === user.id)) {
@@ -386,12 +388,12 @@ export default function ClaimPlayerScreen() {
             // The server checks trade holds with the claim, so a check still loading here cannot stop it.
             if (!limitsStillHold(limits)) return
             if (claimId) {
-                await editWaiverClaim(claimId, current.id, {
+                await write(() => editWaiverClaim(claimId, current.id, {
                     dropPlayerId: selectedDrop?.players.id ?? null,
                     bidAmount, toIr, toTaxi,
-                }, currentLeague.id)
+                }, currentLeague.id))
             } else {
-                await submitWaiverClaim(current.id, currentLeague.id, playerId, selectedDrop?.players.id, { bidAmount, ...(irEligible ? { toIr } : {}), ...(taxiEligible ? { toTaxi } : {}) })
+                await write(() => submitWaiverClaim(current.id, currentLeague.id, playerId, selectedDrop?.players.id, { bidAmount, ...(irEligible ? { toIr } : {}), ...(taxiEligible ? { toTaxi } : {}) }))
             }
             if (here()) {
                 submittedForm.current = ownerKey
@@ -405,7 +407,7 @@ export default function ClaimPlayerScreen() {
             if (here()) goBack()
             return true
         } catch (e) {
-            if (!here()) decision.fail(e)
+            if (!here() || e instanceof UnconfirmedError) decision.fail(e)
             else if (!await rosterLegality.report(e)) {
                 // A full refresh already checks the hold against the refreshed roster.
                 let refreshing = false

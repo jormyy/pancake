@@ -11,6 +11,9 @@ export const RULE_CODES = {
     rosterHold: 'roster_hold',
 } as const
 
+/** The code of an error that says only that no answer came back. What was asked may still have been done. */
+export const UNANSWERED = 'unanswered'
+
 export function errorCode(error: unknown): string | undefined {
     const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
     return typeof code === 'string' ? code : undefined
@@ -29,6 +32,25 @@ export class RequestError extends Error {
         super(message)
         this.code = options.code
         this.status = options.status
+    }
+}
+
+/** No answer came back for a request. A change it carried may have been saved. */
+export function unanswered(): RequestError {
+    return new RequestError('No answer came back. Check your connection and try again.', { code: UNANSWERED, status: 504 })
+}
+
+/** A change was sent, and nobody knows whether it was saved. */
+export class UnconfirmedError extends Error {
+    constructor() {
+        super('No answer came back. It may have been saved. Check before you try again.')
+    }
+}
+
+/** A change was saved, but what it changed could not be read again. */
+export class SavedUnreadError extends Error {
+    constructor() {
+        super('Your change was saved, but your latest roster did not load. Check it before you make another change.')
     }
 }
 

@@ -7,10 +7,11 @@ import { assertReadActive } from '@/lib/shared/read-admission'
 import { getRosterProblems, type RosterProblem } from '@/lib/roster-problems'
 import { activateRosterPlayerWithOverflow, addFreeAgent, dropForResolution, getRoster, toggleIR, toggleTaxi, getTaxiExitPlayerIds, type PlayerRosterStatus, type RosterOccupancy, type RosterPlayer } from '@/lib/roster'
 import { getRosterStatusChangeLockMessage } from '@/lib/roster-locks'
-import { RULE_CODES, errorCode } from '@/lib/shared/errors'
+import { RULE_CODES, SavedUnreadError, errorCode } from '@/lib/shared/errors'
 import { rosterLocation } from '@/lib/roster-capacity'
 
 import type { MemberTransactionState } from '@/lib/league'
+import type { Write } from '@/lib/sending'
 
 export async function loadRosterAddGate(
     memberId: string,
@@ -113,9 +114,9 @@ export type IRResolution =
     | { status: 'stale' }
     | { status: 'resolved'; roster: RosterPlayer[]; remaining: RosterPlayer[] }
 
-type IRResolutionContext = { memberId: string; leagueId: string; rosterSize?: number; stillValid?: () => boolean }
+type IRResolutionContext = { memberId: string; leagueId: string; write: Write; rosterSize?: number; stillValid?: () => boolean }
 
-async function resolveIRMove({ memberId, leagueId, rosterSize = 20, stillValid }: IRResolutionContext,
+async function resolveIRMove({ memberId, leagueId, write, rosterSize = 20, stillValid }: IRResolutionContext,
     players: RosterPlayer[], apply: () => Promise<void>): Promise<IRResolution> {
     if (stillValid && !stillValid()) return { status: 'stale' }
     let lockMessage: string | null = null
@@ -125,8 +126,8 @@ async function resolveIRMove({ memberId, leagueId, rosterSize = 20, stillValid }
     }
     if (stillValid && !stillValid()) return { status: 'stale' }
     if (lockMessage) return { status: 'locked', message: lockMessage }
-    await apply()
-    const roster = await getRoster(memberId, leagueId)
+    await write(apply)
+    const roster = await getRoster(memberId, leagueId).catch(() => { throw new SavedUnreadError() })
     return {
         status: 'resolved',
         roster,

@@ -15,13 +15,14 @@ export function QuickAddModals({ quickAdd, memberId, limits, allowIR = true }: {
         addPlayerId: quickAdd.dropPickerPlayer?.id ?? null,
         enabled: quickAdd.dropPickerPlayer != null,
     })
+    const pickup = quickAdd.dropPickerPlayer
     const irRoster = partitionRoster(quickAdd.irModal?.roster ?? [])
     return <>
         <DropPlayerPickerModal
             visible={quickAdd.dropPickerPlayer !== null}
             title={`Add ${quickAdd.dropPickerPlayer?.display_name ?? 'player'}`}
             roster={quickAdd.myRoster}
-            dropping={quickAdd.dropping ?? quickAdd.adding}
+            dropping={quickAdd.dropping ?? (pickup && quickAdd.isAdding(pickup.id) ? pickup.id : null)}
             onDrop={quickAdd.handleDropAndAdd}
             destinations={quickAdd.dropDestinations}
             onAdd={quickAdd.taxiAvailable && quickAdd.canAddActive ? quickAdd.handleAddActive : undefined}

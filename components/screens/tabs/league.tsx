@@ -128,6 +128,7 @@ function LeaguePage({ owner, screen, locks }: {
                     currentLeagueStatus={screen.currentLeague?.status}
                     isCommissioner={screen.isCommissioner}
                     draftLoading={screen.draftLoading}
+                    draftChanging={screen.draftChanging}
                     activeDraftError={screen.activeDraftError}
                     onRetryActiveDraft={screen.retryActiveDraft}
                     nominationMode={screen.nominationMode}
@@ -153,6 +154,7 @@ function LeaguePage({ owner, screen, locks }: {
                         onRoomScheduledAtChange={screen.setRoomScheduledAt}
                         roomSubmitting={screen.roomSubmitting}
                         draftLoading={screen.draftLoading}
+                        sendingRooms={screen.sendingRooms}
                         rooms={screen.mockRooms}
                         nominationMode={screen.mockNominationMode}
                         onNominationModeChange={screen.setMockNominationMode}

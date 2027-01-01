@@ -324,9 +324,7 @@ function ToastView({ toast, linger, onDismiss, onExited }: { toast: Toast; linge
     const reduced = useReducedMotion()
     const finish = useRef(onExited)
     finish.current = onExited
-    const readableAt = useRef(Infinity)
     const meta = VARIANT_META[toast.variant]
-    useEffect(() => whenReadable(at => { readableAt.current = at }), [])
     useEffect(() => {
         if (!toast.leaving) return
         // A timer ends the fade, so a toast also leaves where animation events never fire.
@@ -341,9 +339,7 @@ function ToastView({ toast, linger, onDismiss, onExited }: { toast: Toast; linge
                 {toast.title ? <span className={styles.toastTitle}>{toast.title}</span> : null}
                 <span className={styles.toastMessage}>{toast.message}</span>
             </div>
-            {/* A press meant for what was here before must not throw away an unread message. Keys have no such aim. */}
-            <button type="button" className={styles.toastDismiss} aria-label="Dismiss"
-                onClick={event => { if (event.detail === 0 || event.timeStamp >= readableAt.current) onDismiss() }}>
+            <button type="button" className={styles.toastDismiss} aria-label="Dismiss" onClick={onDismiss}>
                 <MaterialIcons name="close" size={layout.feedback.dismissIconSize} color={colors.textMuted} aria-hidden />
             </button>
         </div>

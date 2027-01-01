@@ -1,5 +1,6 @@
 import { resolveLeagueTimezone } from '@/lib/timezone'
 import { useSending } from '@/hooks/use-sending'
+import { isSending } from '@/lib/sending'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { useDraftActivity as useModalActivity } from '@/components/league/draft-room/useDraftActivity'
 import { useEffect, useRef, useState } from 'react'
@@ -113,10 +114,10 @@ export function useCommissionerSettingsResource({
         forceHydrate.current = true
         setLoadAttempt(attempt => attempt + 1)
     }
-    // Settings read while an earlier save was still going show the values from before it.
-    const { target: changing, run: send } = useSending(leagueId ? `league:${leagueId}` : null, (_sent, target) => { if (target.startsWith('settings:')) reload() })
     // A save for last season is not this season's.
     const settingsTarget = `settings:${playoffCalendar?.seasonYear ?? ''}`
+    // Settings read while an earlier save was still going show the values from before it.
+    const { target: changing, run: send } = useSending(leagueId ? `league:${leagueId}` : null, (_sent, target) => { if (isSending(target, settingsTarget)) reload() })
     const asking = useRef(false)
     activeOwnerKey.current = ownerKey
     const ownsDraft = hydratedOwnerKey.current === ownerKey
@@ -263,7 +264,7 @@ export function useCommissionerSettingsResource({
             return
         }
         const decision = decide('save league settings')
-        await send(decision, settingsTarget, async () => {
+        await send(decision, `season+${settingsTarget}`, async write => {
             mutation.current = { ownerKey: mutationOwnerKey, token: mutationToken }
             try {
                 if (!await revalidateAuthority(decision)) return
@@ -276,7 +277,7 @@ export function useCommissionerSettingsResource({
                     if (!decision.stands()) return
                 }
                 if (Object.keys(change.updates).length > 0 || change.slotsChanged) {
-                    await updateLeagueConfiguration(league.id, change.updates, change.slotUpdates, playoffCalendar?.seasonYear ?? null)
+                    await write(() => updateLeagueConfiguration(league.id, change.updates, change.slotUpdates, playoffCalendar?.seasonYear ?? null))
                 }
                 if (!ownsMutation()) return
                 setBaseline(submittedDraft)
@@ -314,7 +315,7 @@ export function useCommissionerSettingsResource({
             league.playoff_round_weeks.length !== (members.length >= 10 ? 3 : 2) && league.playoff_entrants == null,
         retryLoad: reload,
         save,
-        saving: changing === settingsTarget,
+        saving: isSending(changing, settingsTarget),
         updateField,
         updateScoring,
     }

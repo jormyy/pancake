@@ -7,6 +7,7 @@ import styles from './RosterTrimBanner.module.css'
 
 import { isIREligible, type RosterPlayer } from '@/lib/roster'
 import { rosterLocation } from '@/lib/roster-capacity'
+import { isSending } from '@/lib/sending'
 
 export function RosterTrimBanner({
     players,
@@ -40,7 +41,7 @@ export function RosterTrimBanner({
             <span className={styles.detail}>{problems.length ? problems.map(problem => problem.message).join(' ') : 'Drop a player or move one to IR to unlock lineup changes.'}</span>
             <div className={styles.list}>
                 {recoveryPlayers.map((player) => {
-                    const busy = busyId !== null
+                    const busy = isSending(busyId, player.id)
                     return (
                         <div key={player.id} className={styles.row}>
                             <PlayerRowContent name={player.players.display_name} nbaId={player.players.nba_id} team={player.players.nba_team}

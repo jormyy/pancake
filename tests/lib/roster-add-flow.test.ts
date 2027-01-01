@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { loadRosterAddGate, resolveRosterAddIRConflict, swapHealthyIrWithInjured } from '@/lib/roster-add-flow'
 import type { RosterPlayer } from '@/lib/roster'
 import { rosterPlayer } from '../helpers/fixtures'
+import { sendNow } from '@/tests/helpers/sending'
 
 const state = vi.hoisted(() => ({ roster: vi.fn(), activate: vi.fn(), toggleIR: vi.fn(), toggleTaxi: vi.fn(), lock: vi.fn(), taxiExits: vi.fn(), view: vi.fn(), discard: vi.fn(), cached: undefined as unknown }))
 vi.mock('@/lib/roster', () => ({
@@ -83,7 +84,7 @@ it('does not take a claim\'s roster from the saved form while offline', async ()
 })
 
 it('does not write when limits are already stale', async () => {
-    const result = await resolveRosterAddIRConflict({ memberId: 'm', leagueId: 'l', activatePlayer: healthyIr, dropPlayer: drop, stillValid: () => false })
+    const result = await resolveRosterAddIRConflict({ write: sendNow, memberId: 'm', leagueId: 'l', activatePlayer: healthyIr, dropPlayer: drop, stillValid: () => false })
     expect(result).toEqual({ status: 'stale' })
     expect(state.activate).not.toHaveBeenCalled()
     expect(state.toggleIR).not.toHaveBeenCalled()
@@ -93,7 +94,7 @@ it('does not write when limits change during the lock read', async () => {
     let release!: (value: null) => void
     state.lock.mockReturnValueOnce(new Promise<null>(resolve => { release = resolve }))
     let current = true
-    const pending = resolveRosterAddIRConflict({ memberId: 'm', leagueId: 'l', activatePlayer: healthyIr, dropPlayer: drop, stillValid: () => current })
+    const pending = resolveRosterAddIRConflict({ write: sendNow, memberId: 'm', leagueId: 'l', activatePlayer: healthyIr, dropPlayer: drop, stillValid: () => current })
     current = false
     release(null)
     expect(await pending).toEqual({ status: 'stale' })
@@ -101,7 +102,7 @@ it('does not write when limits change during the lock read', async () => {
 })
 
 it('writes once when limits hold through the lock read', async () => {
-    const result = await resolveRosterAddIRConflict({ memberId: 'm', leagueId: 'l', activatePlayer: healthyIr, dropPlayer: drop, stillValid: () => true })
+    const result = await resolveRosterAddIRConflict({ write: sendNow, memberId: 'm', leagueId: 'l', activatePlayer: healthyIr, dropPlayer: drop, stillValid: () => true })
     expect(result.status).toBe('resolved')
     expect(state.activate).toHaveBeenCalledExactlyOnceWith('ir', 'ir', 'drop', 'drop')
 })
@@ -110,7 +111,7 @@ it('does not swap when limits change during the lock read', async () => {
     let release!: (value: null) => void
     state.lock.mockReturnValueOnce(new Promise<null>(resolve => { release = resolve }))
     let current = true
-    const pending = swapHealthyIrWithInjured({ memberId: 'm', leagueId: 'l', healthyIrPlayer: healthyIr, injuredPlayer: injured, stillValid: () => current })
+    const pending = swapHealthyIrWithInjured({ write: sendNow, memberId: 'm', leagueId: 'l', healthyIrPlayer: healthyIr, injuredPlayer: injured, stillValid: () => current })
     current = false
     release(null)
     expect(await pending).toEqual({ status: 'stale' })
@@ -118,7 +119,7 @@ it('does not swap when limits change during the lock read', async () => {
 })
 
 it('swaps once when limits hold through the lock read', async () => {
-    const result = await swapHealthyIrWithInjured({ memberId: 'm', leagueId: 'l', healthyIrPlayer: healthyIr, injuredPlayer: injured, stillValid: () => true })
+    const result = await swapHealthyIrWithInjured({ write: sendNow, memberId: 'm', leagueId: 'l', healthyIrPlayer: healthyIr, injuredPlayer: injured, stillValid: () => true })
     expect(result.status).toBe('resolved')
     expect(state.activate).toHaveBeenCalledExactlyOnceWith('ir', 'ir', 'injured', 'ir')
 })

@@ -191,7 +191,7 @@
   },
   "hooks/use-quick-add.ts": {
     "pancake/scoped-resource": {
-      "count": 23
+      "count": 22
     }
   },
   "hooks/use-roster-hold-ready.ts": {

@@ -37,7 +37,7 @@ vi.mock('@/hooks/use-player-screen-data', () => ({ usePlayerScreenData: vi.fn(()
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => true }))
 vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: (options: { onChanged: () => Promise<void> }) => {
     state.refresh = options.onChanged
-    return { adding: null, addBlockedReason: null, handleAdd: state.add, handleClaim: state.add, dropPickerPlayer: null, irModal: null, irMoveCandidates: [] }
+    return { isAdding: () => false, addBlockedReason: null, handleAdd: state.add, handleClaim: state.add, dropPickerPlayer: null, irModal: null, irMoveCandidates: [] }
 } }))
 vi.mock('@/lib/roster-add-flow', () => ({ loadPickupState: state.roster }))
 vi.mock('@/lib/roster', () => ({ dropPlayer: vi.fn() }))

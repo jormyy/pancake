@@ -12,6 +12,7 @@ import { requestId } from '@/lib/api-client'
 import { useFacts } from '@/hooks/use-facts'
 import { useScope } from '@/hooks/use-scope'
 import { useSending } from '@/hooks/use-sending'
+import { isSending } from '@/lib/sending'
 import { decide, ROSTER_CHANGED, ROSTER_UNREAD, type FactTicket } from '@/lib/decision'
 import { dropPlayer, getRoster, type RosterPlayer } from '@/lib/roster'
 import { errorStatus, getErrorMessage } from '@/lib/shared/errors'
@@ -125,7 +126,6 @@ export function useRookieDraftRoomController({
     const [prospectsError, setProspectsError] = useState<string | null>(null)
     const [query, setQuery] = useState('')
     const { target: pickSending, run: sendPick } = useSending(draftId && memberId ? `draft:${draftId}:${memberId}` : null, () => reloadRoom.run())
-    const picking = pickSending !== null
     const [draftToTaxi, setDraftToTaxi] = useState(false)
     const [activeTab, setActiveTab] = useState<RookieTab>('prospects')
     const [pickError, setPickError] = useState<string | null>(null)
@@ -139,6 +139,9 @@ export function useRookieDraftRoomController({
     const [trimAwaitingLimits, setTrimAwaitingLimits] = useState(false)
     const [completionRun, setCompletionRun] = useState(0)
     const [selection, setSelection] = useState<RookieSelection | null>(null)
+    // One pick for each turn. A pick that waits in the queue does not hold the next turn.
+    const turn = `pick:${selection?.expectedOverallPick ?? state?.nextPick?.overallPick}`
+    const picking = isSending(pickSending, turn)
     const [selectionOutcome, setSelectionOutcome] = useState<RookieSelectionOutcome | null>(null)
     const submittingRef = useRef<string | null>(null)
     const selectionRef = useRef(selection)
@@ -627,8 +630,8 @@ export function useRookieDraftRoomController({
                 if (isCurrent()) setCompletionError('Player dropped. Refresh the roster before making another change.')
             })
         }
-        await sendDrop(decision, chosen.id, async () => {
-            setTrimmingId(rosterPlayerId)
+        setTrimmingId(rosterPlayerId)
+        await sendDrop(decision, chosen.id, async write => {
             setTrimOverflow(null)
             let dropped = false
             try {
@@ -647,7 +650,7 @@ export function useRookieDraftRoomController({
                     else decision.stop(ROSTER_UNREAD)
                     return
                 }
-                await dropPlayer(rosterPlayerId, leagueSeasonId, draftId)
+                await write(() => dropPlayer(rosterPlayerId, leagueSeasonId, draftId))
                 if (!isCurrent()) {
                     if (samePhase()) recheckCompletion()
                     return
@@ -666,10 +669,9 @@ export function useRookieDraftRoomController({
                         setCompletionError('Could not confirm the drop. Refresh the roster before making another change.')
                     }
                 }
-            } finally {
-                if (activeOwnerRef.current === identity && completionEpochRef.current === completionEpoch) setTrimmingId(null)
             }
-        })
+        }, { place: true })
+        if (samePhase()) setTrimmingId(null)
     }
 
     async function handlePick(player: RookieProspect) {
@@ -682,9 +684,9 @@ export function useRookieDraftRoomController({
         const decision = decide(`draft ${player.display_name}`)
 
         setPickError(null)
-        await sendPick(decision, player.id, async () => {
+        await sendPick(decision, `${turn}+${player.id}`, async write => {
             try {
-                const result = await makeSnakePick(draftId, stableMemberId, player.id, draftToTaxi)
+                const result = await write(() => makeSnakePick(draftId, stableMemberId, player.id, draftToTaxi))
                 if (!mutationIsCurrent(generation, identity)) return
                 setQuery('')
                 await reloadRoom.run()
@@ -790,11 +792,11 @@ export function useRookieDraftRoomController({
         const ticket = selectionScope.ticket(activity.canQueue)
         const decision = decide(`draft ${current.player.display_name}`)
         const tapped = capture()
-        await sendPick(decision, current.player.id, async () => {
+        await sendPick(decision, `pick:${current.expectedOverallPick}+${current.player.id}`, async write => {
             submittingRef.current = current.requestId
             setSelection({ ...current, error: null })
             try {
-                const result = await makeRookieSelection(draftId, {
+                const result = await write(() => makeRookieSelection(draftId, {
                     memberId: stableMemberId,
                     playerId: current.player.id,
                     destination: current.destination,
@@ -808,7 +810,7 @@ export function useRookieDraftRoomController({
                             throw new Error('Check this pick again before confirming.')
                         }
                     },
-                })
+                }), current.requestId)
                 const names = new Map(roster.map(row => [row.id, row.players?.display_name ?? 'Player']))
                 const committed = ticket.commit(() => {
                     selectionScope.supersede()
@@ -830,7 +832,7 @@ export function useRookieDraftRoomController({
                     ...latest, error: message, uncertain, recheckRoster: true, requestId: uncertain ? current.requestId : requestId(),
                 } : latest))
                 if (committed) await reloadRoom.run()
-                else decision.fail(new Error(message))
+                else decision.fail(e)
             } finally {
                 if (submittingRef.current === current.requestId) submittingRef.current = null
             }
@@ -889,9 +891,9 @@ export function useRookieDraftRoomController({
         const decision = decide(`draft ${player.display_name}`)
 
         setPickError(null)
-        await sendPick(decision, player.id, async () => {
+        await sendPick(decision, `${turn}+${player.id}`, async write => {
             try {
-                await commissionerSnakePick(draftId, targetMemberId, player.id, draftToTaxi)
+                await write(() => commissionerSnakePick(draftId, targetMemberId, player.id, draftToTaxi))
                 if (!mutationIsCurrent(generation, identity)) return
                 setQuery('')
                 await reloadRoom.run()
@@ -912,12 +914,12 @@ export function useRookieDraftRoomController({
         const generation = mutationGenerationRef.current
         const identity = ownerIdentity
         const { leagueSeasonId } = visibleState.draft
-        await sendDrop(decision, rosterPlayerId, async () => {
-            setResolvingOverflow(true)
+        setResolvingOverflow(true)
+        await sendDrop(decision, rosterPlayerId, async write => {
             setRosterOverflow(null)
             setRosterForDrop([])
             try {
-                await dropPlayer(rosterPlayerId, leagueSeasonId, draftId)
+                await write(() => dropPlayer(rosterPlayerId, leagueSeasonId, draftId))
                 if (!mutationIsCurrent(generation, identity)) return
                 setRosterOverflow(null)
                 if (draftId) await reloadRoom.run()
@@ -925,10 +927,9 @@ export function useRookieDraftRoomController({
                 if (mutationIsCurrent(generation, identity)) {
                     setPickError('Could not finish the roster check. Open Roster to confirm the drop and resolve any overflow.')
                 } else decision.fail(error)
-            } finally {
-                if (activeOwnerRef.current === identity) setResolvingOverflow(false)
             }
-        })
+        }, { place: true })
+        if (activeOwnerRef.current === identity) setResolvingOverflow(false)
     }
 
     const refresh = useCallback(async () => {
@@ -971,9 +972,9 @@ export function useRookieDraftRoomController({
         completionError: ownsDraft && ownsActionState && draftCompleted && draftSeasonIsCurrent ? completionError : null,
         rosterOverflow: ownsDraft && ownsActionState && draftLeagueMatches && draftSeasonIsCurrent && !draftCompleted ? rosterOverflow : null,
         rosterForDrop: ownsDraft && ownsActionState ? rosterForDrop : [],
-        resolvingOverflow: ownsDraft && ownsActionState ? resolvingOverflow || dropping !== null : false,
+        resolvingOverflow: ownsDraft && ownsActionState ? resolvingOverflow || rosterForDrop.some(row => isSending(dropping, row.id)) : false,
         trimOverflow: ownsDraft && ownsActionState && draftLeagueMatches && draftSeasonIsCurrent && draftCompleted ? trimOverflow : null,
-        trimmingId: ownsDraft && ownsActionState ? trimmingId ?? dropping : null,
+        trimmingId: ownsDraft && ownsActionState ? trimmingId ?? trimOverflow?.dropList.find(row => isSending(dropping, row.id))?.id ?? null : null,
         trimAwaitingLimits: ownsDraft && ownsActionState && draftLeagueMatches && draftSeasonIsCurrent && draftCompleted
             && rosterSize == null && trimAwaitingLimits && !completionError,
         memberId: memberId ?? memberIdRef.current,

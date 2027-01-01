@@ -76,13 +76,10 @@ it.each([
     window.history.replaceState(null, '', '/')
 })
 
-it('ignores a pointer press on Dismiss until the message can be read', () => {
+// A slow or just woken device draws its first frames late. Dismiss must not wait for them.
+it('closes a message on the first press of Dismiss, before any frame was drawn', () => {
     render(<FeedbackProvider>{null}</FeedbackProvider>)
     raise(['error', 'Not saved'])
-    fireEvent.click(screen.getByLabelText('Dismiss'), { detail: 1 })
-    pass(540)
-    expect(screen.queryByText('Not saved')).not.toBeNull()
-    pass(1000)
     fireEvent.click(screen.getByLabelText('Dismiss'), { detail: 1 })
     pass(540)
     expect(screen.queryByText('Not saved')).toBeNull()

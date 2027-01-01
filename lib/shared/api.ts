@@ -2,8 +2,9 @@ import { configureMutationReplay, hasBlockingMutations, holdMutationReplay, isMu
 import { invalidateScreenViews, refreshScreenVersions } from '@/lib/cache/screen-cache'
 import { sessionOwner , sessionGeneration } from '@/lib/session-cache-registry'
 import { supabase } from '@/lib/supabase'
-import { RequestError } from '@/lib/shared/errors'
+import { RequestError, UNANSWERED } from '@/lib/shared/errors'
 import { createMutationFetch, requestId } from '@/lib/api-client'
+import { markUnanswered } from '@/lib/shared/answer'
 import { assertMutationOnline, withPwaMutation } from '@/lib/shared/pwa-mutation'
 
 import { API_URL } from '@/lib/shared/api-url'
@@ -54,6 +55,7 @@ async function authHeaders(options: { accessToken?: string; expectedUserId?: str
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000
+const timedOut = (timeoutMs: number) => new RequestError(`Request timed out after ${timeoutMs}ms`, { code: UNANSWERED })
 
 interface ApiRequestOptions {
     queueLeagueId?: string
@@ -73,10 +75,7 @@ function isAbortError(err: unknown): boolean {
 }
 
 function wrapAbortAsTimeout(err: unknown, timeoutMs: number): never {
-    if (isAbortError(err)) {
-        throw new Error(`Request timed out after ${timeoutMs}ms`)
-    }
-    throw err
+    throw isAbortError(err) ? timedOut(timeoutMs) : err
 }
 
 export async function apiReadPost<T = unknown>(
@@ -206,7 +205,7 @@ async function sendApiPost<T>(path: string, body: string, options: ApiRequestOpt
     const timeout = new Promise<never>((_, reject) => {
         timeoutHandle = setTimeout(() => {
             controller.abort()
-            reject(new Error(`Request timed out after ${timeoutMs}ms`))
+            reject(timedOut(timeoutMs))
         }, timeoutMs)
     })
 
@@ -226,15 +225,16 @@ async function sendApiPost<T>(path: string, body: string, options: ApiRequestOpt
             admit()
             res = await createMutationFetch((input, init) => fetch(input, init), sessionGeneration)(`${apiUrl()}${path}`, init)
         } catch (err) {
-            wrapAbortAsTimeout(err, timeoutMs)
+            wrapAbortAsTimeout(markUnanswered(err), timeoutMs)
         }
 
         let json: { ok?: unknown; error?: unknown; message?: unknown; code?: unknown } | null = null
         try {
             json = await res!.json()
         } catch (err) {
-            if (!res!.ok) throw new RequestError(`API error: ${res!.status}`, { status: res!.status })
-            throw err
+            const { ok, status } = res!
+            if (!ok) throw new RequestError(`API error: ${status}`, { status, code: status === 408 || status >= 502 ? UNANSWERED : undefined })
+            throw markUnanswered(err)
         }
         if (!res!.ok || json?.ok === false) {
             throw new RequestError(apiErrorMessage(json, res!.status), {

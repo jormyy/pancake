@@ -58,9 +58,9 @@ export function useDraftAdminControls({
     ) {
         if (!decision.stands()) return
         if (!isOnline()) { decision.stop(OFFLINE); return }
-        await send(decision, capturedDraftId, async () => {
+        await send(decision, capturedDraftId, async write => {
             try {
-                await mutate(capturedDraftId)
+                await write(() => mutate(capturedDraftId))
                 if (ownsDraft(capturedDraftId, generation)) await after()
             } catch (error) {
                 decision.fail(error)

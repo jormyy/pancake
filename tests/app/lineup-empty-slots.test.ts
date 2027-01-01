@@ -3,6 +3,7 @@ import React from 'react'
 import { act, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '@/tests/helpers/detached-render'
 import { elements, a11yState, findAllByLabel, findByLabel, press, textHosts } from '@/tests/helpers/dom-tree'
+import type { sendNow } from '@/tests/helpers/sending'
 import { findAllMocks, findMock, type MockElement } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setTeamInView } from '@/lib/decision'
@@ -29,7 +30,7 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }
 vi.mock('@/hooks/use-lineup-actions', () => ({ useLineupActions: () => ({
     selected: mocks.selection, setSelected: mocks.setSelected, saving: false, autoSetModalVisible: true,
     setAutoSetModalVisible: vi.fn(), handleTap: mocks.handleTap, handleAutoSet: vi.fn(),
-    sendSlots: (_decision: unknown, _target: string, send: () => Promise<unknown>) => send(),
+    sendSlots: (_decision: unknown, _target: string, send: (write: typeof sendNow) => Promise<unknown>) => send(act => act() as never),
 }) }))
 vi.mock('@/lib/cache/screen-cache', () => ({
     cachedScreenView: (scope: { screen: string }) => mocks.rosterView && scope.screen === 'roster'

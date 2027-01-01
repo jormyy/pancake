@@ -1,5 +1,6 @@
 import { tokenClaim } from '@/lib/auth-session'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
+import { RequestError, UNANSWERED, unanswered } from '@/lib/shared/errors'
 
 const ACCOUNT_CHANGED = 'Your account changed. Please retry.'
 
@@ -17,7 +18,17 @@ export function assertAccount(userId: string): void {
 }
 
 // The SDK puts a thrown error's class name in front of its words, and people read those. A response keeps the words alone.
-const refuse = (status: number, message: string) => Response.json({ message, code: '', details: '', hint: '' }, { status })
+const refuse = (status: number, message: string, code = '') => Response.json({ message, code, details: '', hint: '' }, { status })
+
+// A gateway that gave up, or a database connection that broke, says nothing about what was done. Every other answer has its own code.
+const BROKEN_CONNECTION = /^(08|57P|PGRST001)/
+function gaveUp(status: number, body: string): boolean {
+    if (status !== 408 && status < 502) return false
+    try {
+        const code = (JSON.parse(body) as { code?: unknown } | null)?.code
+        return typeof code !== 'string' || !code || BROKEN_CONNECTION.test(code)
+    } catch { return true }
+}
 
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304])
 
@@ -33,10 +44,18 @@ export function fenceDataRequests(fetchImpl: typeof fetch): typeof fetch {
         // A queued action is filed under the current owner, so that must still be the caller too.
         if (account && (sessionOwner() !== account || (signer && signer !== account))) return refuse(409, ACCOUNT_CHANGED)
         const generation = sessionGeneration()
-        const response = await fetchImpl(input, account ? { ...init, headers } : init)
+        let response: Response
+        try {
+            response = await fetchImpl(input, account ? { ...init, headers } : init)
+        } catch (error) {
+            if (!(error instanceof RequestError) || sessionGeneration() !== generation) throw error
+            const { status = 500, message, code } = error
+            return refuse(status, message, code ?? (gaveUp(status, '') ? UNANSWERED : undefined))
+        }
         const body = NULL_BODY_STATUSES.has(response.status) ? null : await response.text()
         // The server may have acted on it, so callers must read this as unconfirmed, never as refused.
-        if (sessionGeneration() !== generation) return refuse(503, 'The signed-in user changed while this request was in flight.')
+        if (sessionGeneration() !== generation) return refuse(503, 'The signed-in user changed while this request was in flight.', UNANSWERED)
+        if (gaveUp(response.status, body ?? '')) return refuse(response.status, unanswered().message, UNANSWERED)
         return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
     }
 }

@@ -573,10 +573,10 @@ describe('commissioner admin actions', () => {
         expect(generateSchedule).toBeDefined()
         let pending: void | Promise<void> = undefined
         await act(async () => { pending = generateSchedule?.onClick(); await Promise.resolve() })
-        expect(latest.busyAction).toBe('generate-schedule')
+        expect(latest.seasonChanging).toBe(true)
         expect(mocks.apiPost).toHaveBeenCalledWith('/sync/matchups', { force: false, leagueId: 'league' })
         await act(async () => { request.resolve(); await pending })
-        expect(latest.busyAction).toBeNull()
+        expect(latest.seasonChanging).toBe(false)
         await act(async () => { renderer.unmount() })
     })
 
@@ -622,14 +622,14 @@ describe('commissioner admin actions', () => {
         await act(async () => {
             renderer.rerender(React.createElement(Probe, { ownerId: 'user-b', leagueId: 'b' }))
         })
-        expect(latest.busyAction).toBeNull()
+        expect(latest.seasonChanging).toBe(false)
         const newAction = latest.lifecycle.actions.find((action) => action.id === 'generate-schedule')
         await act(async () => { await newAction?.onClick() })
         expect(mocks.showSuccess).toHaveBeenCalledTimes(1)
 
         await act(async () => { first.resolve(); await oldRequest })
         expect(mocks.showSuccess).toHaveBeenCalledTimes(1)
-        expect(latest.busyAction).toBeNull()
+        expect(latest.seasonChanging).toBe(false)
         await act(async () => { renderer.unmount() })
     })
 })
@@ -692,7 +692,7 @@ describe('commissioner overrides', () => {
         await act(async () => { oldUpdate.resolve(); await pending })
 
         expect(latest.overrideFaab).toBe('9')
-        expect(latest.overrideSaving).toBe(false)
+        expect(latest.overrideFaabSaving).toBe(false)
         expect(mocks.showSuccess).not.toHaveBeenCalled()
         await act(async () => { renderer.unmount() })
     })

@@ -112,9 +112,7 @@ export const RosterClaimItem = memo(function RosterClaimItem({
     const taxiEligible = taxiSlots > 0 && isTaxiEligible(claim.playerYearsExp ?? null, claim.playerCareerGames ?? null)
     const isPending = claim.status === 'pending'
     const editable = isPending && scheduledClaimRunAt(claim.processDate, timezone).getTime() > Date.now()
-    // The whole queue is locked, but only the claim being changed should dim.
-    const disabled = cancellingId !== null
-    const disabledOpacity = isSending(cancellingId, claim.id) ? undefined : 1
+    const disabled = isSending(cancellingId, claim.id)
     const usesFaab = waiverMode === 'faab'
     const openPlayer = useTradePlayerNavigation()
     const dropPlayer = claim.dropPlayerId && claim.dropPlayerName ? { playerId: claim.dropPlayerId, name: claim.dropPlayerName, nbaId: claim.dropPlayerNbaId } : null
@@ -162,7 +160,6 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                         className={styles.actionButton}
                         onClick={() => onCancel(claim.id)}
                         disabled={disabled}
-                        disabledOpacity={disabledOpacity}
                         role="button"
                         aria-label={`Cancel claim for ${claim.playerName}`}
                     >
@@ -197,7 +194,6 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                     <PressButton
                         className={styles.miniButton}
                         disabled={disabled}
-                        disabledOpacity={disabledOpacity}
                         onClick={() => onReorder(claim.id, 'up')}
                         role="button"
                         aria-label={`Move ${claim.playerName} claim up`}
@@ -207,7 +203,6 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                     <PressButton
                         className={styles.miniButton}
                         disabled={disabled}
-                        disabledOpacity={disabledOpacity}
                         onClick={() => onReorder(claim.id, 'down')}
                         role="button"
                         aria-label={`Move ${claim.playerName} claim down`}
@@ -218,7 +213,6 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                         <PressButton
                             className={styles.miniButton}
                             disabled={disabled}
-                            disabledOpacity={disabledOpacity}
                             onClick={async () => {
                                 const amount = Math.max(0, parseInt(bid.text || '0', 10) || 0)
                                 if (await onEditBid(claim, amount)) {

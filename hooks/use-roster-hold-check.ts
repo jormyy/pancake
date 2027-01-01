@@ -81,12 +81,12 @@ export function useRosterHoldCheck({
         const withLabel = label ? ` with ${label}` : ''
         const decision = decide('undo your acceptance', facts.ticket())
         if (!free(decision, conflict.tradeId)) return
-        confirmAction('Undo acceptance', `Undo your acceptance of the trade${withLabel}? The offer stays open, other teams keep their answers, and you can accept again.`, () => send(decision, conflict.tradeId, async () => {
+        confirmAction('Undo acceptance', `Undo your acceptance of the trade${withLabel}? The offer stays open, other teams keep their answers, and you can accept again.`, () => send(decision, conflict.tradeId, async write => {
             if (!decision.stands()) return
             const ticket = scope.ticket()
             try {
                 const { undoTradeAcceptance } = await import('@/lib/trades')
-                await undoTradeAcceptance(conflict.tradeId, memberId, conflict.version)
+                await write(() => undoTradeAcceptance(conflict.tradeId, memberId, conflict.version))
                 ticket.commit(() => {
                     setUndoNotice(`Acceptance undone. Your trade${withLabel} stays open.`)
                 })

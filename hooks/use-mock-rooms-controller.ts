@@ -3,6 +3,7 @@ import { leagueDateTimeInput, parseLeagueDateTime } from '@/lib/timezone'
 import { useEffect, useRef, useState } from 'react'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { useSending } from '@/hooks/use-sending'
+import { isSending, type Write } from '@/lib/sending'
 import {
     createMockDraftRoom,
     deleteMockDraftRoom,
@@ -66,11 +67,8 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
         renderedOwnerKeyRef.current = ownerKey
         generationRef.current += 1
     }
-    type Action = { ownerKey: string; generation: number; token: symbol; kind: 'create' | 'room' }
-    const activeActionRef = useRef<Action | null>(null)
-    const [busy, setBusy] = useState<Action | null>(null)
-    useStartsOverOnReturn(busy !== null)
     const { target: changing, run: send } = useSending(ownerKey ? `draft:mock:${ownerKey}` : null, options.refreshRooms)
+    useStartsOverOnReturn(changing !== null)
     const [stateOwnerKey, setStateOwnerKey] = useState(ownerKey)
     const [roomName, setRoomName] = useState('')
     const [roomDraftType, setRoomDraftType] = useState<MockDraftRoomKind>('auction')
@@ -88,8 +86,6 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
     }
 
     useEffect(() => {
-        activeActionRef.current = null
-        setBusy(null)
         setStateOwnerKey(ownerKey)
         setRoomName('')
         setRoomDraftType('auction')
@@ -100,45 +96,28 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
         setRoomScheduledAt(defaultRoomDateInput(timezone))
         return () => {
             generationRef.current += 1
-            activeActionRef.current = null
         }
     }, [ownerKey, timezone])
 
-    const beginAction = (kind: Action['kind']): Action | null => {
-        if (!ownerKey || activeOwnerKeyRef.current !== ownerKey) return null
-        if (activeActionRef.current?.ownerKey === ownerKey) return null
-        const action = { ownerKey, generation: generationRef.current, token: Symbol(kind), kind }
-        activeActionRef.current = action
-        setBusy(action)
-        return action
-    }
-    const ownsAction = (action: Action) => (
-        activeOwnerKeyRef.current === action.ownerKey
-        && session === sessionGeneration()
-        && generationRef.current === action.generation
-        && activeActionRef.current?.token === action.token
-    )
-    const finishAction = (action: Action) => {
-        if (activeActionRef.current?.token !== action.token) return
-        activeActionRef.current = null
-        setBusy((current) => current?.token === action.token ? null : current)
+    const visitOf = () => {
+        const generation = generationRef.current
+        return () => activeOwnerKeyRef.current === ownerKey && session === sessionGeneration() && generationRef.current === generation
     }
 
     const handleCreateMockRoom = async () => {
         const { leagueId, memberId } = options
-        if (!leagueId || !memberId || stateOwnerKey !== ownerKey) return
+        if (!leagueId || !memberId || stateOwnerKey !== ownerKey || activeOwnerKeyRef.current !== ownerKey) return
         const scheduledAt = parseLeagueDateTime(roomScheduledAt, timezone)?.toISOString()
         if (!scheduledAt) {
             showAlert('Invalid start time', 'Use a date and time like 2026-07-01 19:30.')
             return
         }
         const decision = decide('create room')
+        const isCurrent = visitOf()
         let created = false
-        await send(decision, 'create', async () => {
-            const action = beginAction('create')
-            if (!action) return
+        await send(decision, 'create', async write => {
             try {
-                await createMockDraftRoom({
+                await write(() => createMockDraftRoom({
                     leagueId,
                     memberId,
                     draftType: roomDraftType,
@@ -148,66 +127,65 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
                     timerSeconds: mockDraftTimerSeconds,
                     rounds: mockRookieRounds,
                     timerExpiryBehavior: mockRookieTimerExpiryBehavior,
-                })
-                if (!ownsAction(action)) return
+                }))
+                if (!isCurrent()) return
                 setRoomName('')
                 setRoomScheduledAt(defaultRoomDateInput(timezone))
                 await options.refreshRooms()
-                created = ownsAction(action)
+                created = isCurrent()
             } catch (error) {
                 decision.fail(error)
-            } finally {
-                finishAction(action)
             }
         })
         return created
     }
 
     const runRoomAction = async (
-        operation: (isCurrent: () => boolean) => Promise<void>,
+        operation: (isCurrent: () => boolean, write: Write) => Promise<void>,
         change: string,
         room: MockDraftRoom,
     ) => {
+        if (activeOwnerKeyRef.current !== ownerKey) return
         const decision = decide(change)
-        await send(decision, room.id, async () => {
-            const action = beginAction('room')
-            if (!action) return
+        const isCurrent = visitOf()
+        await send(decision, room.id, async write => {
             try {
-                await operation(() => ownsAction(action))
+                await operation(isCurrent, write)
             } catch (error) {
                 decision.fail(error)
-            } finally {
-                finishAction(action)
             }
         })
     }
 
     const ownsState = stateOwnerKey === ownerKey
-    const ownsBusy = busy?.ownerKey === ownerKey
 
     return {
         handleCreateMockRoom,
-        handleJoinMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent) => {
-            if (!options.memberId) return
-            await joinMockDraftRoom(room.id, options.memberId)
+        handleJoinMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent, write) => {
+            const { memberId } = options
+            if (!memberId) return
+            await write(() => joinMockDraftRoom(room.id, memberId))
             if (isCurrent()) await options.refreshRooms()
         }, 'join room', room),
-        handleLeaveMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent) => {
-            if (!options.memberId) return
-            await leaveMockDraftRoom(room.id, options.memberId)
+        handleLeaveMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent, write) => {
+            const { memberId } = options
+            if (!memberId) return
+            await write(() => leaveMockDraftRoom(room.id, memberId))
             if (isCurrent()) await options.refreshRooms()
         }, 'leave room', room),
-        handleDeleteMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent) => {
-            if (!options.memberId) return
+        handleDeleteMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent, write) => {
+            const { memberId } = options
+            if (!memberId) return
             const receipts = confirmedStarts
-            await deleteMockDraftRoom(room.id, options.memberId)
+            await write(() => deleteMockDraftRoom(room.id, memberId))
             if (receipts.get(room.id) === ownerKey) receipts.delete(room.id)
             if (isCurrent()) await options.refreshRooms()
         }, 'delete room', room),
-        handleStartMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent) => {
-            if (!options.memberId || !ownerKey || !isCurrent() || confirmedStarts.get(room.id) === ownerKey) return
+        handleStartMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent, write) => {
+            const { memberId } = options
+            if (!memberId || !ownerKey || !isCurrent() || confirmedStarts.get(room.id) === ownerKey) return
             const receipts = confirmedStarts
-            const draft = await startMockDraftRoom(room.id, options.memberId)
+            const draft = await write(() => startMockDraftRoom(room.id, memberId))
             if (receipts !== confirmedStarts || session !== sessionGeneration()) return
             if (draft?.id !== room.id || draft.status !== 'in_progress') {
                 showAlert('Could not start room')
@@ -217,11 +195,12 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
             receipts.set(room.id, ownerKey)
             if (isCurrent()) options.openDraftRoom(draft.id, room.draftType)
         }, 'start room', room),
-        roomActionLoading: Boolean(ownsBusy && busy?.kind === 'room') || (changing !== null && changing !== 'create'),
+        /** What `isSending` reads for one room. */
+        sendingRooms: changing,
         roomDraftType: ownsState ? roomDraftType : 'auction',
         roomName: ownsState ? roomName : '',
         roomScheduledAt: ownsState ? roomScheduledAt : '',
-        roomSubmitting: Boolean(ownsBusy && busy?.kind === 'create') || changing === 'create',
+        roomSubmitting: isSending(changing, 'create'),
         mockNominationMode,
         setMockNominationMode,
         mockDraftTimerSeconds,

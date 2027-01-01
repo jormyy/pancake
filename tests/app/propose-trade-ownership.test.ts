@@ -3,6 +3,7 @@ import React from 'react'
 import { act, render, type RenderResult, fireEvent } from '@testing-library/react'
 import { a11yState, findAllByLabel, findAllByTestId, findByTestId, press, textHosts, reactPropsOf, findByLabel } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMock, findMockByProps } from '@/tests/helpers/mock-host'
+import { signInWithQueue } from '@/tests/helpers/queued-change'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { RosterPlayer } from '@/lib/roster'
 import ProposeTradeScreen from '@/components/screens/modals/propose-trade'
@@ -1164,7 +1165,7 @@ it.each([
     await afterLegalityCheck()
     const members = deferred<unknown[]>()
     mocks.getLeagueMembers.mockReturnValueOnce(members.promise)
-    if (outcome === 'refused') mocks.write.mockRejectedValueOnce(new RequestError('Server refused', { code: 'P0001' }))
+    if (outcome === 'refused') mocks.write.mockRejectedValueOnce(new RequestError('Server refused', { code: 'PA005' }))
     if (outcome === 'unanswered') mocks.write.mockRejectedValueOnce(new Error('Connection lost'))
     if (outcome === 'over a limit') mocks.preview.mockResolvedValue([{ memberId: 'member-a', legal: false, reasons: [], error: null }])
     await act(async () => { void press(findByTestId(view.baseElement, 'trade-confirm-submit')) })
@@ -1293,6 +1294,18 @@ it('names an unavailable selection on the open Review instead of checking the ro
     expect((review.send() as HTMLButtonElement).disabled).toBe(true)
     await act(async () => { await press(review.send()) })
     expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
+})
+
+it('says on the open Review that the person no longer belongs to the league, and checks again on Retry', async () => {
+    const review = await openReview()
+    mocks.getLeagueMembers.mockResolvedValueOnce([])
+    await act(async () => { await press(review.send()) })
+    const banner = findByLabel(review.screen.baseElement, 'You no longer belong to this league.')
+    expect(mocks.write).not.toHaveBeenCalled()
+    await act(async () => { await press(banner) })
+    await wait()
+    expect(review.screen.queryByLabelText('You no longer belong to this league.')).toBeNull()
+    expect((review.send() as HTMLButtonElement).disabled).toBe(false)
 })
 
 it('offers the trade assets retry on the open Review when a pick read fails', async () => {
@@ -1523,4 +1536,14 @@ describe('trade partners', () => {
         expect(mocks.setParticipantIds).toHaveBeenLastCalledWith(['member-a', 'member-b'])
         await act(async () => { renderer.unmount() })
     })
+})
+
+// Last, since signing out again clears what the tests before it share.
+it('closes the form when its offer waits in the queue', async () => {
+    const waitInQueue = signInWithQueue('user-a')
+    const review = await openReview()
+    mocks.write.mockImplementationOnce(waitInQueue)
+    await act(async () => { await press(review.send()) })
+    expect(mocks.back).toHaveBeenCalledOnce()
+    expect(mocks.showAlert).not.toHaveBeenCalled()
 })

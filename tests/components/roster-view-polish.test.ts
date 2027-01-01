@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { isSending } from '@/lib/sending'
 import React from 'react'
 import { act, fireEvent, render, type RenderResult } from '@testing-library/react'
 import { FeedbackProvider } from '@/components/ui/feedback'
@@ -167,7 +168,7 @@ it('queues nothing offline until the named cancellation is confirmed and sends i
     await click('Cancel claim')
     expect(pendingMutations()).toMatchObject([{ path: '/waivers/claims/claim/cancel', leagueId: 'league', memberId: 'member', status: 'pending' }])
     expect(mocks.post).not.toHaveBeenCalled()
-    expect(instanceOf('RosterClaimItem').props.cancellingId).toBe('claim')
+    expect(isSending(instanceOf('RosterClaimItem').props.cancellingId, 'claim')).toBe(true)
     vi.stubGlobal('navigator', { onLine: true })
     await act(async () => { await replayMutations() })
     expect(mocks.post).toHaveBeenCalledOnce()

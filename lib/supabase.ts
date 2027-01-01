@@ -1,5 +1,5 @@
 import { queuedRpcFetch } from '@/lib/cache/rpc-queue'
-import { createClient, isAuthApiError, isAuthSessionMissingError } from '@supabase/supabase-js'
+import { createClient, isAuthApiError, isAuthRetryableFetchError, isAuthSessionMissingError } from '@supabase/supabase-js'
 import { Database } from '@/types/database'
 import { bindAccount, fenceDataRequests } from '@/lib/session-fetch'
 import { authStorageKey, inspectSession, readStoredAuth, type StoredAuthState } from '@/lib/auth-session'
@@ -10,7 +10,9 @@ import { authNavigatorLock, createAuthClientLock } from '@/lib/auth-lock'
 import { createAuthStorageLock } from '@/lib/auth-storage-lock'
 import { createAuthLogoutGuard } from '@/lib/auth-logout-guard'
 import { clearPersistentCaches } from '@/lib/persistent-cache'
-import { createMutationFetch } from '@/lib/api-client'
+import { createMutationFetch, guardedRpcNames, takeRequestId } from '@/lib/api-client'
+import { limitAnswer } from '@/lib/shared/answer'
+import { unanswered } from '@/lib/shared/errors'
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL!
 const supabasePublicKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY!
@@ -119,12 +121,16 @@ export const supabase = createClient<Database>(
         },
         // PostgREST retries would resend a request the session fence rejected, with the previous user's headers.
         db: { retry: false },
-        global: { fetch: authStorage.fetch(fenceDataRequests(queuedRpcFetch(createMutationFetch((input, init) => fetch(input, init), sessionGeneration), resolvedSupabaseUrl, resolvedSupabasePublicKey))) },
+        global: { fetch: authStorage.fetch(fenceDataRequests(queuedRpcFetch(limitAnswer(createMutationFetch((input, init) => fetch(input, init), sessionGeneration)), resolvedSupabaseUrl, resolvedSupabasePublicKey))) },
     },
 )
 
 const rpc = supabase.rpc
-supabase.rpc = ((...call: Parameters<typeof rpc>) => bindAccount(rpc.apply(supabase, call))) as typeof rpc
+supabase.rpc = ((...call: Parameters<typeof rpc>) => {
+    const request = bindAccount(rpc.apply(supabase, call))
+    const id = guardedRpcNames.has(call[0]) ? takeRequestId() : undefined
+    return id ? request.setHeader('x-request-id', id) : request
+}) as typeof rpc
 
 type SessionTokens = { access_token: string; refresh_token: string }
 
@@ -150,6 +156,7 @@ const detachedClient = () => createClient<Database>(resolvedSupabaseUrl, resolve
         autoRefreshToken: false,
         detectSessionInUrl: false,
     },
+    global: { fetch: limitAnswer((input, init) => fetch(input, init)) },
 })
 
 export async function updateSessionPassword(tokens: SessionTokens, password: string, assertCurrent: () => void): Promise<void> {
@@ -158,7 +165,7 @@ export async function updateSessionPassword(tokens: SessionTokens, password: str
     if (sessionError) throw sessionError
     assertCurrent()
     const { error } = await detached.auth.updateUser({ password })
-    if (error) throw error
+    if (error) throw isAuthRetryableFetchError(error) ? unanswered() : error
 }
 
 export async function revokeDetachedSession(

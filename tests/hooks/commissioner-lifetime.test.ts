@@ -260,7 +260,7 @@ describe('originating screen lifetime', () => {
             await act(async () => { latest.setOverrideMemberId('member-b'); latest.setOverrideFaab('12') })
             await act(async () => { response.resolve(); await pending })
             expect(latest.overrideFaab).toBe('12')
-            expect(latest.overrideSaving).toBe(false)
+            expect(latest.overrideFaabSaving).toBe(false)
             await act(async () => latest.handleFaabOverride())
             expect(mocks.adjustFaabBalance).toHaveBeenLastCalledWith('league-a', 'member-b', 12)
             expect(latest.overrideFaab).toBe('')

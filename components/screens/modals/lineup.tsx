@@ -548,12 +548,12 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
         let pinSaved = false
         const notApplied = () => decision.say('Setting saved', `${player.displayName}’s setting is saved, but your lineup did not update. Open your lineup to check it.`)
         try {
-            await sendSlots(decision, JSON.stringify([date, player.playerId, pin]), async () => {
+            await sendSlots(decision, `${date}+${player.playerId}:${pin}`, async write => {
                 try {
-                    await setLineupPlayerPin(actionContext.leagueId, player.playerId, date, pin)
+                    await write(() => setLineupPlayerPin(actionContext.leagueId, player.playerId, date, pin))
                     pinSaved = true
                     if (!decision.holds()) { notApplied(); return }
-                    await optimizeLineupDate(actionContext.memberId, actionContext.leagueId, actionContext.seasonId, date)
+                    await write(() => optimizeLineupDate(actionContext.memberId, actionContext.leagueId, actionContext.seasonId, date))
                     if (!isCurrent()) return
                     void refreshHome(date).catch(() => undefined)
                     void refreshIrNotices()

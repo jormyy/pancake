@@ -54,7 +54,7 @@ vi.mock('@/hooks/use-player-search', async () => { return ({
     useVisiblePlayerRows: (rows: unknown[]) => ({ rows }),
     SORT_OPTIONS: [],
 }) })
-vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ adding: null, addBlockedReason: null, handleAdd: quickAdd.handleAdd, handleClaim: quickAdd.handleClaim, dropPickerPlayer: null, irModal: null }) }))
+vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ isAdding: () => false, addBlockedReason: null, handleAdd: quickAdd.handleAdd, handleClaim: quickAdd.handleClaim, dropPickerPlayer: null, irModal: null }) }))
 vi.mock('@/components/QuickAddModals', () => ({ QuickAddModals: () => null }))
 vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState') }) })
 vi.mock('@/components/NoLeagueState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ NoLeagueState: mockHost('NoLeagueState') }) })
