@@ -278,7 +278,7 @@ describe('profile view ownership and readiness', () => {
         expect(snapshots[0]).toEqual({ requested: 'a', profileId: 'a', loaded: true })
         expect(latest.preferences).toEqual(preferences)
     })
-    // PANC-603: the saved name stayed on screen for two frames and 100 ms before Profile was even read.
+    // The saved name stayed on screen for two frames and 100 ms before Profile was even read.
     it('reads Profile as soon as it reopens, showing a name saved on another device', async () => {
         vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1))
         saveScreenView({ accountId: 'a', screen: 'profile' }, payload('a'), '0')

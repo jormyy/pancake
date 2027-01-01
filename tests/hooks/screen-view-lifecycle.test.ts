@@ -95,7 +95,7 @@ it.each(['home', 'roster', 'players', 'waivers', 'trades-offers', 'trades-block'
     expect(renders.at(-1)).toEqual({ text: 'Updated in background', loading: false })
     await act(async () => renderer.unmount())
 })
-// PANC-630: a check asked for before the planned one ran was followed by a second, which could bring back an error.
+// A check asked for before the planned one ran was followed by a second, which could bring back an error.
 it.each([
     ['runs no second check after one asked for before the planned one', undefined],
     ['still runs the planned check after a read that skipped the version', false],

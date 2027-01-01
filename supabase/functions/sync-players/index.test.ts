@@ -177,7 +177,7 @@ Deno.test('a known NBA owner is linked before an ESPN team change can create a d
   assert.ok(bridge >= 0 && bridge < imported)
 })
 
-// PANC-111: ESPN's jersey number wins and the NBA index only fills where ESPN has none; 0 and 00 differ.
+// ESPN's jersey number wins and the NBA index only fills where ESPN has none; 0 and 00 differ.
 // Numbers are the ESPN, NBA and stored readings of December 2026.
 Deno.test('a full sync writes ESPN jersey numbers over the NBA index', async () => {
   const listed = (id: string, firstName: string, lastName: string, jersey?: string) => ({
