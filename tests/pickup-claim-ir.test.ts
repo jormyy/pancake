@@ -95,8 +95,9 @@ it.each(['trade', 'claim'] as const)('shows one %s lock icon in the claim drop p
 it('offers full IR after selecting its own IR drop and keeps the selection visible', async () => {
     const injured = rosterPlayer({ id: 'ir-row', is_on_ir: true })
     injured.players = { ...injured.players, id: 'ir-player', display_name: 'IR Drop', injury_status: 'Out' }
-    mocks.read.mockResolvedValue([rosterPlayer(), injured]); mocks.epoch += 1
-    await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
+    mocks.read.mockResolvedValue([rosterPlayer(), injured])
+    await act(async () => screen.unmount())
+    await act(async () => { screen = render(React.createElement(ClaimPlayerScreen)) })
     expect(findAllByLabel(screen.baseElement, 'Place on IR')).toHaveLength(0)
     const drop = findByLabel(screen.baseElement, 'Select IR Drop to drop')
     expect(drop).toBeDefined()

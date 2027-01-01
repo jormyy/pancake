@@ -36,6 +36,11 @@ vi.mock('@/lib/persistent-cache', () => ({ readPersistentCache: () => null, writ
 vi.mock('@/components/league/draft-room/useDraftActivity', () => { const gate = { canRead: () => true, canAct: () => true, capture: () => 0, isCurrent: () => true, markReady: vi.fn(), blockActions: vi.fn() }; return { useDraftActivity: () => ({ ...gate, epoch: mocks.epoch }) } })
 vi.mock('@/components/IRResolutionModal', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ IRResolutionModal: mockHost('IRResolutionModal') }) })
 let screen: RenderResult
+/** Opens the form on the facts as they now are. Changing them under an open form is a live change, which waits for an answer. */
+async function reopen() {
+    await act(async () => screen.unmount())
+    await act(async () => { screen = render(React.createElement(ClaimPlayerScreen)) })
+}
 const toggle = () => screen.baseElement.querySelector<HTMLElement>('[aria-label="Place on taxi"]')!
 const submit = () => elements(screen.baseElement).filter(node => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Submit waiver claim')[0]
 beforeEach(async () => {
@@ -102,8 +107,7 @@ it.each(['unknown', '65 games', 'exit'])('omits taxi for %s', async reason => {
     if (reason === 'unknown') mocks.games = null
     if (reason === '65 games') mocks.games = 65
     if (reason === 'exit') mocks.exits.add('target')
-    mocks.epoch += 1
-    await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
+    await reopen()
     expect([...screen.baseElement.querySelectorAll<HTMLElement>('[aria-label="Place on taxi"]')]).toHaveLength(0)
 })
 
@@ -111,8 +115,8 @@ it.each(['unknown', '65 games', 'exit'])('omits taxi for %s', async reason => {
 it('opens roster resolution before claiming with a locally ineligible taxi player', async () => {
     const taxi = rosterPlayer({ is_on_taxi: true })
     taxi.players = { ...taxi.players, years_exp: 2, career_regular_season_games: 65 }
-    mocks.read.mockResolvedValue([taxi]); mocks.epoch += 1
-    await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
+    mocks.read.mockResolvedValue([taxi])
+    await reopen()
     await act(async () => fireEvent.click(submit()))
     await act(async () => { await vi.dynamicImportSettled() })
     expect(mocks.claim).not.toHaveBeenCalled()
@@ -130,8 +134,8 @@ it('opens roster resolution when a stale claim receives PA009', async () => {
 it('offers a full Taxi slot after selecting its own Taxi drop', async () => {
     const taxi = rosterPlayer({ id: 'taxi-row', is_on_taxi: true })
     taxi.players = { ...taxi.players, id: 'taxi-player', display_name: 'Taxi Drop', years_exp: 0, career_regular_season_games: 0 }
-    mocks.read.mockResolvedValue([rosterPlayer(), taxi]); mocks.epoch += 1
-    await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
+    mocks.read.mockResolvedValue([rosterPlayer(), taxi])
+    await reopen()
     expect([...screen.baseElement.querySelectorAll<HTMLElement>('[aria-label="Place on taxi"]')]).toHaveLength(0)
     const drop = findByLabel(screen.baseElement, 'Select Taxi Drop to drop')
     expect(drop).toBeDefined()
@@ -146,8 +150,8 @@ it('offers a full Taxi slot after selecting its own Taxi drop', async () => {
 it('blocks an ineligible Taxi replacement drop, leaving a claim without a drop', async () => {
     const taxi = rosterPlayer({ id: 'taxi-row', is_on_taxi: true })
     taxi.players = { ...taxi.players, id: 'taxi-player', display_name: 'Taxi Drop', years_exp: 0, career_regular_season_games: 0 }
-    mocks.games = 65; mocks.read.mockResolvedValue([rosterPlayer(), taxi]); mocks.epoch += 1
-    await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
+    mocks.games = 65; mocks.read.mockResolvedValue([rosterPlayer(), taxi])
+    await reopen()
     const drop = findByLabel(screen.baseElement, 'Select Taxi Drop to drop')
     expect(hintOf(drop)).toBe('Dropping Taxi Drop does not make room for IR target.')
     await act(async () => await press(drop))
@@ -235,8 +239,8 @@ it('still opens roster resolution when another player is illegal', async () => {
 it('keeps the active limit problem when the chosen drop is Active', async () => {
     const extra = rosterPlayer({ id: 'extra-row' })
     extra.players = { ...extra.players, id: 'extra-player', display_name: 'Extra Active' }
-    mocks.read.mockResolvedValue([rosterPlayer(), extra]); mocks.games = 65; mocks.epoch += 1
-    await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
+    mocks.read.mockResolvedValue([rosterPlayer(), extra]); mocks.games = 65
+    await reopen()
     await act(async () => await press(findByLabel(screen.baseElement, 'Select Extra Active to drop')))
     await act(async () => fireEvent.click(submit()))
     await act(async () => { await vi.dynamicImportSettled() })
