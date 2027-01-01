@@ -5,7 +5,7 @@ import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { useIsFocused } from '@/lib/navigation'
 import { usePanelActivity } from '@/contexts/panel-activity'
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { cachedScreenView, previousScreenDay, subscribeScreenContext, invalidateScreenView, invalidateScreenViews, readScreenView, revalidateScreenVersion, saveScreenView, screenCacheKey, subscribeScreenView, type ScreenScope, type ViewContext } from '@/lib/cache/screen-cache'
+import { cachedScreenView, previousScreenDay, subscribeScreenContext, invalidateScreenView, invalidateScreenViews, readScreenView as readCachedScreenView, revalidateScreenVersion, saveScreenView, screenCacheKey, subscribeScreenView, type ScreenScope, type ViewContext } from '@/lib/cache/screen-cache'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { deferLeagueRefresh, listenForLeagueChanges } from '@/lib/league-changes'
@@ -20,7 +20,9 @@ type RefreshWindow<T> = { limit: number; complete?: (first: T, current: () => bo
 
 export function useScreenView<T>(scope: ScreenScope | null, enabled = true, options: {
     autoLoad?: boolean; publicLive?: boolean; savedDay?: boolean; refreshWindow?: () => RefreshWindow<T> | undefined
+    read?: typeof readCachedScreenView
 } = {}) {
+    const readScreenView = options.read ?? readCachedScreenView
     const day = useLeagueDay(leagueTimezone(scope?.leagueId))
     const tab = useContext(SavedScreenTab)
     const focused = useIsFocused()
@@ -89,7 +91,7 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
             if (sequence === request.current && current.current === selectedKey && sessionGeneration() === generation) setState(previous => ({ key: selectedKey, generation, verified: false, data: previous.key === selectedKey && previous.generation === generation ? previous.data : undefined, loading: false, error: cause instanceof Error ? cause : new Error(String(cause)) }))
             return false
         }
-    }, [online, generation, admitted])
+    }, [online, generation, admitted, readScreenView])
     useEffect(() => {
         effectRun.current = true
         const selected = scopeRef.current
@@ -111,6 +113,11 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
         const changed = selected.screen === 'home' && admitted && online ? deferLeagueRefresh(() => cachedScreenView(selected)?.dirty ? refresh(false, false) : true, 200) : null
         const stop = admitted && online ? subscribeScreenView(selected, () => {
             const next = cachedScreenView<T>(selected)
+            // A cache publication cannot finish a caller's additional check or clear its failure.
+            if (next && !next.dirty && readScreenView !== readCachedScreenView) {
+                setState(shown => shown.loading || shown.error ? shown : { ...shown, data: next.value, verified: true })
+                return
+            }
             if (next && !next.dirty) setState({ key, generation, data: next.value, verified: true, loading: false, error: null })
             else if (next?.dirty && admitted && online) {
                 if (selected.screen === 'home') changed?.trigger()
@@ -161,7 +168,7 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
             stop()
             stopLifecycle()
         }
-    }, [key, admitted, online, generation, refresh, autoLoad, activity.active, recoveryEnabled, recoveryFailed, scopeTicket])
+    }, [key, admitted, online, generation, refresh, autoLoad, activity.active, recoveryEnabled, recoveryFailed, scopeTicket, readScreenView])
     if (saved) return { data: saved.value, savedDay, loading: false, refreshing: online && admitted && state.loading,
         error: owns ? state.error : null, offline: !online, loaded: true, refresh }
     // Player rows can stay visible while their eligibility is still loading. A clean version check is refreshing only.
