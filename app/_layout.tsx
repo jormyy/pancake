@@ -12,6 +12,7 @@ import { FeedbackProvider } from '@/components/ui/feedback'
 import { WebAppShell } from '@/components/navigation/WebTabShell'
 import { LeagueAccessNotice } from '@/components/LeagueAccessNotice'
 import { PerfBeacon } from '@/hooks/use-perf-beacon'
+import { PlayerPreparation } from '@/components/navigation/PlayerPreparation'
 import { AuthHydrationFrame } from '@/components/auth/AuthHydrationFrame'
 import { useBootShellHandoff } from '@/hooks/use-boot-shell-handoff'
 import { preloadAuthenticatedScreens } from '@/lib/deferred-screens'
@@ -116,5 +117,5 @@ function AuthenticatedRuntime() {
     useEffect(() => preloadAuthenticatedScreens(typeof window !== 'undefined' && typeof window.location?.pathname === 'string'
         ? window.location.pathname
         : undefined), [])
-    return <PerfBeacon />
+    return <><PerfBeacon /><PlayerPreparation /></>
 }

@@ -916,11 +916,21 @@ export function overtakenScreenView<T>(scope: ScreenScope): T | undefined {
     return readTokens.get(screenCacheKey(scope))?.overtaken as T | undefined
 }
 
+function joinableRead(key: string): Promise<unknown> | undefined {
+    const token = readTokens.get(key)
+    return token?.generation === sessionGeneration() && token.epoch === epoch ? pending.get(key) : undefined
+}
+
+/** True while a read is under way that the next reader of this screen would join. */
+export function screenReadPending(scope: ScreenScope): boolean {
+    return joinableRead(screenCacheKey(scope)) !== undefined
+}
+
 export async function readScreenView<T>(scope: ScreenScope, options: { force?: boolean; checkVersion?: boolean } = {}): Promise<T> {
     const key = screenCacheKey(scope)
-    const existing = pending.get(key)
+    const existing = joinableRead(key)
     const offers = scope.screen === 'trades' && scope.params?.tab === 'offers'
-    if (existing && readTokens.get(key)?.generation === sessionGeneration() && readTokens.get(key)?.epoch === epoch) {
+    if (existing) {
         // A confirmed action or expiry may have overtaken the read already in flight.
         if (offers && options.force) revisions.set(key, (revisions.get(key) ?? 0) + 1)
         return existing as Promise<T>

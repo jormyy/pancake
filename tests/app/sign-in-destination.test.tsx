@@ -34,6 +34,7 @@ vi.mock('@/components/LeagueAccessNotice', () => ({ LeagueAccessNotice: () => nu
 vi.mock('@/components/OfflineMutationNotice', () => ({ OfflineMutationNotice: () => null }))
 vi.mock('@/hooks/use-web-push-notifications', () => ({ useWebPushNotifications: () => {} }))
 vi.mock('@/hooks/use-perf-beacon', () => ({ PerfBeacon: () => null }))
+vi.mock('@/components/navigation/PlayerPreparation', () => ({ PlayerPreparation: () => null }))
 vi.mock('@/lib/deferred-screens', () => ({ preloadAuthenticatedScreens: () => {} }))
 
 const key = authStorageKey(fixtureProject)

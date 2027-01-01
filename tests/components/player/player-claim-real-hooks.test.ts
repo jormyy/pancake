@@ -3,9 +3,10 @@ import React from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PlayerDetailScreen from '@/components/screens/player/[id]'
+import { PlayerPreparation } from '@/components/navigation/PlayerPreparation'
 import { headerPlayer, memberTransactionState } from '@/tests/helpers/fixtures'
 import { findByLabel } from '@/tests/helpers/dom-tree'
-import { cachedScreenView, clearScreenViews, saveScreenView } from '@/lib/cache/screen-cache'
+import { cachedScreenView, clearScreenViews, readScreenView, saveScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
 import { notifyLeagueChange, setLeagueChangesConnected } from '@/lib/league-changes'
 import { applyLeagueVersion } from '@/lib/league-version'
@@ -13,6 +14,7 @@ import { currentSeasonYear } from '@/lib/shared/season'
 import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'
 import { cancelWaiverClaim, editWaiverClaim, submitWaiverClaim } from '@/lib/waivers'
 import { notifyMemberClaimsChanged } from '@/lib/claim-updates'
+import { preparePlayer } from '@/lib/prepare-player'
 import type { Confirmed } from '@/lib/confirmed-action'
 import type { PlayerView } from '@/lib/cache/view-types'
 import type { PlayerRosterStatus } from '@/lib/roster'
@@ -496,6 +498,47 @@ describe('PlayerDetailScreen claim continuity through real data hooks', () => {
         expect(env.fetchPlayerView).toHaveBeenCalledTimes(2)
 
         await act(async () => { postClaimBg.resolve(makePlayerView('player-52', true, '12')) })
+        expect(mounted!.queryByLabelText('Claim Player 52')).toBeNull()
+        expect((findByLabel(mounted!.baseElement, 'View claim Player 52') as HTMLButtonElement).disabled).toBe(false)
+    })
+
+    it('reads a player once when a press starts the read after an earlier claim, before or after the page opens', async () => {
+        await submitWaiverClaim('member-1', 'league-1', 'player-9', undefined, { bidAmount: 5 })
+        const app = (page: boolean) => React.createElement(React.Fragment, null, React.createElement(PlayerPreparation), page && React.createElement(PlayerDetailScreen))
+        await act(async () => { mounted = render(app(false)) })
+        await act(async () => { preparePlayer('player-52') })
+        expect(env.fetchPlayerView).toHaveBeenCalledTimes(1)
+        await act(async () => { mounted!.rerender(app(true)) })
+        expect((findByLabel(mounted!.baseElement, 'Claim Player 52') as HTMLButtonElement).disabled).toBe(false)
+        expect(env.fetchPlayerView).toHaveBeenCalledTimes(1)
+
+        await act(async () => { mounted!.rerender(app(false)) })
+        await act(async () => { clearScreenViews() })
+        const reply = Promise.withResolvers<PlayerView>()
+        env.fetchPlayerView.mockReturnValueOnce(reply.promise)
+        await act(async () => { preparePlayer('player-52') })
+        await act(async () => { mounted!.rerender(app(true)) })
+        await act(async () => { reply.resolve(makePlayerView('player-52', false)) })
+        expect((findByLabel(mounted!.baseElement, 'Claim Player 52') as HTMLButtonElement).disabled).toBe(false)
+        expect(env.fetchPlayerView).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([
+        ['a press', () => preparePlayer('player-52')],
+        ['another reader', () => { void readScreenView(overviewScope('player-52')) }],
+    ])('never offers Claim again from a read %s started before the claim, however often the player is pressed after it', async (_source, startRead) => {
+        const app = (page: boolean) => React.createElement(React.Fragment, null, React.createElement(PlayerPreparation), page && React.createElement(PlayerDetailScreen))
+        const beforeClaim = Promise.withResolvers<PlayerView>()
+        env.fetchPlayerView.mockReturnValueOnce(beforeClaim.promise)
+        env.fetchPlayerView.mockImplementation(async (playerId: string) => makePlayerView(playerId, true))
+        await act(async () => { mounted = render(app(false)) })
+        await act(async () => { startRead() })
+        await act(async () => { await submitWaiverClaim('member-1', 'league-1', 'player-52', undefined, { bidAmount: 5 }) })
+        await act(async () => { preparePlayer('player-52') })
+        expect(env.fetchPlayerView).toHaveBeenCalledTimes(1)
+
+        await act(async () => { beforeClaim.resolve(makePlayerView('player-52', false)) })
+        await act(async () => { mounted!.rerender(app(true)) })
         expect(mounted!.queryByLabelText('Claim Player 52')).toBeNull()
         expect((findByLabel(mounted!.baseElement, 'View claim Player 52') as HTMLButtonElement).disabled).toBe(false)
     })
