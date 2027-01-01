@@ -82,7 +82,6 @@ export async function submitWaiverClaim(
 ): Promise<void> {
     assertMutationOnline()
     const generation = sessionGeneration()
-    const accountId = sessionOwner()
     await apiPost('/waivers/claims', {
         memberId,
         leagueId,
@@ -93,17 +92,16 @@ export async function submitWaiverClaim(
         toIr: options.toIr ?? false,
         toTaxi: options.toTaxi ?? false,
     })
-    if (generation === sessionGeneration() && accountId === sessionOwner()) {
-        notifyMemberClaimsChanged(memberId, { leagueId, playerId, kind: 'created' })
+    if (generation === sessionGeneration()) {
+        notifyMemberClaimsChanged(memberId, { kind: 'created', playerId })
     }
 }
 
-export async function cancelWaiverClaim(claimId: Confirmed<'cancel'>, memberId: string, leagueId: string): Promise<void> {
+export async function cancelWaiverClaim(claimId: Confirmed<'cancel'>, memberId: string, leagueId: string, playerId?: string): Promise<void> {
     const generation = sessionGeneration()
-    const accountId = sessionOwner()
     await apiPost(`/waivers/claims/${claimId}/cancel`, { memberId }, { queueLeagueId: leagueId })
-    if (generation === sessionGeneration() && accountId === sessionOwner()) {
-        notifyMemberClaimsChanged(memberId, { leagueId, kind: 'cancelled' })
+    if (generation === sessionGeneration()) {
+        notifyMemberClaimsChanged(memberId, { kind: 'cancelled', playerId })
     }
 }
 
@@ -155,15 +153,14 @@ export async function editWaiverClaim(
         // Advance the existing read revision so an older in-flight response has to retry.
         invalidateScreenView(scope)
     }
-    notifyMemberClaimsChanged(memberId, { leagueId, kind: 'edited' })
+    notifyMemberClaimsChanged(memberId, { kind: 'edited' })
 }
 
 export async function editWaiverBid(claimId: string, memberId: string, bidAmount: number, leagueId: string): Promise<void> {
     const generation = sessionGeneration()
-    const accountId = sessionOwner()
     await apiPost(`/waivers/claims/${claimId}/bid`, { memberId, bidAmount }, { queueLeagueId: leagueId })
-    if (generation === sessionGeneration() && accountId === sessionOwner()) {
-        notifyMemberClaimsChanged(memberId, { leagueId, kind: 'edited' })
+    if (generation === sessionGeneration()) {
+        notifyMemberClaimsChanged(memberId, { kind: 'edited' })
     }
 }
 
@@ -174,13 +171,12 @@ export async function reorderWaiverClaim(
     leagueId: string,
 ): Promise<number> {
     const generation = sessionGeneration()
-    const accountId = sessionOwner()
     const result = await apiPost<{ claimOrder: number }>(`/waivers/claims/${claimId}/reorder`, {
         memberId,
         direction,
     }, { queueLeagueId: leagueId })
-    if (generation === sessionGeneration() && accountId === sessionOwner()) {
-        notifyMemberClaimsChanged(memberId, { leagueId, kind: 'edited' })
+    if (generation === sessionGeneration()) {
+        notifyMemberClaimsChanged(memberId, { kind: 'edited' })
     }
     return result.claimOrder
 }

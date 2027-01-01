@@ -146,7 +146,7 @@ function WaiverList({ active, onFindPlayer }: Props) {
                 showAlert('Claim not cancelled', 'The cutoff has passed.')
                 return
             }
-            void mutate(confirmedId, () => cancelWaiverClaim(confirmedId, memberId, leagueId))
+            void mutate(confirmedId, () => cancelWaiverClaim(confirmedId, memberId, leagueId, claim.playerId))
         })
     }
     const renderClaim = (claim: WaiverClaim) => <div key={claim.id} className={styles.claim}

@@ -4,7 +4,18 @@ import { useScreenView } from '@/hooks/use-screen-view'
 import { cachedScreenView, invalidateScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
 import type { PlayerView, RosterView } from '@/lib/cache/view-types'
-import { hasConfirmedClaim, isPickupViewFreshForClaims, listenForMemberClaimsChanges, markPickupViewFreshForClaims, memberClaimsRevision, reconcileConfirmedClaim } from '@/lib/claim-updates'
+import {
+    hasConfirmedClaim,
+    hasUncheckedExternalClaims,
+    isPickupViewFreshForClaims,
+    listenForMemberClaimsChanges,
+    markExternalClaimsVerified,
+    markPickupViewFreshForClaims,
+    memberClaimsRevision,
+    memberExternalClaimsRevision,
+    memberLocalClaimsRevision,
+    reconcileConfirmedClaim,
+} from '@/lib/claim-updates'
 import { leagueVersionSnapshot } from '@/lib/league-version'
 import { currentSeasonYear } from '@/lib/shared/season'
 import { GameLogTable } from '@/components/player/GameLogTable'
@@ -52,11 +63,6 @@ const BAND = { minHeight: controlSize.minTouch, paddingBlock: spacing.none, flex
 const LABEL = { whiteSpace: 'normal', overflowWrap: 'anywhere', flexBasis: 'max-content' } as const
 const FILL = { flex: 1, minHeight: 0 }
 
-// Pass reactive session inputs so React Compiler re-reads the owner across in-place account switches.
-function currentSessionOwner(_generation: number, _userId?: string) {
-    return sessionOwner()
-}
-
 export default function PlayerDetailScreen() {
     const { id, playerHeader, pickupHint } = useLocalSearchParams<{ id: string; playerHeader?: string; pickupHint?: string }>()
     const tappedPlayer = useMemo(() => readPlayerHeader(id, playerHeader), [id, playerHeader])
@@ -72,7 +78,7 @@ export default function PlayerDetailScreen() {
     const goBack = useGoBack('/players')
 
     const sessionGen = useSessionGeneration()
-    const accountId = currentSessionOwner(sessionGen, user?.id)
+    const accountId = sessionOwner()
     const lockView = useScreenView<RosterView>(membershipValidated && current && currentLeague && accountId
         ? screenScope('roster', currentLeague.id, current.id, {}, accountId) : null)
     const locks = readAssetLocks(lockView.data?.roster.find(row => row.players.id === id))
@@ -93,13 +99,16 @@ export default function PlayerDetailScreen() {
         () => 0,
     )
     const ownerIdentity = current?.id && leagueId ? JSON.stringify([accountId, sessionGen, current.id, leagueId, id]) : null
+    const localClaimsRev = memberId ? memberLocalClaimsRevision(memberId) : 0
     const renderedOwnerRef = useRef(ownerIdentity)
     const activeOwnerRef = useRef(ownerIdentity)
     const generationRef = useRef(0)
+    const primedLocalRevRef = useRef(localClaimsRev)
     activeOwnerRef.current = ownerIdentity
     if (renderedOwnerRef.current !== ownerIdentity) {
         renderedOwnerRef.current = ownerIdentity
         generationRef.current += 1
+        primedLocalRevRef.current = localClaimsRev
     }
 
     const {
@@ -117,10 +126,7 @@ export default function PlayerDetailScreen() {
 
     const confirmedClaim = useSyncExternalStore(
         useCallback(listener => memberId ? listenForMemberClaimsChanges(memberId, listener) : () => {}, [memberId]),
-        useCallback(() => Boolean(
-            membershipValidated && memberId && leagueId
-            && hasConfirmedClaim(memberId, leagueId, id, sessionGen, accountId),
-        ), [membershipValidated, memberId, leagueId, id, sessionGen, accountId]),
+        useCallback(() => Boolean(membershipValidated && memberId && hasConfirmedClaim(memberId, id)), [membershipValidated, memberId, id]),
         () => false,
     )
     const cachedPickupStatus = overview?.pickup?.status
@@ -161,6 +167,7 @@ export default function PlayerDetailScreen() {
 
     const statusRequest = useRef<{ epoch: string; queued: boolean } | null>(null)
     const lastStatusSignal = useRef<string | null>(null)
+    const invalidatedForLocalRev = useRef<string | null>(null)
     const loadRosterStatus = useCallback(async function readStatus(): Promise<void> {
         if (!canRead()) return
         const generation = generationRef.current
@@ -171,33 +178,46 @@ export default function PlayerDetailScreen() {
         statusRequest.current = request
         try {
             const startClaimRev = memberClaimsRevision(memberId)
+            const startLocalRev = memberLocalClaimsRevision(memberId)
+            const startExternalRev = memberExternalClaimsRevision(memberId)
             const playerScope = accountId
                 ? screenScope('player', leagueId, memberId, { playerId: id, seasonYear: currentSeasonYear(), section: 'overview' }, accountId)
                 : null
             const cached = playerScope ? cachedScreenView<PlayerView>(playerScope) : undefined
-            const staleForClaims = startClaimRev > 0
-                && (!cached || cached.dirty || !isPickupViewFreshForClaims(cached.value, memberId, startClaimRev, cached.savedAt))
+            const staleForLocalClaims = startLocalRev > 0
+                && (!cached || cached.dirty || !isPickupViewFreshForClaims(cached.value, memberId, startLocalRev))
             const unverifiedDiskCache = Boolean(
                 cached && !cached.dirty && cached.version && cached.version !== '0'
                 && (leagueVersionSnapshot(leagueId).version === '0' || leagueVersionSnapshot(leagueId).needsVerification === true),
             )
-            const force = staleForClaims
-            // Invalidate before reading so an in-flight pre-claim view_player cannot overwrite the fresh state.
-            if (force && online && playerScope) invalidateScreenView(playerScope)
+            const staleForExternalClaims = Boolean(cached && !cached.dirty && hasUncheckedExternalClaims(memberId, startExternalRev))
+            const force = staleForLocalClaims
+            const invalidateKey = `${requestedOwner}:${startLocalRev}`
+            // Invalidate cached or pre-write in-flight reads before fetching so a stale reply cannot overwrite post-claim state.
+            if (force && online && playerScope && (cached || startLocalRev > primedLocalRevRef.current) && invalidatedForLocalRev.current !== invalidateKey) {
+                invalidatedForLocalRev.current = invalidateKey
+                invalidateScreenView(playerScope)
+            }
             const { status, transactionState, claimPending: nextClaimPending, roster } = await loadPickupState(
                 id, memberId, leagueId, () => isCurrent(generation, requestedOwner), pickupHint === '1',
-                force ? { force: true } : unverifiedDiskCache ? { checkVersion: true } : undefined,
+                force ? { force: true } : unverifiedDiskCache || staleForExternalClaims ? { checkVersion: true } : undefined,
             )
             if (isCurrent(generation, requestedOwner)) {
                 if (memberClaimsRevision(memberId) !== startClaimRev) {
+                    const nextLocalRev = memberLocalClaimsRevision(memberId)
+                    if (playerScope && nextLocalRev !== startLocalRev) {
+                        invalidatedForLocalRev.current = `${requestedOwner}:${nextLocalRev}`
+                        invalidateScreenView(playerScope)
+                    }
                     request.queued = true
                     return
                 }
                 const stillOnline = online && (typeof navigator === 'undefined' || navigator.onLine !== false)
                 if (stillOnline) {
                     const freshCached = playerScope ? cachedScreenView<PlayerView>(playerScope) : undefined
-                    if (freshCached && !freshCached.dirty) markPickupViewFreshForClaims(freshCached.value, memberId, startClaimRev)
-                    reconcileConfirmedClaim(memberId, leagueId, id, startClaimRev, sessionGen, accountId)
+                    if (startLocalRev > 0 && freshCached && !freshCached.dirty) markPickupViewFreshForClaims(freshCached.value, memberId, startLocalRev)
+                    if (cached && !force && startExternalRev > 0) markExternalClaimsVerified(memberId, startExternalRev)
+                    reconcileConfirmedClaim(memberId, id, startLocalRev)
                 }
                 setRosterStatusResource({ ownerIdentity: requestedOwner, status, claimPending: nextClaimPending, error: null })
                 setPickupStateResource({ ownerIdentity: requestedOwner, transactionState, roster })
@@ -214,7 +234,7 @@ export default function PlayerDetailScreen() {
                 if (request.queued && isCurrent(generation, requestedOwner)) void readStatus()
             }
         }
-    }, [memberId, id, leagueId, ownerIdentity, accountId, sessionGen, online, canRead, readEpoch, isCurrent, pickupHint])
+    }, [memberId, id, leagueId, ownerIdentity, accountId, online, canRead, readEpoch, isCurrent, pickupHint])
 
     useEffect(() => {
         if (!confirmedClaim || !ownerIdentity) return
@@ -298,7 +318,12 @@ export default function PlayerDetailScreen() {
     }
     const showFantasy = leagueId != null
     const showTransactions = leagueId != null
-    const action: PlayerHeaderAction | null = !rosterStatus && rosterStatusError ? {
+    const claimViewReady = membershipValidated && online && canRead()
+    const action: PlayerHeaderAction | null = !rosterStatus && confirmedClaim ? {
+        label: 'View claim',
+        onClick: () => { if (claimViewReady) router.dismissTo('/players?section=waivers') },
+        disabled: !claimViewReady, busy: false,
+    } : !rosterStatus && rosterStatusError ? {
         label: 'Retry', onClick: () => { void loadRosterStatus() }, disabled: !membershipValidated || !online, busy: false,
     } : rosterStatus?.status === 'free_agent' || rosterStatus?.status === 'on_waivers' ? {
         label: claimPending ? 'View claim' : 'Claim',
