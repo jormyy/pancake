@@ -271,18 +271,18 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
                         aria-describedby={confirmState.message ? dialogMessageId : undefined}
                         tabIndex={-1}
                         onKeyDown={event => trapDialogTabFocus(dialogContainerId, event)}
+                        // On the whole dialog, because Safari moves a touch just outside a button onto it.
+                        onPointerDownCapture={event => {
+                            freshPressFor.current = isRepeatPress(confirmState, event) ? null : confirmState.id
+                        }}
+                        onPointerCancelCapture={() => { freshPressFor.current = null }}
                     >
                         {bottomSheet ? <div className={styles.grabber} aria-hidden /> : null}
                         <span id={dialogTitleId} className={styles.dialogTitle}>{confirmState.title}</span>
                         {confirmState.message ? (
                             <span id={dialogMessageId} className={styles.dialogMessage}>{confirmState.message}</span>
                         ) : null}
-                        <div className={styles.dialogActions}
-                            onPointerDownCapture={event => {
-                                freshPressFor.current = isRepeatPress(confirmState, event) ? null : confirmState.id
-                            }}
-                            onPointerCancelCapture={() => { freshPressFor.current = null }}
-                        >
+                        <div className={styles.dialogActions}>
                             <Button
                                 title={confirmState.cancelText ?? 'Cancel'}
                                 variant="secondary"

@@ -35,14 +35,14 @@ const approve = () => button('Drop')
 const origin = { clientX: 335, clientY: 782 }
 
 // A tap on a newly mounted button can have click count 1 even in a double tap (WebKit).
-function tap(target: HTMLElement, clientX = origin.clientX, pointerType = 'touch', clicked = { ...origin, clientX }, time = now) {
+function tap(target: HTMLElement, clientX = origin.clientX, pointerType = 'touch', clicked = { ...origin, clientX }, time = now, pressed = target) {
     const point = { ...origin, clientX, pointerType }
-    const down = createEvent.pointerDown(target, point)
-    const up = createEvent.pointerUp(target, point)
+    const down = createEvent.pointerDown(pressed, point)
+    const up = createEvent.pointerUp(pressed, point)
     const click = createEvent.click(target, { ...clicked, pointerType, detail: 1 })
     for (const event of [down, up, click]) {
         Object.defineProperty(event, 'timeStamp', { value: time })
-        fireEvent(target, event)
+        fireEvent(event === click ? target : pressed, event)
     }
 }
 
@@ -168,6 +168,14 @@ it.each(['mouse', 'pen'])('ignores a repeated %s approval without delaying cance
     await press(opener)
     await press(approve(), 285)
     expect(result.mock.calls).toEqual([[false], [false], [true], [true]])
+})
+
+// Safari reports a touch just outside a button on what lies beneath it, then clicks the button.
+it('accepts a touch just below the button', async () => {
+    const { drop, question } = chooseDrop('direct')
+    drawUntil(1600)
+    await act(async () => { tap(approve(), 335, 'touch', origin, now, question) })
+    expect(drop).toHaveBeenCalledOnce()
 })
 
 it('does not take the release of the long press that opened the question as approval', async () => {
