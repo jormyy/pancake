@@ -59,7 +59,7 @@ afterEach(async () => {
 })
 
 describe('useSavedPlayers', () => {
-    // PANC-631: React Compiler kept the generation read at mount, so a replacement account loaded forever.
+    // React Compiler kept the generation read at mount, so a replacement account loaded forever.
     it('loads and watches the replacement account when it signs in without a remount', async () => {
         setSessionOwner('u1')
         api.fetchSavedPlayerIds.mockImplementation(async (_leagueId, memberId) => memberId === 'm1' ? ['p-first'] : ['p-second'])

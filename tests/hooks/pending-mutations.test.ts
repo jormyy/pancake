@@ -10,7 +10,7 @@ vi.mock('@/lib/cache/mutation-queue', () => ({
     mutationSnapshot: () => queue.jobs, subscribeMutations: () => () => {},
 }))
 
-// PANC-631: React Compiler kept the generation read at mount, so a new session never replayed saved actions.
+// React Compiler kept the generation read at mount, so a new session never replayed saved actions.
 it('replays saved actions when the session is replaced without a remount', async () => {
     setSessionOwner('u1')
     const { unmount } = renderHook(() => usePendingMutations('u1'))

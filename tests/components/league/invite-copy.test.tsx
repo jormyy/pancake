@@ -15,7 +15,7 @@ const copy = () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy invite code' }))
 }
 
-// PANC-605: 16 of 16 Copy presses in a browser that refused clipboard access showed nothing.
+// 16 of 16 Copy presses in a browser that refused clipboard access showed nothing.
 it('says so when the browser refuses to copy the invite code', async () => {
     clipboard.mockRejectedValue(new DOMException('Write permission denied.', 'NotAllowedError'))
     copy()

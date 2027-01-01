@@ -8,7 +8,7 @@ import { setSessionOwner } from '@/lib/session-cache-registry'
 const api = vi.hoisted(() => ({ load: vi.fn<() => Promise<unknown>>() }))
 vi.mock('@/lib/player-compare', () => ({ loadComparePlayer: api.load }))
 
-// PANC-631: React Compiler kept the generation read at mount, so the former account's read stayed on screen.
+// React Compiler kept the generation read at mount, so the former account's read stayed on screen.
 it('loads again for a replacement account without a remount', async () => {
     const first = { owner: 'first' } as unknown as ComparePlayerData
     const second = { owner: 'second' } as unknown as ComparePlayerData

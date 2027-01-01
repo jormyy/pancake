@@ -237,7 +237,7 @@ it('shares a retry after current readers receive a query failure', async () => {
     expect(launcher.draftError).toBeNull()
 })
 
-// PANC-624: both presses opened the room, so browser Back from it showed it again.
+// Both presses opened the room, so browser Back from it showed it again.
 it('opens the room once when Join is pressed again before the button locks', async () => {
     await mount()
     await resolveRead(0, row('displayed'))

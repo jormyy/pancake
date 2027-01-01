@@ -158,7 +158,7 @@ it.each([true, false])('requires a new press after a held Retry becomes a rookie
     }
 })
 
-// PANC-619: the guard above also threw away a deliberate press when another pointer moved or pressed elsewhere.
+// The guard above also threw away a deliberate press when another pointer moved or pressed elsewhere.
 it.each(['hovering mouse leaves', 'right click lands on the banner'])('keeps a rookie press when a %s', async interruption => {
     const { choice, prospect, touch, release } = await holdRetryThroughRecovery(true)
     await release()

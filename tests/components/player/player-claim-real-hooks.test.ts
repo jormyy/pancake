@@ -245,9 +245,9 @@ afterEach(async () => {
     vi.unstubAllGlobals()
 })
 
-describe('PlayerDetailScreen claim continuity through real data hooks (PANC-641 regressions)', () => {
+describe('PlayerDetailScreen claim continuity through real data hooks', () => {
     it('invalidates a pre-claim view_player reply that lands after claim confirmation and never shows Claim again', async () => {
-        // PANC-641 High: submit a claim, open the player page before commit so its reply lands after confirmation.
+        // Submit a claim, open the player page before commit so its reply lands after confirmation.
         const claimInFlight = Promise.withResolvers<{ ok: true }>()
         env.apiPost.mockReturnValueOnce(claimInFlight.promise)
         const preClaimRead = Promise.withResolvers<PlayerView>()

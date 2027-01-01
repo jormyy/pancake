@@ -246,9 +246,9 @@ afterEach(async () => {
     vi.unstubAllGlobals()
 })
 
-describe('PlayerDetailScreen claim confirmation continuity (PANC-636)', () => {
+describe('PlayerDetailScreen claim confirmation continuity', () => {
     it('never shows usable Claim on return after submitWaiverClaim confirms, even while the cached overview is still clean', async () => {
-        // Seed the exact PANC-629 / PANC-597 race state: clean cached pre-claim view before /version or Realtime arrives.
+        // Seed the exact race state: clean cached pre-claim view before /version or Realtime arrives.
         saveScreenView(overviewScope(), makePlayerView(false, '10'), '10')
         const serverRefresh = Promise.withResolvers<PlayerView>()
         env.fetchView.mockReturnValueOnce(serverRefresh.promise)

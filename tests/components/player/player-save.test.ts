@@ -112,7 +112,7 @@ it('waits for a verified bookmark and offers a retry after a cold membership err
     savedApi.fetchSavedPlayerIds.mockReturnValueOnce(read.promise).mockResolvedValueOnce(['player'])
     await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
     expect(screen!.queryByLabelText('Save Player A to saved list')).toBeNull()
-    // PANC-631: the place is held before the bookmark is ready, so the row's actions do not move under a press.
+    // The place is held before the bookmark is ready, so the row's actions do not move under a press.
     expect(screen!.queryByTestId('player-bookmark-space')).not.toBeNull()
     await act(async () => read.reject(new Error('Membership unavailable')))
     const save = findByLabel(screen!.baseElement, 'Save Player A to saved list') as HTMLButtonElement

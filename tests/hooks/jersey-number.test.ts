@@ -56,7 +56,7 @@ it('rejects a response from the previous signed-in account', async () => {
     })
     expect(values()).toEqual([null])
 })
-// PANC-631: React Compiler kept the generation read at mount, so a mounted row kept the former account's value.
+// React Compiler kept the generation read at mount, so a mounted row kept the former account's value.
 it('reads again for a replacement account without a remount', async () => {
     await act(async () => { screen = render(React.createElement(Jersey, { id: 'kept' })) })
     expect(values()).toEqual(['15'])

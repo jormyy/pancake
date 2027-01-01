@@ -58,7 +58,7 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks() })
 
-// PANC-631: React Compiler kept the account read at mount, so a replacement account got no shortlist.
+// React Compiler kept the account read at mount, so a replacement account got no shortlist.
 it('gives a replacement account its own shortlist without a remount', async () => {
     const member = (id: string) => ({ current: { id }, currentLeague: { id: owner.leagueId }, membershipValidated: true })
     api.read.mockImplementation(async ({ memberId }: { memberId: string }) => ({ draft: null, preparation: { ...prepare.preparation, memberId } }))
