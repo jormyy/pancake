@@ -5,7 +5,7 @@ import { leagueChangesConnected } from '@/lib/league-changes'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { sessionOwner } from '@/lib/session-cache-registry'
 import { isOnline, onLifecycle } from '@/lib/lifecycle'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
 import { activateRookieDraftLeague, commissionerSnakePick, makeRookieSelection, makeSnakePick, processExpiredSnakePick, subscribeToRookieDraft, unsubscribeFromRookieDraft, type RookieDestination, type RookieDraftState, type RookieProspect } from '@/lib/rookieDraft'
 import { requestId } from '@/lib/api-client'
@@ -57,7 +57,7 @@ function invalidPick(room: RookieDraftState | null, memberId: string | undefined
     if (!room || !next || room.draft.isMock || !room.draft.isCurrentSeason || room.draft.status !== 'in_progress'
         || next.memberId !== memberId || next.overallPick !== selection.expectedOverallPick
         || next.timerExpiresAt !== selection.deadline || next.player || next.skippedAt) return 'The turn changed.'
-    if (next.timerExpiresAt && !(Date.parse(next.timerExpiresAt) > Date.now() + serverClockOffset())) return 'The pick clock expired.'
+    if (next.timerExpiresAt && !(remainingMs(Date.parse(next.timerExpiresAt)) > 0)) return 'The pick clock expired.'
     const player = room.prospects?.find(p => p.id === selection.player.id)
     if (!player || room.picks.some(p => p.player?.id === player.id) || player.taxi_eligible !== selection.player.taxi_eligible) {
         return 'Rookie availability changed.'
@@ -75,8 +75,8 @@ function restoredBoard(key: string) {
     return room ?? null
 }
 
-function remainingSeconds(deadline: number, offset: number) {
-    return Math.max(0, Math.ceil((deadline - (Date.now() + offset)) / 1000))
+function remainingMs(deadline: number) {
+    return deadline - (Date.now() + serverClockOffset())
 }
 
 export function useRookieDraftRoomController({
@@ -121,7 +121,6 @@ export function useRookieDraftRoomController({
     const [picking, setPicking] = useState(false)
     const [draftToTaxi, setDraftToTaxi] = useState(false)
     const [activeTab, setActiveTab] = useState<RookieTab>('prospects')
-    const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
     const [pickError, setPickError] = useState<string | null>(null)
     const [completionError, setCompletionError] = useState<string | null>(null)
     const [rosterOverflow, setRosterOverflow] = useState<RosterOverflow | null>(null)
@@ -212,7 +211,6 @@ export function useRookieDraftRoomController({
         setQuery('')
         setPicking(false)
         setActiveTab('prospects')
-        setSecondsLeft(null)
         setPickError(null)
         setCompletionError(null)
         setRosterOverflow(null)
@@ -279,8 +277,6 @@ export function useRookieDraftRoomController({
                 }
                 writePersistentCache(cacheKey, { state: data })
                 roomSnapshotRef.current = data
-                const deadline = data?.draft.status === 'in_progress' && data.nextPick?.timerExpiresAt
-                setSecondsLeft(deadline ? remainingSeconds(Date.parse(deadline), serverClockOffset()) : null)
                 setState(data)
                 setLoadError(null)
                 setProspectsError(null)
@@ -422,39 +418,40 @@ export function useRookieDraftRoomController({
         return new Date(visibleState.nextPick.timerExpiresAt).getTime()
     }, [visibleState?.draft.status, visibleState?.nextPick?.timerExpiresAt])
 
-    // The pick deadline is server time, so the countdown runs on the server's clock as read from its responses.
-    const clockOffset = useSyncExternalStore(subscribeServerClock, serverClockOffset, serverClockOffset)
-    useEffect(() => {
-        if (!clockEnd) {
-            setSecondsLeft(null)
-            return
-        }
-        if (!canRefresh()) return
-        let id: ReturnType<typeof setInterval> | null = null
-        const serverNow = () => Date.now() + clockOffset
-        const stop = () => {
-            if (id !== null) { clearInterval(id); id = null }
-        }
+    const firstReportAt = useRef(0)
+    // A second measured from room entry can leave the last choice enabled almost a second too long.
+    // Even a clock correction that leaves the displayed second unchanged moves the next tick.
+    const subscribeCountdown = useCallback((notify: () => void) => {
+        if (!clockEnd || !activityIsCurrent(epoch)) return () => {}
+        let timer: ReturnType<typeof setTimeout> | undefined
         const tick = () => {
-            if (!canRefresh()) return
-            const remaining = remainingSeconds(clockEnd, clockOffset)
-            setSecondsLeft(remaining)
-            if (remaining === 0) stop()
+            clearTimeout(timer)
+            if (!activityIsCurrent(epoch)) return
+            const ms = remainingMs(clockEnd)
+            if (ms > 0) timer = setTimeout(tick, ms % 1000 || 1000)
+            notify()
         }
-        const start = () => {
+        const align = () => {
+            // Keep settlement on its whole-second cadence. The estimated clock can lead the database;
+            // advancing the report with the display would cost a no-op, a board read and a two-second retry.
+            const ms = remainingMs(clockEnd)
+            firstReportAt.current = ms > 0 ? Date.now() + Math.ceil(ms / 1000) * 1000 : 0
             tick()
-            if (id === null && clockEnd > serverNow()) id = setInterval(tick, 1_000)
         }
-        if (typeof document === 'undefined' || document.visibilityState !== 'hidden') start()
-        const unsubscribe = onLifecycle(['visible', 'hidden'], event => {
-            if (event === 'hidden') stop()
-            else start()
-        })
+        align()
+        const stopClock = subscribeServerClock(align)
+        const stopFocus = onLifecycle(['focus'], tick)
         return () => {
-            stop()
-            unsubscribe()
+            clearTimeout(timer)
+            stopClock()
+            stopFocus()
         }
-    }, [clockEnd, clockOffset, canRefresh, epoch])
+    }, [clockEnd, activityIsCurrent, epoch])
+    const secondsLeft = useSyncExternalStore(
+        subscribeCountdown,
+        () => clockEnd ? Math.max(0, Math.ceil(remainingMs(clockEnd) / 1000)) : null,
+        () => null,
+    )
 
     useEffect(() => {
         // A report that was only waiting has sent nothing, so a countdown that moved off zero drops it.
@@ -464,15 +461,16 @@ export function useRookieDraftRoomController({
         const stableMemberId = memberIdRef.current ?? memberId
         if (!stableMemberId) return
         // Every open room reports a clock at zero, whatever the rule, so the draft moves on without the manager on
-        // the clock. That manager's room reports at once; the others wait long enough to see its result first.
+        // the clock. That manager reports on the first whole-second tick; the others give it priority.
         const onClock = visibleState.nextPick.memberId === stableMemberId
         // A zero that spans two deadlines is not proof the new turn just ran out.
         const leftOver = zeroClockRef.current.clockEnd !== clockEnd
         const showsErrors = onClock && visibleState.draft.timerExpiryBehavior === 'auto_pick'
         const key = `${draftId}:${visibleState.nextPick.overallPick}:${visibleState.nextPick.timerExpiresAt ?? ''}`
         if (expiryAttemptRef.current?.key !== key) {
+            const delay = onClock && !leftOver ? Math.max(0, firstReportAt.current - Date.now()) : UNSURE_EXPIRY_DELAY_MS
             expiryAttemptRef.current = {
-                key, attempts: 0, nextAt: onClock && !leftOver ? 0 : performance.now() + UNSURE_EXPIRY_DELAY_MS, inFlight: false, completed: false,
+                key, attempts: 0, nextAt: performance.now() + delay, inFlight: false, completed: false,
             }
         }
         const attempt = expiryAttemptRef.current
@@ -503,7 +501,8 @@ export function useRookieDraftRoomController({
                 }
             }
             if (isCurrent() && !attempt.completed) {
-                retry = setTimeout(() => { void run() }, Math.max(500, attempt.nextAt - performance.now()))
+                const wait = attempt.nextAt - performance.now()
+                retry = setTimeout(() => { void run() }, attempt.attempts === 0 && wait > 0 ? Math.ceil(wait) : Math.max(500, wait))
             }
         }
         void run()
@@ -647,7 +646,9 @@ export function useRookieDraftRoomController({
 
     async function handlePick(player: RookieProspect) {
         const stableMemberId = memberIdRef.current
-        if (!canAct() || !draftId || !stableMemberId || picking) return
+        if (!canAct() || !activity.isCurrentVisit() || !draftId || !stableMemberId || picking
+            || visibleState?.draft.status !== 'in_progress' || roomSnapshotRef.current !== visibleState
+            || (clockEnd != null && !(remainingMs(clockEnd) > 0))) return
         const generation = mutationGenerationRef.current
         const identity = ownerIdentity
 
@@ -813,7 +814,8 @@ export function useRookieDraftRoomController({
         return plan.valid && current.dropIds.every(id => choices.some(row => row.id === id))
     }
 
-    useEffect(() => {
+    // Disable an open confirmation before the first paint of zero or a replaced turn.
+    useLayoutEffect(() => {
         if (!selection || !ownsActionState || picking || !activity.ready) return
         const made = visibleState?.picks.find(pick => pick.overallPick === selection.expectedOverallPick)
         if (selection.uncertain && made?.player?.id === selection.player.id && made.memberId === memberId) {
@@ -847,7 +849,9 @@ export function useRookieDraftRoomController({
 
     async function handleCommissionerPick(player: RookieProspect) {
         const targetMemberId = visibleState?.nextPick?.memberId
-        if (!canAct() || !draftId || !targetMemberId || picking) return
+        if (!canAct() || !activity.isCurrentVisit() || !draftId || !targetMemberId || picking
+            || roomSnapshotRef.current !== visibleState || visibleState?.draft.status !== 'paused'
+            || visibleState.draft.pauseReason !== 'timer_expired_commissioner_pick') return
         const generation = mutationGenerationRef.current
         const identity = ownerIdentity
 
