@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { RookiePickRow, rookiePickRowStyles } from '@/components/league/draft-room/RookiePickRow'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
@@ -48,6 +48,7 @@ export default function RookieDraftRoomScreen() {
 
     const isDesktop = width >= breakpoints.desktop && !compactLandscape
     const myMemberId = current?.id
+    const pressedButton = useRef<HTMLButtonElement | null>(null)
 
     const {
         state,
@@ -295,7 +296,19 @@ export default function RookieDraftRoomScreen() {
                         accessory={<SettingsToggle on={draftToTaxi} />}
                     />
                 ) : null}
-                <div className={cx(styles.body, isDesktop && styles.bodyDesktop)}>
+                <div className={cx(styles.body, isDesktop && styles.bodyDesktop)}
+                    onPointerDownCapture={event => {
+                        const button = event.target instanceof Element ? event.target.closest('button') : null
+                        pressedButton.current = button?.disabled ? null : button
+                    }}
+                    onPointerCancelCapture={() => { pressedButton.current = null }}
+                    onClickCapture={event => {
+                        // Recovery can replace Retry under a held finger. Keyboard and assistive clicks have no press.
+                        const pressed = pressedButton.current
+                        pressedButton.current = null
+                        const button = event.target instanceof Element && event.target.closest('button')
+                        if (event.detail > 0 && button && button !== pressed) event.stopPropagation()
+                    }}>
                     <div className={cx(styles.topDraftPanel, compactLandscape && styles.topDraftPanelCompact)}>
                         <div className={cx(styles.banner, compactLandscape && styles.bannerCompact, isDone && styles.bannerDone, isPaused && styles.bannerPaused)}>
                             {isDone ? (

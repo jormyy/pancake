@@ -95,6 +95,50 @@ async function mountRoom() {
     return router
 }
 
+// A phone can send pointerup and click to the prospect that replaced Retry during reconnection.
+it.each([true, false])('requires a new press after a held Retry becomes a rookie choice (mock: %s)', async isMock => {
+    const prospect = { ...players[1].players, taxi_eligible: true, draft_overall_pick: 1 }
+    const pick = {
+        overallPick: 1, round: 1, pickInRound: 1, memberId: 'manager', teamName: 'Comets',
+        player: null, skippedAt: null, timerExpiresAt: null,
+    }
+    room.read.mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({
+        ...finished, draft: { ...finished.draft, status: 'in_progress', isMock },
+        picks: [pick], nextPick: pick, prospects: [prospect],
+    })
+    await mountRoom()
+    const touch = { pointerType: 'touch', pointerId: 2 }
+    fireEvent.pointerDown(button('Could not load this draft. Tap to retry.'), touch)
+    await act(async () => { await room.reconnect() })
+    const choice = button(`${isMock ? 'Pick' : 'Select'} Isaiah Cole`)
+    expect(choice).toHaveProperty('disabled', false)
+    const release = () => act(async () => {
+        fireEvent.pointerUp(choice, touch)
+        fireEvent.click(choice, { detail: 1 })
+    })
+    await release()
+    expect(room.post).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    fireEvent.pointerDown(choice, touch)
+    fireEvent.pointerCancel(choice, touch)
+    await release()
+    expect(room.post).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    if (isMock) {
+        fireEvent.pointerDown(choice, touch)
+        await release()
+        expect(room.post).toHaveBeenCalledExactlyOnceWith('/draft/rookies/snake-pick', {
+            memberId: 'manager', playerId: prospect.id, toTaxi: false,
+        })
+    } else {
+        fireEvent.click(choice, { detail: 0 })
+        expect(await screen.findByRole('dialog', { name: 'Draft Isaiah Cole' })).toBeTruthy()
+        expect(room.post).not.toHaveBeenCalled()
+    }
+})
+
 it('replaces an open selection with Trim when the final pick expires without leaving the room', async () => {
     vi.useFakeTimers()
     const prospect = { ...players[1].players, taxi_eligible: true, draft_overall_pick: 1 }
