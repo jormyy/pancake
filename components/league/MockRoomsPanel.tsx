@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/Badge'
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
-import { getMockDraftRoomStatus } from '@/lib/mockDraftRooms'
+import { displayedMockRoomStatus } from '@/hooks/use-mock-rooms-controller'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
 import type {
     MockDraftRoom,
@@ -299,11 +299,11 @@ export function MockRoomsPanel({
     useUnsentFormUpdate(creating && input !== initialInput, 'mock room form')
     const [now, setNow] = useState(Date.now)
     const renderTime = Math.max(now, Date.now())
-    const currentRooms = rooms.map((room) => ({ ...room, roomStatus: getMockDraftRoomStatus(room, renderTime) }))
+    const currentRooms = rooms.map((room) => ({ ...room, roomStatus: displayedMockRoomStatus(room, renderTime) }))
     useEffect(() => {
         const currentTime = Date.now()
         const nextStart = Math.min(...rooms
-            .filter((room) => getMockDraftRoomStatus(room, now) === 'scheduled')
+            .filter((room) => displayedMockRoomStatus(room, now) === 'scheduled')
             .map((room) => Date.parse(room.scheduledAt!)))
         if (!Number.isFinite(nextStart)) return
         const timer = setTimeout(() => setNow(Date.now()), Math.min(Math.max(0, nextStart - currentTime), 2_147_483_647))

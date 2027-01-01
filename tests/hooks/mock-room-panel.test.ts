@@ -5,7 +5,11 @@ import { act, render, fireEvent, type RenderResult } from '@testing-library/reac
 import { findByLabel, labelOf, press, pressables, textHosts, buttonsNamed } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MockRoomsPanel } from '@/components/league/MockRoomsPanel'
+import { useMockRoomsController } from '@/hooks/use-mock-rooms-controller'
+import { apiPost } from '@/lib/shared/api'
+import { clearSessionCaches } from '@/lib/session-cache-registry'
 import type { MockDraftRoom } from '@/lib/mockDraftRooms'
+vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'div' }))
@@ -43,6 +47,48 @@ it('shows Start when each scheduled room reaches its time without another fetch'
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
     expect(starts()).toEqual(['Start First', 'Start Second'])
     expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each(['auction', 'snake'] as const)('keeps a confirmed %s start on Back despite a late pending list', async draftType => {
+    const pending = { ...room('Practice', -1000), draftType }
+    const open = vi.fn()
+    const post = vi.mocked(apiPost).mockClear().mockRejectedValueOnce(new Error('Seat lost'))
+        .mockResolvedValueOnce({ draft: { id: pending.id, status: 'in_progress' } })
+    const Lobby = ({ row }: { row: MockDraftRoom }) => {
+        const controller = useMockRoomsController({
+            leagueId: row.leagueId, memberId: 'creator', openDraftRoom: open, refreshRooms: vi.fn(),
+        })
+        return React.createElement(MockRoomsPanel, {
+            ...props([row]), draftLoading: controller.roomActionLoading,
+            onStartRoom: controller.handleStartMockRoom, onOpenRoom: open,
+        })
+    }
+    const lobby = (row: MockDraftRoom, key = 'back') => React.createElement(Lobby, { row, key })
+    const click = (label: string) => act(async () => press(findByLabel(renderer!.baseElement, label)))
+    try {
+        renderer = render(lobby(pending, 'initial'))
+        await click('Start Practice')
+        expect(open).not.toHaveBeenCalled()
+        await click('Start Practice')
+        expect(open).toHaveBeenCalledWith(pending.id, draftType)
+
+        renderer.rerender(lobby(pending))
+        expect(starts()).toEqual([])
+        expect(renderer.queryByLabelText('Delete Practice')).toBeNull()
+        await click('Enter Practice')
+        expect(open).toHaveBeenCalledTimes(2)
+        expect(post).toHaveBeenCalledTimes(2)
+        renderer.rerender(lobby({ ...pending, status: 'paused' }))
+        renderer.rerender(lobby({ ...pending }))
+        expect(renderer.getByLabelText('Enter Practice')).toBeTruthy()
+        renderer.rerender(lobby({ ...pending, status: 'completed' }))
+        expect(renderer.getByLabelText('View Practice')).toBeTruthy()
+        renderer.rerender(lobby({ ...pending, leagueId: 'other' }))
+        expect(starts()).toEqual(['Start Practice'])
+        clearSessionCaches()
+        renderer.rerender(lobby(pending))
+        expect(starts()).toEqual(['Start Practice'])
+    } finally { clearSessionCaches() }
 })
 
 it('shows the creator and joined count without listing every team', async () => {

@@ -5,6 +5,7 @@ import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import {
     createMockDraftRoom,
     deleteMockDraftRoom,
+    getMockDraftRoomStatus,
     joinMockDraftRoom,
     leaveMockDraftRoom,
     startMockDraftRoom,
@@ -14,6 +15,22 @@ import {
 import type { NominationOrderMode, RookieTimerExpiryBehavior } from '@/lib/draft'
 import type { DraftTimerOption, RookieRoundOption } from '@/lib/draft-options'
 import { showAlert } from '@/lib/alert'
+import { onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
+
+// Back can remount League with a pre-start list. A started mock never returns to
+// pending, even on reset. Keep only the creator's receipt, not a copy of the list.
+const confirmedStarts = new Map<string, string>()
+onSessionCachesCleared(() => confirmedStarts.clear())
+
+function ownerOf(leagueId: string | undefined, memberId: string | null | undefined) {
+    return leagueId && memberId ? `${leagueId}:${memberId}` : null
+}
+
+export function displayedMockRoomStatus(room: MockDraftRoom, now: number) {
+    if (room.status === 'pending' && room.isCreator
+        && confirmedStarts.get(room.id) === ownerOf(room.leagueId, room.createdByMemberId)) return 'live'
+    return getMockDraftRoomStatus(room, now)
+}
 
 type MockRoomControllerOptions = {
     leagueId: string | undefined
@@ -28,9 +45,8 @@ function defaultRoomDateInput(timezone: string): string {
 
 export function useMockRoomsController(options: MockRoomControllerOptions) {
     const timezone = useLeagueTimezone()
-    const ownerKey = options.leagueId && options.memberId
-        ? `${options.leagueId}:${options.memberId}`
-        : null
+    const session = sessionGeneration()
+    const ownerKey = ownerOf(options.leagueId, options.memberId)
     const activeOwnerKeyRef = useRef(ownerKey)
     const renderedOwnerKeyRef = useRef(ownerKey)
     const generationRef = useRef(0)
@@ -86,6 +102,7 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
     }
     const ownsAction = (action: Action) => (
         activeOwnerKeyRef.current === action.ownerKey
+        && session === sessionGeneration()
         && generationRef.current === action.generation
         && activeActionRef.current?.token === action.token
     )
@@ -166,9 +183,15 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
             if (isCurrent()) await options.refreshRooms()
         }, 'Could not delete room'),
         handleStartMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent) => {
-            if (!options.memberId) return
+            if (!options.memberId || !ownerKey || !isCurrent() || confirmedStarts.get(room.id) === ownerKey) return
             const draft = await startMockDraftRoom(room.id, options.memberId)
-            if (isCurrent()) options.openDraftRoom(draft.id, room.draftType)
+            if (!isCurrent()) return
+            if (draft.id !== room.id || draft.status !== 'in_progress') {
+                showAlert('Could not start room')
+                return
+            }
+            confirmedStarts.set(room.id, ownerKey)
+            options.openDraftRoom(draft.id, room.draftType)
         }, 'Could not start room'),
         roomActionLoading: Boolean(ownsBusy && busy?.kind === 'room'),
         roomDraftType: ownsState ? roomDraftType : 'auction',
