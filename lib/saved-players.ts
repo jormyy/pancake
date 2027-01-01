@@ -69,7 +69,7 @@ export function writeSavedPlayersCache(accountId: string | null | undefined, lea
 }
 
 export async function fetchSavedPlayerIds(leagueId: string, memberId: string): Promise<string[]> {
-    if (typeof supabase?.from !== 'function') return []
+    if (typeof supabase?.from !== 'function') throw new Error('Saved players service is unavailable.')
     const { data, error } = await supabase
         .from('player_watches')
         .select('player_id')
@@ -77,8 +77,8 @@ export async function fetchSavedPlayerIds(leagueId: string, memberId: string): P
         .eq('member_id', memberId)
         .order('created_at', { ascending: false })
         .limit(500)
-    if (error) throw new Error(error.message || 'Could not load saved players.')
-    return normalizeSavedPlayerIds((data ?? []).map((row) => row.player_id))
+    if (error || !Array.isArray(data)) throw new Error(error?.message || 'Could not load saved players.')
+    return normalizeSavedPlayerIds(data.map((row) => row.player_id))
 }
 
 export async function setPlayerSaved(leagueId: string, playerId: string, saved: boolean): Promise<boolean> {
@@ -88,6 +88,6 @@ export async function setPlayerSaved(leagueId: string, playerId: string, saved: 
         p_player_id: playerId,
         p_enabled: saved,
     })
-    if (error) throw new Error(error.message || 'Could not update saved player.')
-    return Boolean(data)
+    if (error || typeof data !== 'boolean') throw new Error(error?.message || 'Could not update saved player.')
+    return data
 }

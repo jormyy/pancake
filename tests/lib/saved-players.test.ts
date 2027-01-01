@@ -74,6 +74,17 @@ describe('saved-players', () => {
         await expect(fetchSavedPlayerIds('league-1', 'member-1')).rejects.toThrow('db down')
     })
 
+    it('does not treat a missing watch response as a verified empty list', async () => {
+        const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), limit: vi.fn().mockResolvedValue({ data: null, error: null }) }
+        ;(supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(query)
+        await expect(fetchSavedPlayerIds('league', 'member')).rejects.toThrow('Could not load saved players.')
+    })
+
+    it('rejects an unconfirmed removal instead of treating a null result as false', async () => {
+        ;(supabase.rpc as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ data: null, error: null })
+        await expect(setPlayerSaved('league', 'player', false)).rejects.toThrow('Could not update saved player.')
+    })
+
     it('persists save and unsave via notif_set_player_watch_atomic', async () => {
         ;(supabase.rpc as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ data: true, error: null })
         ;(supabase.rpc as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ data: false, error: null })
