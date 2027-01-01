@@ -42,12 +42,12 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
     const refreshWindow = useRef(options.refreshWindow)
     refreshWindow.current = options.refreshWindow
     const initial = scope ? cachedScreenView<T>(scope) : undefined
-    const primed = useRef<{ key: string; generation: number; value: Promise<T>; settled: boolean; ok: boolean } | null>(null)
+    const primed = useRef<{ key: string; generation: number; value: Promise<T>; ok: boolean } | null>(null)
     const effectRun = useRef(false)
     if (scope && key && autoLoad && admitted && online && !initial && !effectRun.current && primed.current === null) {
         const value = readScreenView<T>(scope, { checkVersion: false })
-        const entry = { key, generation, value, settled: false, ok: false }
-        void value.then(() => { entry.settled = true; entry.ok = true }, () => { entry.settled = true })
+        const entry = { key, generation, value, ok: false }
+        void value.then(() => { entry.ok = true }, () => {})
         primed.current = entry
     }
     const [state, setState] = useState({ key, generation, data: initial?.value, verified: false, loading: Boolean(scope && !initial), error: null as Error | null })
@@ -101,16 +101,19 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
         const selected = scopeRef.current
         if (!selected) return
         const cached = cachedScreenView<T>(selected)
+        const primedEntry = primed.current?.key === key && primed.current.generation === generation ? primed.current : null
+        primed.current = null
+        const primedPopulated = cached?.dirty === false && primedEntry?.ok === true
         const previous = previousActivity.current
         const resumingHome = selected.screen === 'home' && Boolean(cached) && previous.key === key && previous.generation === generation
             && previous.recoveryEnabled && recoveryEnabled && !previous.active && activity.active
         previousActivity.current = { key, generation, active: activity.active, recoveryEnabled }
         setState(shown => {
-            const loading = Boolean(admitted && online && autoLoad)
+            const loading = Boolean(admitted && online && autoLoad && !primedPopulated)
             // An inactive screen can lose its cache slot without losing ownership of its mounted rows.
             if (!cached && shown.key === key && shown.generation === generation) return { ...shown, loading }
             // A retained panel can recheck the same live result. A disk snapshot or changed owner must earn verification first.
-            const verified = shown.verified && shown.key === key && shown.generation === generation
+            const verified = primedPopulated || shown.verified && shown.key === key && shown.generation === generation
                 && online && cached?.dirty === false && cached.value === shown.data
             return { key, generation, data: cached?.value, verified, loading, error: null }
         })
@@ -122,7 +125,9 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
                 setState(shown => shown.loading || shown.error ? shown : { ...shown, data: next.value, verified: true })
                 return
             }
-            if (next && !next.dirty) setState({ key, generation, data: next.value, verified: true, loading: false, error: null })
+            // This screen's own check is still running: show the newer data, but only its answer ends the check.
+            if (next && !next.dirty) setState(shown => shown.loading && shown.key === key && shown.generation === generation
+                ? { ...shown, data: next.value } : { key, generation, data: next.value, verified: true, loading: false, error: null })
             else if (next?.dirty && admitted && online) {
                 if (selected.screen === 'home') changed?.trigger()
                 else void refresh(false, false)
@@ -148,10 +153,7 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
             if (secondFrame !== undefined) cancelAnimationFrame(secondFrame)
         }
         cancelScheduled.current = cancel
-        const primedEntry = primed.current
-        const primedRead = !cached && primedEntry?.key === key && primedEntry?.generation === generation ? primedEntry : null
-        const primedPopulated = Boolean(cached) && Boolean(primedEntry && primedEntry.key === key && primedEntry.generation === generation && primedEntry.settled && primedEntry.ok)
-        primed.current = null
+        const primedRead = cached ? null : primedEntry
         if (admitted && online && autoLoad && !primedPopulated) {
             // Nothing announces a name changed on another device, and Profile is one small read, so it starts at once.
             if (cached && selected.screen !== 'profile' && typeof requestAnimationFrame === 'function') {
