@@ -59,8 +59,8 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
     const identity = JSON.stringify([user?.id, league?.id, current?.id, timezone, day, matchupId, initialDate])
     const shownDay = entry ? shownDays.get(entry) : undefined
     const returnDate = shownDay?.identity === identity ? shownDay.date : undefined
-    const [selection, setSelection] = useState({ identity, date: returnDate ?? initialDate ?? todayLeague(timezone) })
-    if (selection.identity !== identity) setSelection({ identity, date: returnDate ?? initialDate ?? day })
+    const [selection, setSelection] = useState({ identity, date: returnDate ?? initialDate ?? todayLeague(timezone), returned: Boolean(returnDate) })
+    if (selection.identity !== identity) setSelection({ identity, date: returnDate ?? initialDate ?? day, returned: Boolean(returnDate) })
     const requestedDate = selection.identity === identity ? selection.date : returnDate ?? initialDate ?? day
     const identified = Boolean(entry && current && user && league)
     useEffect(() => {
@@ -77,6 +77,8 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
     const retainedRef = useRef<{ identity: string; value: HomePayload } | null>(null)
     if (data && !view.savedDay) retainedRef.current = { identity, value: data }
     const retained = !data && retainedRef.current?.identity === identity ? retainedRef.current.value : undefined
+    // A returned day that cannot load has no earlier matchup to stand on, so the page would have no day picker to leave by.
+    if (selection.returned && view.error && !data && !retained) setSelection({ identity, date: initialDate ?? day, returned: false })
     const selectedDate = data?.selectedDate ?? requestedDate
     const live = usePublicLiveSnapshot(selectedDate, data?.liveGames ?? data?.todaysGames ?? [], !view.savedDay && Boolean(data?.liveBasis?.length)
         && focused && membershipValidated && !membershipError)
@@ -89,7 +91,7 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
     }, [data, live.snapshot, live.snapshots, league?.scoring_settings, view.savedDay])
     useEffect(() => { setPublicLive(live.active && (live.mode ?? live.snapshot?.mode) === 'public' && display?.delayed === false) }, [live.active, live.mode, live.snapshot?.mode, display?.delayed])
     const matchup = data ? display?.matchup ?? data.matchup : retained?.matchup ?? null
-    const setSelectedDate = useCallback((date: string) => setSelection({ identity, date }), [identity])
+    const setSelectedDate = useCallback((date: string) => setSelection({ identity, date, returned: false }), [identity])
     const refresh = useCallback(async () => { if (membershipError) await refreshMemberships?.(); await refreshView(true) }, [membershipError, refreshMemberships, refreshView])
     const latestSelection = useRef({ identity, date: requestedDate })
     latestSelection.current = { identity, date: requestedDate }
