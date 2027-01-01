@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { loadComparePlayer, type ComparePlayerData } from '@/lib/player-compare'
-import { sessionGeneration } from '@/lib/session-cache-registry'
+import { useSessionGeneration } from '@/hooks/use-session-generation'
 import { useScope, type Scope } from '@/hooks/use-scope'
 
 type ComparePlayerState = {
@@ -16,7 +16,8 @@ export function useComparePlayerData(
     enabled: boolean,
 ): ComparePlayerState {
     const [attempt, setAttempt] = useState(0)
-    const scope = useScope(playerId, leagueId, enabled, attempt, sessionGeneration())
+    const generation = useSessionGeneration()
+    const scope = useScope(playerId, leagueId, enabled, attempt, generation)
     const [result, setResult] = useState<{ scope: Scope; data: ComparePlayerData | null; error: Error | null }>()
     useEffect(() => {
         if (!playerId || !leagueId || !enabled) return
