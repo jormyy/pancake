@@ -95,3 +95,28 @@ it.each(['home', 'roster', 'players', 'waivers', 'trades-offers', 'trades-block'
     expect(renders.at(-1)).toEqual({ text: 'Updated in background', loading: false })
     await act(async () => renderer.unmount())
 })
+// PANC-630: a check asked for before the planned one ran was followed by a second, which could bring back an error.
+it.each([
+    ['runs no second check after one asked for before the planned one', undefined],
+    ['still runs the planned check after a read that skipped the version', false],
+] as const)('%s', async (_name, checkVersion) => {
+    state.online = true
+    vi.stubGlobal('navigator', { onLine: true })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const frames = new Map<number, FrameRequestCallback>()
+    let handle = 0
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.set(++handle, callback); return handle })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => { frames.delete(id) })
+    const paint = () => { for (const [id, callback] of [...frames]) { frames.delete(id); callback(0) } }
+    saveScreenView(scope, { text: 'Saved roster' }, '1')
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ text: 'Saved roster' }))))
+    let view!: ReturnType<typeof useScreenView<{ text: string }>>
+    let renderer!: RenderResult
+    const Probe = () => { view = useScreenView<{ text: string }>(scope); return null }
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
+    await act(async () => { await view.refresh(false, checkVersion) })
+    expect(state.requests).toHaveBeenCalledTimes(checkVersion === false ? 0 : 1)
+    await act(async () => { paint(); paint(); await vi.advanceTimersByTimeAsync(1000) })
+    expect(state.requests).toHaveBeenCalledOnce()
+    await act(async () => renderer.unmount())
+})

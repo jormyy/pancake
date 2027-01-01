@@ -62,9 +62,12 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
     const recoveryFailed = useLiveViewRecovery(scope, data, recoveryEnabled, generation, options.publicLive)
     const previousActivity = useRef({ key, generation, active: activity.active, recoveryEnabled })
     const request = useRef(0)
+    const cancelScheduled = useRef<(() => void) | null>(null)
     const refresh = useCallback(async (force = false, checkVersion = true, params?: Record<string, unknown>) => {
         const selected = scopeRef.current
         if (!selected || !online || !admitted) return false
+        // This covers the check planned for after the saved screen paints. A read that skips the version leaves it in place.
+        if (checkVersion) cancelScheduled.current?.()
         const sequence = ++request.current
         const selectedKey = screenCacheKey(selected)
         setState(previous => previous.key === selectedKey ? {
@@ -138,6 +141,12 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
         let firstFrame: number | undefined
         let secondFrame: number | undefined
         let background: ReturnType<typeof setTimeout> | undefined
+        const cancel = () => {
+            clearTimeout(background)
+            if (firstFrame !== undefined) cancelAnimationFrame(firstFrame)
+            if (secondFrame !== undefined) cancelAnimationFrame(secondFrame)
+        }
+        cancelScheduled.current = cancel
         const primedEntry = primed.current
         const primedRead = !cached && primedEntry?.key === key && primedEntry?.generation === generation ? primedEntry : null
         const primedPopulated = Boolean(cached) && Boolean(primedEntry && primedEntry.key === key && primedEntry.generation === generation && primedEntry.settled && primedEntry.ok)
@@ -159,9 +168,7 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
         }
         const stopLifecycle = onLifecycle(['visible', 'rejoin'], () => { if (admitted) void refresh() })
         return () => {
-            clearTimeout(background)
-            if (firstFrame !== undefined) cancelAnimationFrame(firstFrame)
-            if (secondFrame !== undefined) cancelAnimationFrame(secondFrame)
+            cancel()
             request.current += 1
             if (primed.current?.key === key && primed.current?.generation === generation) primed.current = null
             changed?.cancel()
