@@ -294,6 +294,25 @@ it.each(['new claim', 'edit'] as const)('says when IR stops being possible, and 
     expect(server.sent).toMatchObject([{ dropPlayerId: null, toIr: false }])
 })
 
+it('keeps the notice and Continue above the keyboard, and puts them back when it closes', async () => {
+    const viewport = Object.assign(new EventTarget(), { width: 375, height: 762, offsetTop: 0, scale: 1 })
+    vi.stubGlobal('visualViewport', viewport)
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 580, 375, 90))
+    const keyboard = (next: Partial<typeof viewport>) => act(async () => { Object.assign(viewport, next); viewport.dispatchEvent(new Event('resize')) })
+    const lift = () => screen.getByTestId('claim-undone-choice').style.transform
+    await openForm('new claim')
+    fireEvent.click(dropRow('A'))
+    await keyboard({ height: 377, offsetTop: 94 })
+    await live('roster', () => { server.roster = ['B', 'C'] })
+    await says('Player A is no longer on your roster.')
+    expect(lift()).toBe('translateY(-199px)')
+    await keyboard({ offsetTop: 0 })
+    expect(lift()).toBe('translateY(-293px)')
+    await keyboard({ height: 762 })
+    expect(lift()).toBe('')
+    box.mockRestore()
+})
+
 it('says when a league setting takes away the IR spot the form had chosen', async () => {
     server.injury = 'Out'
     await openForm('new claim')

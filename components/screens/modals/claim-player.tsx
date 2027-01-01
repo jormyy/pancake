@@ -1,4 +1,5 @@
 import { AssetSelectionRow } from '@/components/roster/LockedAssetNotice'
+import { useAboveKeyboard } from '@/hooks/use-above-keyboard'
 import { useWebViewport } from '@/hooks/use-web-viewport'
 import { assetLockReason, readAssetLocks } from '@/lib/locked-assets'
 import { cachedScreenView, readScreenView, subscribeScreenView, type ScreenScope } from '@/lib/cache/screen-cache'
@@ -324,6 +325,7 @@ export default function ClaimPlayerScreen() {
     })
     const undoneNotice = undone ? `${undone.reasons} ${activeFull ? FULL_ROSTER_NOTE
         : `This claim now goes to ${toIr ? 'IR' : toTaxi ? 'taxi' : 'your active roster'}${undone.draft.dropPlayerId ? ' with no drop' : ''}.`}` : null
+    const undoneBarRef = useAboveKeyboard<HTMLDivElement>(undoneNotice != null)
     // The server's first answer can change what the form offers, so nothing is chosen before it.
     const controlsOff = !confirmed
     const stalled = !online && !confirmed
@@ -624,7 +626,7 @@ export default function ClaimPlayerScreen() {
     }
 
     const undoneBar = undoneNotice ? (
-        <div className={styles.undone} style={{ paddingLeft: padX, paddingRight: padX }} data-testid="claim-undone-choice">
+        <div ref={undoneBarRef} className={styles.undone} style={{ paddingLeft: padX, paddingRight: padX }} data-testid="claim-undone-choice">
             <div className={styles.undoneBody}>
                 <span role="alert" className={styles.undoneText}>{undoneNotice}</span>
                 <Button title="Continue" size="sm" variant="secondary" onClick={() => setUndone(null)} />
