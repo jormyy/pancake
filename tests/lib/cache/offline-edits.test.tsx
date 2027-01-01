@@ -106,6 +106,7 @@ beforeEach(() => {
     device.onLine = device.rejectNote = device.rejectOffer = false
     vi.stubGlobal('navigator', device)
     vi.stubGlobal('fetch', send)
+    vi.stubGlobal('alert', vi.fn())
     // resetModules starts a new queue, but the old window would still replay on every online event.
     const listen = vi.spyOn(window, 'addEventListener')
     return () => {

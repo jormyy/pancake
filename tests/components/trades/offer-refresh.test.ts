@@ -20,13 +20,14 @@ vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/te
 vi.mock('@/components/trades/TradeCard', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ TradeCard: mockHost('TradeCard') }) })
 vi.mock('@/components/trades/TradeRosterPlanEditor', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ TradeRosterPlanEditor: mockHost('TradeRosterPlanEditor') }) })
 let screen: RenderResult
+const told = vi.fn()
 const teams: TradeRosterPreview[] = [{ memberId: 'member', teamName: 'Matthew', limits: { active: 20, ir: 2, taxi: 3 }, roster: [], drops: [], moves: [], error: null }]
 const text = () => textHosts(screen.baseElement).map(node => React.Children.toArray(node.textContent).join(''))
 const confirmDisabled = () => (findByTestId(screen.baseElement, 'trade-confirm-accept') as HTMLButtonElement).disabled
 const render = (value = trade(), onConfirmed = vi.fn(), onCancel = vi.fn()) => React.createElement(PendingTradeRosterPlan, { trade: value, memberId: 'member', onCancel, onConfirmed })
 const settle = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(150) }) }
-beforeEach(() => { vi.useFakeTimers(); reads.league.id = 'league'; reads.league.trade_deadline = null; reads.accept.mockReset(); reads.save.mockReset(); reads.focused = true; reads.roster.mockReset().mockResolvedValue([]); reads.preview.mockReset().mockResolvedValue(teams) })
-afterEach(async () => { await act(async () => screen?.unmount()); vi.useRealTimers() })
+beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('alert', told.mockReset()); reads.league.id = 'league'; reads.league.trade_deadline = null; reads.accept.mockReset(); reads.save.mockReset(); reads.focused = true; reads.roster.mockReset().mockResolvedValue([]); reads.preview.mockReset().mockResolvedValue(teams) })
+afterEach(async () => { await act(async () => screen?.unmount()); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 it('blocks acceptance during replacement reads and a failed refresh', async () => {
     const offer = trade()
@@ -155,7 +156,7 @@ it('locks only the final acceptance at Eastern midnight and leaves a partial res
     expect(confirmDisabled()).toBe(false)
 })
 
-it.each(['pending', 'accepted'] as const)('ignores late %s confirmation and error after closing review', async status => {
+it.each(['pending', 'accepted'] as const)('after closing review, ignores a late %s confirmation and says a late refusal', async status => {
     const offer = trade({ status })
     const onConfirmed = vi.fn()
     let finish!: () => void
@@ -175,12 +176,14 @@ it.each(['pending', 'accepted'] as const)('ignores late %s confirmation and erro
     reads.preview.mockClear()
     await act(async () => { void fireEvent.click(findByTestId(screen.baseElement, 'trade-confirm-accept')) })
     await act(async () => screen.unmount())
+    expect(told).not.toHaveBeenCalled()
     await act(async () => fail(new Error('Stale refusal')))
+    expect(told).toHaveBeenCalledExactlyOnceWith(`Could not ${status === 'accepted' ? 'save your roster plan' : 'accept the trade'}\n\nStale refusal`)
     expect(onConfirmed).not.toHaveBeenCalled()
     expect(reads.preview).not.toHaveBeenCalled()
 })
 
-it('ignores a late reply after switching offers or leaving focus, and keeps confirmation when the same offer refreshes', async () => {
+it('keeps a late reply off the screen after switching offers or leaving focus, and keeps confirmation when the same offer refreshes', async () => {
     const first = trade({ id: 'offer-1' })
     const second = trade({ id: 'offer-2' })
     const onConfirmed = vi.fn()
@@ -193,6 +196,7 @@ it('ignores a late reply after switching offers or leaving focus, and keeps conf
     await settle()
     const previewsAfterSwitch = reads.preview.mock.calls.length
     await act(async () => failFirst(new Error('First offer failed')))
+    expect(told).toHaveBeenCalledExactlyOnceWith('Could not accept the trade\n\nFirst offer failed')
     expect(findAllMocks(screen.baseElement, 'ErrorBanner')).toHaveLength(0)
     expect(reads.preview.mock.calls.length).toBe(previewsAfterSwitch)
     expect(confirmDisabled()).toBe(false)
