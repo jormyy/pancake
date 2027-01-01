@@ -315,6 +315,7 @@ export default function TeamRosterScreen() {
         <Page title={teamName ?? 'Team roster'}>
             <PageHeader
                 title={teamName ?? 'Team roster'}
+                showTitle
                 reserveMeta
                 meta={roster.length > 0
                     ? `${active.length} active${ir.length > 0 ? ` · ${ir.length} IR` : ''}${taxi.length > 0 ? ` · ${taxi.length} taxi` : ''}`
