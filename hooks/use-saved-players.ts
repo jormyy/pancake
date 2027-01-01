@@ -6,6 +6,7 @@ import { onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-r
 
 type Membership = {
     savedIds: Set<string>
+    confirmedIds: ReadonlySet<string>
     savedIdList: string[]
     loading: boolean
     verified: boolean
@@ -55,6 +56,7 @@ function createMembership(key: string, generation: number, accountId: string, le
         for (const [id, value] of pending) apply(savedIds, id, value)
         return {
             savedIds, savedIdList: normalizeSavedPlayerIds(savedIds), pendingIds: new Set(pending.keys()),
+            confirmedIds: pending.size ? new Set(confirmed) : savedIds,
             loading: duringRead !== null, verified, error: writeError ?? readError,
         }
     }
@@ -153,7 +155,7 @@ function createMembership(key: string, generation: number, accountId: string, le
     return store
 }
 
-const empty: Membership = { savedIds: new Set(), savedIdList: [], loading: false, verified: false, error: null, pendingIds: new Set() }
+const empty: Membership = { savedIds: new Set(), confirmedIds: new Set(), savedIdList: [], loading: false, verified: false, error: null, pendingIds: new Set() }
 
 export function useSavedPlayers({ accountId, leagueId, memberId, enabled = true, online = true }: Options): SavedPlayersState {
     const generation = sessionGeneration()

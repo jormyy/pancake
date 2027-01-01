@@ -238,6 +238,9 @@ export default function PlayerDetailScreen() {
         label: 'Trade', onClick: () => { if (actionsReady) push(`/(modals)/propose-trade?requestPlayerId=${encodeURIComponent(id)}`) },
         disabled: !actionsReady, busy: false,
     } : null
+    const bookmarkReady = membershipValidated && online && loadedPlayer?.id === id && !playerError && savedPlayers.verified
+    // The adjacent action sets the bookmark's hit position. Don't offer a moving or unverified target.
+    const showBookmark = !!leagueId && !!memberId && (!online || !!savedPlayers.error || !!playerError || (bookmarkReady && action !== null))
     const dataWarnings = [
         playerError ? 'Player details could not refresh.' : null,
         rosterStatusError ? 'Roster status could not refresh.' : null,
@@ -388,11 +391,11 @@ export default function PlayerDetailScreen() {
                     onDrop={handleDrop}
                     actionsReady={actionsReady}
                     dropDisabled={dropping}
-                    saved={savedPlayers.savedIds.has(id)}
-                    saveDisabled={!membershipValidated || loadedPlayer?.id !== id || !!playerError || !savedPlayers.verified || savedPlayers.pendingIds.has(id) || !online}
+                    saved={savedPlayers.confirmedIds.has(id)}
+                    saveDisabled={!bookmarkReady || savedPlayers.pendingIds.has(id)}
                     onRetrySaved={membershipValidated && online && !savedPlayers.verified && !savedPlayers.loading ? savedPlayers.refresh : undefined}
                     saveError={savedPlayers.error}
-                    onToggleSave={leagueId && current?.id ? toggleSavePlayer : undefined}
+                    onToggleSave={showBookmark ? toggleSavePlayer : undefined}
                     backControl={<BackButton onClick={goBack} />}
                     compact={usableWidth < 600}
                     padX={padX}

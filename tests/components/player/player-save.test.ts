@@ -61,7 +61,7 @@ beforeEach(() => {
     }
     state.roster.mockResolvedValue({ status: { status: 'free_agent' }, transactionState: memberTransactionState(), claimPending: false })
     writeSavedPlayersCache('user', 'league', 'member', [])
-    savedApi.fetchSavedPlayerIds.mockResolvedValue([])
+    savedApi.fetchSavedPlayerIds.mockReset().mockResolvedValue([])
     savedApi.setPlayerSaved.mockImplementation(async (_leagueId, _playerId, saved) => saved)
 })
 
@@ -111,9 +111,9 @@ it('waits for a verified bookmark and offers a retry after a cold membership err
     const read = Promise.withResolvers<string[]>()
     savedApi.fetchSavedPlayerIds.mockReturnValueOnce(read.promise).mockResolvedValueOnce(['player'])
     await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
-    const save = findByLabel(screen!.baseElement, 'Save Player A to saved list') as HTMLButtonElement
-    expect(save.disabled).toBe(true)
+    expect(screen!.queryByLabelText('Save Player A to saved list')).toBeNull()
     await act(async () => read.reject(new Error('Membership unavailable')))
+    const save = findByLabel(screen!.baseElement, 'Save Player A to saved list') as HTMLButtonElement
     expect(save.disabled).toBe(true)
     await act(async () => { await press(findByLabel(screen!.baseElement, 'Retry saved players')) })
     expect(findByLabel(screen!.baseElement, 'Remove Player A from saved list')).toBe(save)
@@ -122,9 +122,22 @@ it('waits for a verified bookmark and offers a retry after a cold membership err
 })
 
 it('never enables bookmarking a player from an unverified profile placeholder', async () => {
-    state.data = { ...state.data, loading: true, player: null }
+    const profile = state.data
+    state.data = { ...profile, loading: true, player: null }
     await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
-    const save = screen!.baseElement.querySelector<HTMLButtonElement>('[aria-label$="to saved list"]')
-    expect(save?.disabled).toBe(true)
+    expect(screen!.baseElement.querySelector('[aria-label$="saved list"]')).toBeNull()
     expect(savedApi.setPlayerSaved).not.toHaveBeenCalled()
+
+    const write = Promise.withResolvers<boolean>()
+    savedApi.setPlayerSaved.mockReturnValueOnce(write.promise)
+    state.data = profile
+    await act(async () => screen!.rerender(React.createElement(PlayerDetailScreen)))
+    const save = findByLabel(screen!.baseElement, 'Save Player A to saved list') as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    await act(async () => { save.click(); save.click() })
+    expect(savedApi.setPlayerSaved).toHaveBeenCalledExactlyOnceWith('league', 'player', true)
+    expect(a11yState(save)).toEqual({ selected: false, disabled: true })
+    await act(async () => write.resolve(true))
+    expect(findByLabel(screen!.baseElement, 'Remove Player A from saved list')).toBe(save)
+    expect(a11yState(save)).toEqual({ selected: true })
 })
