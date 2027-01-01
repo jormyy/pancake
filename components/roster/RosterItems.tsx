@@ -12,7 +12,7 @@ import { useLeagueContext } from '@/contexts/league-context'
 import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { TradePlayerLink, useTradePlayerNavigation } from '@/components/trades/TradePlayerLink'
-import { memo, useContext, useState, type ReactNode } from 'react'
+import { memo, useContext, useState, type ReactNode, type Ref } from 'react'
 import { alpha, colors, controlSize, spacing } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import { TextField } from '@/components/ui/TextField'
@@ -87,6 +87,7 @@ export function RosterPlayerRow({ item, avgFpts, avgMinutes, leading, metadata, 
 
 export const RosterClaimItem = memo(function RosterClaimItem({
     claim,
+    bidRef,
     cancellingId,
     waiverMode = 'rolling',
     onCancel,
@@ -96,6 +97,7 @@ export const RosterClaimItem = memo(function RosterClaimItem({
     onTimeline,
 }: {
     claim: WaiverClaim
+    bidRef?: Ref<HTMLInputElement>
     onTimeline?: () => void
     cancellingId: string | null
     waiverMode?: 'rolling' | 'faab'
@@ -180,6 +182,7 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                 <div className={styles.claimEditRow}>
                     {usesFaab ? (
                         <TextField
+                            ref={bidRef}
                             className={styles.claimBidInput}
                             value={bid.text}
                             readOnly={disabled}

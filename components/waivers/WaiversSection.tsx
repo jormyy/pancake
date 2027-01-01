@@ -93,16 +93,25 @@ function WaiverList({ active, onFindPlayer }: Props) {
     }, [active, edits, needsRead, refreshView])
     const [busyId, setBusyId] = useState<string | null>(null)
     const busy = useRef(false)
-    const [mutationError, setMutationError] = useState<{ scope: string; message: string } | null>(null)
+    const rejectedBid = useRef<HTMLInputElement>(null)
+    const [mutationError, setMutationError] = useState<{ scope: string; message: string; bidId?: string } | null>(null)
     if (mutationError && mutationError.scope !== scope) setMutationError(null)
     const error = mutationError?.message ?? view.error?.message ?? null
-    const setError = (message: string | null) => {
-        if (currentScope.current === scope) setMutationError(message === null ? null : { scope, message })
+    const setError = (message: string | null, bidId?: string) => {
+        if (currentScope.current === scope) setMutationError(message === null ? null : { scope, message, bidId })
     }
     const loading = view.loading
     const refresh = useCallback(async () => { await refreshView(true) }, [refreshView])
     const data = view.data ? { scope, claims: view.data.claims, state: view.data.transactionState, priority: view.data.waiverPriority } : null
-    const mutate = async (id: string, operation: () => Promise<unknown>) => {
+    const retry = () => {
+        if (mutationError?.bidId) {
+            setError(null)
+            rejectedBid.current?.focus()
+            rejectedBid.current?.select()
+        }
+        void refresh()
+    }
+    const mutate = async (id: string, operation: () => Promise<unknown>, kind?: 'bid') => {
         if (busy.current) return
         busy.current = true
         setBusyId(id)
@@ -112,7 +121,7 @@ function WaiverList({ active, onFindPlayer }: Props) {
             if (currentScope.current === scope) await refresh()
             return currentScope.current === scope
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : 'Could not update this claim. Try again.')
+            setError(cause instanceof Error ? cause.message : 'Could not update this claim. Try again.', kind === 'bid' ? id : undefined)
         } finally {
             busy.current = false
             setBusyId(null)
@@ -144,10 +153,10 @@ function WaiverList({ active, onFindPlayer }: Props) {
         aria-hidden={awaiting?.has(claim.id)} inert={awaiting?.has(claim.id)}
         style={awaiting?.has(claim.id) ? { visibility: 'hidden' } : undefined}
         id={claim.status !== 'pending' ? `waiver-result-${claim.id}` : undefined}>
-        <RosterClaimItem claim={claim}
+        <RosterClaimItem claim={claim} bidRef={mutationError?.bidId === claim.id ? rejectedBid : undefined}
             cancellingId={busyId} waiverMode={currentLeague?.waiver_mode ?? 'rolling'}
             onCancel={() => cancel(claim)}
-            onEditBid={async (item, bidAmount) => { if (memberId && leagueId) return mutate(item.id, () => editWaiverBid(item.id, memberId, bidAmount, leagueId)) }}
+            onEditBid={async (item, bidAmount) => { if (memberId && leagueId) return mutate(item.id, () => editWaiverBid(item.id, memberId, bidAmount, leagueId), 'bid') }}
             onReorder={(id, direction) => { if (memberId && leagueId) void mutate(id, () => reorderWaiverClaim(id, memberId, direction, leagueId)) }} />
         {claim.status === 'pending' && scheduledClaimRunAt(claim.processDate, currentLeague?.timezone).getTime() > Date.now() ? <Button title="Edit claim and drop" variant="secondary" style={busyId && busyId !== claim.id ? { ...EDIT_ACTION, opacity: 1 } : EDIT_ACTION} aria-label={`Edit claim and drop for ${claim.playerName}`}
             disabled={Boolean(busyId)} onClick={() => router.push({ pathname: '/(modals)/claim-player', params: { playerId: claim.playerId, claimId: claim.id } })} /> : null}
@@ -173,7 +182,7 @@ function WaiverList({ active, onFindPlayer }: Props) {
             </div>
             <Button title="Find a player to claim" icon="add" onClick={onFindPlayer} fullWidth />
         </Card>
-        {error ? <Card><span role="alert" className={styles.error}>{error}</span><Button title="Retry" variant="secondary" onClick={() => { void refresh() }} /></Card> : null}
+        {error ? <Card><span role="alert" className={styles.error}>{error}</span><Button title="Retry" variant="secondary" onClick={retry} /></Card> : null}
         {(loading && !visible) || (awaiting && online && !error) ? <span className={styles.meta}>Loading claims…</span> : null}
         {!visible ? null : visible.claims.length === 0 ? (
             <span className={styles.body} style={{ marginTop: spacing.lg, marginInline: spacing.xs }}>No pending claims or recent results.</span>
