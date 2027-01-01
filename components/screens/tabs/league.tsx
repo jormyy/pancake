@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { breakpoints } from '@/constants/tokens'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { useStandingsVisit } from '@/hooks/use-standings-visit'
-import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
+import { useSessionGeneration } from '@/hooks/use-session-generation'
+import { sessionOwner } from '@/lib/session-cache-registry'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { screenScope } from '@/lib/cache/screen-scope'
 import type { RosterView } from '@/lib/cache/view-types'
@@ -42,6 +43,7 @@ function isPrimarySection(tab: LeagueSection) {
 
 function LeagueScreen() {
     const screen = useLeagueScreenState()
+    const session = useSessionGeneration()
     const lockView = useScreenView<RosterView>(screen.tab === 'picks' && screen.current && screen.currentLeague && sessionOwner()
         ? screenScope('roster', screen.currentLeague.id, screen.current.id, {}, sessionOwner()!) : null)
     const leagueId = screen.currentLeague?.id
@@ -56,7 +58,7 @@ function LeagueScreen() {
         return <NoLeagueState />
     }
 
-    const owner = JSON.stringify([sessionGeneration(), sessionOwner(), leagueId, memberId])
+    const owner = JSON.stringify([session, sessionOwner(), leagueId, memberId])
     return <LeaguePage key={owner} owner={owner} screen={screen} locks={lockView.data?.lockedAssets} />
 }
 

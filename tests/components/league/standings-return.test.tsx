@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import LeagueScreen from '@/components/screens/tabs/league'
 import { TabEntryContext } from '@/contexts/kept-tab'
@@ -56,6 +56,17 @@ it.each([390, 1366, 1920])('keeps the chosen Standings order after a roster and 
     back.unmount()
 
     render(league('another visit'))
+    expect(order()).toEqual(['Comets', 'Brooklyn', 'Night Owls'])
+    expect(list().getAttribute('aria-label')).toBe('Regular season standings, 3 teams, sorted by wins descending')
+})
+
+// The same request asks that nothing from an earlier sign-in stays on screen. The league and team are the same after
+// one person signs out and in again, so only the session can tell League to start over.
+it('starts Standings over when the same person signs out and back in', () => {
+    app.width = 1366
+    render(league('standings'))
+    sortByPointsAgainst()
+    act(() => { setSessionOwner(null); setSessionOwner('account') })
     expect(order()).toEqual(['Comets', 'Brooklyn', 'Night Owls'])
     expect(list().getAttribute('aria-label')).toBe('Regular season standings, 3 teams, sorted by wins descending')
 })
