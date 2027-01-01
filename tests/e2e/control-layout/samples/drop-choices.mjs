@@ -42,6 +42,14 @@ export default async function dropChoices({ page, width, theme, target, failures
         for (const text of clipped) failures.push(`${theme} ${size} drop picker clips ${text}`)
     }
 
+    if (width === 768) {
+        const [, ir, irLocked, taxi, taxiLocked] = await players.evaluateAll((nodes) =>
+            nodes.map((node) => node.parentElement.getBoundingClientRect().height),
+        )
+        if (irLocked !== ir || taxiLocked !== taxi)
+            failures.push(`${theme} a lock grew its row: ${JSON.stringify({ ir, irLocked, taxi, taxiLocked })}`)
+    }
+
     let title = 'Add Terry Lane'
     for (const [index, [name, id, slot]] of choices.entries()) {
         const player = players.nth(index)

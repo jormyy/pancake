@@ -48,7 +48,6 @@
 }
 
 .claimPlayerRow { composes: view from '../../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-md); }
-.claimPlayerRow:has([data-asset-lock]) { padding-bottom: var(--pancake-space-xxs); }
 .claimPlayerCopy { composes: view from '../../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
 .claimMeta { composes: meta from '../../ui/text.module.css'; }
 .claimFacts { composes: meta from '../../ui/text.module.css'; color: var(--pancake-text-secondary); }
@@ -101,7 +100,6 @@
     padding: 0 var(--pancake-space-lg);
 }
 
-.rosterRow:has([data-asset-lock]) { padding-block: var(--pancake-space-xxs); }
 .rosterRowDivider { border-top: var(--pancake-border-thin) solid var(--pancake-separator); }
 .rosterRowSelected { background-color: var(--pancake-danger-surface); }
 .rosterRowNoRoom { opacity: 0.58; }
