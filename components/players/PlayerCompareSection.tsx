@@ -15,6 +15,7 @@ import { cx } from '@/lib/cx'
 import { TextField } from '@/components/ui/TextField'
 import styles from './PlayerCompareSection.module.css'
 import { useLeagueContext } from '@/contexts/league-context'
+import { usePanelActivity } from '@/contexts/panel-activity'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueDay } from '@/hooks/use-league-day'
 import { usePlayerSearch } from '@/hooks/use-player-search'
@@ -437,6 +438,19 @@ export function PlayerCompareSection({ ignoreLink = false }: { ignoreLink?: bool
     // A clean version check keeps the same verified choices. A dirty or replaced page is still loading.
     const pickerBusy = picker.results.loading || picker.results.preview || (picker.results.isSnapshot && !picker.results.refreshing)
     const pickerDisabled = !canSearch || !online || pickerBusy || Boolean(picker.results.error)
+
+    // Leaving for Browse cancels a saved page's deferred check. Resume it on return
+    // rather than leaving visible choices disabled for another background delay.
+    const panelActive = usePanelActivity()
+    const { refreshIfChanged } = picker.results
+    const checking = online && picker.results.loading && !picker.results.preview && pickerRows.length > 0
+    const pickerVisit = useRef({ active: panelActive, checking })
+    useEffect(() => {
+        const previous = pickerVisit.current
+        pickerVisit.current = { active: panelActive, checking: panelActive ? checking : previous.checking }
+        if (panelActive && !previous.active && previous.checking && checking) refreshIfChanged()
+    }, [panelActive, checking, refreshIfChanged])
+
     const scrollerRef = useRef<HTMLDivElement>(null)
     const pickerListRef = useRef<HTMLDivElement>(null)
     const loadMorePickerRef = useRef<() => void>(() => {})

@@ -43,6 +43,21 @@ it('lets a warm Compare choice open immediately during the clean version check',
     expect(setParams).toHaveBeenCalledWith({ section: 'compare', a: 'player' })
 })
 
+it('resumes an interrupted saved picker check before the first frame back', async () => {
+    const original = await visit()
+    original.unmount()
+    const view = render(panel(true))
+    expect(choice().disabled).toBe(true)
+    view.rerender(panel(false))
+    view.rerender(panel(true))
+    expect(choice().disabled).toBe(true)
+    await act(async () => {})
+    fireEvent.click(choice())
+    expect(setParams).toHaveBeenCalledWith({ section: 'compare', a: 'player' })
+    expect(boundary.checks).toHaveBeenCalledTimes(1)
+    expect(boundary.read).toHaveBeenCalledTimes(1)
+})
+
 it.each(['unverified', 'dirty', 'preview', 'offline', 'failed', 'changed'])('blocks %s Compare results on return', async situation => {
     const view = await visit()
     const scope = screenScope('players', 'league', 'member', boundary.read.mock.calls[0][0].params)
