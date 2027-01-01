@@ -6,10 +6,11 @@ import TimelineScreen from '@/components/timeline/TimelineScreen'
 import { useTeamTimeline } from '@/lib/timeline/useTeamTimeline'
 import type { TimelineEvent, TimelinePage } from '@/lib/timeline'
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), generation: 0 }))
+const mocks = vi.hoisted(() => ({ read: vi.fn(), generation: 0, params: {} as { memberId?: string } }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/timeline', async original => ({ ...await original<typeof import('@/lib/timeline')>(), getTeamTimeline: mocks.read }))
-vi.mock('@/lib/navigation', () => ({ useLocalSearchParams: () => ({}) }))
+vi.mock('@/lib/navigation', () => ({ useLocalSearchParams: () => mocks.params }))
+vi.mock('@/lib/league', () => ({ getLeagueMembers: async () => [{ id: 'a', team_name: 'Comets' }, { id: 'b', team_name: 'Suns' }] }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
     current: { id: 'a' }, currentLeague: { id: 'league' }, membershipValidated: true, online: navigator.onLine,
 }) }))
@@ -28,7 +29,7 @@ function Probe({ memberId = 'a', enabled = true }: { memberId?: string; enabled?
     latest = useTeamTimeline({ leagueId: 'league', memberId, enabled })
     return null
 }
-beforeEach(() => { mocks.read.mockReset(); mocks.generation = 0 })
+beforeEach(() => { mocks.read.mockReset(); mocks.generation = 0; mocks.params = {} })
 
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -51,6 +52,37 @@ it('shows offline recovery until a reconnected timeline read confirms an empty h
     await act(async () => { reply.resolve(page([])) })
     expect(view.baseElement.textContent).toContain('No activity here yet')
     expect(view.baseElement.textContent).not.toContain('Reconnect')
+})
+
+// Another team's roster links here with its own member id, and every one of those timelines said "Your team activity".
+it('names the other team whose activity is shown', async () => {
+    mocks.params = { memberId: 'b' }
+    mocks.read.mockResolvedValue(page(['3']))
+    const labels: string[] = []
+    const view = render(React.createElement(React.Profiler, {
+        id: 'timeline', onRender: () => { labels.push(document.body.textContent ?? '') },
+    }, React.createElement(TimelineScreen)))
+    await view.findByText('Suns activity')
+    expect(mocks.read).toHaveBeenCalledWith('league', 'b')
+    expect(labels.join('\n')).not.toContain('Your team activity')
+    view.unmount()
+})
+
+// The button sits below every loaded event. An error and Retry above the list were off screen for the person who pressed it.
+it('reports a failed older page beside its button and retries there', async () => {
+    mocks.read.mockResolvedValueOnce(page(['3'], true)).mockRejectedValueOnce({ message: 'TypeError: Failed to fetch' }).mockResolvedValueOnce(page(['2']))
+    const view = render(React.createElement(TimelineScreen))
+    const older = await view.findByRole('button', { name: 'Load older activity' })
+    await act(async () => older.click())
+    const alert = view.getByRole('alert')
+    expect(alert.textContent).toBe('Could not load older activity.')
+    expect(alert.parentElement).toBe(older.parentElement)
+    const retry = view.getByRole('button', { name: 'Try again' })
+    expect(retry).toBe(older)
+    await act(async () => retry.click())
+    expect(view.queryByRole('alert')).toBeNull()
+    expect(view.getAllByText('Waiver claim failed')).toHaveLength(2)
+    view.unmount()
 })
 
 describe('team timeline requests', () => {

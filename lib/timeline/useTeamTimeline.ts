@@ -94,10 +94,12 @@ export function useTeamTimeline({ leagueId, memberId, enabled = true, online = t
 
     return { events: current.events, unavailable: key === null || !online, loading: online && current.loading, loadingMore: online && current.loadingMore,
         canPage: online && !current.loading && current.errorSource !== 'refresh',
-        hasMore: current.hasMore, error: current.error, refresh, loadMore, retry: current.errorSource === 'page' ? loadMore : refresh }
+        hasMore: current.hasMore, error: current.error, pageFailed: current.errorSource === 'page', refresh, loadMore, retry: current.errorSource === 'page' ? loadMore : refresh }
 }
 
 function message(cause: unknown): string {
-    if (cause && typeof cause === 'object' && 'message' in cause && typeof cause.message === 'string') return cause.message
+    // A dropped connection arrives as the browser's own text, such as "TypeError: Failed to fetch".
+    if (cause && typeof cause === 'object' && 'message' in cause && typeof cause.message === 'string'
+        && !/^TypeError\b/.test(cause.message)) return cause.message
     return 'Could not load the timeline. Try again.'
 }
