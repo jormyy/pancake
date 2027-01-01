@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/Badge'
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
-import { displayedMockRoomStatus } from '@/hooks/use-mock-rooms-controller'
+import { displayedMockRoomStatus, forgetFinishedMockRooms } from '@/hooks/use-mock-rooms-controller'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
 import type {
     MockDraftRoom,
@@ -300,6 +300,7 @@ export function MockRoomsPanel({
     const [now, setNow] = useState(Date.now)
     const renderTime = Math.max(now, Date.now())
     const currentRooms = rooms.map((room) => ({ ...room, roomStatus: displayedMockRoomStatus(room, renderTime) }))
+    useEffect(() => forgetFinishedMockRooms(rooms), [rooms])
     useEffect(() => {
         const currentTime = Date.now()
         const nextStart = Math.min(...rooms

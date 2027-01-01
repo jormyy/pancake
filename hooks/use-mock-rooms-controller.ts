@@ -19,11 +19,20 @@ import { onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-r
 
 // Back can remount League with a pre-start list. A started mock never returns to
 // pending, even on reset. Keep only the creator's receipt, not a copy of the list.
-const confirmedStarts = new Map<string, string>()
-onSessionCachesCleared(() => confirmedStarts.clear())
+let confirmedStarts = new Map<string, string>()
+// Replacing the map also invalidates requests already in flight, even on a same-account clear.
+onSessionCachesCleared(() => { confirmedStarts = new Map() })
 
 function ownerOf(leagueId: string | undefined, memberId: string | null | undefined) {
     return leagueId && memberId ? `${leagueId}:${memberId}` : null
+}
+
+export function forgetFinishedMockRooms(rooms: MockDraftRoom[]) {
+    if (!confirmedStarts.size) return
+    for (const room of rooms) {
+        if (room.status !== 'completed' && room.status !== 'cancelled') continue
+        if (confirmedStarts.get(room.id) === ownerOf(room.leagueId, room.createdByMemberId)) confirmedStarts.delete(room.id)
+    }
 }
 
 export function displayedMockRoomStatus(room: MockDraftRoom, now: number) {
@@ -179,19 +188,23 @@ export function useMockRoomsController(options: MockRoomControllerOptions) {
         }, 'Could not leave room'),
         handleDeleteMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent) => {
             if (!options.memberId) return
+            const receipts = confirmedStarts
             await deleteMockDraftRoom(room.id, options.memberId)
+            if (receipts.get(room.id) === ownerKey) receipts.delete(room.id)
             if (isCurrent()) await options.refreshRooms()
         }, 'Could not delete room'),
         handleStartMockRoom: (room: MockDraftRoom) => runRoomAction(async (isCurrent) => {
             if (!options.memberId || !ownerKey || !isCurrent() || confirmedStarts.get(room.id) === ownerKey) return
+            const receipts = confirmedStarts
             const draft = await startMockDraftRoom(room.id, options.memberId)
-            if (!isCurrent()) return
-            if (draft.id !== room.id || draft.status !== 'in_progress') {
-                showAlert('Could not start room')
+            if (receipts !== confirmedStarts || session !== sessionGeneration()) return
+            if (draft?.id !== room.id || draft.status !== 'in_progress') {
+                if (isCurrent()) showAlert('Could not start room')
                 return
             }
-            confirmedStarts.set(room.id, ownerKey)
-            options.openDraftRoom(draft.id, room.draftType)
+            // Leaving League cancels navigation, not a successful start in this session.
+            receipts.set(room.id, ownerKey)
+            if (isCurrent()) options.openDraftRoom(draft.id, room.draftType)
         }, 'Could not start room'),
         roomActionLoading: Boolean(ownsBusy && busy?.kind === 'room'),
         roomDraftType: ownsState ? roomDraftType : 'auction',

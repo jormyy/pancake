@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import '@/tests/helpers/native-component-mocks'
 import React from 'react'
-import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
+import { act, render, renderHook, fireEvent, type RenderResult } from '@testing-library/react'
 import { findByLabel, labelOf, press, pressables, textHosts, buttonsNamed } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MockRoomsPanel } from '@/components/league/MockRoomsPanel'
-import { useMockRoomsController } from '@/hooks/use-mock-rooms-controller'
+import { displayedMockRoomStatus, useMockRoomsController } from '@/hooks/use-mock-rooms-controller'
 import { apiPost } from '@/lib/shared/api'
-import { clearSessionCaches } from '@/lib/session-cache-registry'
+import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'
 import type { MockDraftRoom } from '@/lib/mockDraftRooms'
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
@@ -49,11 +49,9 @@ it('shows Start when each scheduled room reaches its time without another fetch'
     expect(vi.getTimerCount()).toBe(0)
 })
 
-it.each(['auction', 'snake'] as const)('keeps a confirmed %s start on Back despite a late pending list', async draftType => {
-    const pending = { ...room('Practice', -1000), draftType }
+function practiceLobby() {
     const open = vi.fn()
-    const post = vi.mocked(apiPost).mockClear().mockRejectedValueOnce(new Error('Seat lost'))
-        .mockResolvedValueOnce({ draft: { id: pending.id, status: 'in_progress' } })
+    const post = vi.mocked(apiPost).mockReset()
     const Lobby = ({ row }: { row: MockDraftRoom }) => {
         const controller = useMockRoomsController({
             leagueId: row.leagueId, memberId: 'creator', openDraftRoom: open, refreshRooms: vi.fn(),
@@ -65,6 +63,45 @@ it.each(['auction', 'snake'] as const)('keeps a confirmed %s start on Back despi
     }
     const lobby = (row: MockDraftRoom, key = 'back') => React.createElement(Lobby, { row, key })
     const click = (label: string) => act(async () => press(findByLabel(renderer!.baseElement, label)))
+    return { open, post, lobby, click }
+}
+
+it.each(['tab', 'league', 'account', 'cache clear'])('scopes a start still in flight across %s changes', async change => {
+    const pending = room('Practice', -1000)
+    const { open, post, lobby, click } = practiceLobby()
+    const start = Promise.withResolvers<unknown>()
+    post.mockReturnValueOnce(start.promise)
+    setSessionOwner('original')
+    try {
+        renderer = render(lobby(pending))
+        await click('Start Practice')
+        if (change === 'tab') renderer.rerender(React.createElement('div'))
+        if (change === 'league') renderer.rerender(lobby({ ...pending, leagueId: 'other' }))
+        if (change === 'account') setSessionOwner('replacement')
+        if (change === 'cache clear') clearSessionCaches()
+        await act(async () => start.resolve({ draft: { id: pending.id, status: 'in_progress' } }))
+        expect(open).not.toHaveBeenCalled()
+        if (change === 'league') expect(starts()).toEqual(['Start Practice'])
+        renderer.rerender(lobby(pending))
+        if (change === 'account' || change === 'cache clear') {
+            expect(starts()).toEqual(['Start Practice'])
+        } else {
+            expect(starts()).toEqual([])
+            await click('Enter Practice')
+            expect(open).toHaveBeenCalledWith(pending.id, pending.draftType)
+            clearSessionCaches()
+            renderer.rerender(lobby(pending))
+            expect(starts()).toEqual(['Start Practice'])
+        }
+        expect(post).toHaveBeenCalledTimes(1)
+    } finally { setSessionOwner(null) }
+})
+
+it.each(['auction', 'snake'] as const)('keeps a confirmed %s start on Back despite a late pending list', async draftType => {
+    const pending = { ...room('Practice', -1000), draftType }
+    const { open, post, lobby, click } = practiceLobby()
+    post.mockRejectedValueOnce(new Error('Seat lost'))
+        .mockResolvedValueOnce({ draft: { id: pending.id, status: 'in_progress' } })
     try {
         renderer = render(lobby(pending, 'initial'))
         await click('Start Practice')
@@ -79,16 +116,33 @@ it.each(['auction', 'snake'] as const)('keeps a confirmed %s start on Back despi
         expect(open).toHaveBeenCalledTimes(2)
         expect(post).toHaveBeenCalledTimes(2)
         renderer.rerender(lobby({ ...pending, status: 'paused' }))
-        renderer.rerender(lobby({ ...pending }))
         expect(renderer.getByLabelText('Enter Practice')).toBeTruthy()
-        renderer.rerender(lobby({ ...pending, status: 'completed' }))
-        expect(renderer.getByLabelText('View Practice')).toBeTruthy()
         renderer.rerender(lobby({ ...pending, leagueId: 'other' }))
         expect(starts()).toEqual(['Start Practice'])
-        clearSessionCaches()
+        renderer.rerender(lobby({ ...pending }))
+        expect(renderer.getByLabelText('Enter Practice')).toBeTruthy()
+        renderer.rerender(lobby({ ...pending, status: draftType === 'auction' ? 'completed' : 'cancelled' }))
+        expect(renderer.getByLabelText('View Practice')).toBeTruthy()
         renderer.rerender(lobby(pending))
         expect(starts()).toEqual(['Start Practice'])
     } finally { clearSessionCaches() }
+})
+
+it('forgets a confirmed start on successful deletion, not a refused delete', async () => {
+    const pending = room('Practice', -1000)
+    const finished = { ...pending, status: 'completed' }
+    vi.mocked(apiPost).mockReset().mockResolvedValueOnce({ draft: { id: pending.id, status: 'in_progress' } })
+        .mockRejectedValueOnce(new Error('Still live')).mockResolvedValueOnce({})
+    const hook = renderHook(() => useMockRoomsController({
+        leagueId: pending.leagueId, memberId: 'creator', openDraftRoom: vi.fn(), refreshRooms: vi.fn(),
+    }))
+    try {
+        await act(async () => hook.result.current.handleStartMockRoom(pending))
+        await act(async () => hook.result.current.handleDeleteMockRoom(finished))
+        expect(displayedMockRoomStatus(pending, Date.now())).toBe('live')
+        await act(async () => hook.result.current.handleDeleteMockRoom(finished))
+        expect(displayedMockRoomStatus(pending, Date.now())).toBe('active')
+    } finally { hook.unmount(); clearSessionCaches() }
 })
 
 it('shows the creator and joined count without listing every team', async () => {

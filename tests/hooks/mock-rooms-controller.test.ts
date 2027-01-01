@@ -4,6 +4,7 @@ import { act, render, renderHook, type RenderResult } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMockRoomsController } from '@/hooks/use-mock-rooms-controller'
 import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'
+import { showAlert } from '@/lib/alert'
 import type { MockDraftRoom } from '@/lib/mockDraftRooms'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
@@ -33,7 +34,8 @@ const room = { id: 'room-a', draftType: 'auction' } as MockDraftRoom
 const started = { id: room.id, status: 'in_progress' }
 
 beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
+    clearSessionCaches()
 })
 
 describe('mock room action ownership', () => {
@@ -58,6 +60,19 @@ describe('mock room action ownership', () => {
             hook.unmount()
             setSessionOwner(null)
         }
+    })
+
+    it('reports a missing draft without exposing a JavaScript error', async () => {
+        mocks.startMockDraftRoom.mockResolvedValueOnce(undefined)
+        const openDraftRoom = vi.fn()
+        const hook = renderHook(() => useMockRoomsController({
+            leagueId: 'league-a', memberId: 'member-a', refreshRooms: vi.fn(), openDraftRoom,
+        }))
+        try {
+            await act(async () => hook.result.current.handleStartMockRoom(room))
+            expect(openDraftRoom).not.toHaveBeenCalled()
+            expect(showAlert).toHaveBeenCalledWith('Could not start room')
+        } finally { hook.unmount() }
     })
 
     it('allows a retry only until a matching live start is confirmed', async () => {
