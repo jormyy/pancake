@@ -313,7 +313,7 @@ it('keeps the published schedule version when the first push baseline has not ar
 
 describe('forecast-only home reads', () => {
     const selected: ScreenScope = { ...scope, screen: 'home' }
-    const saved = { context: { leagueId: 'league', seasonId: 'season', version: '1' }, matchup: { id: 'matchup', myPoints: 42 }, myLineup: { starters: ['player'] }, forecast: { stale: true } }
+    const saved = { context: { leagueId: 'league', seasonId: 'season', version: '1' }, matchup: { id: 'matchup', myPoints: 42 }, selectedDate: '2026-10-27', myLineup: { starters: ['player'] }, forecast: { stale: true } }
     function forecast() {
         mocks.version = '2'
         mocks.changes = [{ version: '2', topic: 'forecast', scope: { topics: ['forecast'], tables: ['matchup_forecasts'], forecastMatchupIds: ['matchup'] }, created_at: '' }]
@@ -334,6 +334,30 @@ describe('forecast-only home reads', () => {
         mocks.fetch.mockImplementation(async (_url: string, init: RequestInit) => Response.json((JSON.parse(String(init.body)).p_params as { section?: string }).section ? patch : full))
         expect(await readScreenView(selected)).toEqual(full)
         expect(viewCall(mocks.fetch.mock.lastCall!).args.p_params.section).toBeUndefined()
+    })
+    // A forecast or score reply from a later version went onto the lineup saved before that version's change,
+    // which Home then kept as current.
+    it.each(['forecast', 'score'])('reads the whole of Home when another day\'s reply shows the league moved on after a %s change', async topic => {
+        saveScreenView(selected, saved, '1')
+        const stop = subscribeScreenView(selected, () => {})
+        try {
+            mocks.version = '2'
+            mocks.changes = [{ version: '2', topic, scope: { topics: [topic], tables: [topic === 'score' ? 'matchups' : 'matchup_forecasts'] }, created_at: '' }]
+            for (const listener of mocks.listeners) listener({ version: mocks.version, changes: mocks.changes })
+            mocks.version = '3'
+            mocks.changes = []
+            const context = { ...saved.context, version: '3' }
+            const fields = { matchup: { id: 'matchup', myPoints: 42 }, selectedDate: '2026-10-27', weekDays: [], leagueMatchups: [], todaysGames: [], liveStats: {}, startedTeams: [], teamMatchups: {}, liveBasis: [] }
+            const full = { ...saved, context, myLineup: { starters: ['moved up'] } }
+            mocks.fetch.mockImplementation(async (_url: string, init: RequestInit) => {
+                const { section } = JSON.parse(String(init.body)).p_params as { section?: string }
+                return Response.json(section === 'forecast' ? { section, context, matchup: saved.matchup, forecast: { stale: false } }
+                    : section === 'scores' ? { section, context, ...fields, forecastStale: false } : full)
+            })
+            await readScreenView({ ...selected, params: { date: '2026-10-28' } }, { checkVersion: false })
+            expect(await readScreenView(selected, { checkVersion: false })).toEqual(full)
+            expect(cachedScreenView(selected)).toMatchObject({ version: '3', dirty: false, value: full })
+        } finally { stop() }
     })
 })
 

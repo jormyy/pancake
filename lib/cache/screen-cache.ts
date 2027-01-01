@@ -39,8 +39,10 @@ const listeners = new Map<string, Set<() => void>>()
 const leagueStops = new Map<string, { count: number; stop: () => void }>()
 const contextListeners = new Set<() => void>()
 const revisions = new Map<string, number>()
-const forecastReads = new Set<string>()
-const scoreReads = new Set<string>()
+// A Home whose only missing changes are forecasts or scores can read that section alone. Each key keeps the league
+// version those changes lead to: past it, the saved lineup may be older than the section, so Home is read in full.
+const forecastReads = new Map<string, string>()
+const scoreReads = new Map<string, string>()
 // Tracks Home entries dirtied only by a realtime score/game/stat hint so an immediately following score-only version keeps section='scores'.
 const scoreHintDirty = new Set<string>()
 const entryBytes = new Map<string, number>()
@@ -675,8 +677,8 @@ function applyVersion(leagueId: string, snapshot: LeagueVersionSnapshot): void {
                 && changes.every((change, index) => BigInt(change.version) === BigInt(entry.version) + BigInt(index + 1) && homeForecastOnly(change))
             const onlyScores = entry.scope.screen === 'home' && changes.length > 0
                 && changes.every((change, index) => BigInt(change.version) === BigInt(entry.version) + BigInt(index + 1) && homeScoresOnly(change))
-            if (onlyForecast && (!entry.dirty || forecastReads.has(key))) { forecastReads.add(key); scoreReads.delete(key); scoreHintDirty.delete(key) }
-            else if (onlyScores && (!entry.dirty || scoreReads.has(key) || scoreHintDirty.has(key))) { scoreReads.add(key); forecastReads.delete(key); scoreHintDirty.delete(key) }
+            if (onlyForecast && (!entry.dirty || forecastReads.has(key))) { forecastReads.set(key, snapshot.version); scoreReads.delete(key); scoreHintDirty.delete(key) }
+            else if (onlyScores && (!entry.dirty || scoreReads.has(key) || scoreHintDirty.has(key))) { scoreReads.set(key, snapshot.version); forecastReads.delete(key); scoreHintDirty.delete(key) }
             else { forecastReads.delete(key); scoreReads.delete(key); scoreHintDirty.delete(key) }
             const wasDirty = entry.dirty
             entry.dirty = true
@@ -937,10 +939,10 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
         let version: string
         let scheduleRetries = 0
         for (;;) {
-            const partialBase = !options.force && (forecastReads.has(key) || scoreReads.has(key)) ? cachedScreenView<T>(scope)?.value : undefined
-            let partialSection = partialBase !== undefined ? forecastReads.has(key) ? 'forecast' : 'scores' : undefined
             const revision = revisions.get(key) ?? 0
             const startVersion = scope.leagueId ? leagueVersionSnapshot(scope.leagueId).version : '0'
+            const partialBase = !options.force && (forecastReads.get(key) === startVersion || scoreReads.get(key) === startVersion) ? cachedScreenView<T>(scope)?.value : undefined
+            let partialSection = partialBase !== undefined ? forecastReads.has(key) ? 'forecast' : 'scores' : undefined
             version = startVersion
             const paginated = scope.screen === 'players' && typeof scope.params?.limit === 'number' && !scope.params.offset
             let offset = 0
