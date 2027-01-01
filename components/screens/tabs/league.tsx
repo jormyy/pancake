@@ -108,7 +108,7 @@ function LeaguePage({ owner, screen, locks }: {
                     myMemberId={screen.current?.id}
                     onSelectTeam={screen.openTeamRoster}
                     onOpenBracket={screen.openBracket}
-                    visit={phone ? visit : undefined}
+                    visit={visit}
                     footer={phone ? null : <LeagueMoreCard activeTab={screen.tab} onSelect={screen.handleTabChange} />}
                 />
             )
