@@ -1,8 +1,10 @@
 import { useScreenView } from '@/hooks/use-screen-view'
+import { cachedScreenView } from '@/lib/cache/screen-cache'
+import { listenForMemberClaimsChanges } from '@/lib/claim-updates'
 import { screenScope } from '@/lib/cache/screen-scope'
 import type { RosterView } from '@/lib/cache/view-types'
 import { useAuth } from '@/hooks/use-auth'
-import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { TabEntryContext } from '@/contexts/kept-tab'
 import { BeforeTradePlayer, useTradePlayerReturn } from '@/hooks/use-trade-player-return'
 import { useRouter } from '@/lib/navigation'
@@ -14,7 +16,7 @@ import { feedbackBridge } from '@/components/ui/feedback'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
 import { Button, Card, usePageMetrics } from '@/components/ui'
 import { SectionBand } from '@/components/ui/SectionBand'
-import { cancelWaiverClaim, claimProcessDateLabel, editWaiverBid, reorderWaiverClaim, scheduledClaimRunAt, type WaiverClaim } from '@/lib/waivers'
+import { acknowledgeWaiverEdits, unreadWaiverEdits, cancelWaiverClaim, claimProcessDateLabel, editWaiverBid, reorderWaiverClaim, scheduledClaimRunAt, type WaiverClaim } from '@/lib/waivers'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import { ScreenStatusOverlay, ScreenStatusProvider, useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
 import { scrollMetrics } from '@/components/ui/VirtualList'
@@ -73,8 +75,22 @@ function WaiverList({ active, onFindPlayer }: Props) {
     const scope = `${leagueId}:${memberId}`
     const currentScope = useRef(scope)
     currentScope.current = scope
-    const view = useScreenView<RosterView>(user && memberId && leagueId ? screenScope('roster', leagueId, memberId, { section: 'waivers' }, user.id) : null, active)
+    const selected = user && memberId && leagueId ? screenScope('roster', leagueId, memberId, { section: 'waivers' }, user.id) : null
+    const view = useScreenView<RosterView>(selected, active)
     const refreshView = view.refresh
+    const edits = useSyncExternalStore(
+        useCallback(listener => memberId ? listenForMemberClaimsChanges(memberId, listener) : () => {}, [memberId]),
+        () => selected ? unreadWaiverEdits(selected) : undefined,
+    )
+    const cached = selected && edits ? cachedScreenView<RosterView>(selected) : undefined
+    const needsRead = edits && (!cached || cached.dirty)
+    const awaiting = needsRead || cached?.value !== view.data ? edits : undefined
+    useLayoutEffect(() => {
+        if (selected && edits && !awaiting) acknowledgeWaiverEdits(selected, edits)
+    }, [selected, edits, awaiting])
+    useEffect(() => {
+        if (active && needsRead) void refreshView(true)
+    }, [active, edits, needsRead, refreshView])
     const [busyId, setBusyId] = useState<string | null>(null)
     const busy = useRef(false)
     const [mutationError, setMutationError] = useState<{ scope: string; message: string } | null>(null)
@@ -125,6 +141,8 @@ function WaiverList({ active, onFindPlayer }: Props) {
         })
     }
     const renderClaim = (claim: WaiverClaim) => <div key={claim.id} className={styles.claim}
+        aria-hidden={awaiting?.has(claim.id)} inert={awaiting?.has(claim.id)}
+        style={awaiting?.has(claim.id) ? { visibility: 'hidden' } : undefined}
         id={claim.status !== 'pending' ? `waiver-result-${claim.id}` : undefined}>
         <RosterClaimItem claim={claim}
             cancellingId={busyId} waiverMode={currentLeague?.waiver_mode ?? 'rolling'}
@@ -156,7 +174,7 @@ function WaiverList({ active, onFindPlayer }: Props) {
             <Button title="Find a player to claim" icon="add" onClick={onFindPlayer} fullWidth />
         </Card>
         {error ? <Card><span role="alert" className={styles.error}>{error}</span><Button title="Retry" variant="secondary" onClick={() => { void refresh() }} /></Card> : null}
-        {loading && !visible ? <span className={styles.meta}>Loading claims…</span> : null}
+        {(loading && !visible) || (awaiting && online && !error) ? <span className={styles.meta}>Loading claims…</span> : null}
         {!visible ? null : visible.claims.length === 0 ? (
             <span className={styles.body} style={{ marginTop: spacing.lg, marginInline: spacing.xs }}>No pending claims or recent results.</span>
         ) : <>

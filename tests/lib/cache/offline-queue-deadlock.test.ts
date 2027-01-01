@@ -19,6 +19,7 @@ vi.mock('@/lib/supabase', () => ({
 vi.mock('@/lib/cache/screen-cache', () => ({
     refreshScreenVersions: supabaseState.refreshScreenVersions,
     invalidateScreenViews: supabaseState.invalidateScreenViews,
+    invalidateScreenView: vi.fn(),
 }))
 
 const values = new Map<string, string>()
