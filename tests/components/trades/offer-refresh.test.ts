@@ -44,7 +44,8 @@ it('blocks acceptance during replacement reads and a failed refresh', async () =
     reads.preview.mockRejectedValueOnce(new Error('temporarily unavailable'))
     await act(async () => screen.rerender(render({ ...offer, version: 3 })))
     await settle()
-    expect(text()).toContain('Checking roster…')
+    expect(findMock(screen.baseElement, 'ErrorBanner').props.message).toBe('temporarily unavailable')
+    expect(text()).not.toContain('Checking roster…')
     expect(confirmDisabled()).toBe(true)
 })
 

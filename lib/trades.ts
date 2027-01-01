@@ -744,6 +744,16 @@ export async function getTradeById(tradeId: string, memberId: string): Promise<T
     return trade ?? null
 }
 
+export type OfferState = { status: string; replacedByTradeId: string | null }
+
+/** An offer that no longer exists, or is no longer this member's to read, reads as gone. */
+export async function getOfferState(tradeId: string): Promise<OfferState> {
+    const { data, error } = await supabase.from('trades')
+        .select('status, replaced_by_trade_id').eq('id', tradeId).maybeSingle()
+    if (error) throw error
+    return { status: data?.status ?? 'gone', replacedByTradeId: data?.replaced_by_trade_id ?? null }
+}
+
 export function withTradeBlockStats(
     items: TradeBlockItem[],
     avgMap: Map<string, number>,

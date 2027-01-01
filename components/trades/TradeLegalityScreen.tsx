@@ -15,6 +15,8 @@ const sendBlockMessages = {
     closed: 'Trading is closed in this league.',
     snapshot: 'Reconnect and refresh trades to confirm.',
     unavailable: 'Unavailable players or picks',
+    replaced: 'This offer changed.',
+    ended: 'This offer is no longer open.',
 }
 
 export function TradeLegalityScreen({ trade, memberId, teams, loading, sendBlock, saving, error, onRetry, onClose, onSubmit, mode, editor, retrying = false, scrollPosition, value, pinnedPlan }: {
@@ -84,6 +86,8 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, sendBlock
     }, [scrollPosition, applyRestore])
     const own = teams.find(team => team.memberId === memberId)
     const legal = isTradeRosterLegal(own)
+    // The error below already says the check stopped and offers Retry.
+    const failed = Boolean(error) && loading && !sendBlock && !retrying
     const ready = !loading && !sendBlock && !saving && (retrying || !error && legal)
     const [action, progress] = mode === 'propose' ? ['Send', 'Sending…']
         : trade.status === 'accepted' ? ['Save', 'Saving…'] : ['Accept', 'Accepting…']
@@ -109,10 +113,11 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, sendBlock
                 onAccept={onSubmit} onReject={onClose} onVeto={onClose} onWithdraw={onClose} onUndoAcceptance={onClose} onAnalyze={onClose} />
             {value}
             <div className={styles.status} aria-live="polite" data-testid="trade-roster-status">
-                <span className={cx(styles.statusTitle, sendBlock ? styles.danger : loading ? styles.checking : legal ? styles.valid : styles.danger)}>
+                {failed ? null : <span className={cx(styles.statusTitle, sendBlock ? styles.danger : loading ? styles.checking : legal ? styles.valid : styles.danger)}>
                     {sendBlock ? sendBlockMessages[sendBlock] : loading ? 'Checking roster…' : legal ? 'Valid roster' : 'Invalid roster'}
-                </span>
+                </span>}
                 {sendBlock === 'unavailable' ? <span className={styles.meta}>• Close this review and remove them before you send.</span>
+                    : sendBlock === 'replaced' ? <span className={styles.meta}>• Close this review to reopen it.</span>
                     : !sendBlock && !loading && !legal && own ? tradeRosterReasons(own).map(reason => <span key={reason} className={styles.reason}>• {reason}</span>) : null}
             </div>
             {error ? <ErrorBanner message={error} onRetry={onRetry} /> : null}

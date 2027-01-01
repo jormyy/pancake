@@ -43,6 +43,7 @@ vi.mock('@/lib/league', () => ({
 }))
 vi.mock('@/lib/trades', () => ({
     getCurrentSeasonId: async () => fixture.season,
+    getOfferState: async () => ({ status: 'pending', replacedByTradeId: null }),
     getTradeById: async (id: string) => fixture.source().then(() => ({
         id, notes: 'Original offer', isMultiTeam: false, participants: [],
         proposerMemberId: id === 'sent' ? 'home' : 'away', recipientMemberId: id === 'sent' ? 'away' : 'home',

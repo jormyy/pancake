@@ -16,6 +16,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { ErrorBanner } from '@/components/ui'
 import { MultiTeamTradeBuilder } from '@/components/trades/MultiTeamTradeBuilder'
 import { TradeAnalysisSummary } from '@/components/trades/TradeAnalysisSummary'
+import { ChangedOffer } from '@/components/trades/ChangedOffer'
 import { TradePartnersCard } from '@/components/trades/TradePartnersCard'
 import { ProposalPlan, TradeValueCard } from '@/components/trades/TradeValueCard'
 import { TradeRouteOverview } from '@/components/trades/TradeCard'
@@ -25,6 +26,7 @@ import { PageHeader, usePageMetrics } from '@/components/ui/Page'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useAuth } from '@/hooks/use-auth'
 import { useScope } from '@/hooks/use-scope'
+import { useSourceOffer } from '@/hooks/use-source-offer'
 import { useTradeWindow } from '@/hooks/use-trade-window'
 import { useMultiTeamTradeComposer } from '@/hooks/use-multi-team-trade-composer'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
@@ -157,6 +159,8 @@ export default function ProposeTradeScreen() {
     const [prefillSettledKey, setPrefillSettledKey] = useState<string | null>(null)
     const { mode, editTradeId, counterTradeId, sourceTradeId } = getTradeComposerMode(params)
     const canEditPartners = mode === 'propose'
+    const { closed: sourceClosed, replacedBy, check: checkSource } = useSourceOffer({ tradeId: sourceTradeId, leagueId, owner: ownerIdentity, online })
+    const [refusedRequest, setRefusedRequest] = useState<{ memberId: string; kind: 'player' | 'pick' } | null>(null)
     const faabEnabled = currentLeague?.waiver_mode === 'faab'
     const composer = useMultiTeamTradeComposer({
         enabled: ready && Boolean(myMemberId && leagueId),
@@ -199,6 +203,7 @@ export default function ProposeTradeScreen() {
             setExpirationDays('3')
             setRosterPlan({ taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] })
             setSourceMultiTeam(false)
+            setRefusedRequest(null)
             setValueDetailsOpen(false)
             setPicker(undefined)
             pendingTop.current = 0
@@ -365,11 +370,16 @@ export default function ProposeTradeScreen() {
         if (routePrefillKeyRef.current === routeKey) return
         const recipient = participantViews.find((participant) => participant.memberId === selectedRecipientId)
         if (!recipient) return
-        if (params.requestPlayerId && recipient.roster.some((player) => player.players.id === params.requestPlayerId)) {
-            selectParticipantAsset(selectedRecipientId, 'player', params.requestPlayerId)
+        // A listing can outlive what it offers: the league's live draft takes its own picks off the table, and a player can move or be ruled out.
+        if (params.requestPlayerId) {
+            if (recipient.roster.some((player) => player.players.id === params.requestPlayerId)) {
+                selectParticipantAsset(selectedRecipientId, 'player', params.requestPlayerId)
+            } else setRefusedRequest({ memberId: selectedRecipientId, kind: 'player' })
         }
-        if (params.requestPickId && recipient.picks.some((pick) => pick.pickId === params.requestPickId)) {
-            selectParticipantAsset(selectedRecipientId, 'pick', params.requestPickId)
+        if (params.requestPickId) {
+            if (recipient.picks.some((pick) => pick.pickId === params.requestPickId)) {
+                selectParticipantAsset(selectedRecipientId, 'pick', params.requestPickId)
+            } else setRefusedRequest({ memberId: selectedRecipientId, kind: 'pick' })
         }
         routePrefillKeyRef.current = routeKey
     }, [
@@ -542,7 +552,7 @@ export default function ProposeTradeScreen() {
         !participantViews.find(team => team.memberId === params.recipientMemberId)?.picks.some(pick => pick.pickId === requestedPick)))
     const checkError = verification === 'failed' ? 'Could not verify the requested pick. Retry before sending.'
         : verification === 'changed' ? 'Your league or season changed. Check again before sending.' : null
-    const canSubmitNew = !tradingClosed && composer.selectedAssetsAvailable && withinItemLimit &&
+    const canSubmitNew = !tradingClosed && !sourceClosed && composer.selectedAssetsAvailable && withinItemLimit &&
         !notesError && !expirationError && (
         multiTeamMode
             ? isMultiTeamTradeSubmittable(participantIds, items)
@@ -554,6 +564,7 @@ export default function ProposeTradeScreen() {
     const sendBlock = !online ? 'offline'
         : retainedAttempt ? undefined
         : tradingClosed || verification === 'closed' ? 'closed'
+        : sourceClosed ? replacedBy ? 'replaced' : 'ended'
         : pickUnavailable || (composer.assetsReady && !composer.selectedAssetsAvailable) ? 'unavailable'
         : undefined
 
@@ -661,6 +672,7 @@ export default function ProposeTradeScreen() {
                     if (retainedAttemptRef.current) recoveryReady.current = saveTradeComposerDraft(intent)
                     retainedAttemptRef.current = null
                     invalidateSeasonCache(leagueId)
+                    void checkSource()
                 }
                 setLegalityError(getErrorMessage(error) ?? 'Could not propose trade.')
             }
@@ -692,6 +704,7 @@ export default function ProposeTradeScreen() {
         ownsOwner,
         participantIds,
         selectedRecipientId,
+        checkSource,
         twoTeamDraft,
     ])
 
@@ -781,11 +794,11 @@ export default function ProposeTradeScreen() {
             <TradeLegalityScreen scrollPosition={reviewReady ? reviewTop : undefined} trade={draft} memberId={myMemberId} teams={rosterPreviews}
                 loading={!sendBlock && (!canSubmit || rosterPreviews.length === 0)} sendBlock={sendBlock}
                 saving={submitting} error={checkError ?? composer.rosterError ?? legalityError}
-                onRetry={checkError ? () => setCheckAttempt(n => n + 1) : composer.rosterError ? composer.retry : () => setLegalityAttempt(value => value + 1)}
+                onRetry={checkError ? () => setCheckAttempt(n => n + 1) : composer.rosterError ? composer.retry : () => { setLegalityError(null); setLegalityAttempt(value => value + 1) }}
                 onClose={() => { setReviewing(false); if (pickUnavailable) composer.retry() }} onSubmit={handleSubmit} mode="propose" retrying={Boolean(retainedAttempt)}
                 value={valueCard(false)}
                 pinnedPlan={pinPlan && <ProposalPlan proposal={completion} myMemberId={myMemberId} pinned />}
-                editor={{ incoming, roster, value: rosterPlan, onChange: setRosterPlan, avgMap: composer.avgMap, avgStatsMap: composer.avgStatsMap,
+                editor={{ incoming, roster, value: rosterPlan, onChange: next => { setLegalityError(null); setRosterPlan(next) }, avgMap: composer.avgMap, avgStatsMap: composer.avgStatsMap,
                     unavailableMoves: ownRosterPreview?.unavailableMoves, unavailableDestinations: ownRosterPreview?.unavailableDestinations,
                     allowIR: limits ? limits.irSlots > 0 : false, allowTaxi: limits ? limits.taxiSlots > 0 : false }} />
             </BeforeTradePlayer.Provider>
@@ -805,6 +818,7 @@ export default function ProposeTradeScreen() {
                         setPicker(undefined)
                         setVerification('checking')
                         setReviewing(true)
+                        void checkSource()
                     }}
                         aria-label="Review trade proposal" targetId="trade-submit" />
                 )}
@@ -836,6 +850,18 @@ export default function ProposeTradeScreen() {
                     {pickUnavailable && requestScope ? <div className={styles.lockBanner} role="alert">
                         <span className={styles.lockBannerText}>Pick unavailable from {composer.participantName(requestScope.owner)}. Remove it to continue.</span>
                     </div> : null}
+                    {refusedRequest && refusedRequest.memberId === selectedRecipientId && !items.some(item => item.fromMemberId === selectedRecipientId) ? (
+                        <div className={styles.lockBanner} role="alert">
+                            <span className={styles.lockBannerText}>{composer.participantName(selectedRecipientId)} can’t trade that {refusedRequest.kind} right now.</span>
+                        </div>
+                    ) : null}
+                    {replacedBy && !submitting && !retainedAttempt ? (
+                        <ChangedOffer onReopen={() => router.push(`/trades?tab=offers&tradeId=${replacedBy}`)} />
+                    ) : sourceClosed && !submitting && !retainedAttempt ? (
+                        <div className={styles.lockBanner} role="alert">
+                            <span className={styles.lockBannerText}>This offer is no longer open.</span>
+                        </div>
+                    ) : null}
                     {missingRequest ? <span className={styles.emptyText} role="alert">This request is no longer saved. Return to the roster and request the pick again.</span>
                     : editorError ? (
                         <>

@@ -9,6 +9,7 @@ import ProposeTradeScreen from '@/components/screens/modals/propose-trade'
 import { RequestError } from '@/lib/shared/errors'
 import { readTradeComposerDraft, saveTradeComposerDraft } from '@/lib/trade-composer-draft'
 import { clearSessionCaches } from '@/lib/session-cache-registry'
+import { notifyLeagueChange } from '@/lib/league-changes'
 import { MAX_TRADE_FAAB_AMOUNT, MAX_TRADE_PARTICIPANTS } from '@pancake/core'
 
 type MockTradeItem =
@@ -47,6 +48,8 @@ const mocks = vi.hoisted(() => ({
     selectAsset: vi.fn(), tradable: vi.fn(),
     getLeagueMembers: vi.fn(),
     getTradeById: vi.fn(),
+    getOfferState: vi.fn(),
+    push: vi.fn(),
     params: {} as Record<string, string | undefined>,
     participantIds: ['member-a', 'member-b'],
     prefillFromTrade: vi.fn(),
@@ -69,7 +72,7 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: mocks.userId 
 vi.mock('react-router', () => ({ useLocation: () => mocks.location }))
 vi.mock('@/lib/navigation', () => ({
     useLocalSearchParams: () => mocks.params,
-    useRouter: () => ({ back: mocks.back }),
+    useRouter: () => ({ back: mocks.back, push: mocks.push }),
 }))
 vi.mock('@/contexts/league-context', () => ({
     useLeagueContext: () => mocks.context,
@@ -162,6 +165,7 @@ vi.mock('@/lib/trades', () => ({
     editTrade: mocks.write,
     getCurrentSeasonId: mocks.getCurrentSeasonId,
     getTradeById: mocks.getTradeById,
+    getOfferState: mocks.getOfferState,
     proposeMultiTeamTrade: mocks.write,
     proposeTrade: mocks.write,
 }))
@@ -222,6 +226,7 @@ beforeEach(async () => {
     }
     mocks.getLeagueMembers.mockImplementation(async () => [{ id: mocks.context.current.id, user_id: mocks.userId, team_name: 'My team' }, { id: 'member-b', team_name: 'Team B' }])
     mocks.getTradeById.mockResolvedValue(null)
+    mocks.getOfferState.mockResolvedValue({ status: 'pending', replacedByTradeId: null })
     mocks.participantIds = ['member-a', 'member-b']
     const composer = await vi.importActual<typeof import('@/lib/trade-composer')>('@/lib/trade-composer')
     mocks.submitMultiTeamTradeComposer.mockImplementation(composer.submitMultiTeamTradeComposer)
@@ -245,6 +250,51 @@ const afterLegalityCheck = async () => {
     const retry = document.body.querySelector<HTMLElement>('[data-testid="error-banner"]')
     if (send?.disabled && retry) { await act(async () => { fireEvent.click(retry) }); await wait() }
 }
+
+// A counter read its offer once. When the sender edited or withdrew it, the old terms stayed up with Review and Send enabled.
+it.each([
+    ['edited', { status: 'edited', replacedByTradeId: 'new-offer' }, 'This offer changed.'],
+    ['withdrawn', { status: 'withdrawn', replacedByTradeId: null }, 'This offer is no longer open.'],
+])('stops a counter under review when its offer is %s', async (_change, offer, message) => {
+    mocks.params = { counterTradeId: 'source' }
+    mocks.getTradeById.mockResolvedValue({ id: 'source', isMultiTeam: false })
+    const view = await act(async () => render(React.createElement(ProposeTradeScreen)))
+    const button = (id: string) => findByTestId(view.baseElement, id) as HTMLButtonElement
+    await act(async () => { await press(button('trade-submit')) })
+    await afterLegalityCheck()
+    expect(button('trade-confirm-submit').disabled).toBe(false)
+    mocks.getOfferState.mockResolvedValue(offer)
+    // An edit writes both trades and the activity log in one transaction, so its version names the topics in its scope.
+    await act(async () => { notifyLeagueChange('league-a', { topic: 'version', scopes: null, version: '2',
+        changes: [{ version: '2', topic: 'batch', scope: { topics: ['activity', 'trade'] }, created_at: '2026-10-27T10:00:00Z' }] }) })
+    await wait()
+    expect(button('trade-confirm-submit').disabled).toBe(true)
+    expect(findByTestId(view.baseElement, 'trade-roster-status').textContent).toContain(message)
+    await act(async () => { await press(findByLabel(view.baseElement, 'Close trade review')) })
+    expect(button('trade-submit').disabled).toBe(true)
+    expect(view.baseElement.textContent).toContain(message)
+    const reopen = view.queryByRole('button', { name: 'Reopen offer' })
+    if (!offer.replacedByTradeId) expect(reopen).toBeNull()
+    else {
+        await act(async () => { fireEvent.click(reopen!) })
+        expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/trades?tab=offers&tradeId=new-offer')
+    }
+    expect(mocks.write).not.toHaveBeenCalled()
+    view.unmount()
+})
+
+// Offer on a listed pick of the league's live draft opened an empty trade with nothing said about the pick.
+it.each([['requestPickId', 'pick'], ['requestPlayerId', 'player']])('says when a listed %s cannot be requested', async (param, kind) => {
+    mocks.params = { recipientMemberId: 'member-b', [param]: 'no-longer-tradeable' }
+    mocks.tradeItems = []
+    const view = await act(async () => render(React.createElement(ProposeTradeScreen)))
+    expect(view.getByRole('alert').textContent).toBe(`member-b can’t trade that ${kind} right now.`)
+    expect(mocks.selectAsset).not.toHaveBeenCalled()
+    mocks.tradeItems = [{ kind: 'player', fromMemberId: 'member-b', toMemberId: 'member-a', playerId: 'player-b' }]
+    await act(async () => view.rerender(React.createElement(ProposeTradeScreen)))
+    expect(view.queryByRole('alert')).toBeNull()
+    view.unmount()
+})
 
 describe('propose trade async ownership', () => {
     it.each([['two', 'P0001'], ['multi', 'P0001'], ['two', 'PT001'], ['multi', 'PT001'], ['two', 'PA010'], ['multi', 'PA010']])('recovers %s-team proposal after a definite %s rejection', async (form, code) => {
