@@ -1,6 +1,6 @@
 import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { readAssetLocks, type AssetLock } from '@/lib/locked-assets'
-import { cachedScreenView, readScreenView, subscribeScreenView } from '@/lib/cache/screen-cache'
+import { cachedScreenView, readScreenView, revalidateScreenVersion, subscribeScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
 import type { LineupView, RosterView } from '@/lib/cache/view-types'
 import { LineupPinControl } from '@/components/LineupPinControl'
@@ -457,9 +457,18 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
         () => visibleCtx ? { starters: visibleStarters, bench: visibleBench } : null,
         [visibleBench, visibleCtx, visibleStarters],
     )
+    // Home still holds the lineup from before a saved change. Reading it now lets the way back open on the new one.
+    const refreshHome = useCallback(async (date: string) => {
+        if (!snapshotScope || !readsAllowed()) return
+        const home = screenScope('home', snapshotScope.leagueId, snapshotScope.memberId, { date }, snapshotScope.ownerId)
+        // This joins the check that the save itself started. If either step fails, Home reads again when it opens.
+        await revalidateScreenVersion(home)
+        if (readsAllowed() && cachedScreenView(home)?.dirty) await readScreenView(home, { checkVersion: false })
+    }, [snapshotScope])
     const reloadLineupForActions = useCallback(async (date: string) => {
+        void refreshHome(date).catch(() => undefined)
         await load(date)
-    }, [load])
+    }, [load, refreshHome])
 
     const {
         canRecover,
@@ -541,6 +550,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
             if (!isCurrent()) return
             await optimizeLineupDate(actionContext.memberId, actionContext.leagueId, actionContext.seasonId, date)
             if (!isCurrent()) return
+            void refreshHome(date).catch(() => undefined)
             void refreshIrNotices()
             if (selectedDateRef.current === date) await load(date, true)
         } catch (error) {
