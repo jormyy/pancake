@@ -2,6 +2,7 @@
 import React from 'react'
 import { act, render, type RenderResult, fireEvent } from '@testing-library/react'
 import { elements, findByTestId } from '@/tests/helpers/dom-tree'
+import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import OtherMatchupScreen from '@/components/screens/modals/matchup'
 import type { Matchup } from '@/lib/scoring'
@@ -59,7 +60,7 @@ function payload() {
 let screen: RenderResult | undefined
 afterEach(async () => { await act(async () => screen?.unmount()); screen = undefined; state.canBack = true; state.freshness = 'fresh'; vi.clearAllMocks() })
 it('renders the shared Home components with plain position labels and no lineup actions', async () => {
-    await act(async () => { screen = render(React.createElement(OtherMatchupScreen)) })
+    await act(async () => { screen = render(React.createElement(MemoryRouter, null, React.createElement(OtherMatchupScreen))) })
     expect(instanceOf('ScoreCard').props.matchup).toEqual(matchup)
     expect(instanceOf('MatchupForecastSummary').props.myMemberId).toBe('a')
     const lineup = instanceOf('MatchupLineupView')
@@ -76,24 +77,24 @@ it('renders the shared Home components with plain position labels and no lineup 
     expect(state.setDate).toHaveBeenCalledWith('2026-10-28')
 })
 it('removes the back row', async () => {
-    await act(async () => { screen = render(React.createElement(OtherMatchupScreen)) })
+    await act(async () => { screen = render(React.createElement(MemoryRouter, null, React.createElement(OtherMatchupScreen))) })
     expect(instancesOf('Button')).toHaveLength(0)
 })
 it('passes league timezone to DaySelector and MatchupLineupView', async () => {
-    await act(async () => { screen = render(React.createElement(OtherMatchupScreen)) })
+    await act(async () => { screen = render(React.createElement(MemoryRouter, null, React.createElement(OtherMatchupScreen))) })
     expect(instanceOf('DaySelector').props.timezone).toBe('America/New_York')
     expect(instanceOf('MatchupLineupView').props.timezone).toBe('America/New_York')
 })
 it('passes gamesReady to LineupForDay from game display state', async () => {
-    await act(async () => { screen = render(React.createElement(OtherMatchupScreen)) })
+    await act(async () => { screen = render(React.createElement(MemoryRouter, null, React.createElement(OtherMatchupScreen))) })
     expect(instanceOf('LineupForDay').props.gamesReady).toBe(true)
     await act(async () => screen?.unmount())
     state.freshness = 'refreshing'
-    await act(async () => { screen = render(React.createElement(OtherMatchupScreen)) })
+    await act(async () => { screen = render(React.createElement(MemoryRouter, null, React.createElement(OtherMatchupScreen))) })
     expect(instanceOf('LineupForDay').props.gamesReady).toBe(false)
 })
 it('opens another matchup from the shared strip below the lineup', async () => {
-    await act(async () => { screen = render(React.createElement(OtherMatchupScreen)) })
+    await act(async () => { screen = render(React.createElement(MemoryRouter, null, React.createElement(OtherMatchupScreen))) })
     const strip = instanceOf('OtherMatchups')
     expect(strip.props.matchups).toEqual(payload().leagueMatchups)
     expect(strip.props.currentMatchupId).toBe('other')

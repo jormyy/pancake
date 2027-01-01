@@ -16,6 +16,12 @@ import { useLeagueDay } from '@/hooks/use-league-day'
 import { usePublicLiveSnapshot } from '@/hooks/use-public-live-snapshot'
 import { liveScoreView } from '@/lib/live-score-view'
 import { gameClockLabel, gamePeriodLabel } from '@/lib/game-clock'
+import { onSessionCachesCleared } from '@/lib/session-cache-registry'
+
+// A page outside the tabs unmounts the screen that opened it. Back must show the day the person left, while a new
+// visit opens on today, so each history entry keeps its own day for the same team, league day and timezone.
+const shownDays = new Map<string, { identity: string; date: string }>()
+onSessionCachesCleared(() => shownDays.clear())
 
 type HomePayload = HomeView & { forecast: MatchupForecastDisplay | null; announcements: LeagueAnnouncement[]; todaysGames: NBAGameRow[]; liveStats: Record<string, LiveStatLine>; startedTeams: string[]; teamMatchups: Record<string, { opponent: string; isHome: boolean }> }
 
@@ -46,14 +52,23 @@ function reuseSet(previous: Set<string>, next: Set<string>): Set<string> {
     return previous
 }
 
-export function useMatchupData(current: { id: string; team_name?: string | null; role?: string } | null, user: { id: string } | null, league: Pick<LeagueInfo, 'id'> & Partial<LeagueInfo> | null, membershipValidated = true, membershipError: Error | null = null, refreshMemberships?: () => Promise<void>, matchupId?: string, initialDate?: string) {
+export function useMatchupData(current: { id: string; team_name?: string | null; role?: string } | null, user: { id: string } | null, league: Pick<LeagueInfo, 'id'> & Partial<LeagueInfo> | null, membershipValidated = true, membershipError: Error | null = null, refreshMemberships?: () => Promise<void>, matchupId?: string, initialDate?: string, entry?: string) {
     const focused = useIsFocused()
     const timezone = resolveLeagueTimezone(league?.timezone)
     const day = useLeagueDay(timezone)
     const identity = JSON.stringify([user?.id, league?.id, current?.id, timezone, day, matchupId, initialDate])
-    const [selection, setSelection] = useState({ identity, date: initialDate ?? todayLeague(timezone) })
-    if (selection.identity !== identity) setSelection({ identity, date: initialDate ?? day })
-    const requestedDate = selection.identity === identity ? selection.date : initialDate ?? day
+    const shownDay = entry ? shownDays.get(entry) : undefined
+    const returnDate = shownDay?.identity === identity ? shownDay.date : undefined
+    const [selection, setSelection] = useState({ identity, date: returnDate ?? initialDate ?? todayLeague(timezone) })
+    if (selection.identity !== identity) setSelection({ identity, date: returnDate ?? initialDate ?? day })
+    const requestedDate = selection.identity === identity ? selection.date : returnDate ?? initialDate ?? day
+    const identified = Boolean(entry && current && user && league)
+    useEffect(() => {
+        if (!identified || !entry) return
+        shownDays.delete(entry)
+        shownDays.set(entry, { identity, date: requestedDate })
+        if (shownDays.size > 40) shownDays.delete(shownDays.keys().next().value!)
+    }, [identified, entry, identity, requestedDate])
     const [publicLive, setPublicLive] = useState(false)
     const view = useScreenView<HomePayload>(current && user && league ? screenScope('home', league.id, current.id, { date: requestedDate, ...(matchupId ? { matchupId } : {}) }, user.id) : null, focused && membershipValidated && !membershipError, { publicLive, savedDay: !matchupId && !initialDate && requestedDate === day })
     const refreshView = view.refresh

@@ -3,6 +3,7 @@ import { boundary, held } from '../helpers/screen-view-boundary'
 import { homePayload, lineup } from '../helpers/home-view-fixture'
 import { act, fireEvent, render } from '@testing-library/react'
 import { Profiler } from 'react'
+import { MemoryRouter } from 'react-router'
 import { expect, it, vi } from 'vitest'
 
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'account' } }) }))
@@ -70,7 +71,7 @@ it('shows a status instead of an empty matchup until the newly selected opponent
     const first = homePayload()
     const next = held<typeof first>()
     boundary.read.mockResolvedValueOnce({ ...first, matchup: { ...first.matchup, id: matchupId }, myLineup: lineup('Derrick White') }).mockReturnValue(next.promise)
-    const screen = render(<Matchup />)
+    const screen = render(<Matchup />, { wrapper: MemoryRouter })
     try {
         await screen.findByLabelText('Open Derrick White player profile')
         matchupId = 'new-york'

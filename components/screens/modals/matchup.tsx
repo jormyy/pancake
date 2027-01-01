@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useLocation } from 'react-router'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -38,7 +39,7 @@ export default function OtherMatchupScreen() {
     const padX = matchupPagePadding(width, pagePadding)
     const narrow = width < breakpoints.phone
     const compact = narrow || height < 840
-    const data = useMatchupData(matchupId ? current : null, user, league, membershipValidated, membershipError, refreshMemberships, matchupId, date)
+    const data = useMatchupData(matchupId ? current : null, user, league, membershipValidated, membershipError, refreshMemberships, matchupId, date, useLocation().key)
     const { matchup, myLineup, oppLineup, selectedDate, weekDays, forecastState, liveSnapshot } = data
     const [details, setDetails] = useState<Details | null>(null)
     const [previewPlayer, setPreviewPlayer] = useState<LineupPlayer | null>(null)
