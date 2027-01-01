@@ -4,10 +4,13 @@
 import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { usePlayerSearch } from '@/hooks/use-player-search'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { readOnPress } from '@/lib/cache/press-reads'
-import { readScreenView } from '@/lib/cache/screen-cache'
+import { readScreenView, saveScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
+import { announceRejoin } from '@/lib/lifecycle'
+import { searchPayload } from '../helpers/search-view-fixture'
 
 const profile = { accountId: 'account', screen: 'profile' } as const
 const offers = screenScope('trades', 'league', 'member', { tab: 'offers', limit: 10, offerDecisions: true }, 'account')
@@ -58,6 +61,50 @@ it('checks an answer again when the press did not lead straight to the page', as
     const page = open(profile)
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(page.current.data).toEqual({ name: 'now' })
+})
+
+it.each(['hidden', 'offline', 'rejoin'])('checks an answer again when the app was %s before the page opened', async event => {
+    answer('pressed')
+    readOnPress(profile)
+    await settle()
+    if (event === 'rejoin') {
+        announceRejoin()
+        await settle(300)
+    } else {
+        const [target, name, field] = event === 'hidden' ? [document, 'visibilitychange', 'hidden'] as const : [window, 'offline', 'offline'] as const
+        if (field === 'hidden') boundary.hidden = true
+        else boundary.online = false
+        target.dispatchEvent(new Event(name))
+        boundary.hidden = false
+        boundary.online = true
+    }
+    const next = held<{ name: string }>()
+    boundary.read.mockReturnValue(next.promise)
+    const page = open(profile)
+    await settle()
+    expect(page.current).toMatchObject({ data: { name: 'pressed' }, refreshing: true })
+    await act(async () => next.resolve({ name: 'now' }))
+    expect(page.current).toMatchObject({ data: { name: 'now' }, refreshing: false })
+})
+
+it.each(['a press', 'a saved copy'])('opens Players from %s without calling its rows changed', async source => {
+    const players = screenScope('players', 'league', 'member', {
+        query: '', position: 'ALL', teams: [], playing: 'all', availability: 'free_agents', rookiesOnly: false, health: 'all',
+        sortBy: 'fpts', sortDir: 'desc', limit: 20,
+    }, 'account')
+    boundary.read.mockResolvedValue(searchPayload())
+    if (source === 'a press') readOnPress(players)
+    else saveScreenView(players, searchPayload(), '1')
+    await settle()
+    const errors: (string | undefined)[] = []
+    const page = renderHook(() => {
+        const { results } = usePlayerSearch('league', new Map(), new Set(), 'member', { ownerId: 'account', rowActions: true, scoringSettings: null })
+        errors.push(results.error?.message)
+        return results
+    }).result
+    await settle(250)
+    expect(page.current).toMatchObject({ players: [{ id: 'player' }], actionsPending: false })
+    expect(errors.filter(Boolean)).toEqual([])
 })
 
 it('reads again when the league changed between the answer and the page', async () => {

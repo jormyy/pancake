@@ -1,12 +1,16 @@
 import { cachedScreenView, readScreenView, revalidateScreenVersion, screenCacheKey, screenReadPending, subscribeScreenView, type ScreenScope } from '@/lib/cache/screen-cache'
 import { leagueVersionSnapshot } from '@/lib/league-version'
+import { onLifecycle } from '@/lib/lifecycle'
 import { onSessionCachesCleared } from '@/lib/session-cache-registry'
 
 /** A press older than this did not lead straight to its page, so the page checks that answer like any saved one. */
 const PRESS_LASTS = 2_000
 
 const presses = new Map<string, { answered: boolean; end: () => void }>()
-onSessionCachesCleared(() => { for (const press of [...presses.values()]) press.end() })
+const endPresses = () => { for (const press of [...presses.values()]) press.end() }
+onSessionCachesCleared(endPresses)
+// A change can go unheard while the app is away, so an answer from before then needs checking like any saved one.
+onLifecycle(['hidden', 'offline', 'rejoin'], endPresses)
 
 /** Starts a page's first read at the press that opens it. A page already saved is left alone: it checks itself on opening. */
 export function readOnPress(scope: ScreenScope): void {

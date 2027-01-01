@@ -53,7 +53,10 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
         void value.then(() => { entry.ok = true }, () => {})
         primed.current = entry
     }
-    const [state, setState] = useState({ key, generation, data: initial?.value, verified: false, loading: Boolean(scope && !initial), error: null as Error | null })
+    // The first render already says whether this opening still has a check to run, as the effect below does.
+    const answered = initial !== undefined && primed.current?.ok === true
+    const [state, setState] = useState({ key, generation, data: initial?.value, verified: answered,
+        loading: Boolean(scope && (!initial || admitted && online && autoLoad && !answered)), error: null as Error | null })
     const owns = state.key === key && state.generation === generation
     const data = owns ? state.data : initial?.value
     const preview = options.savedDay && scope && data === undefined && !initial && focused && panelActive
@@ -188,12 +191,12 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
             stopLifecycle()
         }
     }, [key, admitted, online, generation, refresh, autoLoad, activity.active, recoveryEnabled, recoveryFailed, scopeTicket, readScreenView])
-    if (saved) return { data: saved.value, savedDay, loading: false, refreshing: online && admitted && state.loading,
+    if (saved) return { data: saved.value, savedDay, confirmed: false, loading: false, refreshing: online && admitted && state.loading,
         error: owns ? state.error : null, offline: !online, loaded: true, refresh }
     // Player rows can stay visible while their eligibility is still loading. A clean version check is refreshing only.
     const verified = owns && state.verified && (initial ? !initial.dirty && initial.value === data : !state.loading)
     const awaitingSupport = scope?.screen === 'players' && !scope.params?.includePlayerIds && admitted && autoLoad
         && data !== undefined && !verified && !(owns && state.error)
     const loading = enabled && online && (awaitingSupport || (owns ? state.loading && data === undefined : !initial))
-    return { data, savedDay: undefined, loading, refreshing: owns && state.loading && data !== undefined, error: owns && state.error ? state.error : !online && data === undefined && scope ? new Error('Offline. Open this screen online first.') : null, offline: !online, loaded: data !== undefined, refresh }
+    return { data, savedDay: undefined, confirmed: verified, loading, refreshing: owns && state.loading && data !== undefined, error: owns && state.error ? state.error : !online && data === undefined && scope ? new Error('Offline. Open this screen online first.') : null, offline: !online, loaded: data !== undefined, refresh }
 }

@@ -67,12 +67,15 @@ function TabVisibility({ host, pathname }: { host: RefObject<HTMLDivElement | nu
             for (const tab of keptTabs(host)) if (tab.dataset.tab !== pathname) tab.style.visibility = 'hidden'
         }
         const frame = requestAnimationFrame(() => { timer = setTimeout(hideOthers) })
-        const stop = onPrepareTab(next => {
-            show(host, next)
-            // A frame still to come would replace this timer's handle, and the timer would later hide the opened tab.
-            cancelAnimationFrame(frame)
-            clearTimeout(timer)
-            timer = setTimeout(hideOthers, 1000)
+        const stop = onPrepareTab({
+            prepare: next => {
+                show(host, next)
+                // A frame still to come would replace this timer's handle, and the timer would later hide the opened tab.
+                cancelAnimationFrame(frame)
+                clearTimeout(timer)
+                timer = setTimeout(hideOthers, 1000)
+            },
+            keeps: next => next === pathname || [...keptTabs(host)].some(tab => tab.dataset.tab === next),
         })
         return () => {
             stop()

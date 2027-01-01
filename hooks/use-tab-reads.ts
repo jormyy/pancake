@@ -1,4 +1,5 @@
 import type { PointerEvent } from 'react'
+import { keepsTab } from '@/contexts/kept-tab'
 import { useLeagueContext } from '@/contexts/league-context'
 import { readOnPress } from '@/lib/cache/press-reads'
 import type { ScreenScope } from '@/lib/cache/screen-cache'
@@ -39,6 +40,8 @@ export function useTabReads(): (href: string, event: PointerEvent) => void {
     const leagueId = currentLeague?.id
     return (href, event) => {
         if (!event.isPrimary || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+        // A page still built resumes where it was left, which can be another section, and reads for itself.
+        if (keepsTab(href)) return
         const accountId = sessionOwner()
         if (!membershipValidated || !accountId || !memberId || !leagueId || !readsAllowed()) return
         const scope = firstRead(href, accountId, leagueId, memberId)

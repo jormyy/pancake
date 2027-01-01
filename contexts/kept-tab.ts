@@ -19,15 +19,21 @@ export function useStartsOverOnReturn(active = true) {
     }, [holds, active])
 }
 
-let preparer: ((pathname: string) => void) | undefined
+type Outlet = { prepare: (pathname: string) => void; keeps: (pathname: string) => boolean }
+let outlet: Outlet | undefined
 
-/** The tabs' outlet says how it prepares a kept page. Returns the removal. */
-export function onPrepareTab(prepare: (pathname: string) => void) {
-    preparer = prepare
-    return () => { if (preparer === prepare) preparer = undefined }
+/** The tabs' outlet says which pages it keeps and how it prepares one. Returns the removal. */
+export function onPrepareTab(next: Outlet) {
+    outlet = next
+    return () => { if (outlet === next) outlet = undefined }
 }
 
 /** Call when a tab's link is pressed: a kept page is styled again for display before the click arrives. */
 export function prepareTab(pathname: string) {
-    preparer?.(pathname)
+    outlet?.prepare(pathname)
+}
+
+/** True for the page on screen and for every other tab whose page is still built. */
+export function keepsTab(pathname: string) {
+    return outlet?.keeps(pathname) ?? false
 }

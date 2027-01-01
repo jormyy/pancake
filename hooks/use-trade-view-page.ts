@@ -56,7 +56,7 @@ export function useTradeViewPage(memberId: string, leagueId: string, tab: 'offer
     }
     const view = useScreenView<TradesView>(scope, enabled, { autoLoad, refreshWindow: tab === 'offers' ? refreshWindow : undefined })
     const unavailable = !enabled || !view.loaded || view.offline || Boolean(view.error)
-    const validation = useRef({ identity, data: view.data, refreshing: view.refreshing, pending: unavailable || view.refreshing || (tab === 'offers' && view.loaded) })
+    const validation = useRef({ identity, data: view.data, refreshing: view.refreshing, pending: unavailable || !view.confirmed })
     if (validation.current.identity !== identity || unavailable) {
         validation.current = { identity, data: view.data, refreshing: view.refreshing, pending: true }
     } else {
