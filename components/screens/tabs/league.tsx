@@ -213,13 +213,36 @@ function LeaguePage({ owner, screen, locks }: {
     function renderPanel(children: ReactNode) {
         return (
             <DeferredContent
-                key={screen.tab === 'bracket' && !screen.isTabLoaded ? 'bracket-pending' : screen.tab}
+                key={screen.tab}
                 ready={screen.isTabLoaded && (screen.tab !== 'draft' || screen.activeDraftLoaded)}
                 busy={screen.isTabRefreshing || screen.isTabLoading}
                 fallback={<LeagueTabSkeleton label={activeTabLabel} />}
             >
                 {children}
             </DeferredContent>
+        )
+    }
+
+    function renderBracketPanel(children: ReactNode, bracketStatus: 'loading' | 'ready' | 'error') {
+        const showOffline = bracketStatus === 'ready' && !screen.isOnline
+        return (
+            <>
+                <DeferredContent
+                    key={bracketStatus === 'loading' && !screen.isTabLoaded ? 'bracket-pending' : 'bracket'}
+                    ready={bracketStatus !== 'loading' || screen.isTabLoaded}
+                    busy={bracketStatus === 'loading' || screen.isTabRefreshing || screen.isTabLoading}
+                    fallback={<LeagueTabSkeleton label={activeTabLabel} />}
+                >
+                    {children}
+                </DeferredContent>
+                <ScreenStatusOverlay>
+                    {showOffline ? (
+                        <span className={styles.freshness} aria-live="polite">
+                            {offlineLabel}
+                        </span>
+                    ) : null}
+                </ScreenStatusOverlay>
+            </>
         )
     }
 
@@ -261,26 +284,30 @@ function LeaguePage({ owner, screen, locks }: {
                     <LeaguePlayoffs
                         standings={screen.tab === 'bracket' ? screen.standings : []}
                         playoffEntrants={screen.currentLeague?.playoff_entrants}
-                        renderPanel={screen.tab === 'bracket' ? renderPanel : null}
+                        renderPanel={screen.tab === 'bracket' ? renderBracketPanel : null}
                         retryStandings={screen.retryCurrentTab}
+                        online={screen.isOnline}
+                        standingsError={screen.tab === 'bracket' ? Boolean(screen.tabErr && !screen.isTabLoading) : false}
                     />
                 ) : null}
                 {screen.tab === 'bracket' ? null : renderPanel(renderTabContent())}
             </div>
-            <ScreenStatusOverlay>
-                {screen.tab !== 'draft' && offline ? (
-                    <span className={styles.freshness} aria-live="polite">
-                        {offlineLabel}
-                    </span>
-                ) : screen.tabErr && !screen.isTabLoading ? (
-                    <ErrorBanner
-                        message={screen.isTabLoaded
-                            ? `${activeTabLabel} refresh failed. Showing saved data. Select to retry.`
-                            : `${activeTabLabel} could not load. Select to retry.`}
-                        onRetry={screen.retryCurrentTab}
-                    />
-                ) : null}
-            </ScreenStatusOverlay>
+            {screen.tab === 'bracket' ? null : (
+                <ScreenStatusOverlay>
+                    {screen.tab !== 'draft' && offline ? (
+                        <span className={styles.freshness} aria-live="polite">
+                            {offlineLabel}
+                        </span>
+                    ) : screen.tabErr && !screen.isTabLoading ? (
+                        <ErrorBanner
+                            message={screen.isTabLoaded
+                                ? `${activeTabLabel} refresh failed. Showing saved data. Select to retry.`
+                                : `${activeTabLabel} could not load. Select to retry.`}
+                            onRetry={screen.retryCurrentTab}
+                        />
+                    ) : null}
+                </ScreenStatusOverlay>
+            )}
         </Page>
     )
 }

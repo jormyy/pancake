@@ -91,16 +91,19 @@ function useBracketStandings(account: string | undefined, leagueId?: string, mem
 type PlayoffProps = {
     standings: StandingRow[]
     playoffEntrants: number | null | undefined
-    renderPanel?: ((children: ReactNode) => ReactNode) | null
+    renderPanel?: ((children: ReactNode, status: LoadStatus) => ReactNode) | null
     retryStandings?: () => void
+    online?: boolean
+    standingsError?: boolean
 }
 
-export function LeaguePlayoffs({ standings, playoffEntrants, renderPanel, retryStandings }: PlayoffProps) {
-    const { current, currentLeague, membershipValidated, membershipError, refresh, online } = useLeagueContext()
+export function LeaguePlayoffs({ standings, playoffEntrants, renderPanel, retryStandings, online: propOnline, standingsError }: PlayoffProps) {
+    const { current, currentLeague, membershipValidated, membershipError, refresh, online: contextOnline } = useLeagueContext()
     const memberId = current?.id
     const leagueId = currentLeague?.id
     const account = sessionOwner()
     const adjacent = renderPanel !== undefined
+    const isOffline = contextOnline === false || propOnline === false
     const authorized = membershipValidated && !membershipError && current?.leagues.id === leagueId
     const source = useBracketStandings(adjacent && authorized && account ? account : undefined, leagueId, memberId)
     const seasonId = source?.context.seasonId
@@ -108,19 +111,25 @@ export function LeaguePlayoffs({ standings, playoffEntrants, renderPanel, retryS
         ? JSON.stringify([sessionGeneration(), account, leagueId, memberId, seasonId]) : null
     const { canRead, capture, isCurrent, epoch } = useDraftActivity(owner)
     const [attempt, setAttempt] = useState(0)
-    const resourceKey = adjacent && owner ? `${owner}:${epoch}:${attempt}` : owner
+    const [invalidation, setInvalidation] = useState(0)
+    // Exclude lifecycle epoch and retry attempts so going offline or retrying keeps the loaded board owned.
+    const resourceKey = owner ? `${owner}:${invalidation}` : null
     const rows = adjacent ? source?.standings : standings
     // Only the unavailable state can survive a standalone remount. Never restore results or seeds from disk.
     const emptyKey = !adjacent && owner && !rows?.length ? `pancake:bracket-empty:v2:${owner}` : null
     const [resource, setResource] = useState<{
-        key: string | null; source: typeof source; bracket: PlayoffBracket | null; status: LoadStatus
-    }>(() => ({ key: resourceKey, source, bracket: null, status: emptyKey && readPersistentCache(emptyKey) === true ? 'ready' : 'loading' }))
+        key: string | null; bracket: PlayoffBracket | null; status: LoadStatus
+    }>(() => ({ key: resourceKey, bracket: null, status: emptyKey && readPersistentCache(emptyKey) === true ? 'ready' : 'loading' }))
     const [refreshError, setRefreshError] = useState(false)
     const [refreshing, setRefreshing] = useState(false)
     const requestRef = useRef(0)
-    const owned = resource.key === resourceKey && resource.source === source
-    const bracket = owned ? resource.bracket : null
-    const unavailable = adjacent && (membershipError || online === false || source === null)
+    const owned = resourceKey !== null && resource.key === resourceKey
+    const ready = owned && resource.status === 'ready'
+    const bracket = ready ? resource.bracket : null
+    const unavailable = !ready && (
+        isOffline
+        || (adjacent && (Boolean(membershipError) || source === null || Boolean(standingsError)))
+    )
     const status: LoadStatus = unavailable ? 'error' : owned ? resource.status : 'loading'
     const { padX } = usePageMetrics()
     const projection = useMemo(() => projectPlayoffs(rows,
@@ -132,31 +141,44 @@ export function LeaguePlayoffs({ standings, playoffEntrants, renderPanel, retryS
         // Score and season hints can arrive before the refreshed standings are published.
         return listenForLeagueChanges(leagueId, change => {
             if (change.topic === 'score' && leagueChangeAffects(change, { seasonId })
-                || change.topic === 'inventory' && leagueResourceAffects(change, ['season'])) setAttempt(value => value + 1)
+                || change.topic === 'inventory' && leagueResourceAffects(change, ['season'])) setInvalidation(value => value + 1)
         })
     }, [leagueId, seasonId])
 
     useEffect(() => {
         const requestId = ++requestRef.current
-        if (!resourceKey || !leagueId || !canRead()) return
+        if (!resourceKey || !leagueId) {
+            setRefreshing(false)
+            setRefreshError(false)
+            setResource(previous => previous.key === null && previous.bracket === null && previous.status === 'loading'
+                ? previous : { key: null, bracket: null, status: 'loading' })
+            return
+        }
+        if (!canRead()) {
+            setRefreshing(false)
+            setRefreshError(false)
+            setResource(previous => previous.key === resourceKey
+                ? previous : { key: resourceKey, bracket: null, status: 'loading' })
+            return
+        }
         const generation = capture()
         setRefreshing(true)
         setRefreshError(false)
-        setResource(previous => previous.key === resourceKey && previous.source === source && previous.status === 'ready'
-            ? previous : { key: resourceKey, source, bracket: null, status: 'loading' })
+        setResource(previous => previous.key === resourceKey && previous.status === 'ready'
+            ? previous : { key: resourceKey, bracket: null, status: 'loading' })
         async function load(id: string) {
             try {
                 const data = await (seasonId ? getPlayoffBracket(id, seasonId) : getPlayoffBracket(id))
                 if (requestRef.current === requestId && isCurrent(generation)) {
                     if (emptyKey) writePersistentCache(emptyKey, !data?.rounds?.length && !data?.quarterfinals?.length && !data?.semifinals?.length && !data?.final)
-                    setResource({ key: resourceKey, source, bracket: data, status: 'ready' })
+                    setResource({ key: resourceKey, bracket: data, status: 'ready' })
                 }
             } catch (e) {
                 if (requestRef.current !== requestId || !isCurrent(generation)) return
                 console.error(e)
                 setRefreshError(true)
-                setResource(previous => previous.key === resourceKey && previous.source === source && previous.status === 'ready'
-                    ? previous : { key: resourceKey, source, bracket: null, status: 'error' })
+                setResource(previous => previous.key === resourceKey && previous.status === 'ready'
+                    ? previous : { key: resourceKey, bracket: null, status: 'error' })
             } finally {
                 if (requestRef.current === requestId && isCurrent(generation)) setRefreshing(false)
             }
@@ -167,21 +189,32 @@ export function LeaguePlayoffs({ standings, playoffEntrants, renderPanel, retryS
 
     if (renderPanel === null) return null
     const rounds: Round[] = projection.kind === 'unavailable' ? [] : projection.rounds.map(round => ({ key: String(round.number), label: round.label, matchups: round.matchups }))
+    const showRefreshError = !isOffline && status === 'ready' && (refreshError || Boolean(standingsError))
 
     const board = (
         <div className={styles.screen}>
-                {refreshError && status === 'ready' ? <ErrorBanner message="Could not refresh the bracket." onRetry={() => setAttempt(value => value + 1)} /> : null}
+                {showRefreshError ? (
+                    <ErrorBanner
+                        message="Could not refresh the bracket."
+                        onRetry={() => {
+                            if (standingsError) retryStandings?.()
+                            setAttempt(value => value + 1)
+                        }}
+                    />
+                ) : null}
                 <div className={styles.body} aria-busy={refreshing}>
                 {status === 'loading' ? <LoadingState /> : status === 'error' ? (
                     <EmptyState
                         icon="cloud-off"
                         message="Couldn't load the bracket"
-                        description="Check your connection, then try again."
-                        actionLabel="Try Again"
-                        onAction={() => {
+                        description={isOffline ? "You're offline. Reconnect to load Playoffs." : 'Check your connection, then try again.'}
+                        actionLabel={isOffline ? undefined : 'Try Again'}
+                        onAction={isOffline ? undefined : () => {
                             if (membershipError) void refresh()
-                            else if (retryStandings) retryStandings()
-                            else setAttempt(value => value + 1)
+                            else {
+                                if (!source) retryStandings?.()
+                                setAttempt(value => value + 1)
+                            }
                         }}
                     />
                 ) : rounds.length === 0 ? (
@@ -224,7 +257,7 @@ export function LeaguePlayoffs({ standings, playoffEntrants, renderPanel, retryS
                 </div>
         </div>
     )
-    return renderPanel ? renderPanel(board) : board
+    return renderPanel ? renderPanel(board, status) : board
 }
 
 function RoundSection({ round, myMemberId }: { round: Round; myMemberId?: string }) {
