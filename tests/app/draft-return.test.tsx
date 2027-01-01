@@ -276,6 +276,10 @@ async function typeTimer(text: string, rookie = false) {
         fireEvent.click(screen.getByRole('radio', { name: 'Rookie room' }))
         fireEvent.click(screen.getByRole('radio', { name: 'Minutes' }))
     }
+    return enterTimerDigits(text, rookie)
+}
+
+function enterTimerDigits(text: string, rookie: boolean) {
     const input = screen.getByLabelText<HTMLInputElement>(
         rookie ? 'Custom pick duration' : 'Custom timer seconds',
     )
@@ -284,6 +288,27 @@ async function typeTimer(text: string, rookie = false) {
     fireEvent.blur(input)
     return input
 }
+
+it.each([
+    ['auction', '305', '305-second timer', 305],
+    ['rookie', '52', '52m per pick', 3120],
+] as const)(
+    'confirms and submits the full %s timer when a typed prefix matches a preset',
+    async (kind, text, duration, seconds) => {
+        const rookie = kind === 'rookie'
+        api.status = rookie ? 'offseason' : 'setup'
+        await mount()
+        const shown = enterTimerDigits(text, rookie).value
+        await press(rookie ? startRookie : /Start auction draft,/)
+        const review = screen.getByRole('dialog', { name: /^Start .* Draft\?$/ }).textContent
+        await press(rookie ? 'Start Rookie' : 'Start Auction')
+        expect({ shown, review, sent: api.post.mock.calls[0]?.[1].timerSeconds }).toEqual({
+            shown: text,
+            review: expect.stringContaining(duration),
+            sent: seconds,
+        })
+    },
+)
 
 it.each([
     ['305', 'seconds', 305],
