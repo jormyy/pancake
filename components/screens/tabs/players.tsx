@@ -140,6 +140,7 @@ function PlayerSearchSection({
 
     const search = usePlayerSearch(leagueId, EMPTY_OWNED_MAP, EMPTY_WAIVER_IDS, current?.id, {
         enabled: searchEnabled,
+        rowActions: true,
         online,
         focused,
         ownerId: user?.id,
@@ -156,8 +157,6 @@ function PlayerSearchSection({
     const playerSupportFetchLoading = search.results.loading
     const playerSupportRefreshing = search.results.refreshing
     const playerSupportError = search.results.error
-    const supportSnapshot = search.results.isSnapshot
-    const playerSupportLoading = !!leagueId && playerSupportFetchLoading && !playerSupportForLeague
     const playerSupportReady = !leagueId || Boolean(playerSupportForLeague)
     const transactionState = playerSupportForLeague?.transactionState ?? null
     const refreshPlayerSupport = useCallback(async () => { await refreshSearchView(true) }, [refreshSearchView])
@@ -215,22 +214,19 @@ function PlayerSearchSection({
         limits,
         onClaimInstead: openClaim,
     })
-    const availabilityUpdating = supportSnapshot || playerSupportFetchLoading || playerSupportRefreshing || Boolean(playerSupportError)
+    const { actionsPending, actionsChanged } = search.results
     const membershipPending = !membershipValidated || !savedPlayers.verified
-    const cleanBrowseCheck = !isSavedMode && playerSupportRefreshing && !playerSupportFetchLoading && !playerSupportError
-    const addDisabled = preview || !membershipValidated || (online && (
-        (availabilityUpdating && !cleanBrowseCheck) || (isSavedMode && membershipPending)
-    ))
-    const coldSave = !isSavedMode && savedPlayers.loading && !savedPlayers.error
-    const saveDisabled = !online || !membershipValidated || (!savedPlayers.verified && !coldSave) || availabilityUpdating
+    const actionsBlocked = !online || !membershipValidated || preview || actionsPending
+    const addDisabled = actionsBlocked || (isSavedMode && membershipPending)
+    const saveDisabled = actionsBlocked || membershipPending
     const addBlockedReason = quickAdd.addBlockedReason
     const { handleAdd: quickAddHandleAdd, handleClaim: quickAddHandleClaim } = quickAdd
     const handleAddPlayer = useCallback((player: PlayerRow) => {
-        if (addDisabled) return
+        if (addDisabled || actionsChanged?.()) return
         if (playerSupportForLeague?.pendingClaimIds.has(player.id)) push('/players?section=waivers')
         else if (waiverIds.has(player.id)) void quickAddHandleClaim(player)
         else void quickAddHandleAdd(player)
-    }, [addDisabled, waiverIds, playerSupportForLeague?.pendingClaimIds, push, quickAddHandleClaim, quickAddHandleAdd])
+    }, [addDisabled, actionsChanged, waiverIds, playerSupportForLeague?.pendingClaimIds, push, quickAddHandleClaim, quickAddHandleAdd])
     const handleOpenPlayer = useCallback((player: PlayerRow) => {
         push(playerDetailRoute(player, !ownedMap.has(player.id)))
     }, [push, ownedMap])
@@ -239,8 +235,8 @@ function PlayerSearchSection({
     }, [])
     const toggleSave = savedPlayers.toggleSave
     const handleToggleSave = useCallback((player: PlayerRow) => {
-        void toggleSave(player.id)
-    }, [toggleSave])
+        if (!saveDisabled && !actionsChanged?.()) void toggleSave(player.id)
+    }, [saveDisabled, actionsChanged, toggleSave])
     const renderPlayerItem = useCallback(({ item, index }: { item: PlayerRow; index: number }) => (
         <PlayerSearchItem
             item={item}
@@ -255,7 +251,7 @@ function PlayerSearchSection({
             preview={preview}
             checking={playerSupportRefreshing || preview}
             saved={savedPlayers.savedIds.has(item.id)}
-            saveDisabled={saveDisabled || savedPlayers.pendingIds.has(item.id) || (membershipPending && savedPlayers.savedIds.has(item.id))}
+            saveDisabled={saveDisabled || savedPlayers.pendingIds.has(item.id)}
             onToggleSave={handleToggleSave}
             statMode={windowStats ? 'window' : 'season'}
             showStats={showStatTable}
@@ -265,7 +261,7 @@ function PlayerSearchSection({
             onClick={handleOpenPlayer}
             onPrepare={handlePreparePlayer}
         />
-    ), [windowStats, current?.id, addDisabled, saveDisabled, membershipPending, preview, playerSupportRefreshing, ownedMap, waiverIds, playerSupportForLeague?.waiverClearsAt, playerSupportForLeague?.pendingClaimIds, quickAdd.adding, savedPlayers.savedIds, savedPlayers.pendingIds, handleToggleSave, showStatTable, addBlockedReason, handleAddPlayer, handleOpenPlayer, handlePreparePlayer])
+    ), [windowStats, current?.id, addDisabled, saveDisabled, preview, playerSupportRefreshing, ownedMap, waiverIds, playerSupportForLeague?.waiverClearsAt, playerSupportForLeague?.pendingClaimIds, quickAdd.adding, savedPlayers.savedIds, savedPlayers.pendingIds, handleToggleSave, showStatTable, addBlockedReason, handleAddPlayer, handleOpenPlayer, handlePreparePlayer])
     const showInitialShell = authLoading || (leagueLoading && memberships.length === 0)
     const hasNoSavedPlayers = isSavedMode && savedPlayers.savedIdList.length === 0
     const resultCount = hasNoSavedPlayers ? 0 : visibleRows.length
@@ -379,8 +375,8 @@ function PlayerSearchSection({
     const notice = visibleRows.length > 0 && (!online || playerSupportError)
     const saveError = !hasNoSavedPlayers ? savedPlayers.error : null
     const listError = search.results.error ?? playerSupportError
-    const listIsInitialLoading = !listError && (playerSupportLoading || availabilityUpdating || !playerSupportReady
-        || search.results.loading || search.results.refreshing || search.results.isSnapshot)
+    const listIsInitialLoading = !listError && (!playerSupportReady || actionsPending || (visibleRows.length === 0
+        && (playerSupportFetchLoading || playerSupportRefreshing || search.results.isSnapshot)))
 
     if (showInitialShell) {
         return <div className={styles.container} />

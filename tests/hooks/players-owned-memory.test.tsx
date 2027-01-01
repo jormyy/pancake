@@ -3,7 +3,8 @@ import { createContext, useContext } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { boundary } from '../helpers/screen-view-boundary'
+import { boundary, held } from '../helpers/screen-view-boundary'
+import { notifyLeagueChange, setLeagueChangesConnected } from '@/lib/league-changes'
 import { searchPayload } from '../helpers/search-view-fixture'
 import { playerRow, rosterPlayer } from '../helpers/fixtures'
 import { invalidateScreenViews, saveScreenView } from '@/lib/cache/screen-cache'
@@ -26,7 +27,10 @@ vi.mock('@/lib/players', async original => ({
     getPlayerCompareGames: async () => [],
     getPlayerCompareStarts: async () => [],
 }))
-vi.mock('@/hooks/use-saved-players', () => ({ useSavedPlayers: () => ({ verified: true, savedIdList: [], savedIds: new Set(), pendingIds: new Set() }) }))
+const bookmarks = vi.hoisted(() => ({ ids: [] as string[], toggle: vi.fn() }))
+vi.mock('@/hooks/use-saved-players', () => ({ useSavedPlayers: () => ({
+    verified: true, savedIdList: bookmarks.ids, savedIds: new Set(bookmarks.ids), pendingIds: new Set(), toggleSave: bookmarks.toggle,
+}) }))
 vi.mock('@/components/QuickAddModals', () => ({ QuickAddModals: () => null }))
 vi.mock('@/components/waivers/WaiversSection', () => ({ WaiversSection: () => null }))
 vi.mock('@/components/dynasty/DynastyHub', () => ({ DynastyHub: () => null }))
@@ -35,6 +39,8 @@ const { KeptTabs } = await import('@/components/navigation/KeptTabs')
 const { default: Players } = await import('@/components/screens/tabs/players')
 
 beforeEach(() => {
+    bookmarks.ids = []
+    bookmarks.toggle.mockClear()
     boundary.read.mockImplementation(async ({ leagueId, memberId }) => {
         const payload = searchPayload()
         return { ...payload, context: { ...payload.context, leagueId, memberId }, players: [
@@ -42,11 +48,11 @@ beforeEach(() => {
         ] }
     })
 })
-afterEach(cleanup)
+afterEach(() => { cleanup(); setLeagueChangesConnected('A', false) })
 
 async function mount(path: string) {
     const router = createMemoryRouter([
-        { element: <KeptTabs />, children: [{ path: '/players', element: <Players /> }, { path: '/roster', element: <div /> }] },
+        { element: <KeptTabs />, children: [{ path: '/', element: <div /> }, { path: '/players', element: <Players /> }, { path: '/roster', element: <div /> }] },
         { path: '/player/:id', element: <div /> },
         { path: '/claim-player', element: <div /> },
     ], { initialEntries: [path] })
@@ -64,27 +70,80 @@ async function mount(path: string) {
 
 const selected = () => screen.getByRole('tab', { selected: true }).getAttribute('aria-label')
 
-// Returning from Waivers used to disable a previously usable Claim during the background check.
-it('opens the claim on the first Browse press during a clean check but not after invalidation', async () => {
+const press = (name: string) => act(async () => { fireEvent.click(screen.getByLabelText(name)) })
+const claim = 'Claim Avery Lane'
+function connect() {
     vi.useFakeTimers()
+    setLeagueChangesConnected('A', true)
+    notifyLeagueChange('A', { topic: 'version', scopes: null, version: boundary.version, changes: [] })
+}
+
+it('opens Browse claims through a clean tab check and an immediate Back and Home return, but not after invalidation', async () => {
+    connect()
     saveScreenView(screenScope('roster', 'A', 'member-A'), { roster: [rosterPlayer()], taxiExitPlayerIds: [] }, '1')
     const tabs = await mount('/players?section=players')
-    const press = (name: string) => act(async () => { fireEvent.click(screen.getByLabelText(name)) })
-    const claim = 'Claim Avery Lane'
     await press('Waivers')
     await press('Show player search')
-    expect(screen.getByLabelText(claim).closest('[aria-busy="true"]')).toBeTruthy()
     await press(claim)
     expect(tabs.location()).toMatchObject({ pathname: '/claim-player', search: '?playerId=one' })
     await tabs.back()
-    await act(async () => vi.advanceTimersByTimeAsync(250))
-    expect(screen.getByLabelText(claim)).toHaveProperty('disabled', false)
+    await tabs.go('/')
+    await tabs.go('/players')
+    await press(claim)
+    expect(tabs.location()).toMatchObject({ pathname: '/claim-player', search: '?playerId=one' })
+    await tabs.back()
     await press('Waivers')
     invalidateScreenViews('A', entry => entry.scope.screen === 'players')
     await press('Show player search')
     await press(claim)
     expect(tabs.location().pathname).toBe('/players')
     expect(screen.getByLabelText(claim)).toHaveProperty('disabled', true)
+    tabs.dispose()
+})
+
+it('keeps a verified Saved press through a clean check but never trusts a replaced page', async () => {
+    connect()
+    bookmarks.ids = ['one']
+    const tabs = await mount('/players?section=saved')
+    const remove = 'Remove Avery Lane from saved list'
+    await press('Show player search')
+    await press('Show saved players, 1')
+    const button = () => screen.getByRole('button', { name: remove })
+    fireEvent.click(button())
+    expect(bookmarks.toggle).toHaveBeenCalledWith('one')
+    expect(button().closest('[aria-busy="true"]')).toBeNull()
+    await press('Show player search')
+    boundary.online = false
+    await press('Show saved players, 1')
+    expect(button()).toHaveProperty('disabled', true)
+    boundary.online = true
+    await press('Show player search')
+    const saved = boundary.read.mock.calls.find(([scope]) => scope.params.includePlayerIds)![0]
+    const payload = searchPayload()
+    saveScreenView(screenScope('players', 'A', 'member-A', saved.params), {
+        ...payload, context: { ...payload.context, leagueId: 'A', memberId: 'member-A' },
+        players: [playerRow({ id: 'one', display_name: 'Avery Lane' })],
+    }, boundary.version)
+    await press('Show saved players, 1')
+    expect(button()).toHaveProperty('disabled', true)
+    fireEvent.click(button())
+    expect(bookmarks.toggle).toHaveBeenCalledTimes(1)
+    tabs.dispose()
+})
+
+it('waits for fresh availability when a roster hint overtakes a clean page', async () => {
+    connect()
+    const tabs = await mount('/players?section=players')
+    await press('Waivers')
+    notifyLeagueChange('A', { topic: 'roster', scopes: null })
+    const next = held<ReturnType<typeof searchPayload>>()
+    boundary.read.mockReturnValueOnce(next.promise)
+    await press('Show player search')
+    await act(async () => vi.advanceTimersByTimeAsync(250))
+    expect(screen.getByLabelText(claim)).toHaveProperty('disabled', true)
+    const empty = searchPayload([])
+    await act(async () => next.resolve({ ...empty, context: { ...empty.context, leagueId: 'A', memberId: 'member-A' } }))
+    expect(screen.queryByLabelText(claim)).toBeNull()
     tabs.dispose()
 })
 
