@@ -38,6 +38,7 @@ const view = (data?: typeof empty, refreshing = false) => ({
     loaded: !!data,
     loading: !data,
     refreshing,
+    confirmed: !!data && !refreshing,
 })
 const Offers = createContext(view())
 const show = (value: ReturnType<typeof view>) => (

@@ -114,7 +114,8 @@ const live = (topic: string, apply: () => void) => act(async () => {
     change(topic, apply)
     notifyLeagueChange('league', { topic: 'version', scopes: null, version: String(server.version), changes: server.changes })
 })
-const notice = () => screen.queryByRole('alert')?.textContent ?? null
+// A failed send also shows its error as an alert at the top.
+const notice = () => screen.queryByTestId('claim-undone-choice')?.querySelector('[role="alert"]')?.textContent ?? null
 const says = (text: string) => waitFor(() => expect(notice() ?? '').toContain(text))
 async function openForm(kind: 'new claim' | 'edit') {
     if (kind === 'edit') {
