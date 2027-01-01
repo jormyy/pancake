@@ -112,6 +112,22 @@ it.each(['route', 'account', 'edit'])('does not submit after an early %s change'
     if (change !== 'edit') expect([...screen.container.querySelectorAll('input')].every(input => !input.value)).toBe(true)
 })
 
+it.each([
+    { route: 'sign-in', button: 2, gesture: 'secondary click' },
+    { route: 'sign-up', button: 0, gesture: 'long press opening a context menu' },
+])('hands Enter to $route after a $gesture without pointerup', ({ route, button }) => {
+    const form = open(route)
+    const field = form.querySelector('input')!
+    fireEvent.pointerDown(field, { button })
+    if (button === 0) fireEvent.contextMenu(field)
+    fireEvent.keyDown(complete(form), { key: 'Enter' })
+    const request = route === 'sign-in' ? auth.signIn : auth.signUp
+    request.mockReturnValue(new Promise(() => {}))
+    mount(route)
+    expect(request).toHaveBeenCalledOnce()
+    expect(form.isConnected).toBe(false)
+})
+
 it('keeps a press spanning the route mount on its original button', async () => {
     const form = open('sign-in')
     const button = form.querySelector('button')!
