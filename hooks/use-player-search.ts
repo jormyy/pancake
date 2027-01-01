@@ -1,5 +1,5 @@
 import type { StatsWindowDays } from '@/lib/stats-window'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { VirtualListRef } from '@/components/ui/VirtualList'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
@@ -28,7 +28,7 @@ type PlayerTotalsSnapshot = { key: string; rows: Map<string, { row: VisiblePlaye
 // Claim unmounts the tab. Only the exact in-memory page that finished a check may
 // carry that check across Back; a restored copy or a replacement has no proof.
 type ActionPage = ScreenEnvelope<SearchView>
-const verifiedPages = new WeakMap<ActionPage, { generation: number; revision: string | null; checkedAt: number; continuity: number }>()
+const verifiedPages = new WeakMap<ActionPage, { generation: number; revision: string | null; checkedAt: number; continuity: number; visit: object }>()
 // Hidden Activity trees have no listeners, so an interruption must also expire
 // proofs for pages whose component is currently detached.
 let continuity = 0
@@ -46,91 +46,79 @@ function currentPage(page: ActionPage, generation: number) {
     return !version.needsVerification && page.version === version.version
 }
 
-function useRowActions(scope: ScreenScope | null, view: ReturnType<typeof useScreenView<SearchView>>, enabled: boolean, generation: number) {
-    const { data, offline, refresh } = view
+// React can batch a refresh into a single render. Only the read itself knows
+// which page it checked; neither a loading transition nor a publication does.
+async function readPlayerPage<T>(visit: object, generation: number, scope: ScreenScope, options: Parameters<typeof readScreenView>[1] = {}) {
+    const { leagueId, memberId } = scope
+    if (!leagueId || !memberId) throw new Error('Your account or league changed. Please retry.')
+    const started = continuity
+    const before = cachedScreenView<SearchView>(scope)
+    const revision = leagueSnapshotRevision(leagueId, 'support', memberId)
+    if (before && options.force) verifiedPages.delete(before)
+    // A primed or forced read skips the cache's version check. Join the two
+    // promises so a failed confirmation reaches Retry even if rows arrive last.
+    const skipped = !before || options.force || options.checkVersion === false
+    const [rows, confirmed] = await Promise.all([
+        readScreenView<T>(scope, options),
+        skipped && leagueVersionSnapshot(leagueId).needsVerification ? revalidateScreenVersion(scope).catch(cause => {
+            // A cold check had no cached page to compare. Check once against
+            // the actual page after the primed request finishes, not during it.
+            if (before) throw cause
+            return false
+        }) : true,
+    ])
+    const page = cachedScreenView<SearchView>(scope)
+    if (!page || page.value !== rows || started !== continuity || page.dirty) throw new Error('Player results changed. Please refresh.')
+    // A watch update can overtake the first Saved reply before it reaches the cache.
+    const version = leagueVersionSnapshot(leagueId)
+    if (!confirmed || version.needsVerification || compareLeagueVersions(page.version, version.version) < 0) await revalidateScreenVersion(scope)
+    if (!currentPage(page, generation) || revision !== leagueSnapshotRevision(leagueId, 'support', memberId)) {
+        throw new Error('Player results changed. Please refresh.')
+    }
+    // The cache can reuse a live hint without a network check. That fast path
+    // must not restart the freshness window on every short visit.
+    const previous = verifiedPages.get(page)
+    const checkedAt = previous && leagueVersionsConnected(leagueId, page.version, previous.checkedAt) ? previous.checkedAt : Date.now()
+    verifiedPages.set(page, { generation, revision, checkedAt, continuity: started, visit })
+    return rows
+}
+
+function usePlayerView(scope: ScreenScope | null, enabled: boolean, rowActions: boolean, generation: number) {
+    const visit = useRef({})
+    const read = useCallback<typeof readScreenView>((...args) => readPlayerPage(visit.current, generation, ...args), [generation])
+    const view = useScreenView<SearchView>(scope, enabled, { read: rowActions ? read : undefined })
+    const { offline, refresh } = view
     const key = scope && screenCacheKey(scope)
     const leagueId = scope?.leagueId
     const memberId = scope?.memberId ?? undefined
-    const page = scope && data ? cachedScreenView<SearchView>(scope) : undefined
-    const active = enabled && !offline && Boolean(key) && readsAllowed()
-    const visit = continuity
+    const page = rowActions && scope ? cachedScreenView<SearchView>(scope) : undefined
+    const data = view.data ?? (view.error ? page?.value : undefined)
+    const active = rowActions && enabled && !offline && Boolean(key) && readsAllowed()
+    // Activity disconnects effects even when it keeps this hook mounted.
+    useLayoutEffect(() => () => { visit.current = {} }, [active, key, generation])
     const revision = useSyncExternalStore(
         useCallback((notify: () => void) => active && leagueId ? listenForLeagueChanges(leagueId, notify) : () => {}, [leagueId, active]),
         () => active && leagueId ? leagueSnapshotRevision(leagueId, 'support', memberId) : null,
         () => null,
     )
-    // A restored Saved page can render before its check even starts. Only a
-    // completed read of this key and generation can establish a new proof.
-    const reading = useRef<{ key: string; generation: number; visit: number; page?: ActionPage; revision?: string | null } | null>(null)
-    const local = useRef<ActionPage | null>(null)
-    // KeptTabs disconnects effects without rendering an inactive Players tree.
-    useLayoutEffect(() => () => {
-        local.current = null
-        reading.current = null
-    }, [active, key, generation, visit])
-    const waiting = view.loading || view.refreshing
-    const completed = active && !waiting && reading.current?.key === key && reading.current.generation === generation && reading.current.visit === visit
-        && (!reading.current.page || reading.current.page === page)
-    const checked = page && verifiedPages.get(page)
-    const priorCheck = checked ?? (completed && reading.current?.page ? reading.current : undefined)
-    const changed = priorCheck && priorCheck.revision !== revision
-    const version = active && leagueId ? leagueVersionSnapshot(leagueId) : undefined
-    const unconfirmed = version?.needsVerification
-    const awaitingVersion = Boolean(completed && version && page && !page.dirty && !checked && page.value === data
-        && (unconfirmed || compareLeagueVersions(page.version, version.version) < 0))
-    const confirming = Boolean(awaitingVersion && unconfirmed)
-    // A live check can serve its own visit without a stream. Reuse on a later
-    // visit also requires continuous hints and the cache's version freshness window.
-    const retained = useCallback(() => {
-        const proof = page && verifiedPages.get(page)
-        return page && leagueId && proof?.generation === generation && proof.continuity === continuity
-            && (local.current === page || leagueVersionsConnected(leagueId, page.version, proof.checkedAt))
-    }, [page, generation, leagueId])
-    const actionsPending = !active || changed || !(completed || retained()) || !page || page.value !== data || !currentPage(page, generation)
-    useLayoutEffect(() => {
-        if (page && completed && reading.current && !actionsPending) {
-            local.current = page
-            verifiedPages.set(page, { generation, revision, checkedAt: Date.now(), continuity: visit })
-        }
-        if (!active || local.current !== page) local.current = null
-        if (page && (offline || view.error)) verifiedPages.delete(page)
-        reading.current = active && waiting && key ? { key, generation, visit }
-            : awaitingVersion && key ? { key, generation, visit, page, revision } : null
-    }, [active, waiting, key, completed, awaitingVersion, actionsPending, page, generation, visit, revision, offline, view.error])
-    // A skipped tail request must not certify a different page published under the same key.
-    const pageMerged = useCallback(() => {
-        if (!scope || !key || !active || visit !== continuity) return
-        const merged = cachedScreenView<SearchView>(scope)
-        if (merged) reading.current = { key, generation, visit, page: merged, revision }
-    }, [scope, key, active, visit, generation, revision])
+    const proof = page && verifiedPages.get(page)
+    const changed = proof && proof.revision !== revision
     useEffect(() => {
-        if (!active || !page || page.dirty || !readsAllowed()) return
-        if (changed) invalidateScreenView(page.lookupScope ?? page.scope)
-        // A watch event can advance the league before the new Saved key enters
-        // the cache. Let the cache verify or replace that reply, keeping rows visible.
-        else if (awaitingVersion && !unconfirmed) void refresh()
-    }, [active, changed, page, awaitingVersion, unconfirmed, refresh])
-    // Confirming the same version publishes no cache change. The screen still
-    // needs to re-evaluate the pending reply when that live check finishes.
-    const [, versionChecked] = useReducer((count: number) => count + 1, 0)
-    const accountId = scope?.accountId
-    useEffect(() => {
-        if (!unconfirmed || !leagueId || !memberId || !accountId || !readsAllowed()) return
-        let live = true
-        void revalidateScreenVersion(screenScope('players', leagueId, memberId, {}, accountId)).then(() => {
-            if (!live) return
-            if (leagueVersionSnapshot(leagueId).needsVerification) void refresh()
-            else versionChecked()
-        }, () => { if (live) void refresh() })
-        return () => { live = false }
-    }, [leagueId, memberId, accountId, unconfirmed, refresh])
-    const actionsChanged = useCallback(() => !page || !leagueId || !currentPage(page, generation) || !retained()
-        || verifiedPages.get(page)?.revision !== leagueSnapshotRevision(leagueId, 'support', memberId), [page, generation, leagueId, memberId, retained])
-    const refreshView = useCallback((...args: Parameters<typeof refresh>) => {
-        if (args[0] && page) verifiedPages.delete(page)
-        return refresh(...args)
-    }, [page, refresh])
-    return { actionsPending, actionsChanged, confirming, pageMerged, refreshView: scope ? refreshView : refresh }
+        if (active && page && changed && !page.dirty) invalidateScreenView(page.lookupScope ?? page.scope)
+    }, [active, changed, page])
+    // An offline/online pair in one turn never unmounts the screen subscription.
+    useEffect(() => active ? onLifecycle(['online'], () => { void refresh() }) : undefined, [active, refresh])
+    const actionsChanged = useCallback(() => {
+        const checked = page && verifiedPages.get(page)
+        return !page || !leagueId || !checked || checked.generation !== generation || checked.continuity !== continuity
+            || !currentPage(page, generation) || checked.revision !== leagueSnapshotRevision(leagueId, 'support', memberId)
+            || (checked.visit !== visit.current && !leagueVersionsConnected(leagueId, page.version, checked.checkedAt))
+    }, [page, generation, leagueId, memberId])
+    const actionsPending = !active || page?.value !== data || actionsChanged()
+    // An unsolicited replacement is readable but has not passed this reader.
+    const error = view.error ?? (active && data && actionsPending && !view.refreshing
+        ? new Error('Player results changed. Please refresh.') : null)
+    return { view: { ...view, data }, actionsPending, actionsChanged, error }
 }
 
 function useSearchQuery(key: string | undefined, query: string) {
@@ -187,9 +175,9 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
     const hasEmptyInclude = includePlayerIds !== undefined && includePlayerIds.length === 0
     const scope = options.ownerId && leagueId && currentMemberId && !hasEmptyInclude ? screenScope('players', leagueId, currentMemberId, { query: debouncedQuery, position, teams: selectedTeams, playing: playingFilter, availability: availabilityFilter, ...(includePlayerIds ? { includePlayerIds } : {}), rookiesOnly, health, ...order, ...(statsDays === null ? (seasonYear === null ? {} : { seasonYear }) : { statsDays, statsDate }), limit: 20 }, options.ownerId) : null
     const enabled = options.enabled !== false && options.focused !== false && panelActive
-    const view = useScreenView<SearchView>(scope, enabled)
     const key = scope ? screenCacheKey(scope) : null
     const generation = sessionGeneration()
+    const { view, actionsPending, actionsChanged, error: readError } = usePlayerView(scope, enabled, options.rowActions === true, generation)
     const owner = JSON.stringify([generation, options.ownerId, currentMemberId, leagueId, scope?.params?.date, statsDate, includePlayerIds !== undefined])
     const period = JSON.stringify([seasonYear, statsDays])
     type Result = { owner: string; key: string; period: string; view: SearchView; rows: PlayerRow[]; window: boolean }
@@ -224,10 +212,8 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
     const pending = useRef(false)
     // A cached page can reach the end in the child's first passive effect, before a parent effect would clear the old request.
     useLayoutEffect(() => { sequence.current += 1; pending.current = false; setLoadingMore(false); setPageError(null) }, [key, generation, typing])
-    const error = view.error ?? pageError
-    const { refreshView, actionsPending, actionsChanged, confirming, pageMerged } = useRowActions(options.rowActions ? scope : null, view,
-        enabled && options.online !== false && !error, generation)
-    const cold = confirming && !preview && !prior?.rows.length
+    const error = readError ?? pageError
+    const refreshView = view.refresh
     const retry = useCallback(() => { setPageError(null); void refreshView(true) }, [refreshView])
     const refreshIfChanged = useCallback(() => { void refreshView() }, [refreshView])
     const canPage = enabled && !typing && !view.offline && !view.refreshing && !error && view.data?.hasMore
@@ -243,17 +229,22 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
             const nextScope = { ...scope, params: { ...scope.params, offset } }
             const next = await readScreenView<PlayersView>(nextScope, { force: true })
             if (sequence.current !== request || latestKey.current !== key || sessionGeneration() !== generation) return
-            const current = cachedScreenView<PlayerPages>(scope)
+            const current = cachedScreenView<SearchView>(scope)
             if (!current) throw new Error('Player results changed. Please refresh.')
             if (current.value.hasMore && playerPageOffset(current.value) === offset
                 && current.value.players.every((player, i) => player.id === previous.players[i]?.id)) {
                 saveScreenView(scope, mergePlayerPage(current.value, next, offset), cachedScreenView(nextScope)?.version ?? current.version)
-                pageMerged()
+                // Equal player IDs alone do not verify a replaced first page.
+                const proof = options.rowActions && verifiedPages.get(current)
+                if (proof) {
+                    const merged = cachedScreenView<SearchView>(scope)
+                    if (merged && currentPage(merged, generation)) verifiedPages.set(merged, proof)
+                }
             }
             setPageError(null)
         } catch (cause) { if (sequence.current === request) setPageError(cause instanceof Error ? cause : new Error(String(cause))) }
         finally { if (sequence.current === request) { pending.current = false; setLoadingMore(false) } }
-    }, [scope, canPage, key, generation, pageMerged])
+    }, [scope, canPage, key, generation, options.rowActions])
     useEffect(() => {
         if (extending && canPage && !loadingMore) void loadMore()
     }, [extending, canPage, loadingMore, loadMore])
@@ -276,11 +267,11 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
     }, [previousOnly, prior, rows])
     useLayoutEffect(() => {
         if (!key || last.current?.owner !== owner) last.current = null
-        if (!cold && !preview && !typing && key && view.data) {
+        if (!preview && !typing && key && view.data) {
             last.current = { owner, key, period, view: view.data, rows: players, window: statsDays !== null }
             if (savedVisit && (remembered?.key !== key || remembered.view !== view.data)) remember(last.current)
         }
-    }, [key, owner, period, cold, preview, typing, view.data, players, statsDays, savedVisit, remembered, remember])
+    }, [key, owner, period, preview, typing, view.data, players, statsDays, savedVisit, remembered, remember])
     const support = useMemo(() => display ? playerSupportData(display) : null, [display])
     const totalsSnapshot = useMemo<PlayerTotalsSnapshot>(() => ({ key: JSON.stringify([JSON.stringify([options.ownerId, currentMemberId, leagueId]), leagueId, players[0]?.stats_season_year ?? seasonYear ?? currentSeasonYear()]), rows: new Map(players.map(player => [player.id, { row: totals.get(player.id) ?? null, readAt: Date.now() }])) }), [players, totals, options.ownerId, currentMemberId, leagueId, seasonYear])
     const activeFilterCount = useMemo(() => activePlayerFilterCount({ query, position, selectedTeams, playingFilter, availabilityFilter, defaultAvailability, rookiesOnly, draftAgeBefore, health, sortMode, seasonYear, statsDays }), [query, position, selectedTeams, playingFilter, availabilityFilter, defaultAvailability, rookiesOnly, draftAgeBefore, health, sortMode, seasonYear, statsDays])
@@ -289,7 +280,7 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
     const nextPageKey = !isSnapshot && canPage && key && view.data
         ? `${generation}:${key}:${playerPageOffset(view.data)}`
         : null
-    return { search: { query, setQuery }, position: { value: position, setValue: setPosition }, teamPicker: { selectedTeams, setSelectedTeams }, availability: { weekDays: display?.weekDays ?? [] }, playing: { value: playingFilter, setValue: setPlayingFilter }, sort: { mode: sortMode, setMode: setSortMode, dir: sortDir, setDir: setSortDir }, health: { value: health, setValue: setHealth }, availabilityFilter: { value: availabilityFilter, setValue: setAvailabilityFilter }, draftAgeAvailable: display?.supportsDraftAge === true || draftAgeBefore != null, toggles: { rookiesOnly, setRookiesOnly, draftAgeBefore, setDraftAgeBefore }, season: { value: seasonYear, setValue: setSeasonYear }, statsWindow: { days: statsDays, setDays: setStatsDays, range: view.data?.statsWindow }, results: { players: cold ? [] : players, totalsSnapshot, actionsPending: preview || typing || actionsPending, actionsChanged, loading: view.loading || cold, refreshing: view.refreshing, loadingMore: loadingMore && !extending, error, listRef, nextPageKey, loadMore, retry, refreshIfChanged, isSnapshot, preview, previousRows, previousWindow: prior?.window }, activeFilterCount, clearAllFilters, support, refresh: refreshView }
+    return { search: { query, setQuery }, position: { value: position, setValue: setPosition }, teamPicker: { selectedTeams, setSelectedTeams }, availability: { weekDays: display?.weekDays ?? [] }, playing: { value: playingFilter, setValue: setPlayingFilter }, sort: { mode: sortMode, setMode: setSortMode, dir: sortDir, setDir: setSortDir }, health: { value: health, setValue: setHealth }, availabilityFilter: { value: availabilityFilter, setValue: setAvailabilityFilter }, draftAgeAvailable: display?.supportsDraftAge === true || draftAgeBefore != null, toggles: { rookiesOnly, setRookiesOnly, draftAgeBefore, setDraftAgeBefore }, season: { value: seasonYear, setValue: setSeasonYear }, statsWindow: { days: statsDays, setDays: setStatsDays, range: view.data?.statsWindow }, results: { players, totalsSnapshot, actionsPending: preview || typing || actionsPending || !!error || options.online === false, actionsChanged, loading: view.loading, refreshing: view.refreshing, loadingMore: loadingMore && !extending, error, listRef, nextPageKey, loadMore, retry, refreshIfChanged, isSnapshot, preview, previousRows, previousWindow: prior?.window }, activeFilterCount, clearAllFilters, support, refresh: refreshView }
 }
 
 export function useVisiblePlayerRows(players: PlayerRow[], _leagueId: string | null, _seasonYear: number | null, _scoringSettings: unknown, _options: { enabled: boolean; ownerKey: string; initialTotals?: PlayerTotalsSnapshot | null }) {

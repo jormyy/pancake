@@ -53,13 +53,18 @@ afterEach(() => {
     vi.useRealTimers()
 })
 
-async function open(section: string) {
+async function mount(section: string) {
     const tabs = createMemoryRouter([
         { element: <KeptTabs />, children: [{ path: '/', element: <div /> }, { path: '/players', element: <Players /> }] },
         { path: '/claim-player', element: <div /> },
     ], { initialEntries: [`/players?section=${section}`] })
     router = tabs
     await act(async () => { render(<RouterProvider router={tabs} useTransitions={false} />) })
+    return tabs
+}
+
+async function open(section: string) {
+    const tabs = await mount(section)
     expect(claim()).toHaveProperty('disabled', false)
     expect(remove()).toHaveProperty('disabled', false)
     const check = Promise.withResolvers<Response>()
@@ -67,6 +72,80 @@ async function open(section: string) {
     const finish = (current: string) => act(async () => { check.resolve(Response.json({ version: current, changes: [] })) })
     return { tabs, finish }
 }
+
+it.each(['players', 'saved'])('recovers a cold %s check rejected before the players arrive', async section => {
+    seedLeagueVersion('league', '2')
+    const rows = Promise.withResolvers<Response>()
+    const read = vi.fn(() => rows.promise)
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new URL(url).pathname.endsWith('/version') ? version() : read()))
+    version.mockRejectedValue(new Error('Unavailable'))
+    await mount(section)
+    expect(read).toHaveBeenCalled()
+    await act(async () => { rows.resolve(Response.json(searchPayload(['one']))) })
+    expect(screen.queryByText('Loading players…')).toBeNull()
+    expect(version).toHaveBeenCalledTimes(2)
+    expect(claim()).toHaveProperty('disabled', true)
+    expect(remove()).toHaveProperty('disabled', true)
+    version.mockResolvedValueOnce(Response.json({ version: '2', changes: [] }))
+    read.mockImplementation(async () => Response.json(searchPayload(['one'])))
+    await act(async () => { fireEvent.click(screen.getByLabelText('Refresh player data')) })
+    expect(claim()).toHaveProperty('disabled', false)
+    expect(remove()).toHaveProperty('disabled', false)
+})
+
+it.each(['players', 'saved'])('keeps a check or Retry behind every blocked %s action across mixed interruptions', async section => {
+    let seed = section === 'players' ? 119 : 273
+    const random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296
+    const events = ['hide', 'offline', 'rejoin'].flatMap(event => ['fast', 'slow', 'failure'].map(check => ({ event, check })))
+    let cursor = 1
+    const publish = () => {
+        const version = String(++cursor)
+        notifyLeagueChange('league', { topic: 'version', version, scopes: null, changes: [
+            { topic: 'score', version, scope: { tables: ['matchup_totals'] }, created_at: new Date().toISOString() },
+        ] })
+    }
+    setLeagueChangesConnected('league', true)
+    notifyLeagueChange('league', { topic: 'version', version: '1', scopes: null, changes: [] })
+    await open(section)
+    const retry = () => screen.queryByLabelText('Refresh player data')
+    while (events.length) {
+        const [{ event, check }] = events.splice(Math.floor(random() * events.length), 1)
+        const pending = Promise.withResolvers<Response>()
+        version.mockReset().mockReturnValue(pending.promise)
+        await act(async () => {
+            if (check === 'fast') publish()
+            else vi.advanceTimersByTime(31_000)
+            if (event === 'offline') {
+                const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+                window.dispatchEvent(new Event('offline'))
+                network.mockRestore()
+                window.dispatchEvent(new Event('online'))
+            } else if (event === 'hide') {
+                const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+                document.dispatchEvent(new Event('visibilitychange'))
+                visibility.mockRestore()
+                document.dispatchEvent(new Event('visibilitychange'))
+            } else announceRejoin()
+            vi.advanceTimersByTime(250)
+        })
+        if (check !== 'fast') {
+            expect(version, event).toHaveBeenCalled()
+            if (random() < 0.5) await act(async () => publish())
+            expect(claim()).toHaveProperty('disabled', true)
+            expect(remove()).toHaveProperty('disabled', true)
+            if (check === 'failure') {
+                await act(async () => { pending.reject(new Error('Unavailable')) })
+                await act(async () => publish())
+                expect(retry()).toHaveProperty('disabled', false)
+                expect(claim()).toHaveProperty('disabled', true)
+                await act(async () => { fireEvent.click(retry()!) })
+            } else await act(async () => { pending.resolve(Response.json({ version: String(cursor), changes: [] })) })
+        }
+        expect(retry()).toBeNull()
+        expect(claim(), `${event} ${check}`).toHaveProperty('disabled', false)
+        expect(remove()).toHaveProperty('disabled', false)
+    }
+})
 
 it.each(['home', 'hidden', 'offline', 'rejoin'])('blocks stale row presses until the check after %s finishes', async event => {
     if (event === 'home' || event === 'hidden') {
@@ -81,8 +160,16 @@ it.each(['home', 'hidden', 'offline', 'rejoin'])('blocks stale row presses until
             window.dispatchEvent(new Event('offline'))
             network.mockRestore()
             window.dispatchEvent(new Event('online'))
-        } else await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+        } else {
+            // Reusing a live hint just before expiry must not extend its lifetime.
+            await act(async () => { await vi.advanceTimersByTimeAsync(29_000); await tabs.navigate('/players') })
+            await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+            expect(version).not.toHaveBeenCalled()
+            expect(claim()).toHaveProperty('disabled', false)
+            await act(async () => { await tabs.navigate('/'); await vi.advanceTimersByTimeAsync(2_000) })
+        }
         await act(async () => { await tabs.navigate('/players') })
+        expect(claim()).toHaveProperty('disabled', true)
     } else if (event === 'hidden') {
         const visibility = vi.spyOn(document, 'visibilityState', 'get')
         visibility.mockReturnValue('hidden')
@@ -133,7 +220,7 @@ it.each(['players', 'saved'])('keeps painted %s rows while a replacement awaits 
     expect(write).toHaveBeenCalledWith('notif_set_player_watch_atomic', expect.objectContaining({ p_player_id: 'one', p_enabled: false }))
 })
 
-it('does not certify a replacement when a different page finishes loading', async () => {
+it.each(['other', 'one'])('does not certify a replacement starting with %s when a different page finishes loading', async first => {
     vi.mocked(fetch).mockResolvedValueOnce(Response.json(searchPayload(['one'], true)))
     const { result } = renderHook(() => usePlayerSearch('league', new Map(), new Set(), 'member', { ownerId: 'account', rowActions: true }))
     await act(async () => {})
@@ -144,8 +231,9 @@ it('does not certify a replacement when a different page finishes loading', asyn
     await act(async () => { loading = result.current.results.loadMore() })
     const { p_params } = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))
     const scope = screenScope('players', 'league', 'member', p_params)
-    await act(async () => { saveScreenView(scope, searchPayload(['other']), '1') })
+    await act(async () => { saveScreenView(scope, searchPayload([first], true), '1') })
     await act(async () => { tail.resolve(Response.json(searchPayload(['two']))); await loading })
-    expect(result.current.results.players.map(row => row.id)).toEqual(['other'])
+    expect(result.current.results.players.map(row => row.id)).toEqual(first === 'one' ? ['one', 'two'] : ['other'])
     expect(result.current.results.actionsPending).toBe(true)
+    expect(result.current.results.error).toBeInstanceOf(Error)
 })
