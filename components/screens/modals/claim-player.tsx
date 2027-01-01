@@ -531,6 +531,15 @@ export default function ClaimPlayerScreen() {
         })
     }
 
+    if (!playerId) {
+        return (
+            <ScreenFrame className={styles.container}>
+                {renderScreenHeader()}
+                <EmptyState icon="person-off" message="Couldn't load this player" />
+            </ScreenFrame>
+        )
+    }
+
     const bidFooter = faab && compactDropMode ? (
         <div className={styles.footer} style={{ paddingLeft: padX, paddingRight: padX }}>
             <div className={styles.footerBidControl}>
