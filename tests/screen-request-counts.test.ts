@@ -66,7 +66,8 @@ describe('screen view request budgets', () => {
         if (name === 'rookie controller') return
         state.requests = []
         await act(async () => { renderer = render(React.createElement(Probe)) })
-        expect(state.requests, `${name} reopens before background refresh`).toEqual([])
+        // PANC-603: Profile reads as it reopens, because nothing announces a name changed on another device.
+        expect(state.requests, `${name} reopens before background refresh`).toEqual(name === 'profile' ? ['/rest/v1/rpc/view_profile'] : [])
         await act(async () => { renderer.unmount() })
     })
 })

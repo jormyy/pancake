@@ -278,6 +278,17 @@ describe('profile view ownership and readiness', () => {
         expect(snapshots[0]).toEqual({ requested: 'a', profileId: 'a', loaded: true })
         expect(latest.preferences).toEqual(preferences)
     })
+    // PANC-603: the saved name stayed on screen for two frames and 100 ms before Profile was even read.
+    it('reads Profile as soon as it reopens, showing a name saved on another device', async () => {
+        vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1))
+        saveScreenView({ accountId: 'a', screen: 'profile' }, payload('a'), '0')
+        state.read.mockResolvedValue({ profile: { ...profile('a'), display_name: 'June Maple' }, preferences })
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
+        expect(snapshots[0]).toEqual({ requested: 'a', profileId: 'a', loaded: true })
+        expect(latest.profile?.display_name).toBe('June Maple')
+        expect(state.read).toHaveBeenCalledOnce()
+    })
+
     it.each(['hidden', 'offline'])('defers a %s view until one resume', async mode => {
         const browser = new EventTarget(), page = new EventTarget()
         let hidden = mode === 'hidden', online = mode !== 'offline'

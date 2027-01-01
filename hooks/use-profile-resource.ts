@@ -5,7 +5,7 @@ import { listenForProfileUpdates } from '@/lib/profile-updates'
 import { DEFAULT_NOTIFICATION_PREFERENCES, notificationJobPreferences, type NotificationPreferences } from '@/lib/notification-preferences'
 import { mutationSnapshot, subscribeMutations, type QueuedMutation } from '@/lib/cache/mutation-queue'
 import { cachedScreenView } from '@/lib/cache/screen-cache'
-import { sessionGeneration } from '@/lib/session-cache-registry'
+import { useSessionGeneration } from '@/hooks/use-session-generation'
 import type { Profile } from '@/types/database'
 
 type ProfileView = { profile: Profile | null; preferences: NotificationPreferences }
@@ -16,6 +16,7 @@ const noSubscription = () => () => {}
 
 export function useProfileResource(userId: string | undefined, resourceType: 'profile' | 'preferences' = 'profile') {
     const activity = useBrowserReadActivity()
+    const generation = useSessionGeneration()
     const view = useScreenView<ProfileView>(userId ? { accountId: userId, screen: 'profile' } : null, activity.active)
     const refreshView = view.refresh
     const [profilePatch, setProfilePatch] = useState<{ owner?: string; base?: ProfileView; value: Profile | null }>()
@@ -30,7 +31,7 @@ export function useProfileResource(userId: string | undefined, resourceType: 'pr
     }, [userId, view.data])
     useEffect(() => userId && resourceType === 'profile' ? listenForProfileUpdates(userId, change => { setProfile(previous => previous ? { ...previous, ...change } : previous) }) : undefined, [userId, resourceType, setProfile])
 
-    const owner = JSON.stringify([userId, sessionGeneration(), resourceType, activity.revision])
+    const owner = JSON.stringify([userId, generation, resourceType, activity.revision])
     // While offline the profile view is unsubscribed, but a send already in flight can still commit.
     const data = resourceType === 'preferences' && userId && !activity.active
         ? cachedScreenView<ProfileView>({ accountId: userId, screen: 'profile' })?.value ?? view.data : view.data

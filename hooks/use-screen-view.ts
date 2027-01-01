@@ -143,7 +143,8 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
         const primedPopulated = Boolean(cached) && Boolean(primedEntry && primedEntry.key === key && primedEntry.generation === generation && primedEntry.settled && primedEntry.ok)
         primed.current = null
         if (admitted && online && autoLoad && !primedPopulated) {
-            if (cached && typeof requestAnimationFrame === 'function') {
+            // Nothing announces a name changed on another device, and Profile is one small read, so it starts at once.
+            if (cached && selected.screen !== 'profile' && typeof requestAnimationFrame === 'function') {
                 firstFrame = requestAnimationFrame(() => { secondFrame = requestAnimationFrame(() => { background = setTimeout(() => { void refresh(false, !resumingHome || recoveryFailed.current) }, 100) }) })
             } else if (cached) void refresh(false, !resumingHome || recoveryFailed.current)
             else if (primedRead) {
