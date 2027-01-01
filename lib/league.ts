@@ -1,4 +1,4 @@
-import { fetchAllPages } from '@pancake/core'
+import { currentSeasonYear, fetchAllPages } from '@pancake/core'
 import { rememberLeagueTimezone } from '@/lib/league-timezones'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { assertAccount } from '@/lib/session-fetch'
@@ -343,12 +343,17 @@ export async function overrideWeeklyAddCount(
 }
 
 export async function getLeaguePlayoffCalendar(leagueId: string) {
-    const { data: season, error: seasonError } = await supabase.from('league_seasons')
-        .select('season_year, skipped_weeks').eq('league_id', leagueId).eq('is_current', true).maybeSingle()
+    const readWeeks = (seasonYear: number) => supabase.from('season_weeks')
+        .select('week_number, week_start, week_end').eq('season_year', seasonYear).order('week_number')
+    // A league is normally in the season the calendar says, so its weeks need not wait for the league's own answer.
+    const likelyYear = currentSeasonYear()
+    const [{ data: season, error: seasonError }, likelyWeeks] = await Promise.all([
+        supabase.from('league_seasons').select('season_year, skipped_weeks').eq('league_id', leagueId).eq('is_current', true).maybeSingle(),
+        readWeeks(likelyYear),
+    ])
     if (seasonError) throw seasonError
     if (!season) return null
-    const { data: weeks, error } = await supabase.from('season_weeks')
-        .select('week_number, week_start, week_end').eq('season_year', season.season_year).order('week_number')
+    const { data: weeks, error } = season.season_year === likelyYear ? likelyWeeks : await readWeeks(season.season_year)
     if (error) throw error
     return { seasonYear: season.season_year, skippedWeeks: season.skipped_weeks, ranges: weeks ?? [], weeks: (weeks ?? []).map((week) => week.week_number) }
 }
