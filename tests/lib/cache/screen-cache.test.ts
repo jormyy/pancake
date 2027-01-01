@@ -1,4 +1,4 @@
-import { cachedScreenView, clearScreenViews, invalidateScreenViews, readScreenView, refreshScreenVersions, saveScreenView, screenCacheKey, subscribeScreenView, type ScreenScope } from '@/lib/cache/screen-cache'
+import { cachedScreenView, clearScreenViews, invalidateScreenViews, readScreenView, refreshScreenVersions, revalidateScreenVersion, saveScreenView, screenCacheKey, subscribeScreenView, type ScreenScope } from '@/lib/cache/screen-cache'
 import { notifyLeagueChange, setLeagueChangesConnected } from '@/lib/league-changes'
 import { serverClockOffset } from '@/lib/server-clock'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -192,6 +192,30 @@ describe('versioned screen cache', () => {
             expect(mocks.fetch).toHaveBeenCalledTimes(2)
             expect(cachedScreenView(selected)).toMatchObject({ version: '2', dirty: false, value: fresh })
         } finally { stop(); vi.stubGlobal('window', undefined) }
+    })
+    // Opening Home while the read after a saved lineup was on its way checked the version, was told of that same change
+    // again, and read Home a second time.
+    it.each([
+        ['keeps the first reply when the version reported meanwhile is the one it began from', 1],
+        ['reads again when a later version is reported meanwhile', 2],
+    ])('%s', async (_name, reads) => {
+        const selected: ScreenScope = { ...scope, screen: 'home' }
+        saveScreenView(selected, { context: { version: '1' }, rows: ['before the change'] }, '1')
+        const stop = subscribeScreenView(selected, () => {})
+        try {
+            bump('lineup')
+            let finish!: (response: Response) => void
+            mocks.fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+                .mockImplementation(async () => Response.json({ context: { version: '3' }, rows: ['second reply'] }))
+            const task = readScreenView(selected, { checkVersion: false })
+            await vi.waitFor(() => expect(mocks.fetch).toHaveBeenCalledOnce())
+            if (reads === 2) bump('lineup')
+            else await revalidateScreenVersion(selected)
+            finish(Response.json({ context: { version: '2' }, rows: ['first reply'] }))
+            expect(await task).toMatchObject({ rows: [reads === 2 ? 'second reply' : 'first reply'] })
+            expect(mocks.fetch).toHaveBeenCalledTimes(reads)
+            expect(cachedScreenView(selected)?.dirty).toBe(false)
+        } finally { stop() }
     })
     it('invalidates published Home for a newer late baseline but keeps a matching baseline clean', async () => {
         vi.stubGlobal('window', { WebSocket: class {} })

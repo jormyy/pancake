@@ -32,7 +32,7 @@ const maxEntries = 48
 const entries = new Map<string, ScreenEnvelope<unknown>>()
 const latestContextByScope = new Map<string, { savedAt: number; context: ViewContext }>()
 const pending = new Map<string, Promise<unknown>>()
-const readTokens = new Map<string, { generation: number; epoch: number }>()
+const readTokens = new Map<string, { generation: number; epoch: number; version?: string }>()
 const checks = new Map<string, Promise<LeagueVersionSnapshot>>()
 const verifiedAt = new Map<string, number>()
 const listeners = new Map<string, Set<() => void>>()
@@ -682,7 +682,9 @@ function applyVersion(leagueId: string, snapshot: LeagueVersionSnapshot): void {
             else { forecastReads.delete(key); scoreReads.delete(key); scoreHintDirty.delete(key) }
             const wasDirty = entry.dirty
             entry.dirty = true
-            revisions.set(key, (revisions.get(key) ?? 0) + 1)
+            // A read that began at this version already holds its changes. A second report of them must not repeat it.
+            const reading = readTokens.get(key)?.version
+            if (reading === undefined || compareLeagueVersions(snapshot.version, reading) > 0) revisions.set(key, (revisions.get(key) ?? 0) + 1)
             if (!wasDirty) persistEntryDirty(local, key, entry)
         } else {
             entry.version = snapshot.version
@@ -918,7 +920,7 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
     }
     const requestEpoch = epoch
     const generation = sessionGeneration()
-    const token = { generation, epoch: requestEpoch }
+    const token: { generation: number; epoch: number; version?: string } = { generation, epoch: requestEpoch }
     readTokens.set(key, token)
     const current = () => requestEpoch === epoch && generation === sessionGeneration() && readTokens.get(key) === token
     const task = Promise.resolve().then(async () => {
@@ -943,7 +945,7 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
             const startVersion = scope.leagueId ? leagueVersionSnapshot(scope.leagueId).version : '0'
             const partialBase = !options.force && (forecastReads.get(key) === startVersion || scoreReads.get(key) === startVersion) ? cachedScreenView<T>(scope)?.value : undefined
             let partialSection = partialBase !== undefined ? forecastReads.has(key) ? 'forecast' : 'scores' : undefined
-            version = startVersion
+            version = token.version = startVersion
             const paginated = scope.screen === 'players' && typeof scope.params?.limit === 'number' && !scope.params.offset
             let offset = 0
             let combined: PlayerPages | undefined
