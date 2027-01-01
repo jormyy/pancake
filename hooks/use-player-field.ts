@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useScope } from '@/hooks/use-scope'
+import { useSessionGeneration } from '@/hooks/use-session-generation'
 import { onSessionCachesCleared, sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 
 type PlayerField = 'jersey_number' | 'birthdate'
@@ -57,7 +58,7 @@ function fieldReader(field: PlayerField) {
 
 export function usePlayerField(field: PlayerField, playerId?: string | null, nbaId?: string | null, supplied?: string | null) {
     const key = playerId ? `id:${playerId}` : nbaId ? `nba_id:${nbaId}` : null
-    const generation = sessionGeneration()
+    const generation = useSessionGeneration()
     const [loaded, setLoaded] = useState<{ key: string; generation: number; value: string | null } | null>(null)
     const scope = useScope(key, supplied)
     useEffect(() => {

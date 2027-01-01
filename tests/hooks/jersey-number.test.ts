@@ -56,6 +56,17 @@ it('rejects a response from the previous signed-in account', async () => {
     })
     expect(values()).toEqual([null])
 })
+// PANC-631: React Compiler kept the generation read at mount, so a mounted row kept the former account's value.
+it('reads again for a replacement account without a remount', async () => {
+    await act(async () => { screen = render(React.createElement(Jersey, { id: 'kept' })) })
+    expect(values()).toEqual(['15'])
+    queries.read.mockResolvedValue({ data: [{ id: 'kept', jersey_number: '30' }], error: null })
+    await act(async () => {
+        setSessionOwner('replacement')
+        screen.rerender(React.createElement(Jersey, { id: 'kept' }))
+    })
+    expect(values()).toEqual(['30'])
+})
 it('keeps unknown numbers absent and retries a failed lookup on remount', async () => {
     queries.read.mockResolvedValueOnce({ data: null, error: new Error('Offline') })
     await act(async () => { screen = render(React.createElement(Jersey, { id: 'retry' })) })
