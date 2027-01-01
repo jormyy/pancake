@@ -15,7 +15,7 @@ import { rosterPlayer } from '../helpers/fixtures'
 import { searchPayload } from '../helpers/search-view-fixture'
 
 const write = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/supabase', () => ({ supabase: {
+vi.mock('@/lib/supabase', () => ({ readStoredAuthState: () => ({ session: null, status: 'missing' }), supabase: {
     auth: { getSession: async () => ({ data: { session: { user: { id: 'account' } } } }) },
     from: () => ({
         select() { return this }, eq() { return this }, order() { return this },

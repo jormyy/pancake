@@ -1,7 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/shared/api', () => ({ API_URL: 'http://127.0.0.1:59121/functions/v1/api' }))
-vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: 'account' }, access_token: 'local' } } }) } } }))
+vi.mock('@/lib/supabase', () => ({
+    supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: sessions.sessionOwner() ?? 'account' }, access_token: 'local' } } }) } },
+    readStoredAuthState: () => ({ session: null, status: 'missing' }),
+}))
 let versions: typeof import('@/lib/league-version')
 let stream: typeof import('@/lib/league-changes')
 let sessions: typeof import('@/lib/session-cache-registry')
