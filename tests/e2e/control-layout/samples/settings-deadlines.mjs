@@ -26,13 +26,16 @@ async function snapshot(page) {
         }
         const status = document.querySelector('[role="status"]')
         const visibleStatus = [...document.querySelectorAll('[aria-hidden="true"]')].find((node) =>
-            /Checking…|Could not verify deadlines\.|Offline\. Reconnect/.test(node.textContent || ''),
+            /Checking…|Updating…|Could not verify deadlines\.|Offline\. Reconnect/.test(node.textContent || ''),
         )
+        const addsText = document.querySelector('a[href="/players?section=players"]')?.textContent ?? null
         return {
             rects,
             statusText: status?.textContent ?? null,
             statusBusy: status?.getAttribute('aria-busy') ?? null,
             visibleStatusText: visibleStatus?.textContent ?? null,
+            addsText,
+            retryCount: document.querySelectorAll('button[aria-label="Retry deadlines"]').length,
             truncated: visibleStatus ? visibleStatus.scrollWidth > visibleStatus.clientWidth + 1 : false,
             overflowX: document.documentElement.scrollWidth > window.innerWidth,
         }
@@ -132,6 +135,53 @@ export default async function settingsDeadlines({ page, width, theme, target, co
         await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent === 'Deadlines updated.')
         const savedDone = await snapshot(page)
         recordMoves(savedReturn, savedDone, `${at} return->done`, failures)
+
+        // Saving a weekly add limit marks the server view stale during cooldown; keep last known values readable while updating and recover without Retry.
+        const remountAfterSave = wide === 390 || wide === 1366
+        await page.evaluate(([limit, remount]) => window['__settingsDeadlines'].saveWeeklyAddLimit(limit, remount), [8, remountAfterSave])
+        await page.waitForFunction(() => window['__settingsDeadlines'].pendingCount() > 0)
+        const updatingInitial = await snapshot(page)
+        assert.equal(updatingInitial.statusText, 'Updating…', `${at} save initial updating status`)
+        assert.equal(updatingInitial.statusBusy, 'true', `${at} save initial updating aria-busy`)
+        assert.equal(updatingInitial.retryCount, 0, `${at} save initial shows no Retry`)
+        assert.ok(updatingInitial.addsText?.includes('7 of 7'), `${at} save initial keeps last known adds`)
+        recordMoves(savedDone, updatingInitial, `${at} saved->updating`, failures)
+        await release({ fail: false, scenario: 'one', stale: true, limit: 8 })
+        await page.waitForFunction(() => window['__settingsDeadlines'].pendingCount() === 0)
+        const staleWaiting = await snapshot(page)
+        assert.equal(staleWaiting.statusText, 'Updating…', `${at} stale reply keeps Updating…`)
+        assert.equal(staleWaiting.statusBusy, 'true', `${at} stale reply aria-busy`)
+        assert.equal(staleWaiting.visibleStatusText, 'Updating…', `${at} stale reply visible status`)
+        assert.equal(staleWaiting.retryCount, 0, `${at} stale reply shows no Retry`)
+        assert.ok(staleWaiting.addsText?.includes('7 of 7'), `${at} stale reply preserves freshness guard`)
+        recordMoves(updatingInitial, staleWaiting, `${at} updating->stale`, failures)
+        const updatingCountContrast = await contrast(page.locator('a[href="/players?section=players"]').getByText('7 of 7', { exact: true }))
+        if (updatingCountContrast < 4.5) failures.push(`${at} Updating count contrast: ${updatingCountContrast.toFixed(2)}:1`)
+        await page.waitForFunction(() => window['__settingsDeadlines'].pendingCount() > 0)
+        await release({ fail: false, scenario: 'one', stale: false, limit: 8 })
+        await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent === 'Deadlines updated.')
+        const staleRecovered = await snapshot(page)
+        assert.equal(staleRecovered.statusBusy, 'false', `${at} stale recovery clears aria-busy`)
+        assert.equal(staleRecovered.retryCount, 0, `${at} stale recovery shows no Retry`)
+        assert.ok(staleRecovered.addsText?.includes('8 of 8'), `${at} stale recovery updates adds to 8 of 8`)
+        recordMoves(staleWaiting, staleRecovered, `${at} stale->recovered`, failures)
+
+        if (wide === 320 || wide === 1920) {
+            await open('one', true)
+            const coldLoading = await snapshot(page)
+            await release({ fail: false, scenario: 'one', stale: true, limit: 7 })
+            await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent === 'Updating…')
+            const coldStale = await snapshot(page)
+            assert.equal(coldStale.retryCount, 0, `${at} cold stale shows no Retry`)
+            assert.ok(!coldStale.addsText?.includes('7 of 7'), `${at} cold stale preserves freshness guard`)
+            recordMoves(coldLoading, coldStale, `${at} cold->stale`, failures)
+            await page.waitForFunction(() => window['__settingsDeadlines'].pendingCount() > 0)
+            await release({ fail: false, scenario: 'one', stale: false, limit: 7 })
+            await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent === 'Deadlines updated.')
+            const coldRecovered = await snapshot(page)
+            assert.ok(coldRecovered.addsText?.includes('7 of 7'), `${at} cold stale recovers automatically`)
+            recordMoves(coldStale, coldRecovered, `${at} cold stale->recovered`, failures)
+        }
 
         for (const [scenario, selector, expectedAction] of [
             ['one', '[aria-label="Open playoff bracket"]', 'bracket'],

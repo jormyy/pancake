@@ -78,6 +78,10 @@
     max-width: 40%;
 }
 
+.rows .countUpdating {
+    color: var(--pancake-text-secondary);
+}
+
 .retry {
     composes: button from '../ui/base.module.css';
     composes: rowTitle from '../ui/text.module.css';

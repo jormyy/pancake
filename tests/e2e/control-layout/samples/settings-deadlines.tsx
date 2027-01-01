@@ -47,7 +47,7 @@ function seedSession() {
     setSessionOwner(ACCOUNT)
 }
 
-function leagueFor(scenario: Scenario): LeagueInfo {
+function leagueFor(scenario: Scenario, limitOverride?: number | null): LeagueInfo {
     const base = {
         id: LEAGUE_ID,
         name: 'Fixture League',
@@ -59,13 +59,14 @@ function leagueFor(scenario: Scenario): LeagueInfo {
         invite_code: 'PANCAKE2027',
         deleted_at: null,
     } as LeagueInfo
-    if (scenario === 'none-active') return { ...base, weekly_add_limit: null, trade_deadline: null }
-    if (scenario === 'none-setup') return { ...base, status: 'setup', weekly_add_limit: null, trade_deadline: null }
-    if (scenario === 'several') return { ...base, weekly_add_limit: 5, trade_deadline: '2026-12-10' }
-    return base
+    let result = base
+    if (scenario === 'none-active') result = { ...base, weekly_add_limit: null, trade_deadline: null }
+    else if (scenario === 'none-setup') result = { ...base, status: 'setup', weekly_add_limit: null, trade_deadline: null }
+    else if (scenario === 'several') result = { ...base, weekly_add_limit: 5, trade_deadline: '2026-12-10' }
+    return limitOverride !== undefined ? { ...result, weekly_add_limit: limitOverride } : result
 }
 
-function rosterPayload(scenario: Scenario, league: LeagueInfo) {
+function rosterPayload(scenario: Scenario, league: LeagueInfo, stale = false) {
     const claims = scenario === 'one'
         ? [{ status: 'pending', processDate: '2026-11-02' }]
         : scenario === 'several'
@@ -74,7 +75,7 @@ function rosterPayload(scenario: Scenario, league: LeagueInfo) {
     return {
         context: {
             leagueId: league.id, memberId: MEMBER, seasonId: SEASON, seasonYear: 2027, weekNumber: 4,
-            today: TODAY, version: 1, stale: false,
+            today: TODAY, version: 1, stale,
             league, member: { user_id: ACCOUNT }, season: { id: SEASON, is_current: true },
         },
         waiverPriority: 2,
@@ -95,7 +96,8 @@ function rosterPayload(scenario: Scenario, league: LeagueInfo) {
 
 type Bridge = {
     open: (scenario: Scenario, clear?: boolean) => void
-    release: (override?: { fail?: boolean; scenario?: Scenario }) => void
+    saveWeeklyAddLimit: (limit: number, remount?: boolean) => void
+    release: (override?: { fail?: boolean; scenario?: Scenario; stale?: boolean; limit?: number | null }) => void
     remount: () => void
     pendingCount: () => number
     actions: () => string[]
@@ -110,6 +112,7 @@ declare global {
 
 const pending: ((reply: Reply) => void)[] = []
 let currentScenario: Scenario = 'one'
+let currentLimit: number | null | undefined
 let recorded: string[] = []
 
 function installFetchStub() {
@@ -129,9 +132,10 @@ function installFetchStub() {
     return () => { window.fetch = previous }
 }
 
-function applyLeague(scenario: Scenario) {
+function applyLeague(scenario: Scenario, limitOverride?: number | null) {
     currentScenario = scenario
-    const league = leagueFor(scenario)
+    currentLimit = limitOverride
+    const league = leagueFor(scenario, limitOverride)
     setControlLayoutLeague({
         user: { id: ACCOUNT },
         current: { id: MEMBER, leagues: league },
@@ -160,11 +164,18 @@ export default function SettingsDeadlines() {
                 setLeague(next)
                 setMountKey(value => value + 1)
             },
+            saveWeeklyAddLimit(limit, remount = false) {
+                pending.length = 0
+                const next = applyLeague(currentScenario, limit)
+                setLeague(next)
+                if (remount) setMountKey(value => value + 1)
+            },
             release(override) {
                 const scenario = override?.scenario ?? currentScenario
                 const fail = override?.fail ?? scenario === 'error'
-                const targetLeague = leagueFor(scenario)
-                const body = fail ? { message: 'Could not load' } : rosterPayload(scenario, targetLeague)
+                const limit = override?.limit !== undefined ? override.limit : currentLimit
+                const targetLeague = leagueFor(scenario, limit)
+                const body = fail ? { message: 'Could not load' } : rosterPayload(scenario, targetLeague, override?.stale ?? false)
                 for (const resolve of pending.splice(0)) resolve({ ok: !fail, body })
             },
             remount() {

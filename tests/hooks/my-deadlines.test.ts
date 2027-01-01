@@ -6,6 +6,7 @@ import { memberTransactionState } from '../helpers/fixtures'
 import { useMyDeadlines } from '@/hooks/use-my-deadlines'
 import { invalidateScreenViews } from '@/lib/cache/screen-cache'
 import { notifyMemberClaimsChanged } from '@/lib/claim-updates'
+import { notifyLeagueChange } from '@/lib/league-changes'
 import { todayLeague } from '@/lib/timezone'
 
 const state = vi.hoisted(() => ({
@@ -21,10 +22,12 @@ vi.mock('@/lib/bracket', () => ({ getPlayoffBracket: state.bracket }))
 function settings(seasonId = 'season') {
     return { context: { leagueId: state.league.id, memberId: state.member, seasonId, seasonYear: 2027, weekNumber: 4, today: todayLeague(state.league.timezone), version: 1, stale: false } }
 }
-function snapshot(used = 3, season = 'season') {
+function snapshot(used = 3, season = 'season', options: { limit?: number; stale?: boolean } = {}) {
+    const limit = options.limit ?? state.league.weekly_add_limit
+    const league = { ...state.league, weekly_add_limit: limit }
     return {
-        context: { ...settings(season).context, league: state.league, member: { user_id: state.user }, season: { id: season, is_current: true } },
-        waiverPriority: 3, claims: [], transactionState: memberTransactionState({ weeklyAddLimit: 5, weeklyAddCount: used, waiverMode: 'rolling',
+        context: { ...settings(season).context, stale: options.stale ?? false, league, member: { user_id: state.user }, season: { id: season, is_current: true } },
+        waiverPriority: 3, claims: [], transactionState: memberTransactionState({ weeklyAddLimit: limit, weeklyAddCount: used, waiverMode: 'rolling',
             leagueSeasonId: season, addLimitResetsAt: '2027-02-08T05:00:00Z' }),
     }
 }
@@ -35,7 +38,7 @@ beforeEach(() => {
     state.member = 'member'
     state.user = 'account'
     state.validated = true
-    state.league = { ...state.league, status: 'active' }
+    state.league = { id: 'league', status: 'active', timezone: 'America/Los_Angeles', trade_deadline: '2027-02-11', weekly_add_limit: 5, waiver_mode: 'rolling' }
     state.bracket.mockReset()
 })
 
@@ -94,27 +97,165 @@ describe('My deadlines reads on League Settings focus', () => {
         view.unmount()
     })
 
-    it('discards stale, wrong-season and offline values, retries, and refreshes on reconnect and claim changes', async () => {
-        const stale = snapshot()
-        stale.context.stale = true
-        boundary.read.mockResolvedValueOnce(stale).mockResolvedValueOnce(snapshot(2, 'past')).mockResolvedValueOnce(snapshot())
+    it('waits on stale responses, rejects wrong-season and offline values, retries real failures, and refreshes on reconnect and claim changes', async () => {
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+        vi.setSystemTime(new Date('2027-02-04T18:00:00Z'))
+        boundary.read.mockResolvedValueOnce(snapshot(3, 'season', { stale: true })).mockResolvedValueOnce(snapshot(2, 'past')).mockResolvedValueOnce(snapshot())
             .mockResolvedValueOnce(snapshot(4)).mockResolvedValueOnce(snapshot(5))
         const view = renderHook(() => useMyDeadlines(settings()))
-        await waitFor(() => expect(view.result.current.failed).toBe(true))
+        await act(async () => vi.advanceTimersByTimeAsync(0))
+        expect(view.result.current.failed).toBe(false)
+        expect(view.result.current.data).toBeUndefined()
+        expect(view.result.current.status).toBe('Updating…')
+        await act(async () => vi.advanceTimersByTimeAsync(1_500))
+        expect(view.result.current.failed).toBe(true)
         expect(view.result.current.data).toBeNull()
-        await act(async () => view.result.current.retry())
-        await waitFor(() => expect(view.result.current.failed).toBe(true))
-        expect(view.result.current.data).toBeNull()
-        await act(async () => view.result.current.retry())
-        await waitFor(() => expect(view.result.current.data?.adds?.count).toBe('2 of 5'))
+        expect(view.result.current.status).toBe('Could not verify deadlines.')
+        await act(async () => {
+            view.result.current.retry()
+            await vi.advanceTimersByTimeAsync(0)
+        })
+        expect(view.result.current.data?.adds?.count).toBe('2 of 5')
+        expect(view.result.current.failed).toBe(false)
+        expect(view.result.current.status).toBeNull()
         act(() => { boundary.online = false; window.dispatchEvent(new Event('offline')) })
         expect(view.result.current.status).toMatch(/Offline/)
         expect(view.result.current.data).toBeUndefined()
-        act(() => { boundary.online = true; window.dispatchEvent(new Event('online')) })
-        await waitFor(() => expect(view.result.current.data?.adds?.count).toBe('1 of 5'))
-        act(() => notifyMemberClaimsChanged(state.member))
-        await waitFor(() => expect(view.result.current.data?.adds?.count).toBe('0 of 5'))
+        await act(async () => {
+            boundary.online = true
+            window.dispatchEvent(new Event('online'))
+            await vi.advanceTimersByTimeAsync(0)
+        })
+        expect(view.result.current.data?.adds?.count).toBe('1 of 5')
+        await act(async () => {
+            notifyMemberClaimsChanged(state.member)
+            await vi.advanceTimersByTimeAsync(0)
+        })
+        expect(view.result.current.data?.adds?.count).toBe('0 of 5')
         view.unmount()
+    })
+
+    // Ordinary league settings saves mark the server view stale during cooldown; keep last known deadlines readable while updating and recover automatically once fresh.
+    it('keeps last known deadlines readable while updating after a weekly add limit save and recovers automatically', async () => {
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+        vi.setSystemTime(new Date('2027-02-04T18:00:00Z'))
+        state.league = { ...state.league, weekly_add_limit: 7 }
+        const peerHeld = held<ReturnType<typeof snapshot>>()
+        boundary.read
+            .mockResolvedValueOnce(snapshot(0, 'season', { limit: 7 }))
+            .mockReturnValueOnce(peerHeld.promise)
+            .mockResolvedValueOnce(snapshot(0, 'season', { limit: 8, stale: true }))
+            .mockResolvedValueOnce(snapshot(0, 'season', { limit: 8, stale: false }))
+            .mockResolvedValueOnce(snapshot(0, 'season', { limit: 9, stale: true }))
+            .mockResolvedValueOnce(snapshot(0, 'season', { limit: 9, stale: false }))
+        const peer = renderHook(() => useMyDeadlines(settings()))
+        try {
+            await act(async () => vi.advanceTimersByTimeAsync(0))
+            expect(peer.result.current.data?.adds?.count).toBe('7 of 7')
+            expect(peer.result.current.status).toBeNull()
+            expect(peer.result.current.failed).toBe(false)
+
+            state.league = { ...state.league, weekly_add_limit: 8 }
+            peer.rerender()
+            expect(peer.result.current.data?.adds?.count).toBe('7 of 7')
+            expect(peer.result.current.status).toBe('Updating…')
+            expect(peer.result.current.failed).toBe(false)
+
+            await act(async () => {
+                peerHeld.resolve(snapshot(0, 'season', { limit: 8, stale: true }))
+                await vi.advanceTimersByTimeAsync(0)
+            })
+            expect(peer.result.current.data?.adds?.count).toBe('7 of 7')
+            expect(peer.result.current.status).toBe('Updating…')
+            expect(peer.result.current.failed).toBe(false)
+
+            await act(async () => vi.advanceTimersByTimeAsync(1_499))
+            expect(boundary.read).toHaveBeenCalledTimes(2)
+            await act(async () => vi.advanceTimersByTimeAsync(1))
+            expect(boundary.read).toHaveBeenCalledTimes(3)
+            expect(peer.result.current.data?.adds?.count).toBe('7 of 7')
+            expect(peer.result.current.status).toBe('Updating…')
+            expect(peer.result.current.failed).toBe(false)
+
+            await act(async () => vi.advanceTimersByTimeAsync(3_000))
+            expect(boundary.read).toHaveBeenCalledTimes(4)
+            expect(peer.result.current.data?.adds?.count).toBe('8 of 8')
+            expect(peer.result.current.status).toBeNull()
+            expect(peer.result.current.failed).toBe(false)
+
+            await act(async () => vi.advanceTimersByTimeAsync(10_000))
+            expect(boundary.read).toHaveBeenCalledTimes(4)
+        } finally { peer.unmount() }
+
+        state.league = { ...state.league, weekly_add_limit: 9 }
+        const owner = renderHook(() => useMyDeadlines(settings()))
+        try {
+            expect(owner.result.current.data?.adds?.count).toBe('8 of 8')
+            expect(owner.result.current.status).toBe('Updating…')
+            expect(owner.result.current.failed).toBe(false)
+            await act(async () => vi.advanceTimersByTimeAsync(0))
+            expect(owner.result.current.data?.adds?.count).toBe('8 of 8')
+            expect(owner.result.current.status).toBe('Updating…')
+            expect(owner.result.current.failed).toBe(false)
+
+            await act(async () => {
+                notifyLeagueChange('league', { topic: 'version', scopes: null, version: '2', changes: [] })
+                await vi.advanceTimersByTimeAsync(0)
+            })
+            expect(owner.result.current.data?.adds?.count).toBe('9 of 9')
+            expect(owner.result.current.status).toBeNull()
+            expect(owner.result.current.failed).toBe(false)
+        } finally { owner.unmount() }
+    })
+
+    // Expired cutoffs and real errors during stale waiting must still withdraw old deadlines and stop background timers.
+    it('withdraws expired or failed deadlines during stale waiting and cancels timers on unmount', async () => {
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+        vi.setSystemTime(new Date('2027-02-08T04:59:59Z'))
+        boundary.read
+            .mockResolvedValueOnce(snapshot(5, 'season', { limit: 5 }))
+            .mockResolvedValueOnce(snapshot(5, 'season', { limit: 6, stale: true }))
+            .mockResolvedValueOnce(snapshot(0, 'season', { limit: 6, stale: true }))
+            .mockRejectedValueOnce(new Error('Service unavailable'))
+            .mockResolvedValueOnce(snapshot(0, 'season', { limit: 6, stale: true }))
+        const view = renderHook(() => useMyDeadlines(settings()))
+        try {
+            await act(async () => vi.advanceTimersByTimeAsync(0))
+            expect(view.result.current.data?.adds?.count).toBe('0 of 5')
+
+            state.league = { ...state.league, weekly_add_limit: 6 }
+            view.rerender()
+            await act(async () => vi.advanceTimersByTimeAsync(0))
+            expect(view.result.current.data?.adds?.count).toBe('0 of 5')
+            expect(view.result.current.status).toBe('Updating…')
+            expect(view.result.current.failed).toBe(false)
+
+            await act(async () => vi.advanceTimersByTimeAsync(1_000))
+            expect(view.result.current.data).toBeUndefined()
+            expect(view.result.current.status).toBe('Updating…')
+            expect(view.result.current.failed).toBe(false)
+
+            await act(async () => vi.advanceTimersByTimeAsync(3_000))
+            expect(view.result.current.failed).toBe(true)
+            expect(view.result.current.data).toBeNull()
+            expect(view.result.current.status).toBe('Could not verify deadlines.')
+            const readsAtFailure = boundary.read.mock.calls.length
+
+            await act(async () => vi.advanceTimersByTimeAsync(10_000))
+            expect(boundary.read).toHaveBeenCalledTimes(readsAtFailure)
+
+            await act(async () => {
+                view.result.current.retry()
+                await vi.advanceTimersByTimeAsync(0)
+            })
+            expect(view.result.current.failed).toBe(false)
+            expect(view.result.current.status).toBe('Updating…')
+            expect(view.result.current.data).toBeUndefined()
+        } finally { view.unmount() }
+
+        const readsAtUnmount = boundary.read.mock.calls.length
+        await act(async () => vi.advanceTimersByTimeAsync(10_000))
+        expect(boundary.read).toHaveBeenCalledTimes(readsAtUnmount)
     })
 })
 
@@ -136,7 +277,7 @@ it('keeps this week’s adds on focus and withdraws them if the recheck fails', 
 })
 
 // Returning to League Settings with clean saved data keeps verified deadlines on frame one while still rechecking.
-it('hydrates verified deadlines on remount, skips dirty or post-offline copies, and resolves setup leagues synchronously', async () => {
+it('hydrates verified deadlines on remount, marks dirty copies updating, clears post-offline copies, and resolves setup leagues synchronously', async () => {
     state.league = { ...state.league, status: 'setup' }
     const setupView = renderHook(() => useMyDeadlines(settings()))
     expect(setupView.result.current.status).toBeNull()
@@ -165,10 +306,11 @@ it('hydrates verified deadlines on remount, skips dirty or post-offline copies, 
     invalidateScreenViews('league')
     const afterInvalidation = renderHook(() => useMyDeadlines(settings()))
     try {
-        expect(afterInvalidation.result.current.status).toBe('Checking…')
-        expect(afterInvalidation.result.current.data).toBeUndefined()
+        expect(afterInvalidation.result.current.status).toBe('Updating…')
+        expect(afterInvalidation.result.current.data?.adds?.count).toBe('1 of 5')
         await waitFor(() => expect(boundary.read).toHaveBeenCalledTimes(3))
         await act(async () => dirtyCheck.resolve(snapshot(4)))
+        expect(afterInvalidation.result.current.status).toBeNull()
         expect(afterInvalidation.result.current.data?.adds?.count).toBe('1 of 5')
 
         act(() => { boundary.online = false; window.dispatchEvent(new Event('offline')) })
