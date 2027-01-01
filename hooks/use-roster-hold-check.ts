@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useFacts } from '@/hooks/use-facts'
 import { useScope, type ScopeTicket } from '@/hooks/use-scope'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { checkRosterHold, rosterHoldPartnerLabel, type RosterHoldConflict } from '@/lib/waivers'
@@ -34,6 +35,7 @@ export function useRosterHoldCheck({
     const [undoNotice, setUndoNotice] = useState<string | null>(null)
     useStartsOverOnReturn(undoingTradeId !== null)
     const scope = useScope(memberId, ownerKey)
+    const facts = useFacts({ member: memberId })
     const dropKey = (dropPlayerIds ?? []).join(',')
     // Changing a choice invalidates the answer during render, before the next effect.
     // Undo belongs to the owner and must still recheck the latest choices when it finishes.
@@ -77,7 +79,7 @@ export function useRosterHoldCheck({
         if (!memberId) return
         const label = rosterHoldPartnerLabel(conflict.partnerTeamNames)
         const withLabel = label ? ` with ${label}` : ''
-        const decision = decide('undo your acceptance', scope.ticket().same)
+        const decision = decide('undo your acceptance', facts.ticket())
         confirmAction('Undo acceptance', `Undo your acceptance of the trade${withLabel}? The offer stays open, other teams keep their answers, and you can accept again.`, async () => {
             if (!decision.stands()) return
             const ticket = scope.ticket()
@@ -95,7 +97,7 @@ export function useRosterHoldCheck({
                 ticket.commit(() => setUndoingTradeId(null))
             }
         }, 'Undo acceptance')
-    }, [memberId, scope])
+    }, [memberId, scope, facts])
 
     return {
         conflicts: current?.conflicts ?? [], checking: enabled && !!memberId && !current,

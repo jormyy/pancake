@@ -310,48 +310,49 @@ describe('roster empty slots', () => {
     const reserveRow = (source: 'ir' | 'taxi') => findAllMocks(screen.baseElement, source === 'ir' ? 'RosterPlayerItem' : 'TaxiPlayerItem')
         .find(node => node.props.item.id === 'reserve')!
     const toggle = (source: 'ir' | 'taxi') => reserveRow(source).props[source === 'ir' ? 'onToggleIR' : 'onToggleTaxi'](reserveOn(source))
-    const changeLimits = async (rosterSize: number | undefined) => {
+    /** No size means the league is being read again. */
+    const changeLimits = async (rosterSize?: number) => {
         mocks.league = { ...mocks.league, roster_size: rosterSize as number }
         await act(async () => screen.rerender(React.createElement(RosterScreen)))
     }
 
-    it.each([
-        ['ir', undefined, 'Roster settings loading'], ['ir', 21, 'Roster settings changed'],
-        ['taxi', undefined, 'Roster settings loading'], ['taxi', 21, 'Roster settings changed'],
-    ] as const)('does not activate from %s when limits become %s before confirmation', async (source, rosterSize, title) => {
+    it.each(['ir', 'taxi'] as const)('does not activate from %s when limits change before confirmation', async source => {
         mocks.focusData.data = rosterData([reserveOn(source)])
         await act(async () => { screen = render(React.createElement(RosterScreen)) })
         await act(async () => toggle(source))
         expect(confirmAction).toHaveBeenCalledOnce()
-        await changeLimits(rosterSize)
+        await changeLimits(21)
         await act(async () => vi.mocked(confirmAction).mock.calls[0][2]())
         expect(toggleIR).not.toHaveBeenCalled()
         expect(toggleTaxi).not.toHaveBeenCalled()
-        expect(showAlert).toHaveBeenCalledWith(title, expect.any(String))
+        expect(showAlert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
     })
 
-    it.each(['ir', 'taxi'] as const)('activates from %s when confirmed with unchanged limits', async source => {
+    it.each([
+        ['ir', 'are the same'], ['ir', 'load again'], ['taxi', 'are the same'], ['taxi', 'load again'],
+    ] as const)('activates from %s when confirmed while limits %s', async (source, limits) => {
         mocks.focusData.data = rosterData([reserveOn(source)])
         await act(async () => { screen = render(React.createElement(RosterScreen)) })
         await act(async () => toggle(source))
-        await act(async () => screen.rerender(React.createElement(RosterScreen)))
+        if (limits === 'load again') await changeLimits()
+        else await act(async () => screen.rerender(React.createElement(RosterScreen)))
         await act(async () => vi.mocked(confirmAction).mock.calls[0][2]())
         if (source === 'ir') expect(toggleIR).toHaveBeenCalledExactlyOnceWith('reserve', false)
         else expect(toggleTaxi).toHaveBeenCalledExactlyOnceWith('reserve', false)
         expect(showAlert).not.toHaveBeenCalled()
     })
 
-    it.each(['ir', 'taxi'] as const)('does not ask to activate from %s when limits disappear during the lock check', async source => {
+    it.each(['ir', 'taxi'] as const)('still asks to activate from %s when limits load again during the lock check', async source => {
         mocks.focusData.data = rosterData([reserveOn(source)])
         await act(async () => { screen = render(React.createElement(RosterScreen)) })
         let release!: (value: null) => void
         vi.mocked(getRosterStatusChangeLockMessage).mockImplementation(() => new Promise<null>(resolve => { release = resolve }))
         let pending!: Promise<unknown>
         await act(async () => { pending = toggle(source) })
-        await changeLimits(undefined)
+        await changeLimits()
         await act(async () => { release(null); await pending })
-        expect(confirmAction).not.toHaveBeenCalled()
-        expect(showAlert).toHaveBeenCalledWith('Roster settings loading', expect.any(String))
+        expect(confirmAction).toHaveBeenCalledOnce()
+        expect(showAlert).not.toHaveBeenCalled()
     })
 
     const overflowSetup = (source: 'ir' | 'taxi') => {
@@ -362,41 +363,32 @@ describe('roster empty slots', () => {
     }
     const overflowPicker = () => findMock(screen.baseElement, 'ActivationOverflowModal')
 
-    it.each([
-        ['ir', 2, 'Roster settings changed'], ['ir', undefined, 'Roster settings loading'],
-        ['taxi', 2, 'Roster settings changed'], ['taxi', undefined, 'Roster settings loading'],
-    ] as const)('does not activate from %s when limits become %s at the overflow chooser', async (source, rosterSize, title) => {
+    it.each(['ir', 'taxi'] as const)('does not activate from %s when limits change at the overflow chooser', async source => {
         overflowSetup(source)
         await act(async () => { screen = render(React.createElement(RosterScreen)) })
         await act(async () => toggle(source))
-        await changeLimits(rosterSize)
+        await changeLimits(2)
         await act(async () => overflowPicker().props.onDrop('active'))
         expect(confirmAction).not.toHaveBeenCalled()
         expect(activateRosterPlayerWithOverflow).not.toHaveBeenCalled()
-        expect(showAlert).toHaveBeenCalledWith(title, expect.any(String))
+        expect(showAlert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
         expect(overflowPicker().props.pending).toBeNull()
     })
 
-    it.each([
-        ['ir', 2, 'Roster settings changed'], ['ir', undefined, 'Roster settings loading'],
-        ['taxi', 2, 'Roster settings changed'], ['taxi', undefined, 'Roster settings loading'],
-    ] as const)('does not activate from %s when limits become %s at the overflow confirmation', async (source, rosterSize, title) => {
+    it.each(['ir', 'taxi'] as const)('does not activate from %s when limits change at the overflow confirmation', async source => {
         overflowSetup(source)
         await act(async () => { screen = render(React.createElement(RosterScreen)) })
         await act(async () => toggle(source))
         await act(async () => overflowPicker().props.onDrop('active'))
         expect(confirmAction).toHaveBeenCalledOnce()
-        await changeLimits(rosterSize)
+        await changeLimits(2)
         await act(async () => vi.mocked(confirmAction).mock.calls[0][2]())
         expect(activateRosterPlayerWithOverflow).not.toHaveBeenCalled()
-        expect(showAlert).toHaveBeenCalledWith(title, expect.any(String))
+        expect(showAlert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
         expect(overflowPicker().props.pending).toBeNull()
     })
 
-    it.each([
-        ['ir', 2, 'Roster settings changed'], ['ir', undefined, 'Roster settings loading'],
-        ['taxi', 2, 'Roster settings changed'], ['taxi', undefined, 'Roster settings loading'],
-    ] as const)('does not activate from %s when limits become %s during the overflow lock check', async (source, rosterSize, title) => {
+    it.each(['ir', 'taxi'] as const)('does not activate from %s when limits change during the overflow lock check', async source => {
         overflowSetup(source)
         await act(async () => { screen = render(React.createElement(RosterScreen)) })
         await act(async () => toggle(source))
@@ -406,11 +398,22 @@ describe('roster empty slots', () => {
         const confirm = vi.mocked(confirmAction).mock.calls[0][2] as () => Promise<unknown>
         let pending!: Promise<unknown>
         await act(async () => { pending = confirm() })
-        await changeLimits(rosterSize)
+        await changeLimits(2)
         await act(async () => { release(null); await pending })
         expect(activateRosterPlayerWithOverflow).not.toHaveBeenCalled()
-        expect(showAlert).toHaveBeenCalledWith(title, expect.any(String))
+        expect(showAlert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
         expect(overflowPicker().props.pending).toBeNull()
+    })
+
+    it.each(['ir', 'taxi'] as const)('drops and activates from %s once while limits load again', async source => {
+        overflowSetup(source)
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
+        await act(async () => toggle(source))
+        await changeLimits()
+        await act(async () => overflowPicker().props.onDrop('active'))
+        await act(async () => vi.mocked(confirmAction).mock.calls[0][2]())
+        expect(activateRosterPlayerWithOverflow).toHaveBeenCalledExactlyOnceWith('reserve', source, 'active', 'drop')
+        expect(showAlert).not.toHaveBeenCalled()
     })
 
     it('does not activate after an owner switch during the overflow lock check', async () => {

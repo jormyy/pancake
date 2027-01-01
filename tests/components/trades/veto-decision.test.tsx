@@ -130,6 +130,30 @@ it('uses the role returned with a linked offer beyond the first page', async () 
     expect(data.post).toHaveBeenCalledOnce()
 })
 
+// A stale list still holds the role from before, and a refresh empties what the linked offer said for a moment.
+it.each(['goes back to the list', 'waits while the offer refreshes'])(
+    'sends a decision on a linked offer once when the person %s',
+    async (change) => {
+        const latest = offers('co_commissioner')
+        const list = { ...offers('manager'), trades: [], hasMore: true }
+        const path = '/trades?tradeId=trade-1'
+        const check = Promise.withResolvers<ReturnType<typeof offers>>()
+        data.linked.mockReturnValue({ data: latest, loaded: true })
+        const tree = render(show(list, path))
+        data.read.mockReturnValueOnce(check.promise)
+        await click(action())
+        await confirm()
+        if (change === 'goes back to the list') await click(screen.getByRole('button', { name: 'Back to trades' }))
+        else {
+            data.linked.mockReturnValue({ data: latest, loaded: true, refreshing: true })
+            tree.rerender(show({ ...list }, path))
+        }
+        await act(async () => check.resolve(latest))
+        expect(data.post).toHaveBeenCalledExactlyOnceWith('/trades/trade-1/veto', { memberId: 'observer' })
+        expect(screen.queryByText(/could not/i)).toBeNull()
+    },
+)
+
 describe.each(['Offers', 'Details'])('%s veto decision', (entry) => {
     async function open(view = offers('manager')) {
         const tree = render(show(view))
@@ -328,6 +352,22 @@ describe.each(['Offers', 'Details'])('%s veto decision', (entry) => {
         expect(data.post).toHaveBeenCalledExactlyOnceWith('/trades/trade-1/veto', { memberId: 'observer' })
         if (outcome === 'refused') expect(screen.getByText('Server refused')).toBeTruthy()
     })
+
+    it.each(['commissioner', 'manager'] as const)(
+        'sends the %s decision once when the person moves to another part of Trades during the check',
+        async (role) => {
+            const view = offers(role)
+            await open(view)
+            const check = Promise.withResolvers<ReturnType<typeof offers>>()
+            data.read.mockReturnValueOnce(check.promise)
+            await click(action())
+            await confirm()
+            await click(entry === 'Details' ? screen.getByRole('button', { name: 'Back to trades' }) : screen.getByRole('tab', { name: 'History' }))
+            await act(async () => check.resolve(view))
+            expect(screen.queryByText(/could not/i)).toBeNull()
+            expect(data.post).toHaveBeenCalledExactlyOnceWith('/trades/trade-1/veto', { memberId: 'observer' })
+        },
+    )
 
     it('does not send after the active role changes during the final check', async () => {
         const tree = await open(offers('commissioner'))

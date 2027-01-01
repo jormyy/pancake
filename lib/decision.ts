@@ -1,4 +1,4 @@
-import { showAlert } from '@/lib/alert'
+import { showAlert, showSuccess } from '@/lib/alert'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { getErrorMessage } from '@/lib/shared/errors'
 
@@ -16,6 +16,9 @@ export function setTeamInView(memberId: string | undefined): void {
     teamInView = memberId
 }
 
+/** Facts a person confirmed, held against what is known later. A screen's own state is not one: see `useFacts`. */
+export type FactTicket = { readonly same: () => boolean }
+
 /**
  * Something the person confirmed. Leaving the screen never ends it: it is sent, or they are told it was not,
  * on whatever screen they are. Use a scope ticket for what the screen shows, and this for whether to send.
@@ -25,15 +28,17 @@ export type Decision = {
     readonly stands: () => boolean
     /** Says why it was not sent. */
     readonly stop: (reason: string) => false
+    /** Says that it was sent, on whatever screen they are. */
+    readonly done: (title: string, message?: string) => void
     /** Says that the write failed. A screen still showing the action keeps its own plain title. */
     readonly fail: (error: unknown, here?: boolean) => void
 }
 
 /**
  * `action` completes "Could not …", or is the question itself.
- * `sameTeam` is a screen's own view of the team, for when it can see a change first.
+ * `team` is a screen's own view of the league, for when it can see a change first.
  */
-export function decide(action: string, sameTeam: () => boolean = () => true): Decision {
+export function decide(action: string, team?: FactTicket): Decision {
     const session = sessionGeneration()
     const switches = teamSwitches
     const title = `Could not ${action.charAt(0).toLowerCase()}${action.slice(1).replace(/\?$/, '')}`
@@ -48,9 +53,10 @@ export function decide(action: string, sameTeam: () => boolean = () => true): De
         stands: () => {
             // The next account must not read whom the last one was dropping.
             if (session !== sessionGeneration()) return tell('Your last change was not sent', 'Your account changed first. Check it and try again.')
-            return (switches === teamSwitches && sameTeam()) || stop('You switched leagues before it was sent.')
+            return (switches === teamSwitches && (team?.same() ?? true)) || stop('You switched leagues before it was sent.')
         },
         stop,
+        done: (title, message) => { if (session === sessionGeneration()) showSuccess(title, message) },
         fail: (error, here = false) => {
             if (session !== sessionGeneration()) tell('Check your last change', 'Your account changed before we could confirm it.')
             else tell(here ? 'Error' : title, getErrorMessage(error))

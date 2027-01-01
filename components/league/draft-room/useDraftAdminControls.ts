@@ -31,16 +31,11 @@ export function useDraftAdminControls({
     const activeDraftIdRef = useRef(draftId)
     const generationRef = useRef(0)
     const pendingDraftsRef = useRef(new Set<string>())
-    const openRef = useRef(true)
     const [busyDrafts, setBusyDrafts] = useState(new Set<string>())
     if (activeDraftIdRef.current !== draftId) {
         activeDraftIdRef.current = draftId
         generationRef.current += 1
     }
-    useEffect(() => {
-        openRef.current = true
-        return () => { openRef.current = false }
-    }, [])
     useEffect(() => {
         activeDraftIdRef.current = draftId
         return () => {
@@ -63,7 +58,6 @@ export function useDraftAdminControls({
     ) {
         if (!decision.stands()) return
         if (!isOnline()) { decision.stop(OFFLINE); return }
-        if (openRef.current && !ownsDraft(capturedDraftId, generation)) { decision.stop('The draft on screen changed before it was sent.'); return }
         if (pendingDraftsRef.current.has(capturedDraftId)) { decision.stop('Another change to the draft is still being sent. Try again in a moment.'); return }
         pendingDraftsRef.current.add(capturedDraftId)
         setBusyDrafts(new Set(pendingDraftsRef.current))

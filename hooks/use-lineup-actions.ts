@@ -12,14 +12,16 @@ import {
 } from '@/lib/lineup'
 import { activateRosterPlayerWithLineup, toggleIR } from '@/lib/roster'
 import { todayET } from '@/lib/shared/dates'
-import { rosterLimits, sameRosterLimits, staleRosterLimitsNotice, type LeagueRosterLimits, type RosterLimits } from '@/lib/roster-capacity'
+import { rosterLimits, type LeagueRosterLimits, type RosterLimits } from '@/lib/roster-capacity'
 
 import { showAlert } from '@/lib/alert'
-import { useScope } from '@/hooks/use-scope'
-import { decide } from '@/lib/decision'
+import { useFacts } from '@/hooks/use-facts'
+import { useLimitsStillHold } from '@/hooks/use-limits-still-hold'
+import { decide, type Decision, type FactTicket } from '@/lib/decision'
 import { confirmRosterActivation } from '@/lib/roster-activation-confirm'
 
 const DAY_CHANGED = 'The day changed before it was sent. Check your lineup and try again.'
+const SEASON_CHANGED = 'The season changed before it was sent. Check your lineup and try again.'
 
 type PendingActivation = { rosterPlayerId: string; source: 'ir' | 'taxi'; slotType: string | null; limits: RosterLimits }
 type LineupActionContext = {
@@ -62,19 +64,15 @@ export function useLineupActions({
     const [autoSetModalVisible, setAutoSetModalVisible] = useState(false)
     const [activationOverflowPending, setActivationOverflowPending] = useState<PendingActivation | null>(null)
     const [activationOverflowSaving, setActivationOverflowSaving] = useState(false)
-    const limitsRef = useRef(rosterLimits(league))
-    limitsRef.current = rosterLimits(league)
-    const limitsStillHold = useCallback((expected: RosterLimits | null) => {
-        if (sameRosterLimits(expected, limitsRef.current)) return true
-        const notice = staleRosterLimitsNotice(limitsRef.current)
-        showAlert(notice.title, notice.message)
-        return false
-    }, [])
+    const limitsStillHold = useLimitsStillHold(rosterLimits(league))
     const ownerIdentity = actionOwner
         ? `${actionOwner.memberId}:${actionOwner.leagueId}:${actionOwner.seasonId}:${selectedDate}`
         : null
-    const team = useScope(actionOwner?.memberId, actionOwner?.leagueId)
-    const day = useScope(actionOwner?.seasonId, selectedDate)
+    const facts = useFacts({ member: actionOwner?.memberId, league: actionOwner?.leagueId, season: actionOwner?.seasonId })
+    // Opening another day does not take back a change to this one.
+    const stillToCome = useCallback((decision: Decision, planned: FactTicket) => decision.stands()
+        && (planned.same() || decision.stop(SEASON_CHANGED))
+        && (selectedDate >= todayET() || decision.stop(DAY_CHANGED)), [selectedDate])
     const draftScope = sessionOwner() && ownerIdentity ? `${sessionOwner()}:${ownerIdentity}` : null
     const [draftKind] = useState(() => `lineup:${typeof window === 'undefined' ? 'native' : window.location?.pathname ?? 'native'}`)
     const [restoredScope, setRestoredScope] = useState<string | null>(null)
@@ -187,11 +185,10 @@ export function useLineupActions({
 
             const mutationGeneration = mutationGenerationRef.current
             const mutationOwner = ownerIdentity
-            const decision = decide('change your lineup', team.ticket().same)
-            const planned = day.ticket()
+            const decision = decide('change your lineup', facts.ticket())
+            const planned = facts.ticket('season')
             const execute = async () => {
-                if (!decision.stands()) return
-                if (!planned.same()) { decision.stop(DAY_CHANGED); return }
+                if (!stillToCome(decision, planned)) return
                 if (plan.kind === 'activate' && !plan.freeRosterPlayerId && !limitsStillHold(plannedLimits)) return
                 setSaving(true)
                 try {
@@ -237,7 +234,7 @@ export function useLineupActions({
                 if (reserve) confirmRosterActivation({ source: 'taxi', reserveName: reserve.displayName }, execute)
             } else await execute()
         } finally { releaseUpdate() }
-    }, [selectedDate, selected, actionContext, myLineup, league, startedTeams, reloadLineup, ownerIdentity, saving, limitsStillHold, team, day])
+    }, [selectedDate, selected, actionContext, myLineup, league, startedTeams, reloadLineup, ownerIdentity, saving, limitsStillHold, facts, stillToCome])
 
     async function resolveOverflow(freeAction: 'drop' | 'ir', rosterPlayerId: string) {
         if (!activationOverflowPending || !actionContext) return
@@ -270,15 +267,14 @@ export function useLineupActions({
         if (!reserve || !chosen) return
         const mutationGeneration = mutationGenerationRef.current
         const mutationOwner = ownerIdentity
-        const decision = decide(`${freeAction === 'drop' ? `drop ${chosen.displayName}` : `move ${chosen.displayName} to IR`} and activate ${reserve.displayName}`, team.ticket().same)
-        const planned = day.ticket()
+        const decision = decide(`${freeAction === 'drop' ? `drop ${chosen.displayName}` : `move ${chosen.displayName} to IR`} and activate ${reserve.displayName}`, facts.ticket())
+        const planned = facts.ticket('season')
         confirmRosterActivation({
             source: activationOverflowPending.source,
             reserveName: reserve.displayName,
             freeing: { name: chosen.displayName, action: freeAction },
         }, async () => {
-            if (!decision.stands()) return
-            if (!planned.same()) { decision.stop(DAY_CHANGED); return }
+            if (!stillToCome(decision, planned)) return
             if (!limitsStillHold(expectedLimits)) {
                 setActivationOverflowPending(null)
                 return

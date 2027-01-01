@@ -72,9 +72,9 @@ it('synthetic league: explains and disables Submit while roster limits are missi
 })
 
 it.each([
-    ['IR slots drop to zero', { ...fullLimits, ir_slots: 0 }, 'Roster settings changed'],
-    ['limits go missing', { id: 'league', roster_size: 1, taxi_slots: 0, status: 'active' }, 'Roster settings loading'],
-] as const)('synthetic league: no IR claim is written when %s during the membership read', async (_label, changed, title) => {
+    ['not sent when IR slots drop to zero', { ...fullLimits, ir_slots: 0 }],
+    ['sent as submitted when limits load again', { id: 'league', roster_size: 1, taxi_slots: 0, status: 'active' }],
+] as const)('synthetic league: an IR claim is %s during the membership read', async (_label, changed) => {
     await mount()
     expect(toggle().getAttribute('aria-checked')).toBe('true')
     let release!: (value: typeof member) => void
@@ -84,8 +84,13 @@ it.each([
     await rerender()
     expect(findAllMocks(screen.baseElement, 'Switch')).toHaveLength(0)
     await act(async () => { release(member); await settle() })
-    expect(mocks.claim).not.toHaveBeenCalled()
-    expect(mocks.alert).toHaveBeenCalledWith(title, expect.any(String))
+    if ('ir_slots' in changed) {
+        expect(mocks.claim).not.toHaveBeenCalled()
+        expect(mocks.alert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
+    } else {
+        expect(mocks.claim).toHaveBeenCalledExactlyOnceWith('member', 'league', 'target', undefined, { bidAmount: 0, toIr: true })
+        expect(mocks.alert).not.toHaveBeenCalled()
+    }
 })
 
 it('synthetic league: unchanged limits during the membership read still submit the IR claim', async () => {

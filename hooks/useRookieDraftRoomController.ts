@@ -9,8 +9,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
 import { activateRookieDraftLeague, commissionerSnakePick, makeRookieSelection, makeSnakePick, processExpiredSnakePick, subscribeToRookieDraft, unsubscribeFromRookieDraft, type RookieDestination, type RookieDraftState, type RookieProspect } from '@/lib/rookieDraft'
 import { requestId } from '@/lib/api-client'
+import { useFacts } from '@/hooks/use-facts'
 import { useScope } from '@/hooks/use-scope'
-import { decide, ROSTER_CHANGED, ROSTER_UNREAD } from '@/lib/decision'
+import { decide, ROSTER_CHANGED, ROSTER_UNREAD, type FactTicket } from '@/lib/decision'
 import { dropPlayer, getRoster, type RosterPlayer } from '@/lib/roster'
 import { errorStatus, getErrorMessage } from '@/lib/shared/errors'
 import { reportRealtimeCleanup } from '@/lib/realtime'
@@ -19,16 +20,22 @@ import { serverClockKnown, serverClockOffset, subscribeServerClock } from '@/lib
 
 import { completeProspects, filterProspects, useRookieShortlist } from '@/components/league/draft-room/useRookieShortlist'
 import type { RookieTab } from '@/components/league/draft-room/RookieTargets'
+
+const DRAFT_CHANGED = 'The draft or its roster size changed. Check it and try again.'
+
 type RosterOverflow = {
     newPlayerId: string
     newPlayerName: string
     newRosterPlayerId: string | null
     taxiSlotsAvailable: boolean
+    held: FactTicket
 }
 type TrimOverflow = {
     excess: number
     dropList: RosterPlayer[]
     rosterSize: number
+    /** The draft and roster size this list was made for. */
+    held: FactTicket
 }
 export type RookieSelection = {
     player: RookieProspect
@@ -99,13 +106,10 @@ export function useRookieDraftRoomController({
     rosterSizeRef.current = rosterSize
     const taxiSlotsRef = useRef(taxiSlots)
     taxiSlotsRef.current = taxiSlots
+    // Loading the league again is not a change to its limits.
+    const knownLimitsRef = useRef<{ rosterSize: number; taxiSlots: number } | null>(null)
+    if (rosterSize != null) knownLimitsRef.current = { rosterSize, taxiSlots: taxiSlots ?? 0 }
     const deferredTrimRef = useRef<(() => void) | null>(null)
-    const activeOverflow = useCallback((roster: RosterPlayer[]) => {
-        const currentRosterSize = rosterSizeRef.current
-        if (currentRosterSize == null) return null
-        const active = partitionRoster(roster).active
-        return { excess: active.length - currentRosterSize, dropList: active, rosterSize: currentRosterSize }
-    }, [])
     useEffect(() => {
         const resume = deferredTrimRef.current
         if (rosterSize == null || !resume) return
@@ -128,8 +132,7 @@ export function useRookieDraftRoomController({
     const [rosterForDrop, setRosterForDrop] = useState<RosterPlayer[]>([])
     const [resolvingOverflow, setResolvingOverflow] = useState(false)
     const [trimOverflow, setTrimOverflow] = useState<TrimOverflow | null>(null)
-    const activeTrimRef = useRef(trimOverflow)
-    activeTrimRef.current = trimOverflow
+    const droppingRef = useRef(false)
     const [trimmingId, setTrimmingId] = useState<string | null>(null)
     const [trimAwaitingLimits, setTrimAwaitingLimits] = useState(false)
     const [completionRun, setCompletionRun] = useState(0)
@@ -197,6 +200,17 @@ export function useRookieDraftRoomController({
     const visibleState = ownsDraft ? state : null
     const draftLeagueMatches = Boolean(leagueId && visibleState?.draft.leagueId === leagueId)
     const draftSeasonIsCurrent = Boolean(visibleState?.draft.leagueSeasonId && visibleState.draft.isCurrentSeason)
+    const draftFact = `draft:${draftId}` as const
+    const facts = useFacts({
+        member: memberId, league: leagueId, limits: rosterSize,
+        [draftFact]: visibleState && [visibleState.draft.status === 'completed', visibleState.draft.completedAt, draftSeasonIsCurrent],
+    })
+    const activeOverflow = useCallback((roster: RosterPlayer[]): TrimOverflow | null => {
+        const currentRosterSize = rosterSizeRef.current
+        if (currentRosterSize == null) return null
+        const active = partitionRoster(roster).active
+        return { excess: active.length - currentRosterSize, dropList: active, rosterSize: currentRosterSize, held: facts.ticket('limits', draftFact) }
+    }, [facts, draftFact])
 
     useEffect(() => {
         loadSeqRef.current += 1
@@ -577,15 +591,11 @@ export function useRookieDraftRoomController({
         const chosen = trimOverflow?.dropList.find(row => row.id === rosterPlayerId)
         if (!trimOverflow || !chosen) return
         const decision = decide(`drop ${chosen.players?.display_name ?? 'this player'}`)
-        if (!decision.stands()) return
-        const tapped = capture()
-        if ((activityIsCurrent(tapped) && !canAct()) || completionError || trimmingId || !draftCompleted || !draftSeasonIsCurrent || completionPhaseRef.current !== completionPhase || !visibleState || visibleState.draft.isMock || !draftLeagueMatches ||
-            !ownsActionState || activeOwnerRef.current !== ownerIdentity
-            || activeTrimRef.current !== trimOverflow || trimOverflow.rosterSize !== rosterSizeRef.current) { decision.stop(ROSTER_CHANGED); return }
-        // Consume this list before the first await, even if the busy state hasn't rendered yet.
-        activeTrimRef.current = null
+        if (!decision.stands() || !visibleState) return
         const prompted = trimOverflow
-        const roomRead = loadSeqRef.current
+        if (!prompted.held.same()) { decision.stop(DRAFT_CHANGED); return }
+        if (droppingRef.current) { decision.stop('Another drop is still being sent. Try again in a moment.'); return }
+        droppingRef.current = true
         const generation = mutationGenerationRef.current
         const identity = ownerIdentity
         const completionEpoch = completionEpochRef.current
@@ -597,10 +607,10 @@ export function useRookieDraftRoomController({
         const stillRequired = async () => {
             const stableMemberId = memberIdRef.current ?? memberId
             if (!stableMemberId || !leagueId) return false
-            const overflow = activeOverflow(await getRoster(stableMemberId, leagueId, leagueSeasonId))
-            return Boolean(overflow && overflow.rosterSize === prompted.rosterSize && overflow.excess === prompted.excess
-                && overflow.dropList.some(row => row.id === chosen.id && row.players?.id === chosen.players?.id
-                    && row.players?.display_name === chosen.players?.display_name))
+            const { active } = partitionRoster(await getRoster(stableMemberId, leagueId, leagueSeasonId))
+            return active.length - prompted.rosterSize === prompted.excess
+                && active.some(row => row.id === chosen.id && row.players?.id === chosen.players?.id
+                    && row.players?.display_name === chosen.players?.display_name)
         }
         const continueTrim = async () => {
             const stableMemberId = memberIdRef.current ?? memberId
@@ -625,10 +635,11 @@ export function useRookieDraftRoomController({
         try {
             try {
                 const required = await stillRequired()
+                // A room that is rejoining may have missed a reset, so its board is read before the drop is sent.
+                if (canRefresh() && !canAct()) await reloadRoom.run(true)
                 if (!decision.stands()) return
-                // Away from the room there is no newer board to compare. The roster just read decides.
-                if (!required || !samePhase() || (activityIsCurrent(tapped) && (!canAct() || loadSeqRef.current !== roomRead))) {
-                    decision.stop(ROSTER_CHANGED)
+                if (!required || !prompted.held.same()) {
+                    decision.stop(required ? DRAFT_CHANGED : ROSTER_CHANGED)
                     if (samePhase()) recheckCompletion()
                     return
                 }
@@ -657,6 +668,7 @@ export function useRookieDraftRoomController({
                 }
             }
         } finally {
+            droppingRef.current = false
             if (activeOwnerRef.current === identity && completionEpochRef.current === completionEpoch) setTrimmingId(null)
         }
     }
@@ -705,6 +717,7 @@ export function useRookieDraftRoomController({
                     newPlayerName: player.display_name,
                     newRosterPlayerId,
                     taxiSlotsAvailable: result.taxiSlotsAvailable,
+                    held: facts.ticket('limits', draftFact),
                 })
             }
         } catch (e) {
@@ -774,7 +787,7 @@ export function useRookieDraftRoomController({
     async function confirmSelection() {
         const current = selection
         const stableMemberId = memberIdRef.current
-        if (!current?.roster || !draftId || !stableMemberId || !validChoice(current) || !validPlacement(current)) return
+        if (!current?.roster || !draftId || !stableMemberId || !validChoice(current) || rosterSizeRef.current == null || !validPlacement(current)) return
         submittingRef.current = current.requestId
         const roster = current.roster
         const ticket = selectionScope.ticket(activity.canQueue)
@@ -793,7 +806,7 @@ export function useRookieDraftRoomController({
                 beforeSend: async () => {
                     // Once they have left, this board is old. The server still checks the turn, the clock and the drops.
                     const here = ticket.live() && activityIsCurrent(tapped)
-                    if (!decision.stands() || (here && (!canAct() || invalidPick(roomSnapshotRef.current, stableMemberId, current) || !validPlacement(current)))) {
+                    if (!decision.stands() || (here && (invalidPick(roomSnapshotRef.current, stableMemberId, current) || !validPlacement(current)))) {
                         throw new Error('Check this pick again before confirming.')
                     }
                 },
@@ -829,8 +842,8 @@ export function useRookieDraftRoomController({
     }
 
     function validPlacement(current: RookieSelection) {
-        if (!current.roster || rosterSizeRef.current == null) return false
-        const limits = { rosterSize: rosterSizeRef.current, irSlots: 0, taxiSlots: taxiSlotsRef.current ?? 0 }
+        if (!current.roster || !knownLimitsRef.current) return false
+        const limits = { ...knownLimitsRef.current, irSlots: 0 }
         if (current.destination === 'taxi' && (!current.player.taxi_eligible || !limits.taxiSlots)) return false
         const plan = planRookiePlacement(current.roster, limits, current.destination, current.dropIds)
         const choices = plan.dropChoices ? partitionRoster(current.roster)[plan.dropChoices] : []
@@ -899,8 +912,10 @@ export function useRookieDraftRoomController({
     async function resolveByDrop(rosterPlayerId: string) {
         const decision = decide(`drop ${rosterForDrop.find(row => row.id === rosterPlayerId)?.players?.display_name ?? 'this player'}`)
         if (!decision.stands()) return
-        if ((canRefresh() && !canAct()) || !rosterOverflow || resolvingOverflow || !draftSeasonIsCurrent || !visibleState || visibleState.draft.isMock || !draftLeagueMatches ||
-            !ownsActionState || activeOwnerRef.current !== ownerIdentity) { decision.stop(ROSTER_CHANGED); return }
+        if (!rosterOverflow || !draftSeasonIsCurrent || !visibleState || visibleState.draft.isMock || !draftLeagueMatches) { decision.stop(ROSTER_CHANGED); return }
+        if (!rosterOverflow.held.same()) { decision.stop(DRAFT_CHANGED); return }
+        if (droppingRef.current) { decision.stop('Another drop is still being sent. Try again in a moment.'); return }
+        droppingRef.current = true
         const generation = mutationGenerationRef.current
         const identity = ownerIdentity
         setResolvingOverflow(true)
@@ -916,6 +931,7 @@ export function useRookieDraftRoomController({
                 setPickError('Could not finish the roster check. Open Roster to confirm the drop and resolve any overflow.')
             } else decision.fail(error)
         } finally {
+            droppingRef.current = false
             if (activeOwnerRef.current === identity) setResolvingOverflow(false)
         }
     }

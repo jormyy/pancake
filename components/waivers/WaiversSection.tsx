@@ -10,6 +10,7 @@ import { BeforeTradePlayer, useTradePlayerReturn } from '@/hooks/use-trade-playe
 import { useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useOnlineStatus } from '@/hooks/use-online-status'
+import { useFacts } from '@/hooks/use-facts'
 import { useRosterConfirmation } from '@/hooks/use-roster-confirmation'
 import { showAlert } from '@/lib/alert'
 import { decide, type Decision } from '@/lib/decision'
@@ -139,7 +140,10 @@ function WaiverList({ active, onFindPlayer }: Props) {
     const results = visible?.claims.filter(claim => claim.status !== 'pending') ?? []
     const { scroll, rememberResult } = useResultReturn(user?.id, scope, active && !!visible)
     const timezone = currentLeague?.timezone
-    const confirmCancellation = useRosterConfirmation(user?.id, leagueId, memberId, timezone, online, busyId, pending)
+    const confirmCancellation = useRosterConfirmation(useFacts({
+        member: memberId, league: leagueId, timezone,
+        ...Object.fromEntries((visible?.claims ?? []).map(claim => [`claim:${claim.id}`, [claim.status, claim.processDate]])),
+    }))
     const cancel = (claim: WaiverClaim) => {
         if (!active || !memberId || !leagueId || busy.current || claim.status !== 'pending') return
         const offline = online ? '' : 'We’ll send this when you reconnect. You can’t undo it. '
@@ -154,7 +158,7 @@ function WaiverList({ active, onFindPlayer }: Props) {
                 return
             }
             void mutate(confirmedId, decide(`cancel the claim for ${claim.playerName}`), () => cancelWaiverClaim(confirmedId, memberId, leagueId, claim.playerId))
-        })
+        }, ['timezone', `claim:${claim.id}`])
     }
     const renderClaim = (claim: WaiverClaim) => <div key={claim.id} className={styles.claim}
         aria-hidden={awaiting?.has(claim.id)} inert={awaiting?.has(claim.id)}

@@ -1,4 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
+import { useFacts } from '@/hooks/use-facts'
+import { useLimitsStillHold } from '@/hooks/use-limits-still-hold'
 import { useScope } from '@/hooks/use-scope'
 import { decide, ROSTER_CHANGED, ROSTER_UNREAD, type Decision } from '@/lib/decision'
 import { holdPwaUpdate } from '@/lib/pwa-update-guard'
@@ -8,7 +10,7 @@ import { resolveRosterAddIRConflict, swapHealthyIrWithInjured } from '@/lib/rost
 import { getRosterProblems } from '@/lib/roster-problems'
 import { RULE_CODES, errorCode, getErrorMessage } from '@/lib/shared/errors'
 import { showAlert } from '@/lib/alert'
-import { partitionRoster, rosterLocation, sameRosterLimits, staleRosterLimitsNotice, type RosterLimits } from '@/lib/roster-capacity'
+import { partitionRoster, rosterLocation, type RosterLimits } from '@/lib/roster-capacity'
 
 const nameOf = (player: RosterPlayer) => player.players.display_name
 
@@ -24,21 +26,12 @@ export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, 
     const requestOwner = useScope(memberId, leagueId, day)
     const owner = useRef(requestOwner)
     owner.current = requestOwner
-    const limitsRef = useRef(limits)
-    limitsRef.current = limits
-    const limitsStillHold = useCallback((expected: RosterLimits | null) => {
-        if (sameRosterLimits(expected, limitsRef.current)) return true
-        const notice = staleRosterLimitsNotice(limitsRef.current)
-        showAlert(notice.title, notice.message)
-        return false
-    }, [])
+    const limitsStillHold = useLimitsStillHold(limits)
     const [snapshot, setSnapshot] = useState<{ owner: typeof requestOwner; roster: RosterPlayer[]; message?: string; limits: RosterLimits | null } | null>(null)
-    const team = useScope(memberId, leagueId)
+    const facts = useFacts({ member: memberId, league: leagueId })
     const running = useRef<{ owner: typeof requestOwner; token: symbol } | null>(null)
     const current = useCallback(() => owner.current === requestOwner && requestOwner.ticket().live(), [requestOwner])
     const reads = useScope(memberId, leagueId, limits, day)
-    const displayed = useRef(snapshot)
-    displayed.current = snapshot
     const check = useCallback(async (knownRoster?: RosterPlayer[], message?: string, needsLimits = true) => {
         if (!memberId || !leagueId || !current() || running.current?.owner === requestOwner) return false
         if (!reads.ticket().live()) return false
@@ -72,10 +65,10 @@ export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, 
     }, [check, limits])
     const resolve = useCallback(async (change: string, action: (decision: Decision) => Promise<unknown>, drop?: { target: RosterPlayer; reason: DropReason }) => {
         if (!memberId || !leagueId) return
-        const decision = decide(change, team.ticket().same)
+        const decision = decide(change, facts.ticket())
         if (running.current?.owner === requestOwner) { decision.stop('Another roster change is still being sent. Try again in a moment.'); return }
         if (drop) {
-            if (!snapshot || snapshot.owner !== requestOwner || displayed.current !== snapshot) { decision.stop(ROSTER_CHANGED); return }
+            if (!snapshot || snapshot.owner !== requestOwner) { decision.stop(ROSTER_CHANGED); return }
             if (rosterLocation(drop.target) === 'active' && !limitsStillHold(snapshot.limits)) {
                 setSnapshot(null)
                 return
@@ -86,7 +79,7 @@ export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, 
         const token = Symbol('roster-resolution')
         running.current = { owner: requestOwner, token }
         const release = drop ? holdPwaUpdate('roster drop') : undefined
-        const size = limits?.rosterSize ?? null
+        const size = (limits ?? snapshot?.limits)?.rosterSize ?? null
         const publish = (roster: RosterPlayer[], failure?: unknown) => {
             const problems = getRosterProblems(roster, size)
             const rejected = failure !== undefined && (!drop || dropStillApplies(roster, size, drop.target, drop.reason))
@@ -130,7 +123,7 @@ export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, 
                 try { await onChanged?.() } catch (error) { visit.commit(() => showAlert('Error', getErrorMessage(error))) }
             }
         }
-    }, [current, reads, team, limits, limitsStillHold, memberId, leagueId, snapshot, requestOwner, onChanged])
+    }, [current, reads, facts, limits, limitsStillHold, memberId, leagueId, snapshot, requestOwner, onChanged])
     const activate = async (decision: Decision, player: RosterPlayer, drop?: RosterPlayer) => {
         if (!memberId || !leagueId) return false
         const expected = snapshot?.owner === requestOwner ? snapshot.limits : limits

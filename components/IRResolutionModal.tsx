@@ -5,6 +5,7 @@ import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { isIREligible } from '@pancake/core'
+import { useFacts } from '@/hooks/use-facts'
 import { useRosterConfirmation } from '@/hooks/use-roster-confirmation'
 import { readAssetLocks } from '@/lib/locked-assets'
 import type { RosterPlayer } from '@/lib/roster'
@@ -62,8 +63,10 @@ export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterS
         && Boolean(onSwapWithInjured) && injuredCandidates.length > 0
     const activatingCanSwap = activatingPlayer != null && rosterLocation(activatingPlayer) === 'ir' && canSwapWithInjured
 
-    const confirmDrop = useRosterConfirmation(visible, pendingPlayerName, rosterSize, activatingPlayer?.id, loadingId,
-        ineligibleIR, activeRoster, Boolean(onDrop), allowIR, irAvailable, irOverLimit)
+    const listed = visible ? [...ineligibleIR, ...activeRoster].map(row => [row.id, row.players.id, rosterLocation(row)].join()).sort() : []
+    const confirmDrop = useRosterConfirmation(useFacts({
+        limits: visible ? rosterSize : undefined, 'roster:listed': listed.length ? listed : undefined,
+    }))
     useEffect(() => {
         if (visible) { setSelection(null); setLoadingId(null) }
     }, [visible])
@@ -93,7 +96,7 @@ export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterS
         }, confirmed => {
             if (activatingPlayer) return run(confirmed, () => onDropAndActivate(confirmed, activatingPlayer))
             if (onDrop) return run(confirmed, () => onDrop(confirmed))
-        })
+        }, ['limits', 'roster:listed'])
     }
     function fixes(player: RosterPlayer, reserved: boolean) {
         return <>

@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/Button'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { useOfferClock } from '@/hooks/use-offer-clock'
+import { useFacts } from '@/hooks/use-facts'
 import { useScope } from '@/hooks/use-scope'
 import { showAlert, showSuccess } from '@/lib/alert'
 import { decide, OFFLINE } from '@/lib/decision'
@@ -24,20 +25,18 @@ export function TradeReviewCancellation({
     disabled?: boolean
 }) {
     const owner = useScope(trade.id, memberId)
-    const review = useScope(
-        trade.id,
-        memberId,
-        trade.proposerMemberId,
-        trade.status,
-        trade.version,
-        trade.replacedByTradeId,
-        trade.vetoWindowExpiresAt,
-        disabled,
-    )
+    const facts = useFacts({
+        member: memberId,
+        [`trade:${trade.id}`]: [
+            trade.proposerMemberId,
+            trade.status,
+            trade.version,
+            trade.replacedByTradeId,
+            trade.vetoWindowExpiresAt,
+        ],
+    })
     const now = useOfferClock([trade.vetoWindowExpiresAt])
     const deadline = Date.parse(trade.vetoWindowExpiresAt ?? '')
-    const locked = useRef(disabled)
-    locked.current = disabled
     const pending = useRef(false)
     const [saving, setSaving] = useState(false)
     const [cancelled, setCancelled] = useState(false)
@@ -45,8 +44,8 @@ export function TradeReviewCancellation({
     useStartsOverOnReturn(saving)
 
     const requestCancel = () => {
-        const reviewed = review.ticket()
-        const decision = decide('cancel the trade', owner.ticket().same)
+        const reviewed = facts.ticket(`trade:${trade.id}`)
+        const decision = decide('cancel the trade', facts.ticket())
         // The dialog can outlive the row, and a suspended tab can resume before its deadline timer fires.
         const available = () => {
             const open = deadline > Date.now() + serverClockOffset()

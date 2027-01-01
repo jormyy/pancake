@@ -16,6 +16,7 @@ import { confirmAction, showAlert, showSuccess } from '@/lib/alert'
 import { decide, type Decision } from '@/lib/decision'
 import { formatDraftDuration, normalizeDraftTimerSeconds, type DraftTimerOption, type RookieRoundOption } from '@/lib/draft-options'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
+import { useFacts } from '@/hooks/use-facts'
 import { useScope } from '@/hooks/use-scope'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
@@ -196,7 +197,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         })
     }, [leagueId, push, visit])
 
-    const sameLeague = () => activeResource.current === resourceKey
+    const facts = useFacts({ member: options.memberId, league: leagueId })
     async function submitDraftAction<T>(decision: Decision, submit: () => Promise<T>, onSaved: (result: T) => void) {
         if (!leagueId || !decision.stands()) return
         const write = draftWrite.latest()
@@ -220,7 +221,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
 
     const handleStartDraft = async () => {
         if (!leagueId || !admissionRef.current()) return
-        const decision = decide('start draft', sameLeague)
+        const decision = decide('start draft', facts.ticket())
         confirmAction(
             'Start Auction Draft?',
             `This will begin the auction draft for all teams with a ${draftTimerSeconds}-second timer and ${NOMINATION_ORDER_MODE_LABELS[nominationMode].toLowerCase()} nomination order. This cannot be undone.`,
@@ -284,7 +285,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
                 : warning.code === 'opening_night_overrun'
                     ? `This draft could run past opening night. Unfinished picks will be auto-picked at ${formatLeagueDateTime(warning.openingNightCutoff!, timezone)}.`
                     : 'Unfinished picks will be auto-picked at 09:00 Eastern on opening day.'
-            const decision = decide('start rookie draft', sameLeague)
+            const decision = decide('start rookie draft', facts.ticket())
             confirmAction(
                 'Start Rookie Draft?',
                 `${rookieRounds} rounds · ${formatDraftDuration(draftTimerSeconds)} per pick · ${ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS[rookieTimerExpiryBehavior]}. ${warningText}`,
@@ -310,7 +311,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
     const handleReseedRookiePicks = async () => {
         if (!leagueId || !admissionRef.current()) return
         const check = prerequisite.latest(admissionRef.current)
-        const decision = decide('update the pick slots', sameLeague)
+        const decision = decide('update the pick slots', facts.ticket())
         setCheckingDraft(true)
         try {
             const draft = await getActiveRookieDraft(leagueId)

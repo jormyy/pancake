@@ -101,21 +101,29 @@ it('does not report success when a swap cannot check capacity', async () => {
     expect(state.changed).not.toHaveBeenCalled()
 })
 
-it.each([
-    ['drop-and-activate', { rosterSize: 2, irSlots: 2, taxiSlots: 0 }, 'Roster settings changed'],
-    ['drop-and-activate', null, 'Roster settings loading'],
-    ['swap', { rosterSize: 2, irSlots: 2, taxiSlots: 0 }, 'Roster settings changed'],
-    ['swap', null, 'Roster settings loading'],
-] as const)('does not write a compound %s after limits become %o while the sheet is open', async (action, next, title) => {
+it.each(['drop-and-activate', 'swap'] as const)('writes a compound %s once while limits load again under the sheet', async action => {
+    const healthyIr = rosterPlayer({ id: 'ir', is_on_ir: true })
+    const injured = rosterPlayer({ id: 'injured' })
+    state.roster.mockResolvedValue([healthyIr, injured])
+    state.swap.mockResolvedValue({ status: 'resolved', roster: [], remaining: [] })
+    await act(async () => { await latest.check() })
+    await act(async () => screen.rerender(React.createElement(Probe, { limits: null })))
+    if (action === 'drop-and-activate') await act(async () => latest.modalProps.onDropAndActivate(injured, healthyIr))
+    else await act(async () => latest.modalProps.onSwapWithInjured(healthyIr, injured))
+    expect(action === 'swap' ? state.swap : state.activate).toHaveBeenCalledOnce()
+    expect(state.alert).not.toHaveBeenCalled()
+})
+
+it.each(['drop-and-activate', 'swap'] as const)('does not write a compound %s after limits change while the sheet is open', async action => {
     const healthyIr = rosterPlayer({ id: 'ir', is_on_ir: true })
     const injured = rosterPlayer({ id: 'injured' })
     await act(async () => { await latest.check() })
-    await act(async () => screen.rerender(React.createElement(Probe, { limits: next })))
+    await act(async () => screen.rerender(React.createElement(Probe, { limits: { rosterSize: 2, irSlots: 2, taxiSlots: 0 } })))
     if (action === 'drop-and-activate') await act(async () => latest.modalProps.onDropAndActivate(injured, healthyIr))
     else await act(async () => latest.modalProps.onSwapWithInjured(healthyIr, injured))
     expect(state.activate).not.toHaveBeenCalled()
     expect(state.swap).not.toHaveBeenCalled()
-    expect(state.alert).toHaveBeenCalledWith(title, expect.any(String))
+    expect(state.alert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
     expect(latest.modalProps.visible).toBe(false)
 })
 

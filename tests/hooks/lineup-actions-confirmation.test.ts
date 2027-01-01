@@ -4,11 +4,11 @@ import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useLineupActions } from '@/hooks/use-lineup-actions'
 
-const mocks = vi.hoisted(() => ({ activate: vi.fn(), move: vi.fn(), confirm: vi.fn() }))
+const mocks = vi.hoisted(() => ({ activate: vi.fn(), move: vi.fn(), confirm: vi.fn(), today: '2026-10-24' }))
 vi.mock('@/lib/lineup', async () => ({ planLineupMove: (await import('@/lib/lineup/movePlan')).planLineupMove, setPlayerSlotMoves: mocks.move }))
 vi.mock('@/lib/roster', () => ({ activateRosterPlayerWithLineup: mocks.activate, toggleIR: vi.fn() }))
 vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirm, showAlert: vi.fn(), showSuccess: vi.fn() }))
-vi.mock('@/lib/shared/dates', () => ({ todayET: () => '2026-10-24' }))
+vi.mock('@/lib/shared/dates', () => ({ todayET: () => mocks.today }))
 
 const player = (id: string) => ({ rosterPlayerId: id, playerId: `player-${id}`, displayName: id,
     position: 'PG', eligiblePositions: ['PG'], nbaTeam: null, injuryStatus: 'Out', nbaId: null })
@@ -23,7 +23,7 @@ const Probe = ({ source = 'taxi', full = false, date = '2026-10-24', league = LI
         myLineup: lineup, league, selectedDate: date, startedTeams: new Set(), reloadLineup: async () => {} })
     return null
 }
-beforeEach(() => { vi.clearAllMocks(); mocks.activate.mockResolvedValue(undefined) })
+beforeEach(() => { vi.clearAllMocks(); mocks.today = '2026-10-24'; mocks.activate.mockResolvedValue(undefined) })
 afterEach(async () => { await act(async () => screen?.unmount()) })
 const chooseActivation = async (source: 'ir' | 'taxi') => {
     await act(async () => { await actions.handleTap({ kind: source, index: 0 }) })
@@ -55,7 +55,7 @@ it.each(['ir', 'taxi'] as const)('asks before dropping for a full %s activation'
     expect(actions.activationOverflowPending).toBeNull()
 })
 
-it.each([false, true])('says a confirmation was not sent after the lineup date changes with overflow %s', async full => {
+it.each([false, true])('sends a confirmation for its own day after another is opened, until that day has passed, with overflow %s', async full => {
     const { showAlert } = await import('@/lib/alert')
     await act(async () => { screen = render(React.createElement(Probe, { full })) })
     await chooseActivation('taxi')
@@ -63,46 +63,61 @@ it.each([false, true])('says a confirmation was not sent after the lineup date c
     expect(mocks.confirm).toHaveBeenCalledOnce()
     await act(async () => screen.rerender(React.createElement(Probe, { full, date: '2026-10-25' })))
     await act(async () => mocks.confirm.mock.calls[0][2]())
-    expect(mocks.activate).not.toHaveBeenCalled()
+    expect(mocks.activate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ gameDate: '2026-10-24' }))
+    expect(showAlert).not.toHaveBeenCalled()
+    mocks.today = '2026-10-25'
+    await act(async () => mocks.confirm.mock.calls[0][2]())
+    expect(mocks.activate).toHaveBeenCalledOnce()
     expect(showAlert).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Could not /), expect.stringContaining('The day changed'))
 })
 
 const synthetic = 'synthetic roster: '
-const staleLimits = [['changed', { roster_size: 2, ir_slots: 2, taxi_slots: 1 }, 'Roster settings changed'], ['missing', null, 'Roster settings loading']] as const
+const changedLimits = { roster_size: 2, ir_slots: 2, taxi_slots: 1 }
 
-it.each(staleLimits)(`${synthetic}drops a confirmed taxi activation when limits are %s before the write`, async (_label, league, title) => {
+it.each([false, true])(`${synthetic}sends a confirmed taxi activation once while limits load again, with overflow %s`, async full => {
+    const { showAlert } = await import('@/lib/alert')
+    await act(async () => { screen = render(React.createElement(Probe, { full })) })
+    await chooseActivation('taxi')
+    await act(async () => screen.rerender(React.createElement(Probe, { full, league: null })))
+    if (full) await act(async () => { await actions.handleOverflowDrop('Active') })
+    await act(async () => mocks.confirm.mock.calls[0][2]())
+    expect(mocks.activate).toHaveBeenCalledOnce()
+    expect(showAlert).not.toHaveBeenCalled()
+})
+
+it(`${synthetic}drops a confirmed taxi activation when limits change before the write`, async () => {
     const { showAlert } = await import('@/lib/alert')
     await act(async () => { screen = render(React.createElement(Probe)) })
     await chooseActivation('taxi')
-    await act(async () => screen.rerender(React.createElement(Probe, { league })))
+    await act(async () => screen.rerender(React.createElement(Probe, { league: changedLimits })))
     await act(async () => mocks.confirm.mock.calls[0][2]())
     expect(mocks.activate).not.toHaveBeenCalled()
-    expect(showAlert).toHaveBeenCalledWith(title, expect.any(String))
+    expect(showAlert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
 })
 
-it.each(staleLimits.flatMap(([label, league, title]) => (['ir', 'taxi'] as const).map(source => [source, label, league, title] as const)))(
-    `${synthetic}clears a full %s activation choice when limits are %s`, async (source, _label, league, title) => {
+it.each(['ir', 'taxi'] as const)(
+    `${synthetic}clears a full %s activation choice when limits change`, async source => {
         const { showAlert } = await import('@/lib/alert')
         await act(async () => { screen = render(React.createElement(Probe, { source, full: true })) })
         await chooseActivation(source)
-        await act(async () => screen.rerender(React.createElement(Probe, { source, full: true, league })))
+        await act(async () => screen.rerender(React.createElement(Probe, { source, full: true, league: changedLimits })))
         await act(async () => { await actions.handleOverflowDrop('Active') })
         expect(mocks.confirm).not.toHaveBeenCalled()
         expect(actions.activationOverflowPending).toBeNull()
-        expect(showAlert).toHaveBeenCalledWith(title, expect.any(String))
+        expect(showAlert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
     })
 
-it.each(staleLimits.flatMap(([label, league, title]) => (['ir', 'taxi'] as const).map(source => [source, label, league, title] as const)))(
-    `${synthetic}writes nothing when %s limits are %s inside the drop confirmation`, async (source, _label, league, title) => {
+it.each(['ir', 'taxi'] as const)(
+    `${synthetic}writes nothing when %s limits change inside the drop confirmation`, async source => {
         const { showAlert } = await import('@/lib/alert')
         await act(async () => { screen = render(React.createElement(Probe, { source, full: true })) })
         await chooseActivation(source)
         await act(async () => { await actions.handleOverflowDrop('Active') })
-        await act(async () => screen.rerender(React.createElement(Probe, { source, full: true, league })))
+        await act(async () => screen.rerender(React.createElement(Probe, { source, full: true, league: changedLimits })))
         await act(async () => mocks.confirm.mock.calls[0][2]())
         expect(mocks.activate).not.toHaveBeenCalled()
         expect(actions.activationOverflowPending).toBeNull()
-        expect(showAlert).toHaveBeenCalledWith(title, expect.any(String))
+        expect(showAlert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
     })
 
 it(`${synthetic}still writes a confirmed full activation once when limits are unchanged`, async () => {

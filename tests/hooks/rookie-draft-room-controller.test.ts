@@ -950,8 +950,6 @@ describe('annual draft trim prompt after roster settings change', () => {
         await view.resize(null)
         expect(view.latest.trimOverflow).toBeNull()
         expect(view.latest.trimAwaitingLimits).toBe(true)
-        await act(async () => { await view.prompt.handleTrimDrop('synthetic-a') })
-        expect(mocks.drop).not.toHaveBeenCalled()
         expect(mocks.getRoster).toHaveBeenCalledTimes(1)
         await view.resize(1)
         expect(view.latest.trimAwaitingLimits).toBe(false)
@@ -962,6 +960,18 @@ describe('annual draft trim prompt after roster settings change', () => {
         expect(view.latest.trimOverflow).toBeNull()
         expect(mocks.activate).toHaveBeenCalledExactlyOnceWith('annual')
         expect(mocks.drop).not.toHaveBeenCalled()
+        await act(async () => view.renderer.unmount())
+    })
+
+    it('synthetic roster: sends a confirmed trim once while capacity loads again, and activates when it is back', async () => {
+        const view = await start(1)
+        await view.resize(null)
+        await act(async () => { await view.prompt.handleTrimDrop('synthetic-a') })
+        expect(mocks.drop).toHaveBeenCalledExactlyOnceWith('synthetic-a', 'draft-season', 'annual')
+        expect(mocks.activate).not.toHaveBeenCalled()
+        await view.resize(1)
+        expect(view.latest.trimOverflow).toBeNull()
+        expect(mocks.activate).toHaveBeenCalledExactlyOnceWith('annual')
         await act(async () => view.renderer.unmount())
     })
 

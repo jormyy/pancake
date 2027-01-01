@@ -53,17 +53,25 @@ beforeEach(async () => {
 })
 afterEach(async () => { await act(async () => screen.unmount()) })
 
-it('blocks a superseded destination while membership or its replacement hold is pending', async () => {
+it('sends a claim as submitted, and keeps its choices still while membership is pending', async () => {
     mocks.injury = 'Out'; mocks.epoch += 1
     await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
     const members = Promise.withResolvers<{ id: string; user_id: string }[]>()
-    const check = Promise.withResolvers<[]>()
     mocks.members.mockReturnValueOnce(members.promise)
     await act(async () => { fireEvent.click(submit()) })
+    const drop = screen.getByLabelText('Select Player A to drop')
+    await act(async () => fireEvent.click(drop))
+    expect(drop.getAttribute('aria-selected')).toBe('false')
+    await act(async () => { members.resolve([{ id: 'member', user_id: 'user' }]) })
+    expect(mocks.claim).toHaveBeenCalledExactlyOnceWith('member', 'league', 'target', undefined, { bidAmount: 0, toIr: true, toTaxi: false })
+})
+
+it('holds Submit while the hold check for a replacement drop or destination is pending', async () => {
+    mocks.injury = 'Out'; mocks.epoch += 1
+    await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
+    const check = Promise.withResolvers<[]>()
     mocks.check.mockReturnValueOnce(check.promise)
     await act(async () => fireEvent.click(screen.getByLabelText('Select Player A to drop')))
-    await act(async () => { members.resolve([{ id: 'member', user_id: 'user' }]) })
-    expect(mocks.claim).not.toHaveBeenCalled()
     expect((submit() as HTMLButtonElement).disabled).toBe(true)
     await act(async () => { check.resolve([]) })
     const taxi = Promise.withResolvers<[]>()

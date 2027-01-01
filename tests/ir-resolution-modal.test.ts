@@ -9,8 +9,8 @@ import { QuickAddModals } from '@/components/QuickAddModals'
 import { useQuickAdd } from '@/hooks/use-quick-add'
 import { rosterPlayer } from './helpers/fixtures'
 
-const pickup = vi.hoisted(() => ({ load: vi.fn(), drop: vi.fn() }))
-vi.mock('@/lib/roster', () => ({ dropPlayer: pickup.drop }))
+const pickup = vi.hoisted(() => ({ load: vi.fn(), drop: vi.fn(), roster: vi.fn() }))
+vi.mock('@/lib/roster', () => ({ dropForResolution: pickup.drop, getRoster: pickup.roster }))
 vi.mock('@/lib/roster-add-flow', () => ({ loadRosterAddGate: pickup.load }))
 vi.mock('@/hooks/use-roster-hold-check', () => ({ useRosterHoldCheck: () => ({ conflicts: [] }) }))
 vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
@@ -58,7 +58,7 @@ it('returns to the remaining IR player after the first full-roster activation', 
     } finally { await act(async () => { r.unmount() }) }
 })
 
-it.each(['another player', 'a free spot', 'a new pickup', 'a closed sheet'])('does not drop on a stale activation decision after %s', async change => {
+it.each(['another player', 'a free spot', 'a new pickup', 'a closed sheet'])('drops on a confirmed activation only while its roster stands, after %s', async change => {
     const reserve = rosterPlayer({ id: 'ir', is_on_ir: true })
     const active = rosterPlayer({ id: 'active', players: { ...reserve.players, id: 'b', display_name: 'Player B' } })
     const props = { visible: true, ineligibleIR: [reserve], activeRoster: [active], rosterSize: 1,
@@ -75,14 +75,16 @@ it.each(['another player', 'a free spot', 'a new pickup', 'a closed sheet'])('do
             activeRoster: change === 'another player' ? [{ ...active, players: { ...active.players, id: 'c' } }] : [active],
         }))
         await act(async () => { fireEvent.click(screen.getByLabelText('Drop')) })
-        expect(props.onDropAndActivate).not.toHaveBeenCalled()
+        if (change === 'another player' || change === 'a free spot') expect(props.onDropAndActivate).not.toHaveBeenCalled()
+        else expect(props.onDropAndActivate).toHaveBeenCalledExactlyOnceWith(active, reserve)
         expect(props.onActivate).not.toHaveBeenCalled()
     } finally { screen.unmount() }
 })
 
-it('does not carry a direct Drop confirmation over to a different pickup with the same name', async () => {
+it('sends a confirmed Drop once and leaves a different pickup with the same name where it is', async () => {
     const reserve = rosterPlayer({ is_on_ir: true })
     pickup.load.mockResolvedValue({ roster: [reserve], ineligible: [reserve] })
+    pickup.roster.mockResolvedValue([reserve])
     const limits = { rosterSize: 2, irSlots: 1, taxiSlots: 0 }
     let quickAdd!: ReturnType<typeof useQuickAdd>
     function Probe() {
@@ -95,7 +97,8 @@ it('does not carry a direct Drop confirmation over to a different pickup with th
         fireEvent.click(screen.getByLabelText('Drop Player A'))
         await act(async () => quickAdd.handleClaim({ id: 'second', display_name: 'Pickup' }))
         await act(async () => { fireEvent.click(screen.getByLabelText('Drop')) })
-        expect(pickup.drop).not.toHaveBeenCalled()
+        expect(pickup.drop).toHaveBeenCalledExactlyOnceWith('member', 'league', reserve)
+        expect(pickup.load).toHaveBeenCalledTimes(2)
         expect(quickAdd.irModal?.pendingPlayer.id).toBe('second')
     } finally { screen.unmount() }
 })

@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { feedbackBridge } from '@/components/ui/feedback'
 import type { Confirmed } from '@/lib/confirmed-action'
-import { useScope } from '@/hooks/use-scope'
+import type { Fact, Facts } from '@/hooks/use-facts'
 import { decide } from '@/lib/decision'
 import type { RosterPlayer } from '@/lib/roster'
 import { holdPwaUpdate } from '@/lib/pwa-update-guard'
@@ -10,15 +10,14 @@ type Decision<T> = T extends string ? Confirmed<'cancel'> : Confirmed<'drop', T>
 
 type Prompt = { title: string; message: string; confirmText: string; cancelText?: string }
 
-export function useRosterConfirmation(...identity: readonly unknown[]) {
-    const scope = useScope(...identity)
+export function useRosterConfirmation(facts: Facts) {
     const asking = useRef(false)
-    return async <T extends RosterPlayer | string>(target: T, prompt: Prompt, proceed: (target: Decision<T>) => void | Promise<void>) => {
+    return async <T extends RosterPlayer | string>(target: T, prompt: Prompt, proceed: (target: Decision<T>) => void | Promise<void>, held: Fact[]) => {
         // Feedback queues requests, so a second tap must not enqueue a second decision.
         if (asking.current) return
         asking.current = true
-        const ticket = scope.ticket()
-        const decision = decide(prompt.title)
+        const ticket = facts.ticket(...held)
+        const decision = decide(prompt.title, facts.ticket())
         const release = holdPwaUpdate('confirmation')
         try {
             const api = feedbackBridge.api

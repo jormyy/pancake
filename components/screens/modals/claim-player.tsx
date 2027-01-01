@@ -33,6 +33,7 @@ import { blockedActionProps } from '@/lib/a11y'
 import { useAddLimitGate } from '@/hooks/use-add-limit-gate'
 import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
 import { usePressGuard } from '@/hooks/use-press-guard'
+import { useLimitsStillHold } from '@/hooks/use-limits-still-hold'
 import { useScope } from '@/hooks/use-scope'
 import { RosterHoldWarning } from '@/components/roster/RosterHoldWarning'
 import { breakpoints, colors, layout, spacing } from '@/constants/tokens'
@@ -47,9 +48,9 @@ import { SwitchRow } from '@/components/ui/SwitchRow'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { SectionBand } from '@/components/ui/SectionBand'
-import { showAlert, showSuccess } from '@/lib/alert'
+import { showAlert } from '@/lib/alert'
 import { decide } from '@/lib/decision'
-import { partitionRoster, rosterLimits, rosterLocation, sameRosterLimits, staleRosterLimitsNotice } from '@/lib/roster-capacity'
+import { partitionRoster, rosterLimits, rosterLocation, staleRosterLimitsNotice } from '@/lib/roster-capacity'
 
 import { EmptyState } from '@/components/EmptyState'
 import { useGoBack } from '@/components/ui/useGoBack'
@@ -83,8 +84,7 @@ export default function ClaimPlayerScreen() {
     const goBack = useGoBack('/players')
 
     const limits = useMemo(() => rosterLimits(currentLeague), [currentLeague])
-    const limitsRef = useRef(limits)
-    limitsRef.current = limits
+    const limitsStillHold = useLimitsStillHold(limits)
     const rosterSize = limits?.rosterSize
     const leagueId = currentLeague?.id
     const memberId = current?.id
@@ -328,7 +328,7 @@ export default function ClaimPlayerScreen() {
         : `This claim now goes to ${toIr ? 'IR' : toTaxi ? 'taxi' : 'your active roster'}${undone.draft.dropPlayerId ? ' with no drop' : ''}.`}` : null
     const undoneBarRef = useAboveKeyboard<HTMLDivElement>(undoneNotice != null)
     // The server's first answer can change what the form offers, so nothing is chosen before it.
-    const controlsOff = !confirmed
+    const controlsOff = submitting || !confirmed
     const stalled = !online && !confirmed
     const refreshError = loadError ?? (stalled || holdCheck.failed ? CLAIM_REFRESH_ERROR : null)
 
@@ -370,7 +370,7 @@ export default function ClaimPlayerScreen() {
         const owner = ownerRef.current
         const here = () => ownerRef.current === owner
         const decision = decide(`${claimId ? 'save the claim for' : 'claim'} ${player.display_name}`)
-        const generation = capture()
+        const draftScope = draftOwnerRef.current?.scope
         submittingRef.current = owner
         setSubmittingOwner(owner)
         try {
@@ -381,16 +381,8 @@ export default function ClaimPlayerScreen() {
                 showAlert('Access changed', 'You no longer belong to this league.')
                 return
             }
-            if (!sameRosterLimits(limits, limitsRef.current)) {
-                const notice = staleRosterLimitsNotice(limitsRef.current)
-                showAlert(notice.title, notice.message)
-                return
-            }
-            // A form that is gone or in the background has stopped checking holds. The server checks them with the claim.
-            if (here() && isCurrent(generation) && !holdCheck.canSubmit()) {
-                decision.stop('Your trade holds changed. Check the form and submit again.')
-                return
-            }
+            // The server checks trade holds with the claim, so a check still loading here cannot stop it.
+            if (!limitsStillHold(limits)) return
             if (claimId) {
                 await editWaiverClaim(claimId, current.id, {
                     dropPlayerId: selectedDrop?.players.id ?? null,
@@ -399,15 +391,16 @@ export default function ClaimPlayerScreen() {
             } else {
                 await submitWaiverClaim(current.id, currentLeague.id, playerId, selectedDrop?.players.id, { bidAmount, ...(irEligible ? { toIr } : {}), ...(taxiEligible ? { toTaxi } : {}) })
             }
-            if (!here()) return
-            submittedForm.current = ownerKey
-            recoveryReady.current = false
-            if (draftOwnerRef.current) clearEditorDraft('claim', draftOwnerRef.current.scope)
-            showSuccess(
+            if (here()) {
+                submittedForm.current = ownerKey
+                recoveryReady.current = false
+            }
+            if (draftScope) clearEditorDraft('claim', draftScope)
+            decision.done(
                 claimId ? 'Claim Updated' : 'Claim Submitted',
                 `Your claim processes ${savedProcessDate ? scheduledClaimLabel(savedProcessDate, currentLeague?.timezone) : claimProcessTimeLabel(clearsAt, new Date(), currentLeague?.timezone)}.`,
             )
-            goBack()
+            if (here()) goBack()
         } catch (e) {
             if (!here()) decision.fail(e)
             else if (!await rosterLegality.report(e)) {
@@ -497,7 +490,7 @@ export default function ClaimPlayerScreen() {
     function renderIRChoice() {
         return <>
         {irEligible || undone?.places.includes('ir') ? (
-            <SwitchRow aria-label="Place on IR" value={toIr} disabled={submitting || controlsOff || !irEligible}
+            <SwitchRow aria-label="Place on IR" value={toIr} disabled={controlsOff || !irEligible}
                 onValueChange={value => { setUndone(null); setIRChoice({ owner: ownerKey, value }); if (value) { setTaxiChoice({ owner: ownerKey, value: false }); if (selectedDrop && rosterLocation(selectedDrop) === 'active') setSelectedDrop(null) } }}>
                 <div className={styles.claimPlayerCopy}>
                     <span className={styles.bidLabel}>Place on IR</span>
@@ -505,7 +498,7 @@ export default function ClaimPlayerScreen() {
                 </div>
             </SwitchRow>
         ) : null}
-        {taxiEligible || undone?.places.includes('taxi') ? <SwitchRow aria-label="Place on taxi" value={toTaxi} disabled={submitting || controlsOff || !taxiEligible}
+        {taxiEligible || undone?.places.includes('taxi') ? <SwitchRow aria-label="Place on taxi" value={toTaxi} disabled={controlsOff || !taxiEligible}
             onValueChange={value => { setUndone(null); setTaxiChoice({ owner: ownerKey, value }); if (value) { setIRChoice({ owner: ownerKey, value: false }); if (selectedDrop && rosterLocation(selectedDrop) === 'active') setSelectedDrop(null) } }}>
             <div className={styles.claimPlayerCopy}>
                 <span className={styles.bidLabel}>Place on taxi</span>

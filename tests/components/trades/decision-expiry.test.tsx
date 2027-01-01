@@ -202,6 +202,19 @@ describe.each([
         },
     )
 
+    it('finishes once when the person opens History during the check', async () => {
+        const check = Promise.withResolvers<ReturnType<typeof offers>>()
+        data.read.mockReturnValueOnce(check.promise)
+        await open()
+        await confirm(action)
+        await click(screen.getByRole('tab', { name: 'History' }))
+        await act(async () => {
+            check.resolve(offers(memberId, [pending]))
+        })
+        expect(screen.queryByText(/could not/i)).toBeNull()
+        expect(data.post).toHaveBeenCalledOnce()
+    })
+
     it('checks the confirmed target and sends once for a current indefinite offer', async () => {
         const live = { ...pending, expiresAt: null }
         data.read.mockResolvedValueOnce(offers(memberId, [live]))

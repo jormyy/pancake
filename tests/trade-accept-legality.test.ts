@@ -180,21 +180,22 @@ it.each(['row', 'details', 'fix'])('blocks the final %s write when the open revi
     } finally { view.unmount(); vi.useRealTimers() }
 })
 
-it('rechecks an already open cancellation before writing from saved Offers', async () => {
-    mocks.withdraw.mockClear()
+it.each(['another action starts', 'the trade changes'])('sends an open cancellation from saved Offers or says why not after %s', async change => {
+    mocks.withdraw.mockClear(); mocks.alert.mockClear()
     let confirm!: () => Promise<void>
     mocks.confirm.mockImplementation((_title, _message, callback) => { confirm = callback })
     const offer = trade({ status: 'accepted', vetoWindowExpiresAt: new Date(Date.now() + 3600000).toISOString() })
-    const screen = (acting: boolean) => React.createElement(TradeDetailsPanel, {
-        context: { trade: offer, myMemberId: 'member-a', tab: 'offers' }, onAnalyze: vi.fn(),
+    const screen = (acting: boolean, version = offer.version) => React.createElement(TradeDetailsPanel, {
+        context: { trade: { ...offer, version }, myMemberId: 'member-a', tab: 'offers' }, onAnalyze: vi.fn(),
         actions: { acting, onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(), onWithdraw: vi.fn() },
     })
     const view = render(screen(false))
     try {
         await act(async () => await press(buttonsNamed(view.baseElement, 'Cancel trade')[0]))
-        view.rerender(screen(true))
+        const changed = change === 'the trade changes'
+        view.rerender(screen(!changed, offer.version + Number(changed)))
         await act(async () => { await confirm() })
-        expect(mocks.withdraw).not.toHaveBeenCalled()
-        expect(mocks.alert).toHaveBeenCalledExactlyOnceWith('Trade not cancelled', expect.any(String))
+        expect(mocks.withdraw).toHaveBeenCalledTimes(changed ? 0 : 1)
+        expect(mocks.alert.mock.calls).toEqual(changed ? [['Trade not cancelled', expect.any(String)]] : [])
     } finally { view.unmount() }
 })

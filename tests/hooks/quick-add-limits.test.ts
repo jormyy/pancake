@@ -112,10 +112,21 @@ function deferred<T>() {
     return { promise, resolve }
 }
 
-it.each([
-    [null, 'Roster settings loading'],
-    [{ ...LIMITS, rosterSize: 21 }, 'Roster settings changed'],
-] as const)('does not add when limits become %o while the roster read is pending', async (next, title) => {
+it('does not add when limits change while the roster read is pending', async () => {
+    await mount(LIMITS)
+    const gate = deferred<{ roster: never[]; ineligible: never[]; taxiExitIds: Set<string> }>()
+    mocks.loadGate.mockReturnValueOnce(gate.promise)
+    await act(async () => latest.setDropPickerPlayer(incoming))
+    let placing!: Promise<void>
+    await act(async () => { placing = latest.handleAddActive() })
+    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: { ...LIMITS, rosterSize: 21 } })))
+    await act(async () => { gate.resolve({ roster: [], ineligible: [], taxiExitIds: new Set() }); await placing })
+
+    expect(mocks.addOrRequestDrop).not.toHaveBeenCalled()
+    expect(mocks.alert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
+})
+
+it.each([{ ...LIMITS }, null])('adds once when limits become %o, which is no change, while the roster read is pending', async next => {
     await mount(LIMITS)
     const gate = deferred<{ roster: never[]; ineligible: never[]; taxiExitIds: Set<string> }>()
     mocks.loadGate.mockReturnValueOnce(gate.promise)
@@ -125,24 +136,11 @@ it.each([
     await act(async () => renderer!.rerender(React.createElement(Probe, { limits: next })))
     await act(async () => { gate.resolve({ roster: [], ineligible: [], taxiExitIds: new Set() }); await placing })
 
-    expect(mocks.addOrRequestDrop).not.toHaveBeenCalled()
-    expect(mocks.alert).toHaveBeenCalledWith(title, expect.any(String))
-})
-
-it('adds once when limits stay the same while the roster read is pending', async () => {
-    await mount(LIMITS)
-    const gate = deferred<{ roster: never[]; ineligible: never[]; taxiExitIds: Set<string> }>()
-    mocks.loadGate.mockReturnValueOnce(gate.promise)
-    await act(async () => latest.setDropPickerPlayer(incoming))
-    let placing!: Promise<void>
-    await act(async () => { placing = latest.handleAddActive() })
-    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: { ...LIMITS } })))
-    await act(async () => { gate.resolve({ roster: [], ineligible: [], taxiExitIds: new Set() }); await placing })
-
     expect(mocks.addOrRequestDrop).toHaveBeenCalledOnce()
+    expect(mocks.alert).not.toHaveBeenCalled()
 })
 
-it('does not hand off a drop-and-add when limits disappear while the roster read is pending', async () => {
+it('hands off a drop-and-add when limits load again while the roster read is pending', async () => {
     await mount(LIMITS)
     const gate = deferred<{ roster: never[]; ineligible: never[]; taxiExitIds: Set<string> }>()
     mocks.loadGate.mockReturnValueOnce(gate.promise)
@@ -152,7 +150,7 @@ it('does not hand off a drop-and-add when limits disappear while the roster read
     await act(async () => renderer!.rerender(React.createElement(Probe, { limits: null })))
     await act(async () => { gate.resolve({ roster: [], ineligible: [], taxiExitIds: new Set() }); await dropping })
 
-    expect(mocks.claim).not.toHaveBeenCalled()
+    expect(mocks.claim).toHaveBeenCalledExactlyOnceWith(incoming, { dropPlayerId: 'player-a', destination: 'active' })
 })
 
 function openResolution(limits = LIMITS, active: ReturnType<typeof rosterPlayer>[] = []) {
@@ -221,38 +219,48 @@ it('does not move to IR from an open resolution modal while limits are unknown',
     expect(mocks.alert).toHaveBeenCalledWith('Roster settings loading', expect.any(String))
 })
 
-it.each([
-    ['activate', { ...LIMITS, rosterSize: 21 }, 'Roster settings changed'],
-    ['activate', null, 'Roster settings loading'],
-    ['drop-and-activate', { ...LIMITS, rosterSize: 21 }, 'Roster settings changed'],
-    ['drop-and-activate', null, 'Roster settings loading'],
-    ['swap', { ...LIMITS, rosterSize: 21 }, 'Roster settings changed'],
-    ['swap', null, 'Roster settings loading'],
-] as const)('does not write a compound %s after limits become %o while the resolution sheet is open', async (action, next, title) => {
+const compound = ['activate', 'drop-and-activate', 'swap'] as const
+const resolveWith = (action: typeof compound[number], injured: ReturnType<typeof rosterPlayer>) => act(async () => {
+    if (action === 'activate') await latest.handleIRActivate(injured)
+    else if (action === 'drop-and-activate') await latest.handleDropAndIRActivate(rosterPlayer({ id: 'drop' }), injured)
+    else await latest.handleSwapWithInjured(rosterPlayer({ id: 'ir', is_on_ir: true }), injured)
+})
+
+it.each(compound)('does not write a compound %s after limits change while the resolution sheet is open', async action => {
     await mount(LIMITS)
     let injured!: ReturnType<typeof rosterPlayer>
     await act(async () => { injured = openResolution() })
-    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: next })))
-    const healthyIr = rosterPlayer({ id: 'ir', is_on_ir: true })
-    if (action === 'activate') await act(async () => latest.handleIRActivate(injured))
-    else if (action === 'drop-and-activate') await act(async () => latest.handleDropAndIRActivate(rosterPlayer({ id: 'drop' }), injured))
-    else await act(async () => latest.handleSwapWithInjured(healthyIr, injured))
+    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: { ...LIMITS, rosterSize: 21 } })))
+    await resolveWith(action, injured)
 
     expect(mocks.resolveIR).not.toHaveBeenCalled()
     expect(mocks.swap).not.toHaveBeenCalled()
-    expect(mocks.alert).toHaveBeenCalledWith(title, expect.any(String))
+    expect(mocks.alert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
     expect(latest.irModal).toBeNull()
 })
 
-it.each(['activate', 'drop-and-activate', 'swap'] as const)('alerts and closes when %s is chosen after limits load from an unknown-limit sheet', async action => {
+it.each(compound)('writes a compound %s once while limits load again, then says the pickup must wait for them', async action => {
+    const limits = { ...LIMITS, rosterSize: 1 }
+    for (const write of [mocks.resolveIR, mocks.swap]) write.mockResolvedValue({ status: 'resolved', roster: [], remaining: [] })
+    await mount(limits)
+    let injured!: ReturnType<typeof rosterPlayer>
+    await act(async () => { injured = openResolution(limits, [rosterPlayer({ id: 'drop' })]) })
+    await act(async () => renderer!.rerender(React.createElement(Probe, { limits: null })))
+    await resolveWith(action, injured)
+
+    expect(action === 'swap' ? mocks.swap : mocks.resolveIR).toHaveBeenCalledOnce()
+    expect(mocks.addOrRequestDrop).not.toHaveBeenCalled()
+    expect(changed).toHaveBeenCalledOnce()
+    expect(mocks.alert).toHaveBeenCalledExactlyOnceWith('Roster settings loading', expect.any(String))
+    expect(latest.irModal).toBeNull()
+})
+
+it.each(compound)('alerts and closes when %s is chosen after limits load from an unknown-limit sheet', async action => {
     await mount(null)
     const injured = rosterPlayer({ id: 'injured', is_on_ir: true })
     await act(async () => latest.setIrModal({ ineligible: [injured], roster: [injured], pendingPlayer: incoming, action: 'add', limits: null }))
     await act(async () => renderer!.rerender(React.createElement(Probe, { limits: LIMITS })))
-    const healthyIr = rosterPlayer({ id: 'ir', is_on_ir: true })
-    if (action === 'activate') await act(async () => latest.handleIRActivate(injured))
-    else if (action === 'drop-and-activate') await act(async () => latest.handleDropAndIRActivate(rosterPlayer({ id: 'drop' }), injured))
-    else await act(async () => latest.handleSwapWithInjured(healthyIr, injured))
+    await resolveWith(action, injured)
 
     expect(mocks.resolveIR).not.toHaveBeenCalled()
     expect(mocks.swap).not.toHaveBeenCalled()

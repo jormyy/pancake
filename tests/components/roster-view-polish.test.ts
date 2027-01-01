@@ -175,7 +175,7 @@ it('queues nothing offline until the named cancellation is confirmed and sends i
     expect(mocks.view.refresh).toHaveBeenCalledExactlyOnceWith(true)
 })
 
-it.each(['league round trip', 'hidden panel', 'changed bid', 'cutoff'])('sends a late cancellation or says why not after a %s', async change => {
+it.each(['league round trip', 'hidden panel', 'changed bid', 'changed process date', 'cutoff'])('sends a late cancellation or says why not after a %s', async change => {
     const { showAlert } = await import('@/lib/alert')
     vi.mocked(showAlert).mockClear()
     await act(async () => { screen = render(waivers()) })
@@ -187,11 +187,13 @@ it.each(['league round trip', 'hidden panel', 'changed bid', 'cutoff'])('sends a
         mocks.league = 'league'
     }
     if (change === 'changed bid') mocks.view.data = { ...mocks.view.data!, claims: [{ ...claim, bidAmount: 25 }] }
+    if (change === 'changed process date') mocks.view.data = { ...mocks.view.data!, claims: [{ ...claim, processDate: '2099-10-29' }] }
     screen.rerender(waivers(change !== 'hidden panel'))
     if (change === 'cutoff') vi.setSystemTime(new Date('2099-10-28T07:00:00Z'))
     await click('Cancel claim')
-    expect(mocks.post).toHaveBeenCalledTimes(change === 'hidden panel' ? 1 : 0)
-    expect(showAlert).toHaveBeenCalledTimes(change === 'hidden panel' ? 0 : 1)
+    const sent = change === 'hidden panel' || change === 'changed bid'
+    expect(mocks.post).toHaveBeenCalledTimes(sent ? 1 : 0)
+    expect(showAlert).toHaveBeenCalledTimes(sent ? 0 : 1)
 })
 
 it('uses shared section borders around the pending heading and each claim', async () => {

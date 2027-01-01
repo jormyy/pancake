@@ -258,7 +258,8 @@ function TradesScreen() {
     const alertOffer = useScreenView<{ trades: Trade[]; context: ViewContext }>(outsidePage && user && leagueId && myMemberId
         ? screenScope('trades', leagueId, myMemberId, { tab: 'offers', offerDecisions: true, offerId: openTradeId, limit: 1 }, user.id) : null, outsidePage)
     const target = alertOffer.data?.trades.find(trade => trade.id === openTradeId)
-    const rules = target && !listed ? vetoRules(alertOffer.data?.context) : listRules
+    const fromOffer = Boolean(target && !listed)
+    const rules = fromOffer ? vetoRules(alertOffer.data?.context) : listRules
     const foundTrade = listed ?? (target && offerSection(target, myMemberId, { ...rules, now })
         ? target : linked && linked.status !== 'pending' ? linked : null)
     // A History refresh can drop the open trade before its own read returns. Keep it up so an action in progress still reports.
@@ -273,9 +274,10 @@ function TradesScreen() {
         onRosterPlanSaved: updateRosterPlan,
         onAcceptanceUndone: clearMyAcceptance,
         enabled: !decisionsDisabled,
+        accountId: user?.id,
         tradeVetoMode: rules.tradeVetoMode,
-        vetoContext: viewingOffers && user && rules.role && (!openTradeId || openTrade) && !alertOffer.error && !alertOffer.refreshing
-            ? { accountId: user.id, role: rules.role, openTradeId } : undefined,
+        vetoRole: viewingOffers && user && (!openTradeId || openTrade) && !alertOffer.error && !alertOffer.refreshing ? rules.role : undefined,
+        vetoFromOffer: fromOffer,
     })
     const ownedAnalyzerTrade = revalue ? openTrade : analyzerTrade === undefined && view?.analyzerId
         ? trades.find(trade => trade.id === view.analyzerId) : localAnalyzerTrade

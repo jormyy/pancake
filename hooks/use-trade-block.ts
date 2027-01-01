@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useFacts } from '@/hooks/use-facts'
 import { useScope } from '@/hooks/use-scope'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { screenScope } from '@/lib/cache/screen-scope'
@@ -39,6 +40,7 @@ export function useTradeBlock(memberId: string, leagueId: string, canMutate = tr
     const membership = JSON.stringify([owner, leagueId, memberId])
     const [action, setAction] = useState<{ membership: string; busyId: string | null; error: string | null }>()
     const scope = useScope(owner, memberId, leagueId)
+    const facts = useFacts({ member: memberId, league: leagueId })
     const enabled = useRef(canMutate)
     enabled.current = canMutate
     const queue = useRef(Promise.resolve())
@@ -52,7 +54,7 @@ export function useTradeBlock(memberId: string, leagueId: string, canMutate = tr
         // Offline the API writes synchronously. Never wait behind an earlier server reply
         // to store a different row or to tell the person this device refused the write.
         const offline = !isOnline()
-        const decision = decide('change your trade block', ticket.same)
+        const decision = decide('change your trade block', facts.ticket())
         const run = async () => {
             if (!decision.stands() || (!isOnline() && owner !== sessionOwner())) return false
             if (!enabled.current) return decision.stop('Your trade block changed. Check it and try again.')
@@ -81,7 +83,7 @@ export function useTradeBlock(memberId: string, leagueId: string, canMutate = tr
         const task = queue.current.then(run)
         queue.current = task.then(() => {})
         return task
-    }, [owner, memberId, membership, pending, scope, refresh])
+    }, [owner, memberId, membership, pending, scope, facts, refresh])
     const addPlayer = useCallback((player: RosterPlayer) => mutate(player.players.id, () => addTradeBlockItem({ memberId, leagueId, playerId: player.players.id })).then(() => {}), [memberId, leagueId, mutate])
     const addPick = useCallback((pick: TradePickItem) => mutate(pick.pickId, () => addTradeBlockItem({ memberId, leagueId, pickId: pick.pickId })).then(() => {}), [memberId, leagueId, mutate])
     const removeItem = useCallback((item: TradeBlockItem) => mutate(item, () => removeTradeBlockItem(item.id, memberId)).then(() => {}), [memberId, mutate])

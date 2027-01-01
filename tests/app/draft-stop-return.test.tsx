@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import DraftRoomScreen from '@/components/screens/modals/draft-room'
 import RookieDraftRoomScreen from '@/components/screens/modals/rookie-draft-room'
 import { FeedbackProvider } from '@/components/ui/feedback'
+import { setTeamInView } from '@/lib/decision'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 
 const room = vi.hoisted(() => ({
@@ -47,10 +48,15 @@ function showDraft(kind: 'auction' | 'rookie', isMock = false, status = 'in_prog
     room.read.mockResolvedValue(state)
 }
 
+function showLeague(id: string) {
+    room.league = id
+    setTeamInView(`team-in-${id}`)
+}
+
 async function openRoom(kind: 'auction' | 'rookie', isMock?: boolean, status?: string) {
     vi.useFakeTimers()
     setSessionOwner('commissioner-account')
-    room.league = 'league'
+    showLeague('league')
     showDraft(kind, isMock, status)
     const path = kind === 'auction' ? '/draft-room' : '/rookie-draft-room'
     const router = createMemoryRouter([
@@ -90,7 +96,7 @@ async function leaveAppAndReturn() {
 const departures = ['change accounts', 'switch leagues', 'return to the original league', 'switch rooms', 'leave the room'] as const
 async function depart(router: Awaited<ReturnType<typeof openRoom>>, change: typeof departures[number]) {
     const switchLeague = async (id: string) => {
-        room.league = id
+        showLeague(id)
         await act(() => router.navigate(router.state.location))
     }
     if (change === 'change accounts') setSessionOwner('another-account')
@@ -187,9 +193,12 @@ describe.each([['Stop'], ['Reset']])('a %s confirmation left open', name => {
         await press(`${name} draft`)
         await depart(router, change)
         await press(`${name} Draft`)
-        const left = change === 'leave the room'
-        expect(room.post).toHaveBeenCalledTimes(left ? 1 : 0)
-        if (!left) expect(document.body.textContent).toMatch(/was not sent|before it was sent/)
+        if (change === 'leave the room' || change === 'switch rooms') {
+            expect(room.post).toHaveBeenCalledExactlyOnceWith(`/draft/auction/${name.toLowerCase()}`, {})
+        } else {
+            expect(room.post).not.toHaveBeenCalled()
+            expect(document.body.textContent).toMatch(/was not sent|before it was sent/)
+        }
     })
 })
 

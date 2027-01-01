@@ -129,8 +129,11 @@ describe('useTradeActions', () => {
         let renderer!: RenderResult
         await act(async () => { renderer = render(React.createElement(Probe, { enabled: true })) })
         act(() => { latest.reject('pending') })
+        const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
         await act(async () => { renderer.rerender(React.createElement(Probe, { enabled: false })) })
         await act(async () => { await confirm(); await latest.accept(trade('pending')) })
+        expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Could not reject the trade', 'You are offline. Connect and try again.')
+        online.mockRestore()
         expect(mocks.rejectTrade).not.toHaveBeenCalled()
         expect(mocks.acceptTrade).not.toHaveBeenCalled()
         await act(async () => { renderer.rerender(React.createElement(Probe, { enabled: true })) })
@@ -339,7 +342,7 @@ it('confirms acceptance with the routed assets, roster limits and review timing'
 
 it.each([
     ['owner', 'You switched leagues before it was sent.'],
-    ['offline', 'This offer was still loading. Check it and try again.'],
+    ['loading', null],
     ['unmount', null],
 ])('sends an open acceptance or says why not after %s changes', async (change, reason) => {
     let confirm!: () => Promise<void>
@@ -354,7 +357,7 @@ it.each([
     expect(mocks.acceptTrade).not.toHaveBeenCalled()
     await act(async () => {
         if (change === 'unmount') renderer.unmount()
-        else renderer.rerender(React.createElement(Probe, { member: change === 'owner' ? 'member-b' : 'member-a', enabled: change !== 'offline' }))
+        else renderer.rerender(React.createElement(Probe, { member: change === 'owner' ? 'member-b' : 'member-a', enabled: change !== 'loading' }))
     })
     await act(async () => { await confirm() })
     expect(mocks.acceptTrade).toHaveBeenCalledTimes(reason ? 0 : 1)

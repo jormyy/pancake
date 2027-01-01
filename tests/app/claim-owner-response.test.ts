@@ -6,6 +6,8 @@ import { elements, textHosts } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
+import { showAlert } from '@/lib/alert'
+import { setSessionOwner } from '@/lib/session-cache-registry'
 import { memberTransactionState } from '@/tests/helpers/fixtures'
 
 /** Lets a click handler's awaited work finish. */
@@ -43,7 +45,7 @@ vi.mock('@/components/IRResolutionModal', async () => { const { mockHost } = awa
 const render=()=>React.createElement(React.StrictMode,null,React.createElement(ClaimPlayerScreen))
 let screen:RenderResult
 const submit=()=>elements(screen.baseElement).filter(node => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Submit waiver claim')[0]
-beforeEach(async()=>{activity.active=true;activity.epoch=0;clearPersistentCaches();vi.clearAllMocks();state.owner='a';state.playerId='target';state.waiverMode='rolling';state.balance.mockResolvedValue(memberTransactionState());state.members.mockImplementation(async()=>[{id:'member-'+state.owner,user_id:state.owner}]);state.player.mockResolvedValue({id:'target',display_name:'Claim target',nba_team:'BOS',eligible_positions:['PG']});state.claim.mockResolvedValue(undefined);await act(async()=>{screen=mount(render())})})
+beforeEach(async()=>{activity.active=true;activity.epoch=0;clearPersistentCaches();vi.clearAllMocks();setSessionOwner('a');state.owner='a';state.playerId='target';state.waiverMode='rolling';state.balance.mockResolvedValue(memberTransactionState());state.members.mockImplementation(async()=>[{id:'member-'+state.owner,user_id:state.owner}]);state.player.mockResolvedValue({id:'target',display_name:'Claim target',nba_team:'BOS',eligible_positions:['PG']});state.claim.mockResolvedValue(undefined);await act(async()=>{screen=mount(render())})})
 afterEach(async()=>{await act(async()=>screen?.unmount())})
 it('keeps FAAB bidding visible and blocks claims until the balance retry succeeds', async () => {
     await act(async () => screen.unmount())
@@ -72,20 +74,23 @@ it('keeps ordinary successful claims and same-owner failures actionable',async()
  await act(async()=>fireEvent.click(submit()))
  expect(state.success).toHaveBeenCalledOnce();expect(state.back).toHaveBeenCalledOnce()
 })
-it.each(['success','failure'] as const)('does not deliver a late %s after the claim form closes',async outcome=>{
+it.each(['success','failure'] as const)('tells a late %s once after the claim form closes, and does not go back',async outcome=>{
  let finish!:(value?:unknown)=>void
  state.claim.mockReturnValueOnce(new Promise((resolve,reject)=>{finish=outcome==='success'?resolve:reject}))
  await act(async()=>{fireEvent.click(submit())})
  await act(async()=>screen.unmount())
  await act(async()=>{finish(outcome==='failure'?new Error('Old claim failed'):undefined);await settle()})
- expect(state.success).not.toHaveBeenCalled();expect(state.report).not.toHaveBeenCalled();expect(state.back).not.toHaveBeenCalled()
+ const sent=outcome==='success'
+ expect(state.success).toHaveBeenCalledTimes(sent?1:0);expect(showAlert).toHaveBeenCalledTimes(sent?0:1)
+ expect(state.report).not.toHaveBeenCalled();expect(state.back).not.toHaveBeenCalled()
 })
 it.each(['b','a'])('preserves the current %s owner claim after an account switch and late response',async currentOwner=>{
  let finishOld!:()=>void,finishNew!:()=>void
  state.claim.mockReturnValueOnce(new Promise<void>(resolve=>{finishOld=resolve})).mockReturnValueOnce(new Promise<void>(resolve=>{finishNew=resolve}))
  await act(async()=>{fireEvent.click(submit())})
- state.owner='b';await act(async()=>screen.rerender(render()))
- if(currentOwner==='a'){state.owner='a';await act(async()=>screen.rerender(render()))}
+ const switchTo=async(owner:string)=>{setSessionOwner(owner);state.owner=owner;await act(async()=>screen.rerender(render()))}
+ await switchTo('b')
+ if(currentOwner==='a')await switchTo('a')
  expect((submit() as HTMLButtonElement).disabled).toBe(false)
  await act(async()=>{fireEvent.click(submit())})
  expect(state.claim).toHaveBeenCalledTimes(2)

@@ -126,7 +126,7 @@ describe('draft admin action ownership', () => {
         await act(async () => { renderer.unmount() })
     })
 
-    it('cancels a root confirmation when the active draft changes', async () => {
+    it('resets the confirmed draft after another one is opened', async () => {
         let confirm!: () => void
         mocks.confirmAction.mockImplementation((_title, _message, onConfirm) => { confirm = onConfirm })
         let latest!: ReturnType<typeof useDraftAdminControls>
@@ -145,8 +145,8 @@ describe('draft admin action ownership', () => {
         await act(async () => { renderer.rerender(React.createElement(Probe, { draftId: 'draft-b' })) })
         await act(async () => { confirm(); await Promise.resolve() })
 
-        expect(mocks.resetDraft).not.toHaveBeenCalled()
-        expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Could not reset draft', 'The draft on screen changed before it was sent.')
+        expect(mocks.resetDraft).toHaveBeenCalledExactlyOnceWith('draft-a')
+        expect(mocks.showAlert).not.toHaveBeenCalled()
         await act(async () => { renderer.unmount() })
     })
 
@@ -180,7 +180,7 @@ describe('draft admin action ownership', () => {
     })
 })
 
-it('rechecks activity and the captured owner after a confirmation closes', async () => {
+it('asks nothing while the room cannot act, and still sends what was confirmed before', async () => {
     let allowed = true
     const oldOwner = () => allowed
     let latest!: ReturnType<typeof useDraftAdminControls>
@@ -197,10 +197,10 @@ it('rechecks activity and the captured owner after a confirmation closes', async
     await act(async () => { latest.handleResetDraft() })
     const confirm = mocks.confirmAction.mock.calls.at(-1)![2] as () => void
     allowed = false
-    await act(async () => { renderer.rerender(React.createElement(Probe, { canAct: () => true })); confirm() })
-    expect(mocks.resetDraft).not.toHaveBeenCalled()
+    const asked = mocks.confirmAction.mock.calls.length
     await act(async () => { latest.handleResetDraft() })
-    await act(async () => { (mocks.confirmAction.mock.calls.at(-1)![2] as () => void)() })
+    expect(mocks.confirmAction).toHaveBeenCalledTimes(asked)
+    await act(async () => { renderer.rerender(React.createElement(Probe, { canAct: () => true })); confirm() })
     expect(mocks.resetDraft).toHaveBeenCalledExactlyOnceWith('draft')
     await act(async () => { renderer.unmount() })
 })

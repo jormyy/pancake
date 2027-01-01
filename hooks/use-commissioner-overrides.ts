@@ -1,3 +1,4 @@
+import { useFacts } from '@/hooks/use-facts'
 import { useScope, type ScopeTicket } from '@/hooks/use-scope'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { useEffect, useRef, useState } from 'react'
@@ -12,6 +13,7 @@ export function useCommissionerOverrides(
 ) {
     const ownerKey = ownerId && leagueId ? `${ownerId}:${leagueId}` : null
     const owner = useScope(ownerKey)
+    const facts = useFacts({ league: leagueId })
     const membersRef = useRef(members)
     membersRef.current = members
     const activeMutationRef = useRef<ScopeTicket | null>(null)
@@ -40,7 +42,7 @@ export function useCommissionerOverrides(
         clear: () => void,
     ) => {
         if (!ownerKey) return
-        const decision = decide('save the override', owner.ticket().same)
+        const decision = decide('save the override', facts.ticket())
         if (!decision.stands()) return
         if (activeMutationRef.current?.live()) { decision.stop('Another override is still being sent. Try again in a moment.'); return }
         const normalized = value.trim()

@@ -19,6 +19,7 @@ import { PressButton } from '@/components/Motion'
 import { Sheet } from '@/components/ui/Sheet'
 import sheetList from '@/components/ui/sheetList.module.css'
 import { Button } from '@/components/ui/Button'
+import { useFacts } from '@/hooks/use-facts'
 import { useRosterConfirmation } from '@/hooks/use-roster-confirmation'
 import { usePressGuard } from '@/hooks/use-press-guard'
 import { showSuccess } from '@/lib/alert'
@@ -127,15 +128,15 @@ export default function RookieDraftRoomScreen() {
         }
     }, [needsTrim, selection, picking, cancelSelection, trimAfterPick])
 
-    const confirmDrop = useRosterConfirmation(draftId, currentLeague?.id, myMemberId, state?.draft,
-        limits?.rosterSize, trimOverflow, rosterOverflow, rosterForDrop)
+    // The room itself checks the draft and reads the roster again before it drops anyone.
+    const confirmDrop = useRosterConfirmation(useFacts({ league: currentLeague?.id, member: myMemberId, limits: limits?.rosterSize }))
     function requestDrop(player: RosterPlayer, submit: (id: string) => Promise<void>) {
         if (!canAct() || !player.players?.display_name) return
         void confirmDrop(player, {
             title: `Drop ${player.players.display_name}?`,
             message: 'They’ll go on waivers, where another team can claim them. You can’t undo the drop.',
             confirmText: 'Drop',
-        }, confirmed => { void submit(confirmed.id) })
+        }, confirmed => { void submit(confirmed.id) }, ['limits'])
     }
 
     function navigateBackToDraftList() {

@@ -1,5 +1,7 @@
 import { AssetSelectionRow, LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { assetLockReason, readAssetLocks } from '@/lib/locked-assets'
+import { useFacts } from '@/hooks/use-facts'
+import { useLimitsStillHold } from '@/hooks/use-limits-still-hold'
 import { useScope, type ScopeTicket } from '@/hooks/use-scope'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { rosterViewData, type RosterView } from '@/lib/cache/view-types'
@@ -58,7 +60,7 @@ import { IRSwapModal } from '@/components/IRSwapModal'
 import { arrangeActiveRoster, compareRosterBySlot } from '@/lib/roster-slots'
 import { useTradeWindow } from '@/hooks/use-trade-window'
 import { useDraftRoomLauncher } from '@/hooks/use-draft-room-launcher'
-import { partitionRoster, rosterLimits, rosterLocation, sameRosterLimits, staleRosterLimitsNotice, type RosterLimits } from '@/lib/roster-capacity'
+import { partitionRoster, rosterLimits, rosterLocation, sameRosterLimits, type RosterLimits } from '@/lib/roster-capacity'
 
 type RosterSlotSection = 'starters' | 'bench' | 'ir' | 'taxi'
 type RosterListItem = (
@@ -330,15 +332,9 @@ export default function RosterScreen() {
         if (readOnly || !online || droppingId || checked !== undefined || !getRosterProblems(savedRoster, limits?.rosterSize ?? null).length) return
         void verifyRoster(dropScope.latest())
     }, [readOnly, online, droppingId, checked, savedRoster, limits, verifyRoster, dropScope])
-    const limitsRef = useRef(limits)
-    limitsRef.current = limits
-    const limitsStillHold = useCallback((expected: RosterLimits) => {
-        if (!dayStillHolds()) return false
-        if (sameRosterLimits(expected, limitsRef.current)) return true
-        const notice = staleRosterLimitsNotice(limitsRef.current)
-        showAlert(notice.title, notice.message)
-        return false
-    }, [dayStillHolds])
+    const facts = useFacts({ member: memberId, league: leagueId, limits })
+    const limitsHold = useLimitsStillHold(limits)
+    const limitsStillHold = useCallback((expected: RosterLimits) => dayStillHolds() && limitsHold(expected), [dayStillHolds, limitsHold])
     const activationLimitsStillHold = useCallback((expected: RosterLimits) => {
         if (limitsStillHold(expected)) return true
         setActivationPending(null)
@@ -373,8 +369,8 @@ export default function RosterScreen() {
     const active = useMemo(() => [...partitioned.active].sort(compareRosterBySlot), [partitioned])
     const ir = useMemo(() => [...partitioned.ir].sort(compareRosterBySlot), [partitioned])
     const taxi = useMemo(() => [...partitioned.taxi].sort(compareRosterBySlot), [partitioned])
-    const latestActivation = useRef({ pending: activationPending, partitioned })
-    latestActivation.current = { pending: activationPending, partitioned }
+    const latestPlaces = useRef(partitioned)
+    latestPlaces.current = partitioned
     useEffect(() => {
         if (!activationPending || !data || !sameRosterLimits(activationPending.limits, limits)) return
         if (active.length >= activationPending.limits.rosterSize) return
@@ -491,7 +487,7 @@ export default function RosterScreen() {
             ? `Move ${name} back to your active roster?`
             : `Move ${name} to the injured reserve slot?`
 
-        const decision = decide(rosterLocation(item) === 'ir' ? `activate ${name}` : `move ${name} to IR`, scope.ticket().same)
+        const decision = decide(rosterLocation(item) === 'ir' ? `activate ${name}` : `move ${name} to IR`, facts.ticket())
         confirmAction(title, message, async () => {
             await recover(decision, async () => {
                 if (!decision.stands() || !limitsStillHold(limits)) return
@@ -506,7 +502,7 @@ export default function RosterScreen() {
                 }
             })
         })
-    }, [ownerIdentity, scope, currentLeague, limits, partitioned, load, isCurrentAction, limitsStillHold, statusChangeAllowed, recover])
+    }, [ownerIdentity, scope, facts, currentLeague, limits, partitioned, load, isCurrentAction, limitsStillHold, statusChangeAllowed, recover])
 
     const handleToggleTaxi = useCallback(async (item: RosterPlayer) => {
         const generation = actionGenerationRef.current
@@ -520,7 +516,7 @@ export default function RosterScreen() {
             setActivationPending({ rosterPlayerId: item.id, source: 'taxi', limits })
             return
         }
-        const decision = decide(`activate ${item.players.display_name}`, scope.ticket().same)
+        const decision = decide(`activate ${item.players.display_name}`, facts.ticket())
         confirmRosterActivation({ source: 'taxi', reserveName: item.players.display_name }, async () => {
             await recover(decision, async () => {
                 if (!decision.stands() || !limitsStillHold(limits)) return
@@ -535,7 +531,7 @@ export default function RosterScreen() {
                 }
             })
         })
-    }, [ownerIdentity, scope, limits, partitioned, load, isCurrentAction, limitsStillHold, statusChangeAllowed, recover])
+    }, [ownerIdentity, scope, facts, limits, partitioned, load, isCurrentAction, limitsStillHold, statusChangeAllowed, recover])
 
     function resolveActivationOverflow(freeRosterPlayerId: string, freeAction: 'drop' | 'ir') {
         const generation = actionGenerationRef.current
@@ -546,14 +542,13 @@ export default function RosterScreen() {
         // The confirmation and the lock read can each outlive the roster that prompted the drop.
         // A hidden page stops following its roster, so after leaving the rows come from a new read.
         const currentChoice = (read?: RosterPlayer[]) => {
-            const latest = latestActivation.current
-            if (!dayStillHolds() || (!read && latest.pending !== pending)) return null
+            if (!dayStillHolds()) return null
             if (!(read ? isOnline() : onlineRef.current)) {
                 showAlert('Offline', 'Check your connection before changing roster places.')
                 return null
             }
             if (!activationLimitsStillHold(pending.limits)) return null
-            const places = read ? partitionRoster(read) : latest.partitioned
+            const places = read ? partitionRoster(read) : latestPlaces.current
             if (places.active.length < pending.limits.rosterSize) {
                 if (read) showAlert('Roster spot available', 'Nothing was sent. Choose Activate again without dropping a player.', 'info')
                 return null
@@ -576,7 +571,7 @@ export default function RosterScreen() {
         if (!choice) return
         const { reserve, chosen } = choice
         const freeing = { name: chosen.players.display_name, action: freeAction }
-        const decision = decide(`${freeAction === 'drop' ? `drop ${freeing.name}` : `move ${freeing.name} to IR`} and activate ${reserve.players.display_name}`, scope.ticket().same)
+        const decision = decide(`${freeAction === 'drop' ? `drop ${freeing.name}` : `move ${freeing.name} to IR`} and activate ${reserve.players.display_name}`, facts.ticket())
         confirmRosterActivation({ source: pending.source, reserveName: reserve.players.display_name, freeing }, async () => {
             if (!decision.stands() || (here() && !currentChoice())) return
             await recover(decision, async () => {
@@ -616,7 +611,7 @@ export default function RosterScreen() {
         const injured = active.find(item => item.id === irSwapPending.injuredRosterPlayerId)
         const irPlayer = ir.find(item => item.id === irRosterPlayerId)
         if (!injured || !irPlayer) return
-        const decision = decide(`move ${injured.players.display_name} to IR and activate ${irPlayer.players.display_name}`, scope.ticket().same)
+        const decision = decide(`move ${injured.players.display_name} to IR and activate ${irPlayer.players.display_name}`, facts.ticket())
         confirmRosterActivation({
             source: 'ir',
             reserveName: irPlayer.players.display_name,
@@ -663,7 +658,8 @@ export default function RosterScreen() {
             if (!ticket.live() || !applies(rows)) return
         }
         if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate([50])
-        const decision = decide(`drop ${item.players.display_name}`, scope.ticket().same)
+        const decision = decide(`drop ${item.players.display_name}`, facts.ticket())
+        const confirmedLimits = facts.ticket('limits')
         confirmAction(
             `Drop ${item.players.display_name}?`,
             'They will stay on waivers until the first league-local midnight after 48 hours.',
@@ -674,7 +670,7 @@ export default function RosterScreen() {
                     try {
                         const before = await verifyRoster(ticket)
                         if (!decision.stands() || !dayStillHolds()) return
-                        if (!ticket.same() || !applies(before)) { decision.stop(before ? ROSTER_CHANGED : ROSTER_UNREAD); return }
+                        if (!confirmedLimits.same() || !applies(before)) { decision.stop(before ? ROSTER_CHANGED : ROSTER_UNREAD); return }
                         let failure: unknown
                         try { await dropPlayer(item.id) } catch (error) { failure = error }
                         if (failure === undefined && !isCurrentAction(generation, identity)) return
@@ -692,7 +688,7 @@ export default function RosterScreen() {
             },
             'Drop',
         )
-    }, [ownerIdentity, droppingId, isCurrentAction, dayStillHolds, timezone, day, scope, dropScope, limits, checked, verifyRoster, load, recover])
+    }, [ownerIdentity, droppingId, isCurrentAction, dayStillHolds, timezone, day, facts, dropScope, limits, checked, verifyRoster, load, recover])
 
     const trimBusyId = droppingId ?? togglingId ?? taxiingId
 

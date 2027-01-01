@@ -1,4 +1,5 @@
 import { readAssetLocks } from '@/lib/locked-assets'
+import { useFacts } from '@/hooks/use-facts'
 import { useScope } from '@/hooks/use-scope'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { cachedScreenView, invalidateScreenView } from '@/lib/cache/screen-cache'
@@ -158,6 +159,7 @@ export default function PlayerDetailScreen() {
     }>({ ownerIdentity, transactionState: null })
     const pickupState = pickupStateResource.ownerIdentity === ownerIdentity ? pickupStateResource.transactionState : null
     // Hiding the app ends a read, not approval for the same mounted profile and roster entry.
+    const facts = useFacts({ member: current?.id, league: leagueId, [`player:${id}`]: rosterStatus && (rosterStatus.status === 'mine' ? rosterStatus.rosterPlayerId : 'none') })
     const dropScope = useScope(ownerIdentity, membershipValidated, rosterStatus?.status === 'mine' ? rosterStatus.rosterPlayerId : null)
     const [dropping, setDropping] = useState(false)
 
@@ -280,13 +282,14 @@ export default function PlayerDetailScreen() {
         if (!actionsReady || rosterStatus?.status !== 'mine') return
         const rosterPlayerId = rosterStatus.rosterPlayerId
         const ticket = dropScope.latest()
-        const decision = decide(`drop ${player.display_name}`)
+        const decision = decide(`drop ${player.display_name}`, facts.ticket())
+        const held = facts.ticket(`player:${id}`)
         confirmAction(
             `Drop ${player.display_name}?`,
             'They will stay on waivers until the first league-local midnight after 48 hours.',
             async () => {
                 if (!decision.stands()) return
-                if (!ticket.same()) { decision.stop(ROSTER_CHANGED); return }
+                if (!held.same()) { decision.stop(ROSTER_CHANGED); return }
                 setDropping(true)
                 try {
                     await dropPlayer(rosterPlayerId)
