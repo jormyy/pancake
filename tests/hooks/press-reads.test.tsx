@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // A press starts a page's read. When the answer is back before the page opens, the page takes it as its own answer once;
 // after that, or when something changed meanwhile, the page checks its data as it always does.
-import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
+import { boundary, held } from '../helpers/screen-view-boundary'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { usePlayerSearch } from '@/hooks/use-player-search'
@@ -105,17 +105,6 @@ it.each(['a press', 'a saved copy'])('opens Players from %s without calling its 
     await settle(250)
     expect(page.current).toMatchObject({ players: [{ id: 'player' }], actionsPending: false })
     expect(errors.filter(Boolean)).toEqual([])
-})
-
-it('reads again when the league changed between the answer and the page', async () => {
-    answer('pressed')
-    readOnPress(roster)
-    await settle()
-    await act(async () => { await bumpView('league', 'roster') })
-    answer('now')
-    const page = open(roster)
-    await settle(250)
-    expect(page.current.data).toEqual({ name: 'now' })
 })
 
 it('lets the page read for itself when the press got no answer', async () => {

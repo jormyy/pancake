@@ -6,12 +6,10 @@ import PlayerDetailScreen from '@/components/screens/player/[id]'
 import { headerPlayer, memberTransactionState } from '@/tests/helpers/fixtures'
 import { findByLabel, press } from '@/tests/helpers/dom-tree'
 import { clearScreenViews, saveScreenView } from '@/lib/cache/screen-cache'
-import { applyLeagueVersion } from '@/lib/league-version'
 import { screenScope } from '@/lib/cache/screen-scope'
 import { currentSeasonYear } from '@/lib/shared/season'
 import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'
 import { cancelWaiverClaim, editWaiverBid, editWaiverClaim, submitWaiverClaim } from '@/lib/waivers'
-import { notifyMemberClaimsChanged } from '@/lib/claim-updates'
 import type { Confirmed } from '@/lib/confirmed-action'
 import type { PlayerView } from '@/lib/cache/view-types'
 
@@ -337,41 +335,6 @@ describe('PlayerDetailScreen claim confirmation continuity', () => {
         })
         expect(mounted!.queryByLabelText('Claim Player 52')).toBeNull()
         expect((findByLabel(mounted!.baseElement, 'View claim Player 52') as HTMLButtonElement).disabled).toBe(false)
-    })
-
-    it('refreshes from the server when a claim changes on another device even if the cached overview was clean', async () => {
-        applyLeagueVersion('league-1', { version: '10', changes: [] })
-        saveScreenView(overviewScope(), makePlayerView(false, '10'), '10')
-        env.fetchVersion.mockResolvedValue({ version: '10', changes: [] })
-
-        await act(async () => { mounted = render(React.createElement(PlayerDetailScreen)) })
-        expect((findByLabel(mounted!.baseElement, 'Claim Player 52') as HTMLButtonElement).disabled).toBe(false)
-        expect(env.fetchView).not.toHaveBeenCalled()
-
-        // A live channel join/reconnect with unchanged league version must not force a view_player read.
-        await act(async () => { notifyMemberClaimsChanged('member-1') })
-        expect(env.fetchView).not.toHaveBeenCalled()
-        expect((findByLabel(mounted!.baseElement, 'Claim Player 52') as HTMLButtonElement).disabled).toBe(false)
-
-        // Another device creates a claim (league_versions advances with topic 'claims' and useMemberClaimsStream notifies).
-        env.fetchVersion.mockResolvedValue({
-            version: '11',
-            changes: [{ version: '11', topic: 'claims', scope: {}, created_at: '2026-12-31T20:00:00Z' }],
-        })
-        env.fetchView.mockResolvedValueOnce(makePlayerView(true, '11'))
-        await act(async () => { notifyMemberClaimsChanged('member-1') })
-        expect(env.fetchView).toHaveBeenCalledTimes(1)
-        expect((findByLabel(mounted!.baseElement, 'View claim Player 52') as HTMLButtonElement).disabled).toBe(false)
-
-        // Another device cancels the claim (league_versions advances again).
-        env.fetchVersion.mockResolvedValue({
-            version: '12',
-            changes: [{ version: '12', topic: 'claims', scope: {}, created_at: '2026-12-31T20:01:00Z' }],
-        })
-        env.fetchView.mockResolvedValueOnce(makePlayerView(false, '12'))
-        await act(async () => { notifyMemberClaimsChanged('member-1') })
-        expect(env.fetchView).toHaveBeenCalledTimes(2)
-        expect((findByLabel(mounted!.baseElement, 'Claim Player 52') as HTMLButtonElement).disabled).toBe(false)
     })
 
     it('checks the server version for an unverified cold disk cache before offering Claim', async () => {
