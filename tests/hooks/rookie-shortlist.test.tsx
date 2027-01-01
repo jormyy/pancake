@@ -3,14 +3,14 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import { useRookieDraftRoomController } from '@/hooks/useRookieDraftRoomController'
-import { RookiePreparation } from '@/components/league/draft-room/RookiePreparation'
+import { RookiePreparation, RookiePreparationEntry } from '@/components/league/draft-room/RookiePreparation'
 import type { RookieProspect, SnakePick } from '@/lib/rookieDraft'
 
-const api = vi.hoisted(() => ({ read: vi.fn(), select: vi.fn(), roster: vi.fn(), change: vi.fn(), focus: true }))
+const api = vi.hoisted(() => ({ read: vi.fn(), select: vi.fn(), roster: vi.fn(), change: vi.fn(), focus: true, league: {} as object }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: api.read, subscribeScreenContext: () => () => {}, latestScreenContext: () => ({ seasonId: 'season' }) }))
-vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({}) }))
-vi.mock('@/lib/navigation', () => ({ useIsFocused: () => api.focus }))
+vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => api.league }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => api.focus, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
 vi.mock('@/lib/rookieDraft', () => ({
     subscribeToRookieDraft: (_id: string, change: () => void) => { api.change.mockImplementation(change); return {} },
@@ -57,6 +57,24 @@ beforeEach(() => {
     api.select.mockReset()
 })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks() })
+
+// PANC-631: React Compiler kept the account read at mount, so a replacement account got no shortlist.
+it('gives a replacement account its own shortlist without a remount', async () => {
+    const member = (id: string) => ({ current: { id }, currentLeague: { id: owner.leagueId }, membershipValidated: true })
+    api.read.mockImplementation(async ({ memberId }: { memberId: string }) => ({ draft: null, preparation: { ...prepare.preparation, memberId } }))
+    api.league = member(owner.memberId)
+    const view = render(<RookiePreparationEntry />)
+    await act(async () => { press('Rookie shortlist') })
+    await act(async () => {
+        setSessionOwner('replacement')
+        api.league = member('jazz')
+        view.rerender(<RookiePreparationEntry />)
+    })
+    await act(async () => { press('Rookie shortlist') })
+    expect(api.read.mock.calls.at(-1)?.[0]).toMatchObject({ accountId: 'replacement', memberId: 'jazz' })
+    press('Add Milo Grant to shortlist')
+    expect(Object.keys(localStorage)).toEqual([`pancake-rookies:v1:${JSON.stringify(['replacement', 'jazz', owner.leagueId, owner.seasonId])}`])
+})
 
 it('ranks on device, keeps search separate and moves focus to a neighbor and then Browse', async () => {
     await open()

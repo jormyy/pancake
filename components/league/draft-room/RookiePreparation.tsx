@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useScope } from '@/hooks/use-scope'
 import { useLeagueContext } from '@/contexts/league-context'
 import { latestScreenContext, readScreenView, subscribeScreenContext } from '@/lib/cache/screen-cache'
-import { sessionOwner } from '@/lib/session-cache-registry'
+import { useSessionOwner } from '@/hooks/use-session-generation'
 import { subscribeLeagueVersion } from '@/lib/league-version'
 import { isOnline, onLifecycle } from '@/lib/lifecycle'
 import { useRouter } from '@/lib/navigation'
@@ -28,7 +28,7 @@ type Response = {
 export function RookiePreparationEntry() {
     const { current, currentLeague, membershipValidated } = useLeagueContext()
     const router = useRouter()
-    const accountId = sessionOwner()
+    const accountId = useSessionOwner()
     const leagueId = currentLeague?.id
     const seasonId = useSyncExternalStore(subscribeScreenContext, () => accountId && leagueId
         ? latestScreenContext(accountId, leagueId)?.seasonId : null)
