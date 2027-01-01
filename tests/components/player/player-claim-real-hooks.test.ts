@@ -28,6 +28,7 @@ const env = vi.hoisted(() => ({
     dismissTo: vi.fn(),
     apiPost: vi.fn(),
     fetchPlayerView: vi.fn(),
+    fetchGameLog: vi.fn(),
     fetchVersion: vi.fn(),
 }))
 
@@ -141,7 +142,6 @@ function makePlayerView(
         averages: null,
         avgFantasyPoints: 0,
         nextProjection: null,
-        lines: [],
         scoringSettings: { points: 1 },
         pickup: {
             status,
@@ -154,6 +154,16 @@ function makePlayerView(
 
 function overviewScope(playerId = env.params.id, leagueId = env.leagueId, memberId = env.memberId, accountId = env.userId) {
     return screenScope('player', leagueId, memberId, { playerId, seasonYear: currentSeasonYear(), section: 'overview' }, accountId)
+}
+
+// The game log is a section of its own, so a page opened before has saved both.
+function gameLogView(version: string) {
+    return { context: makePlayerView('player-52', false, version).context, lines: [], hasMoreGames: false }
+}
+
+function savePlayerPage(playerId: string, view: PlayerView, version: string) {
+    saveScreenView(overviewScope(playerId), view, version)
+    saveScreenView(screenScope('player', env.leagueId, env.memberId, { playerId, seasonYear: currentSeasonYear(), section: 'games', gameLimit: 15 }, env.userId), gameLogView(version), version)
 }
 
 function rosterScope(leagueId = env.leagueId, memberId = env.memberId, accountId = env.userId) {
@@ -191,6 +201,7 @@ beforeEach(() => {
     vi.clearAllMocks()
     env.apiPost.mockReset()
     env.fetchPlayerView.mockReset()
+    env.fetchGameLog.mockReset()
     env.fetchVersion.mockReset()
     env.params = { id: 'player-52' }
     env.leagueId = 'league-1'
@@ -206,6 +217,7 @@ beforeEach(() => {
     saveScreenView(rosterScope(), emptyRosterView('10'), '10')
     env.fetchVersion.mockResolvedValue({ version: '10', changes: [] })
     env.fetchPlayerView.mockImplementation(async (playerId: string) => makePlayerView(playerId, false, '10'))
+    env.fetchGameLog.mockImplementation(async () => gameLogView('10'))
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input)
         if (url.includes('/version?')) {
@@ -218,9 +230,11 @@ beforeEach(() => {
             return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } })
         }
         let playerId = env.params.id
+        let section: string | undefined
         if (typeof init?.body === 'string') {
             try {
-                const parsed = JSON.parse(init.body) as { p_params?: { playerId?: string } }
+                const parsed = JSON.parse(init.body) as { p_params?: { playerId?: string; section?: string } }
+                section = parsed.p_params?.section
                 if (parsed.p_params?.playerId) playerId = parsed.p_params.playerId
             } catch {}
         } else {
@@ -232,7 +246,7 @@ beforeEach(() => {
                 } catch {}
             }
         }
-        const body = await env.fetchPlayerView(playerId, url)
+        const body = section === 'games' ? await env.fetchGameLog(playerId) : await env.fetchPlayerView(playerId, url)
         const payload = url.includes('/views/') ? { ok: true, view: body } : body
         return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
@@ -332,9 +346,9 @@ describe('PlayerDetailScreen claim continuity through real data hooks', () => {
     })
 
     it('never forces a view_player read on return to saved Claim, Lineup, or Trade pages after a live channel join or reconnect', async () => {
-        saveScreenView(overviewScope('player-52'), makePlayerView('player-52', false, '10', { status: 'free_agent' }), '10')
-        saveScreenView(overviewScope('player-77'), makePlayerView('player-77', false, '10', { status: 'mine', rosterPlayerId: 'rp-77', isOnTaxi: false }), '10')
-        saveScreenView(overviewScope('player-88'), makePlayerView('player-88', false, '10', { status: 'taken', ownerTeamName: 'Rival', isOnTaxi: false }), '10')
+        savePlayerPage('player-52', makePlayerView('player-52', false, '10', { status: 'free_agent' }), '10')
+        savePlayerPage('player-77', makePlayerView('player-77', false, '10', { status: 'mine', rosterPlayerId: 'rp-77', isOnTaxi: false }), '10')
+        savePlayerPage('player-88', makePlayerView('player-88', false, '10', { status: 'taken', ownerTeamName: 'Rival', isOnTaxi: false }), '10')
 
         // 1. Live channel joins while league-changes is connected and fresh: zero /version and zero view_player reads.
         setLeagueChangesConnected('league-1', true)
@@ -374,6 +388,7 @@ describe('PlayerDetailScreen claim continuity through real data hooks', () => {
         expect((findByLabel(mounted!.baseElement, 'Trade Player 88') as HTMLButtonElement).disabled).toBe(false)
         expect(env.fetchVersion).toHaveBeenCalledTimes(1)
         expect(env.fetchPlayerView).not.toHaveBeenCalled()
+        expect(env.fetchGameLog).not.toHaveBeenCalled()
     })
 
     it('keeps View claim usable on a fresh open after the claim live echo or cancelling a different player, even when the read fails', async () => {
@@ -407,7 +422,7 @@ describe('PlayerDetailScreen claim continuity through real data hooks', () => {
         // Meanwhile player-53 (which WAS cancelled) must not show stale View claim and must refresh to Claim.
         await act(async () => { mounted!.unmount() })
         mounted = undefined
-        saveScreenView(overviewScope('player-53'), makePlayerView('player-53', true, '11'), '11')
+        savePlayerPage('player-53', makePlayerView('player-53', true, '11'), '11')
         const cancelRefresh = Promise.withResolvers<PlayerView>()
         env.fetchPlayerView.mockReturnValueOnce(cancelRefresh.promise)
         env.params = { id: 'player-53' }
@@ -418,7 +433,7 @@ describe('PlayerDetailScreen claim continuity through real data hooks', () => {
     })
 
     it('updates via version check through real hooks when another device creates or cancels a claim', async () => {
-        saveScreenView(overviewScope('player-52'), makePlayerView('player-52', false, '10'), '10')
+        savePlayerPage('player-52', makePlayerView('player-52', false, '10'), '10')
         await act(async () => { mounted = render(React.createElement(PlayerDetailScreen)) })
         expect((findByLabel(mounted!.baseElement, 'Claim Player 52') as HTMLButtonElement).disabled).toBe(false)
         expect(env.fetchPlayerView).not.toHaveBeenCalled()
@@ -444,7 +459,7 @@ describe('PlayerDetailScreen claim continuity through real data hooks', () => {
 
     it('discards an already-cached pre-claim reply landing after confirmation on a kept page without showing Claim again', async () => {
         // Seed a cached overview and let a pre-claim read be in flight when a claim confirms on a modal above the kept page.
-        saveScreenView(overviewScope('player-52'), makePlayerView('player-52', false, '10'), '10')
+        savePlayerPage('player-52', makePlayerView('player-52', false, '10'), '10')
         await act(async () => { mounted = render(React.createElement(PlayerDetailScreen)) })
         expect((findByLabel(mounted!.baseElement, 'Claim Player 52') as HTMLButtonElement).disabled).toBe(false)
 

@@ -1,15 +1,16 @@
 // @vitest-environment happy-dom
 import { boundary, held } from '../helpers/screen-view-boundary'
-import { playerHarness, playerPayload } from '../helpers/player-view-fixture'
+import { playerHarness, playerPayload, playerReply } from '../helpers/player-view-fixture'
 import { act } from '@testing-library/react'
 import { beforeEach, expect, it } from 'vitest'
 
 const h = playerHarness()
-beforeEach(() => { boundary.read.mockImplementation(async scope => playerPayload(String(scope.params.playerId))) })
+beforeEach(() => { boundary.read.mockImplementation(async scope => playerReply(scope.params.section, playerPayload(String(scope.params.playerId)))) })
 it('restores the same owner snapshot after a generation change while rejecting old reads', async () => {
-    await h.render(); boundary.generation += 1; h.frames.length = 0; await h.render()
+    await h.render(); const reads = boundary.read.mock.calls.length
+    boundary.generation += 1; h.frames.length = 0; await h.render()
     expect(h.frames[0].player?.id).toBe('player')
-    expect(boundary.read).toHaveBeenCalledOnce()
+    expect(boundary.read).toHaveBeenCalledTimes(reads)
     const old = held<ReturnType<typeof playerPayload>>()
     boundary.read.mockReturnValueOnce(old.promise)
     await act(async () => { h.latest.retrySeason() })

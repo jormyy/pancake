@@ -35,10 +35,10 @@ export function usePlayerScreenData(playerId: string, leagueId: string | null, o
         playerId, section, ...(section === 'games' ? { seasonYear: selectedSeason, gameLimit: cursor ? 15 : count, ...(cursor ? { gameAfter: cursor } : {}) } : {}),
     }, accountId) : null
     const gamesScope = sectionScope('games')
-    const needsGames = opened.games === true || (view.loaded && !data?.lines)
-    const gamesEnabled = enabled && !!gamesScope && needsGames
+    // The server never sends the game log with the overview, so every page reads both. Neither waits for the other.
+    const gamesEnabled = enabled && !!gamesScope
     const gamesView = useScreenView<PlayerSectionView>(gamesScope, gamesEnabled)
-    // The overview enables a separate games request one render before its loading effect runs.
+    // The games read is enabled one render before its loading effect runs.
     const firstGamesPending = !cursor && !gamesView.loaded && !gamesView.error
     const newsView = useScreenView<PlayerSectionView>(sectionScope('news'), enabled && opened.news === true)
     const historyView = useScreenView<PlayerSectionView>(sectionScope('history'), enabled && opened.history === true)
@@ -48,7 +48,7 @@ export function usePlayerScreenData(playerId: string, leagueId: string | null, o
     const newerOverview = Boolean(currentGames && data && compareLeagueVersions(String(data.context.version ?? 0), String(currentGames.version ?? 0)) > 0)
     const changedVersion = Boolean(cursor && currentGames && (gamesView.data && gamesView.data.context.version !== currentGames.version || newerOverview))
     const gameLogLoading = gamesEnabled && (firstGamesPending || gamesView.loading || gamesView.refreshing || changedVersion)
-    const gameLogError = needsGames ? gamesView.error?.message ?? null : null
+    const gameLogError = gamesView.error?.message ?? null
     const staleFirstPage = Boolean(!cursor && newerOverview && (!gamesView.data || compareLeagueVersions(String(gamesView.data.context.version ?? 0), String(data?.context.version ?? 0)) < 0))
     useEffect(() => {
         if (changedVersion) setPage({ identity, year: selectedSeason, cursor: null })
@@ -88,7 +88,10 @@ export function usePlayerScreenData(playerId: string, leagueId: string | null, o
             if (!gamesView.loading && !gamesView.refreshing && gamesData?.nextGameCursor) setPage({ identity, year: selectedSeason, cursor: gamesData.nextGameCursor })
         } else setVisible({ identity, year: selectedSeason, count: count + 15 })
     }, [identity, selectedSeason, count, keysetGames, gamesData, gamesView.loading, gamesView.refreshing])
-    const retrySeason = useCallback(() => { void refreshView(true) }, [refreshView])
+    const retrySeason = useCallback(() => {
+        void refreshView(true)
+        if (gameLogError) void refreshGames(true)
+    }, [refreshView, refreshGames, gameLogError])
     const error = view.error?.message ?? null
     return { canRead, readEpoch, isCurrentRead, rosterRevision: data?.context.version ?? 0, initialSettled: view.loaded || Boolean(error), player: data?.player ?? null, loading: view.loading, playerError: error, availableSeasons: data?.availableSeasons ?? [currentSeasonYear()], selectedSeason, handleSeasonSelect, seasonAverages: data && 'pickup' in data ? data.averages : data?.averages ?? summary.averages, seasonLoading: view.loading, seasonError: error, gameLogLoading, gameLogError, retrySeason, includesLive: summary.includesLive, liveGame: summary.games.find(game => game.live && !game.didNotPlay) ?? null, gameLog: summary.games.slice(0, visibleGameCount), hasMoreGames: gamesData?.hasMoreGames ?? summary.games.length > count, loadMoreGames, fantasyPointsMap: summary.fantasyPointsMap, avgFantasyPoints: data && 'pickup' in data ? data.avgFantasyPoints : data?.avgFantasyPoints ?? summary.avgFantasyPoints, nextProjection: data?.nextProjection ?? null, projectionError: error, projectionSettled: view.loaded || Boolean(error), transactions: historyView.data?.transactions ?? data?.transactions ?? [], transactionsError: historyView.error?.message ?? null, transactionsSettled: historyView.loaded || Boolean(historyView.error), view: data, opened, toggleSection, news: newsView.data?.news ?? [], newsLoading: newsView.loading, newsError: newsView.error?.message ?? null, historyLoading: historyView.loading, retryGames: gamesView.refresh, retryNews: newsView.refresh, retryHistory: historyView.refresh }
 }

@@ -53,15 +53,17 @@ const cases: [string, string, () => unknown][] = [
     ...(['roster', 'lineup', 'claim-editor', 'draft-room', 'trade-details', 'trade-analysis', 'standings', 'activity', 'picks', 'settings', 'draft-rooms'] satisfies ScreenName[]).map(screen => [screen, screen, () => useScreenView({ accountId: 'account', leagueId: 'league', memberId: 'member', seasonId: 'season', screen })] as [string, string, () => unknown]),
 ]
 describe('screen view request budgets', () => {
-    it.each(cases)('%s opens with one screen request', async (name, screen, hook) => {
+    it.each(cases)('%s opens with one request for each part it shows', async (name, screen, hook) => {
         let renderer!: RenderResult
         const Probe = () => { hook(); return null }
         await act(async () => { renderer = render(React.createElement(Probe)) })
         await act(async () => {})
         const reads = state.requests.filter(path => path.startsWith('/rest/v1/rpc/view_'))
-        expect(reads, name).toEqual([`/rest/v1/rpc/${rpcName(screen)}`])
+        // The first reply for a player never carries the game log, so it is asked for at the same time.
+        const parts = name === 'player' ? 2 : 1
+        expect(reads, name).toEqual(Array(parts).fill(`/rest/v1/rpc/${rpcName(screen)}`))
         expect(state.requests.filter(path => path.endsWith('/version'))).toHaveLength(0)
-        expect(state.requests).toHaveLength(1)
+        expect(state.requests).toHaveLength(parts)
         await act(async () => { renderer.unmount() })
         if (name === 'rookie controller') return
         state.requests = []
