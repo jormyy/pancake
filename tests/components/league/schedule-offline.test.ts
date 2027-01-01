@@ -91,8 +91,9 @@ afterEach(() => {
     vi.clearAllMocks()
 })
 
-// Going offline on Schedule at laptop/desktop width places the offline notice in the header so it does not cover the current week row.
-it('places the offline Schedule notice in the header instead of the floating overlay on wide viewports', async () => {
+// Going offline on Schedule at phone breakpoint (560 px) and up places the offline notice in the header so no rows are covered.
+it.each([560, 779, 780, 1366])('places the offline Schedule notice in the header instead of the floating overlay at %ipx', async width => {
+    state.width = width
     const view = render(React.createElement(LeagueScreen))
     expect(screen.getByRole('button', { name: 'Open Week 11, current week, E2E Team 2, Live 123–117' })).toBeTruthy()
     expect(screen.queryByText('Offline. Showing saved Schedule data.')).toBeNull()
@@ -115,20 +116,55 @@ it('places the offline Schedule notice in the header instead of the floating ove
     expect(screen.getByTestId('screen-status-notice').textContent).toBe('')
 })
 
-// On phone width, the header holds only the three primary tabs, so the offline Schedule notice stays out of header actions.
-it('keeps the offline Schedule notice out of header actions on phone width', async () => {
-    state.width = 390
+// On phone widths (< 560 px), the offline Schedule notice renders in the Schedule section header above the rows, not in the floating overlay or page header.
+it.each([390, 559])('renders the offline Schedule notice in the Schedule header band above rows on phone width %ipx', async width => {
+    state.width = width
     state.height = 844
-    state.online = false
-    render(React.createElement(LeagueScreen))
+    const view = render(React.createElement(LeagueScreen))
+    expect(screen.getByRole('heading', { name: 'Schedule' }).textContent).toBe('Schedule')
+
+    await act(async () => {
+        state.online = false
+        view.rerender(React.createElement(LeagueScreen))
+    })
 
     expect(screen.getByRole('button', { name: 'Open Week 11, current week, E2E Team 2, Live 123–117' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Schedule' }).textContent).toContain('Offline. Showing saved Schedule data.')
     expect(screen.getByTestId('league-header-actions').textContent).toBe('')
-    expect(screen.getByTestId('screen-status-notice').textContent).toBe('Offline. Showing saved Schedule data.')
+    expect(screen.getByTestId('screen-status-notice').textContent).toBe('')
+
+    await act(async () => {
+        state.online = true
+        view.rerender(React.createElement(LeagueScreen))
+    })
+
+    expect(screen.getByRole('heading', { name: 'Schedule' }).textContent).toBe('Schedule')
+    expect(screen.getByTestId('screen-status-notice').textContent).toBe('')
+})
+
+// A failed refresh just before going offline must not show a second floating error banner alongside the offline notice.
+it.each([390, 560, 1366])('shows only one offline notice and suppresses stale refresh errors when offline at %ipx', async width => {
+    state.width = width
+    state.tabErr = 'Failed to refresh schedule'
+    state.online = false
+    const view = render(React.createElement(LeagueScreen))
+
+    expect(screen.getAllByText('Offline. Showing saved Schedule data.')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: /refresh failed/i })).toBeNull()
+    expect(screen.getByTestId('screen-status-notice').textContent).toBe('')
+
+    await act(async () => {
+        state.online = true
+        view.rerender(React.createElement(LeagueScreen))
+    })
+
+    expect(screen.queryByText('Offline. Showing saved Schedule data.')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Schedule refresh failed. Showing saved data. Select to retry.' })).toBeTruthy()
 })
 
 // Going offline before Schedule loads must not claim saved Schedule data is shown.
-it('does not show the saved Schedule notice when offline before Schedule has loaded', () => {
+it.each([390, 1366])('does not show the saved Schedule notice when offline before Schedule has loaded at %ipx', width => {
+    state.width = width
     state.online = false
     state.isTabLoaded = false
     state.tabErr = 'Offline. Open this screen online first.'

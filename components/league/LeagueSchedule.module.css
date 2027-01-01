@@ -44,3 +44,11 @@
 .win { color: var(--pancake-success); font-weight: var(--pancake-weight-bold); }
 .loss { color: var(--pancake-danger); }
 .live { color: var(--pancake-primary-dark); }
+
+/* Keep the phone offline notice on one line inside SectionBand's existing 28px height so rows do not shift. */
+.offlineNotice {
+    composes: meta from '../ui/text.module.css';
+    max-width: min(24em, 70cqi);
+    text-align: right;
+    text-wrap: balance;
+}

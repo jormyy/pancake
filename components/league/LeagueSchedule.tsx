@@ -16,8 +16,8 @@ import { formatPoints } from '@/lib/format-points'
 import type { LeagueScheduleRow } from '@/lib/cache/view-types'
 
 const CONTENT = { paddingTop: spacing.md, paddingBottom: spacing.md }
-const CARD = { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden' } as const
-const TABLE = { ...CARD, containerType: 'inline-size', fontSize: 'var(--pancake-type-small-size)' } as const
+const CARD = { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden', containerType: 'inline-size' } as const
+const TABLE = { ...CARD, fontSize: 'var(--pancake-type-small-size)' } as const
 const HEADER = { paddingInline: spacing.none }
 const BAND_LABEL = { color: colors.textSecondary }
 
@@ -33,11 +33,17 @@ function resultLabel(row: LeagueScheduleRow) {
 // League keeps the same visit across section changes and matchup Back, but not a fresh entry or another member.
 const positions = new WeakMap<StandingsVisit, { offset: number; focusWeek?: number }>()
 
-export function LeagueSchedule({ rows, onOpenMatchup, visit }: { rows: LeagueScheduleRow[]; onOpenMatchup?: (matchupId: string) => void; visit?: StandingsVisit }) {
+export function LeagueSchedule({ rows, onOpenMatchup, visit, offlineNotice }: {
+    rows: LeagueScheduleRow[]
+    onOpenMatchup?: (matchupId: string) => void
+    visit?: StandingsVisit
+    offlineNotice?: string
+}) {
     const { padX } = usePageMetrics()
     const currentRow = useRef<HTMLDivElement>(null)
     const list = useRef<HTMLDivElement>(null)
     const hasRows = rows.length > 0
+    const notice = offlineNotice ? <span className={styles.offlineNotice} role="status">{offlineNotice}</span> : undefined
     useLayoutEffect(() => {
         if (!hasRows || !list.current) return
         const position = visit && positions.get(visit)
@@ -55,7 +61,7 @@ export function LeagueSchedule({ rows, onOpenMatchup, visit }: { rows: LeagueSch
         return (
             <ScreenStatusScrollView contentContainerStyle={{ ...CONTENT, paddingInline: padX }}>
                 <Card padding="none" elevated="none" style={CARD}>
-                    <SectionBand label="Schedule" />
+                    <SectionBand label="Schedule" detail={notice} />
                     <EmptyState message="No schedule yet." description="Your matchups appear when the season schedule is ready." fullScreen={false} />
                 </Card>
             </ScreenStatusScrollView>
@@ -65,7 +71,7 @@ export function LeagueSchedule({ rows, onOpenMatchup, visit }: { rows: LeagueSch
         <ScreenStatusScrollView ref={list} contentContainerStyle={{ ...CONTENT, paddingInline: padX }}
             onScroll={({ offset }) => { if (visit && offset >= 0) positions.set(visit, { offset }) }}>
             <Card padding="none" elevated="none" style={TABLE}>
-            <SectionBand label="Schedule" labelStyle={BAND_LABEL} />
+            <SectionBand label="Schedule" labelStyle={BAND_LABEL} detail={notice} />
             <ListHeader style={HEADER}>
                 <div className={styles.columns}>
                     <span className={styles.heading}>Week</span>
