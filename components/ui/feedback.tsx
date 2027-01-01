@@ -245,19 +245,18 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         setConfirmState(null)
     }
 
+    const message = shown ? (
+        <ToastView key={shown.id} toast={shown} linger={waiting ? 0 : LATE_PRESS_MS}
+            onDismiss={() => dismiss(shown.id)} onExited={showWaiting} />
+    ) : null
+
     return (
         <FeedbackContext.Provider value={api}>
             {children}
             <div className={styles.toastHost}>
-                {/* Both regions stay mounted, so each message in them is announced. */}
-                {(['alert', 'status'] as const).map(role => (
-                    <div key={role} role={role} className={styles.toastRegion}>
-                        {shown && (shown.variant === 'error') === (role === 'alert') ? (
-                            <ToastView key={shown.id} toast={shown} linger={waiting ? 0 : LATE_PRESS_MS}
-                                onDismiss={() => dismiss(shown.id)} onExited={showWaiting} />
-                        ) : null}
-                    </div>
-                ))}
+                {/* An alert is announced as it is added; a status only inside a region that was already there. */}
+                {shown?.variant === 'error' ? <div key={shown.id} role="alert" className={styles.toastRegion}>{message}</div> : null}
+                <div role="status" className={styles.toastRegion}>{shown?.variant !== 'error' ? message : null}</div>
             </div>
 
             {confirmState ? <ModalLayer visible={confirmVisible} onRequestClose={() => closeConfirm(false)}>

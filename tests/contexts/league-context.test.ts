@@ -3,6 +3,7 @@ import React from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeagueProvider, useLeagueContext } from '@/contexts/league-context'
+import { feedbackBridge } from '@/components/ui/feedback'
 import type { LeagueMembership } from '@/types/app'
 
 const mocks = vi.hoisted(() => ({
@@ -77,6 +78,24 @@ describe('LeagueProvider selection ownership', () => {
         mocks.loading = false
         mocks.error = null
         mocks.cache.clear()
+    })
+
+    it('forgets messages when the league changes, by choice or by losing it', async () => {
+        const first = membership('member-a1')
+        const second = membership('member-a2')
+        mocks.memberships = [first, second]
+        const clear = vi.fn()
+        feedbackBridge.api = { clear } as unknown as typeof feedbackBridge.api
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(tree()) })
+        act(() => latest.setCurrent(first))
+        expect(clear).not.toHaveBeenCalled()
+        act(() => latest.setCurrent(second))
+        expect(clear).toHaveBeenCalledTimes(1)
+        mocks.memberships = [first]
+        await act(async () => { renderer.rerender(tree()) })
+        expect(clear).toHaveBeenCalledTimes(2)
+        feedbackBridge.api = null
     })
 
     it('restores a selected league after the provider remounts', async () => {

@@ -9,6 +9,7 @@ import { readPersistentCache, removePersistentCache, writePersistentCache } from
 import type { LeagueInfo } from '@/types/app'
 import { rosterLimits } from '@/lib/roster-capacity'
 import { clearTradeComposerDraft } from '@/lib/trade-composer-draft'
+import { feedbackBridge } from '@/components/ui/feedback'
 
 type LeagueContextType = {
     memberships: LeagueMembership[]
@@ -68,7 +69,8 @@ export function LeagueProvider({ children, returningMemberId }: PropsWithChildre
 
     const setCurrent = useCallback((m: LeagueMembership) => {
         if (!userId || !memberships.some((membership) => membership.id === m.id)) return
-        if (m.id !== current?.id) { clearScreenViews(); clearTradeComposerDraft() }
+        // A message about one league says nothing true in another.
+        if (m.id !== current?.id) { clearScreenViews(); clearTradeComposerDraft(); feedbackBridge.api?.clear() }
         setSelection({ userId, membershipId: m.id })
         writePersistentCache(selectedLeagueCacheKey(userId), m.id)
     }, [memberships, userId, current?.id])
@@ -84,6 +86,7 @@ export function LeagueProvider({ children, returningMemberId }: PropsWithChildre
         const validatedId = memberships.some((membership) => membership.id === currentId)
             ? currentId
             : memberships[0]?.id ?? null
+        if (currentId && validatedId !== currentId) feedbackBridge.api?.clear()
         setSelection((previous) => (
             previous.userId === userId && previous.membershipId === validatedId
                 ? previous

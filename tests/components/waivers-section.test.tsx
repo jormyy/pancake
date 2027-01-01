@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Activity, createContext, useContext } from 'react'
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import { expect, it, vi } from 'vitest'
@@ -96,13 +96,15 @@ it('retires success feedback when opening an edited drop without swallowing erro
     const claim = { ...pending, dropPlayerId: 'drop', dropPlayerName: 'E2E Player004' }
     render(<FeedbackProvider>{show({ data: { ...summary, claims: [claim] } })}</FeedbackProvider>)
     act(() => {
-        showSuccess('Claim Updated', 'Your claim processes Friday.')
         showAlert('Refresh failed', 'Check your connection.')
+        // One message shows at a time, so this one waits behind the unread error.
+        showSuccess('Claim Updated', 'Your claim processes Friday.')
     })
-    expect(screen.getByText('Claim Updated')).toBeTruthy()
     await press('View E2E Player004 stats')
-    expect(screen.queryByText('Claim Updated')).toBeNull()
     expect(screen.getByText('Refresh failed')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => expect(screen.queryByText('Refresh failed')).toBeNull())
+    expect(screen.queryByText('Claim Updated')).toBeNull()
 })
 
 async function rejectBid() {
