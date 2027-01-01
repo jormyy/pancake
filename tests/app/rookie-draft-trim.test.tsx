@@ -158,6 +158,37 @@ it.each([true, false])('requires a new press after a held Retry becomes a rookie
     }
 })
 
+// PANC-619: the guard above also threw away a deliberate press when another pointer moved or pressed elsewhere.
+it.each(['hovering mouse leaves', 'right click lands on the banner'])('keeps a rookie press when a %s', async interruption => {
+    const { choice, prospect, touch, release } = await holdRetryThroughRecovery(true)
+    await release()
+    const mouse = { pointerType: 'mouse', pointerId: 1, isPrimary: true }
+    fireEvent.pointerDown(choice, touch)
+    if (interruption === 'hovering mouse leaves') fireEvent.pointerLeave(choice, { ...mouse, button: -1, relatedTarget: document.body })
+    else {
+        const banner = screen.getByText(/On the clock|Your pick/i)
+        fireEvent.pointerDown(banner, { ...mouse, button: 2 })
+        fireEvent.pointerUp(banner, { ...mouse, button: 2 })
+    }
+    await release()
+    expect(room.post).toHaveBeenCalledExactlyOnceWith('/draft/rookies/snake-pick', {
+        memberId: 'manager', playerId: prospect.id, toTaxi: false,
+    })
+})
+
+it('keeps a mouse press dragged out of the list and back before release', async () => {
+    const { choice, release } = await holdRetryThroughRecovery(true)
+    await release()
+    const mouse = { pointerType: 'mouse', pointerId: 1, button: 0, isPrimary: true }
+    fireEvent.pointerDown(choice, { ...mouse, buttons: 1 })
+    fireEvent.pointerLeave(choice, { ...mouse, button: -1, buttons: 1, relatedTarget: document.body })
+    await act(async () => {
+        fireEvent.pointerUp(choice, mouse)
+        fireEvent(choice, new PointerEvent('click', { ...mouse, bubbles: true, detail: 1 }))
+    })
+    expect(room.post).toHaveBeenCalledOnce()
+})
+
 it('replaces an open selection with Trim when the final pick expires without leaving the room', async () => {
     vi.useFakeTimers()
     const prospect = { ...players[1].players, taxi_eligible: true, draft_overall_pick: 1 }

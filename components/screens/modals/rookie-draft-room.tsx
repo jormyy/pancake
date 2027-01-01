@@ -54,7 +54,11 @@ export default function RookieDraftRoomScreen() {
 
     const isDesktop = width >= breakpoints.desktop && !compactLandscape
     const myMemberId = current?.id
-    const press = useRef<{ button: HTMLButtonElement; pointerId: number; released: boolean } | null>(null)
+    // Each finger or mouse can authorize only its own click, so one cannot cancel or complete another's press.
+    const presses = useRef(new Map<number, { button: HTMLButtonElement; released: boolean }>())
+    const dropFinishedPresses = () => {
+        for (const [pointerId, press] of presses.current) if (press.released) presses.current.delete(pointerId)
+    }
 
     const {
         state,
@@ -304,30 +308,29 @@ export default function RookieDraftRoomScreen() {
                 ) : null}
                 <div className={cx(styles.body, isDesktop && styles.bodyDesktop)}
                     onPointerDownCapture={event => {
+                        dropFinishedPresses()
                         const button = primaryButton(event)
-                        press.current = button && { button, pointerId: event.pointerId, released: false }
+                        if (button) presses.current.set(event.pointerId, { button, released: false })
+                        else presses.current.delete(event.pointerId)
                     }}
                     onPointerUpCapture={event => {
+                        dropFinishedPresses()
                         // A mouse can reach the recovered player while the Retry finger is still down.
-                        const start = press.current
-                        if (start && !start.released && start.pointerId === event.pointerId && start.button === primaryButton(event)) {
-                            start.released = true
-                        } else {
-                            press.current = null
-                        }
+                        const press = presses.current.get(event.pointerId)
+                        if (press && press.button === primaryButton(event)) press.released = true
+                        else presses.current.delete(event.pointerId)
                     }}
-                    onPointerLeave={() => { if (!press.current?.released) press.current = null }}
-                    onPointerCancelCapture={() => { press.current = null }}
+                    onPointerCancelCapture={event => { presses.current.delete(event.pointerId) }}
                     onClickCapture={event => {
-                        const start = press.current
-                        press.current = null
-                        // Keyboard and assistive clicks have no press. Older browsers send a MouseEvent without a pointer ID.
-                        if (!event.detail) return
                         const button = event.target instanceof Element && event.target.closest('button')
-                        if (button && (!start?.released || button !== start.button || button.disabled ||
-                            ('pointerId' in event.nativeEvent && event.nativeEvent.pointerId !== start.pointerId))) {
-                            event.stopPropagation()
-                        }
+                        // Older browsers send a MouseEvent without a pointer ID.
+                        const clicked = 'pointerId' in event.nativeEvent ? event.nativeEvent.pointerId : undefined
+                        const authorized = [...presses.current].some(([pointerId, press]) =>
+                            press.released && press.button === button && (clicked === undefined || clicked === pointerId))
+                        dropFinishedPresses()
+                        // Keyboard and assistive clicks have no press.
+                        if (!event.detail) return
+                        if (button && (!authorized || button.disabled)) event.stopPropagation()
                     }}>
                     <div className={cx(styles.topDraftPanel, compactLandscape && styles.topDraftPanelCompact)}>
                         <div className={cx(styles.banner, compactLandscape && styles.bannerCompact, isDone && styles.bannerDone, isPaused && styles.bannerPaused)}>
