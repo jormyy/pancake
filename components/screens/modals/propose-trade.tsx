@@ -162,8 +162,10 @@ export default function ProposeTradeScreen() {
     const { closed: sourceClosed, replacedBy, check: checkSource } = useSourceOffer({ tradeId: sourceTradeId, leagueId, owner: ownerIdentity, online })
     const [refusedRequest, setRefusedRequest] = useState<{ memberId: string; kind: 'player' | 'pick' } | null>(null)
     const faabEnabled = currentLeague?.waiver_mode === 'faab'
+    // The offer being answered names the other teams, so waiting for it reads every team once instead of this one twice.
+    const prefillReady = !sourceTradeId || restoredSeasonRef.current || prefillSettledKey === `${ownerIdentity}:${sourceTradeId}`
     const composer = useMultiTeamTradeComposer({
-        enabled: ready && Boolean(myMemberId && leagueId),
+        enabled: ready && Boolean(myMemberId && leagueId && prefillReady),
         myMemberId,
         leagueId,
         myTeamName: current?.team_name ?? 'Your team',
@@ -753,7 +755,6 @@ export default function ProposeTradeScreen() {
 
     const recipientReady = !selectedRecipientId || participantIds.includes(selectedRecipientId) ||
         (!loading && !members.some(member => member.id === selectedRecipientId))
-    const prefillReady = !sourceTradeId || restoredSeasonRef.current || prefillSettledKey === `${ownerIdentity}:${sourceTradeId}`
     const editorError = membersError ?? (seasonError ? 'Could not verify the current season.' : null)
     const editorReady = Boolean(editorError || missingRequest || (draftReady && !loading && prefillReady && recipientReady &&
         (participantIds.length < 2 || composer.assetsLoaded || composer.rosterError)))

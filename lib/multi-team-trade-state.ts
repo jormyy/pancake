@@ -194,6 +194,7 @@ export function multiTeamTradeReducer(
                 action.actorMemberId,
                 ...action.participantIds.filter((memberId) => memberId !== action.actorMemberId),
             ].filter(Boolean)
+            if (participantOrder.join() === state.participantOrder.join()) return state
             return reconcileParticipants(state, participantOrder)
         }
         case 'toggle-asset': {

@@ -80,14 +80,11 @@ describe('trade read enrichment', () => {
             .toEqual([{ playerId: 'rookie', destination: 'taxi' }])
     })
 
-    it('returns canonical trade data when optional averages fail', async () => {
-        mocks.getRosterStatsMaps.mockRejectedValue(new Error('averages offline'))
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-
+    it('returns the offer itself, without waiting for values or averages', async () => {
         const trade = await getTradeById('trade-a', 'member-a')
 
-        expect(trade?.routedItems).toEqual([expect.objectContaining({ kind: 'player', playerId: 'player-a', tradeValue: 800 })])
-        expect(warn).toHaveBeenCalledWith('Could not load optional trade player averages.', expect.any(Error))
+        expect(trade?.routedItems).toEqual([expect.objectContaining({ kind: 'player', playerId: 'player-a' })])
+        expect(mocks.getRosterStatsMaps).not.toHaveBeenCalled()
     })
 
     it('uses the sending roster in this season to identify inherited taxi tenure', async () => {

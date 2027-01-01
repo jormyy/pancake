@@ -1,11 +1,9 @@
 import type { Confirmed } from '@/lib/confirmed-action'
 import { draftYearForSeason, lastFutureDraftYear, leagueSeasonYear, storedDraftYear, type DraftYear } from '@/lib/picks'
-import { getTradePlayerValues } from '@/lib/trade-player-values'
 import { readAssetLocks, type AssetLock } from '@/lib/locked-assets'
 import type { Json } from '@/types/database'
 import { supabase } from '@/lib/supabase'
 import { apiPost, apiReadPost } from '@/lib/shared/api'
-import { getRosterStatsMaps } from '@/lib/roster-stats'
 import type { TradeStatus } from '@pancake/core'
 import type { TradeEstimateSummary } from '@/lib/trade-estimates'
 import type { TradeLegalityReason } from '@/lib/trade-legality'
@@ -673,10 +671,6 @@ function mapTradeRow(row: TradeQueryRow, memberId: string): Trade {
     } satisfies Trade
 }
 
-function playerIdsFromItems(items: TradeItem[]): string[] {
-    return items.flatMap((item) => item.kind === 'player' ? [item.playerId] : [])
-}
-
 function enrichItemsWithStats<Item extends TradeItem>(
     items: Item[],
     avgMap: Map<string, number>,
@@ -689,29 +683,6 @@ function enrichItemsWithStats<Item extends TradeItem>(
             avgFantasyPoints: avgMap.get(item.playerId) ?? null,
             avgMinutesPlayed: avgStatsMap.get(item.playerId)?.avg_minutes_played ?? null,
         } as Item
-    })
-}
-
-async function enrichTradesWithStats(trades: Trade[], leagueId: string): Promise<Trade[]> {
-    const playerIds = [...new Set(trades.flatMap((trade) => playerIdsFromItems(trade.routedItems)))]
-    if (playerIds.length === 0) return trades
-
-    let avgMap: Map<string, number>
-    let avgStatsMap: Map<string, { avg_minutes_played: number | null }>
-    try {
-        const stats = await getRosterStatsMaps(playerIds, leagueId)
-        avgMap = stats.avgMap
-        avgStatsMap = stats.avgStatsMap
-    } catch (error) {
-        console.warn('Could not load optional trade player averages.', error)
-        return trades
-    }
-    return trades.map((trade) => {
-        const routedItems = enrichItemsWithStats(trade.routedItems, avgMap, avgStatsMap)
-        return {
-            ...trade,
-            routedItems,
-        }
     })
 }
 
@@ -734,12 +705,7 @@ export async function getTradeById(tradeId: string, memberId: string): Promise<T
 
     if (error) throw error
     if (!data) return null
-    const row = data as TradeQueryRow
-    const mapped = mapTradeRow(row, memberId)
-    const values = await getTradePlayerValues(playerIdsFromItems(mapped.routedItems))
-    mapped.routedItems = mapped.routedItems.map(item => item.kind === 'player' ? { ...item, tradeValue: values.get(item.playerId) ?? null } : item)
-    const [trade] = await enrichTradesWithStats([mapped], row.league_id)
-    return trade ?? null
+    return mapTradeRow(data as TradeQueryRow, memberId)
 }
 
 export type OfferState = { status: string; replacedByTradeId: string | null }
