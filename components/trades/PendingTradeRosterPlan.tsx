@@ -13,6 +13,7 @@ import { prefillTradeRosterPlan } from '@/lib/trade-composer'
 import { previewTradeLegality } from '@/lib/trade-legality'
 import { isTradeRosterLegal } from '@/lib/trade-legality-step'
 import { getErrorMessage } from '@/lib/shared/errors'
+import { showSuccess } from '@/lib/alert'
 import { TradeLegalityScreen } from './TradeLegalityScreen'
 import { useLeagueContext } from '@/contexts/league-context'
 import { rosterLimits } from '@/lib/roster-capacity'
@@ -119,7 +120,11 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
         try {
             if (trade.status === 'accepted') await setTradeRosterPlan(trade.id, memberId, plan)
             else await acceptTrade(trade.id, memberId, trade.version, plan)
-            ticket.commit(() => onConfirmedRef.current())
+            ticket.commit(() => {
+                // Saving a fix closes the offer and moves its row, so nothing nearby shows that it worked.
+                if (trade.status === 'accepted') showSuccess('Done', 'Roster plan saved.')
+                onConfirmedRef.current()
+            })
         } catch (cause) {
             if (!ticket.live()) return
             ticket.commit(() => setSubmitError({ owner, message: getErrorMessage(cause) }))

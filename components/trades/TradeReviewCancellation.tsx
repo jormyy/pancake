@@ -4,13 +4,12 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { useOfferClock } from '@/hooks/use-offer-clock'
 import { useScope } from '@/hooks/use-scope'
-import { showAlert } from '@/lib/alert'
+import { showAlert, showSuccess } from '@/lib/alert'
 import { confirmTarget } from '@/lib/confirmed-action'
 import { isOnline } from '@/lib/lifecycle'
 import { serverClockOffset } from '@/lib/server-clock'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { withdrawTrade, type Trade } from '@/lib/trades'
-import styles from './TradeReviewCancellation.module.css'
 
 export function TradeReviewCancellation({
     trade,
@@ -72,8 +71,10 @@ export function TradeReviewCancellation({
                 setError(null)
                 try {
                     await withdrawTrade(confirmedId, memberId)
-                    decision.commit(() => {
+                    // A refresh can change the trade before this reply arrives. The cancellation still went through.
+                    savingTrade.commit(() => {
                         setCancelled(true)
+                        showSuccess('Trade cancelled', 'Saved roster choices did not run.')
                         onConfirmed?.()
                     })
                 } catch (cause) {
@@ -86,13 +87,8 @@ export function TradeReviewCancellation({
             'Cancel trade',
         )
     }
-    if (cancelled)
-        return (
-            <span className={styles.notice}>
-                Trade cancelled. Saved roster choices did not run.
-            </span>
-        )
     if (
+        cancelled ||
         trade.status !== 'accepted' ||
         trade.proposerMemberId !== memberId ||
         trade.replacedByTradeId ||

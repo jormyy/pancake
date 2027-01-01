@@ -3,6 +3,7 @@ import { useContext, useState } from 'react'
 import { ReturningAcceptance } from '@/hooks/use-trade-player-return'
 import { isTradeParticipant, needsMemberAcceptance } from '@/lib/trade-perspective'
 import { tradeRosterPlanKey } from '@/lib/trade-roster-preview'
+import { ChangedOffer } from '@/components/trades/ChangedOffer'
 import { SavedTradeEstimate } from '@/components/trades/SavedTradeEstimate'
 import { useLeagueContext } from '@/contexts/league-context'
 import { PendingTradeRosterPlan } from './PendingTradeRosterPlan'
@@ -23,13 +24,6 @@ import {
 } from '@/components/trades/TradeCard'
 import { spacing } from '@/constants/tokens'
 import styles from './TradeDetailsPanel.module.css'
-
-export function ChangedOffer({ onReopen }: { onReopen: () => void }) {
-    return <div className={styles.note}>
-        <span className={styles.noteText} role="status">This offer changed. Reopen it to see the current version.</span>
-        <Button title="Reopen offer" onClick={onReopen} />
-    </div>
-}
 
 export function TradeDetailsPanel({
     context,
@@ -55,7 +49,9 @@ export function TradeDetailsPanel({
     const pickContext = tradePickContext(trade, myMemberId)
     const returning = useContext(ReturningAcceptance)
     const [editor, setEditor] = useState<{ tradeId: string; initial?: typeof returning } | null>()
-    const matches = returning && needsMemberAcceptance(trade, myMemberId) && returning.tradeKey === tradeRosterPlanKey(trade)
+    const showPlan = trade.status === 'accepted' && isTradeParticipant(trade, myMemberId) &&
+        (trade.rosterFix || (context.tab === 'history' && trade.completionFailureReason))
+    const matches = returning && (showPlan || needsMemberAcceptance(trade, myMemberId)) && returning.tradeKey === tradeRosterPlanKey(trade)
     // The cached offer can predate an Undo. Consume the return once, after the decision is live.
     if (editor === undefined && returning && !actions.acting) setEditor(matches ? { tradeId: trade.id, initial: returning } : null)
     const editing = editor?.tradeId === trade.id && (!editor.initial || (editor.initial === returning && matches))
@@ -63,8 +59,6 @@ export function TradeDetailsPanel({
     const [confirmedTradeId, setConfirmedTradeId] = useState<string | null>(null)
     const confirmed = confirmedTradeId === trade.id
     const previewActions = currentLeague && !confirmed ? { ...actions, onAccept: openEditor } : actions
-    const showPlan = trade.status === 'accepted' && isTradeParticipant(trade, myMemberId) &&
-        (trade.rosterFix || (context.tab === 'history' && trade.completionFailureReason))
     const proposed = `Proposed by ${trade.proposerMemberId === myMemberId ? 'you' : trade.proposerTeamName} · ${formatLeagueDateTime(trade.proposedAt, currentLeague?.timezone)}`
 
     return (

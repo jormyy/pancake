@@ -8,13 +8,13 @@ import { TradeDetailsPanel } from '@/components/trades/TradeDetailsPanel'
 import { trade, rosterPlayer } from './helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), roster: vi.fn(), accept: vi.fn(), save: vi.fn(), withdraw: vi.fn(), confirm: vi.fn() }))
+const mocks = vi.hoisted(() => ({ read: vi.fn(), roster: vi.fn(), accept: vi.fn(), save: vi.fn(), withdraw: vi.fn(), confirm: vi.fn(), success: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button'), ErrorBanner: mockHost('ErrorBanner'), PageHeader: ({ title, actions }: { title: string; actions: React.ReactNode }) => React.createElement('div', null, title, actions) }) })
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.roster }))
 vi.mock('@/lib/trade-legality', () => ({ previewTradeLegality: mocks.read }))
 vi.mock('@/lib/trades', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/trades')>(), acceptTrade: mocks.accept, setTradeRosterPlan: mocks.save, withdrawTrade: mocks.withdraw }))
-vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirm }))
+vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirm, showSuccess: mocks.success }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league', status: 'active', roster_size: 20, ir_slots: 2, taxi_slots: 3 } }) }))
 vi.mock('@/components/trades/SavedTradeEstimate', () => ({ SavedTradeEstimate: () => null }))
 
@@ -34,7 +34,8 @@ it.each(['member-a', 'member-b'])('allows only the proposer to cancel during rev
         expect((buttons[0] as HTMLButtonElement).disabled).toBe(false)
         await act(async () => await press(buttons[0]))
         expect(mocks.withdraw).toHaveBeenCalledWith(offer.id, memberId)
-        expect(view.baseElement.textContent).toContain('Trade cancelled. Saved roster choices did not run.')
+        expect(mocks.success).toHaveBeenCalledExactlyOnceWith('Trade cancelled', 'Saved roster choices did not run.')
+        expect(buttonsNamed(view.baseElement, 'Cancel trade')).toHaveLength(0)
     }
     await act(async () => view.unmount())
 })

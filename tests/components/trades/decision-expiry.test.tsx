@@ -26,7 +26,7 @@ vi.mock('@/contexts/league-context', () => ({
 }))
 vi.mock('@/hooks/use-trades-feed', () => ({ useTradesFeed: () => useContext(Offers) }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({}) }))
-vi.mock('@/hooks/use-trade-history-feed', () => ({ useTradeHistoryFeed: () => ({ trades: [] }) }))
+vi.mock('@/hooks/use-trade-history-feed', () => ({ useTradeHistoryFeed: () => useContext(Offers) }))
 vi.mock('@/hooks/use-trade-block', () => ({
     useTradeBlock: () => ({ items: [], roster: [], picks: [] }),
 }))
@@ -207,6 +207,31 @@ describe.each([
         )
         expect(data.refresh).toHaveBeenCalledOnce()
     })
+})
+
+// Cancelling takes the trade out of the filtered History list, and the list often refreshes before the reply arrives.
+it('keeps the open trade and confirms its cancellation after History drops the row', async () => {
+    const reply = Promise.withResolvers<void>()
+    data.post.mockReturnValueOnce(reply.promise)
+    const accepted = trade({ status: 'accepted', completedAt: null, vetoWindowExpiresAt: expiresAt })
+    const view = (trades: Trade[]) => (
+        <MemoryRouter initialEntries={[`/trades?tab=history&tradeId=${accepted.id}`]}>
+            <FeedbackProvider>
+                <Offers value={offers('member-a', trades)}>
+                    <Trades />
+                </Offers>
+            </FeedbackProvider>
+        </MemoryRouter>
+    )
+    const tree = render(view([accepted]))
+    await click(screen.getByRole('button', { name: 'Cancel trade' }))
+    await confirm('Cancel trade')
+    expect(data.post).toHaveBeenCalledOnce()
+    tree.rerender(view([]))
+    expect(screen.getByLabelText('Back to trades')).toBeTruthy()
+    await act(async () => reply.resolve())
+    expect(screen.getByText('Trade cancelled')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Cancel trade' })).toBeNull()
 })
 
 describe('History cancellation', () => {

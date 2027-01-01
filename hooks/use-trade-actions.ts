@@ -1,7 +1,7 @@
 import { tradeAcceptanceSummary } from '@/components/trades/acceptance-summary'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { acceptTrade, getTradeRosterPreview, undoTradeAcceptance, setTradeRosterPlan, setTradeTaxiDestinations, rejectTrade, vetoTrade, withdrawTrade, type Trade, type TradeRosterPlan } from '@/lib/trades'
-import { confirmAction, showAlert } from '@/lib/alert'
+import { confirmAction, showAlert, showSuccess } from '@/lib/alert'
 import { confirmTarget, type Confirmed } from '@/lib/confirmed-action'
 import { readScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
@@ -207,6 +207,7 @@ export function useTradeActions({
                     return
                 }
                 await vetoTrade(confirmedId, memberId)
+                if (ticket.live()) showSuccess('Done', isCommissioner ? 'Trade vetoed.' : 'Vote recorded.')
             }, isCommissioner ? 'Could not veto trade.' : 'Could not cast vote.')
         }
         const terms = vetoTerms(reviewed, memberId)

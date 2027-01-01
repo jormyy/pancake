@@ -202,7 +202,7 @@ export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade })
                         <span role="alert" className={styles.errorText}>{failure} Tap to retry.</span>
                     </button>
                 ) : null}
-                <TradeValueCard
+                {failure && !shownAnalysis ? null : <><TradeValueCard
                     analysis={shownAnalysis}
                     offline={offlineWithoutValue}
                     loading={loading && !previous}
@@ -214,7 +214,7 @@ export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade })
                 />
                 <TradeAnalysisSummary players={Object.values(composer.participantRosters).flat()} analysis={shownAnalysis}
                     calculatedAt={calculatedAt ?? previous?.calculatedAt ?? undefined} participantName={analysisParticipantName}
-                    loading={loading && !previous} updating={Boolean(previous)} cached={!analysis && !previous && Boolean(shownAnalysis)} inset={false} />
+                    loading={loading && !previous} updating={Boolean(previous)} cached={!analysis && !previous && Boolean(shownAnalysis)} inset={false} /></>}
             </ScrollView>
         </DeferredContent>
     )

@@ -231,6 +231,8 @@ describe.each(['Offers', 'Details'])('%s veto decision', (entry) => {
             })
             expect(data.refresh).toHaveBeenCalledOnce()
             expect(screen.getByTestId('trade-details-trade-1')).toBeTruthy()
+            // The recorded row can be above or below the screen, so the decision itself must say it was saved.
+            expect(screen.getByText(vote ? 'Vote recorded.' : 'Trade vetoed.')).toBeTruthy()
         },
     )
 

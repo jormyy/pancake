@@ -16,7 +16,8 @@ import { spacing } from '@/constants/tokens'
 import styles from './trades.module.css'
 import { SegmentedControl, type SegmentOption } from '@/components/ui/SegmentedControl'
 import { ErrorBanner, Page, PageHeader, usePageMetrics } from '@/components/ui'
-import { ChangedOffer, TradeDetailsPanel } from '@/components/trades/TradeDetailsPanel'
+import { ChangedOffer } from '@/components/trades/ChangedOffer'
+import { TradeDetailsPanel } from '@/components/trades/TradeDetailsPanel'
 import { TradeBlockNotes } from '@/components/trades/TradeBlockNotes'
 import { tradeCardModel } from '@/components/trades/TradeCard'
 import { TradeNeedsCard } from '@/components/trades/TradeNeedsCard'
@@ -258,8 +259,12 @@ function TradesScreen() {
         ? screenScope('trades', leagueId, myMemberId, { tab: 'offers', offerDecisions: true, offerId: openTradeId, limit: 1 }, user.id) : null, outsidePage)
     const target = alertOffer.data?.trades.find(trade => trade.id === openTradeId)
     const rules = target && !listed ? vetoRules(alertOffer.data?.context) : listRules
-    const openTrade = listed ?? (target && offerSection(target, myMemberId, { ...rules, now })
+    const foundTrade = listed ?? (target && offerSection(target, myMemberId, { ...rules, now })
         ? target : linked && linked.status !== 'pending' ? linked : null)
+    // A History refresh can drop the open trade before its own read returns. Keep it up so an action in progress still reports.
+    const [lastOpen, setLastOpen] = useState<{ key: string; trade: Trade } | null>(null)
+    if (foundTrade && (lastOpen?.trade !== foundTrade || lastOpen.key !== listKey)) setLastOpen({ key: listKey, trade: foundTrade })
+    const openTrade = foundTrade ?? (link && !detail.data && lastOpen?.key === listKey ? lastOpen.trade : null)
     const tradeActions = useTradeActions({
         onRosterError: rosterLegality.report,
         memberId: myMemberId,

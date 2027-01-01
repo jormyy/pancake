@@ -93,3 +93,32 @@ it.each(['same offer', 'different player', 'Undo', 'already accepted', 'another 
     expect(screen.queryByTestId('trade-legality-screen')).toBeNull()
     expect(state.post).not.toHaveBeenCalled()
 })
+
+// An accepted trade held for a roster problem has its own plan to fix. Back from stats used to reopen Details without it.
+it('returns from player stats to the plan that fixes a held trade', async () => {
+    const held = trade({ ...initial, status: 'accepted', vetoWindowExpiresAt: '2026-08-29T00:00:00Z',
+        participants: initial.participants.map(party => ({ ...party, acceptedAt: '2026-08-27T12:00:00Z' })),
+        rosterFix: { rule: 'roster_size', count: 16, limit: 15 } })
+    const router = createMemoryRouter([
+        { element: <KeptTabs />, children: [{ path: '/trades', element: <Trades /> }] },
+        { path: '/player/:id', element: <main>Player stats</main> },
+    ], { initialEntries: ['/trades?tab=offers&tradeId=trade-1'] })
+    render(<Offers value={{ hasData: true, trades: [held], isSnapshot: false }}>
+        <FeedbackProvider><RouterProvider router={router} useTransitions={false} /></FeedbackProvider>
+    </Offers>)
+    fireEvent.click(screen.getByRole('button', { name: 'Make it legal' }))
+    await preview()
+    fireEvent.click(drop())
+    await preview()
+    await act(async () => { fireEvent.click(screen.getByLabelText('Open Player A')) })
+    expect(router.state.location.pathname).toBe('/player/player-a')
+    await act(async () => router.navigate(-1))
+    await preview()
+    expect(drop().getAttribute('aria-checked')).toBe('true')
+    expect(state.post).not.toHaveBeenCalled()
+    state.post.mockResolvedValueOnce({})
+    await act(async () => { fireEvent.click(screen.getByTestId('trade-confirm-accept')) })
+    expect(state.post).toHaveBeenCalledExactlyOnceWith('/trades/trade-1/roster-plan', expect.objectContaining({ dropPlayerIds: ['player-a'] }))
+    // Saving closes the plan and moves the trade's row, often off screen.
+    expect(screen.getByText('Roster plan saved.')).toBeTruthy()
+})
