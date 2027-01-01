@@ -36,7 +36,11 @@ it.each([3, 5, 10])('bounds available trade picks by the league’s %i-year sett
 it('surfaces a settings read failure instead of silently using three years', async () => {
     state.error = new Error('league unavailable')
     await expect(getPicksForMembers(['member'], 'league')).rejects.toThrow('league unavailable')
-    expect(state.calls.some(call => call[0] === 'draft_picks')).toBe(false)
+})
+
+it('asks for the picks, the league and a running draft together', () => {
+    void getPicksForMembers(['member'], 'league', { tradeableOnly: true })
+    expect([...new Set(state.calls.map(([table]) => table))].sort()).toEqual(['draft_picks', 'drafts', 'leagues'])
 })
 
 it.each([2026, 2027, 2028])('keeps the summer draft calendar identity for season ending %i', async year => {

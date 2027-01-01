@@ -323,38 +323,36 @@ export async function getPicksForMembers(
     const uniqueMemberIds = [...new Set(memberIds)]
     const picks = Object.fromEntries(uniqueMemberIds.map((memberId) => [memberId, [] as TradePickItem[]]))
     if (uniqueMemberIds.length === 0) return picks
-    const { data: league, error: leagueError } = await supabase.from('leagues')
-        .select('future_pick_years, league_seasons!league_seasons_league_id_fkey!inner(season_year)')
-        .eq('id', leagueId).eq('league_seasons.is_current', true).single()
+    const [{ data: league, error: leagueError }, { data: drafts, error: draftError }, { data, error }] = await Promise.all([
+        supabase.from('leagues')
+            .select('future_pick_years, league_seasons!league_seasons_league_id_fkey!inner(season_year)')
+            .eq('id', leagueId).eq('league_seasons.is_current', true).single(),
+        options.tradeableOnly ? supabase.from('drafts')
+            .select('league_seasons!inner(season_year)')
+            .eq('league_id', leagueId).eq('draft_type', 'snake').eq('is_mock', false)
+            .in('status', ['in_progress', 'paused']) : { data: null, error: null },
+        supabase
+            .from('draft_picks')
+            .select(memberPickColumns)
+            .in('current_owner_id', uniqueMemberIds)
+            .eq('league_id', leagueId)
+            .eq('is_used', false)
+            .order('season_year', { ascending: true })
+            .order('round', { ascending: true }),
+    ])
     if (leagueError) throw leagueError
     const currentSeason = league.league_seasons[0]?.season_year
     if (currentSeason == null) return picks
-    const season = leagueSeasonYear(currentSeason)
-    const { data, error } = await supabase
-        .from('draft_picks')
-        .select(memberPickColumns)
-        .in('current_owner_id', uniqueMemberIds)
-        .eq('league_id', leagueId)
-        .eq('is_used', false)
-        .gte('season_year', draftYearForSeason(season))
-        .lte('season_year', lastFutureDraftYear(season, league.future_pick_years))
-        .order('season_year', { ascending: true })
-        .order('round', { ascending: true })
-
     if (error) throw error
-
+    if (draftError) throw draftError
+    const season = leagueSeasonYear(currentSeason)
+    const firstYear = draftYearForSeason(season)
+    const lastYear = lastFutureDraftYear(season, league.future_pick_years)
     const unavailableDraftYears = new Set<DraftYear>()
-    if (options.tradeableOnly) {
-        const { data: drafts, error: draftError } = await supabase.from('drafts')
-            .select('league_seasons!inner(season_year)')
-            .eq('league_id', leagueId).eq('draft_type', 'snake').eq('is_mock', false)
-            .in('status', ['in_progress', 'paused'])
-        if (draftError) throw draftError
-        for (const draft of drafts ?? []) unavailableDraftYears.add(draftYearForSeason(leagueSeasonYear(draft.league_seasons.season_year)))
-    }
+    for (const draft of drafts ?? []) unavailableDraftYears.add(draftYearForSeason(leagueSeasonYear(draft.league_seasons.season_year)))
     for (const row of (data ?? []) as MemberTradePickQueryRow[]) {
         const pick = memberTradePick(row)
-        if (unavailableDraftYears.has(pick.seasonYear)) continue
+        if (pick.seasonYear < firstYear || pick.seasonYear > lastYear || unavailableDraftYears.has(pick.seasonYear)) continue
         picks[row.current_owner_id]?.push(pick)
     }
     return picks

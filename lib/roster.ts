@@ -54,24 +54,31 @@ export async function getRostersForMembers(
     const uniqueMemberIds = [...new Set(memberIds)]
     const rosters = Object.fromEntries(uniqueMemberIds.map((memberId) => [memberId, [] as RosterPlayer[]]))
     if (uniqueMemberIds.length === 0) return rosters
-    const seasonId = leagueSeasonId ?? await getActiveSeasonId(leagueId)
-    if (!seasonId) return rosters
-
-    const { data, error } = await supabase
-        .from('roster_players')
-        .select(
-            `
+    const rows = async (seasonId?: string) => {
+        const query = supabase
+            .from('roster_players')
+            .select(
+                `
       id, member_id, is_on_ir, is_on_taxi, acquired_via, taxi_start_season_year,
+      season:league_seasons!inner(),
       players ( id, display_name, nba_team, position, eligible_positions, injury_status, nba_id, nba_draft_number, birthdate, years_exp, career_regular_season_games )
     `,
-        )
-        .in('member_id', uniqueMemberIds)
-        .eq('league_season_id', seasonId)
-        .order('is_on_taxi')
-        .order('is_on_ir')
-
-    if (error) throw error
-    for (const row of data ?? []) {
+            )
+            .in('member_id', uniqueMemberIds)
+        const { data, error } = await (seasonId ? query.eq('league_season_id', seasonId) : query.eq('league_id', leagueId).eq('season.is_current', true))
+            .order('is_on_taxi')
+            .order('is_on_ir')
+        if (error) throw error
+        return data ?? []
+    }
+    let found = await rows(leagueSeasonId)
+    if (!found.length && !leagueSeasonId) {
+        // No rows can also mean the league has no current season. Its latest season then holds the rosters.
+        const seasonId = await getActiveSeasonId(leagueId)
+        if (!seasonId) return rosters
+        found = await rows(seasonId)
+    }
+    for (const row of found) {
         if (!row.players) continue
         const { member_id: memberId, ...rosterPlayer } = row
         rosters[memberId]?.push(rosterPlayer as RosterPlayer)
