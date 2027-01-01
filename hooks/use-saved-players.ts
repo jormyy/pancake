@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { useScope } from '@/hooks/use-scope'
+import { useSessionGeneration } from '@/hooks/use-session-generation'
 import { listenForLeagueChanges } from '@/lib/league-changes'
 import { fetchSavedPlayerIds, normalizeSavedPlayerIds, readSavedPlayersCache, setPlayerSaved, writeSavedPlayersCache } from '@/lib/saved-players'
 import { onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
@@ -158,7 +159,7 @@ function createMembership(key: string, generation: number, accountId: string, le
 const empty: Membership = { savedIds: new Set(), confirmedIds: new Set(), savedIdList: [], loading: false, verified: false, error: null, pendingIds: new Set() }
 
 export function useSavedPlayers({ accountId, leagueId, memberId, enabled = true, online = true }: Options): SavedPlayersState {
-    const generation = sessionGeneration()
+    const generation = useSessionGeneration()
     const scope = useScope(generation, accountId, leagueId, memberId, enabled, online)
     const resource = useMemo(() => {
         const key = JSON.stringify([generation, accountId, leagueId, memberId])

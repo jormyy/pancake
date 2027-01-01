@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSavedPlayers, type SavedPlayersState } from '@/hooks/use-saved-players'
 import { readSavedPlayersCache, writeSavedPlayersCache } from '@/lib/saved-players'
 import { notifyLeagueChange } from '@/lib/league-changes'
-import { clearSessionCaches } from '@/lib/session-cache-registry'
+import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'
 
 vi.mock('@/lib/supabase', () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }))
 const api = vi.hoisted(() => ({
@@ -59,6 +59,28 @@ afterEach(async () => {
 })
 
 describe('useSavedPlayers', () => {
+    // PANC-631: React Compiler kept the generation read at mount, so a replacement account loaded forever.
+    it('loads and watches the replacement account when it signs in without a remount', async () => {
+        setSessionOwner('u1')
+        api.fetchSavedPlayerIds.mockImplementation(async (_leagueId, memberId) => memberId === 'm1' ? ['p-first'] : ['p-second'])
+        await act(async () => {
+            renderer = renderDetached(React.createElement(Harness, { accountId: 'u1', leagueId: 'l1', memberId: 'm1' }))
+        })
+        expect(latest.savedIdList).toEqual(['p-first'])
+        api.fetchSavedPlayerIds.mockClear()
+
+        await act(async () => {
+            setSessionOwner('u2')
+            renderer?.rerender(React.createElement(Harness, { accountId: 'u2', leagueId: 'l1', memberId: 'm2' }))
+        })
+        expect(latest.savedIdList).toEqual(['p-second'])
+        expect(latest.loading).toBe(false)
+        expect(latest.verified).toBe(true)
+
+        await act(async () => { changed('l1') })
+        expect(api.fetchSavedPlayerIds.mock.calls).toEqual([['l1', 'm2'], ['l1', 'm2']])
+    })
+
     it('hydrates from cache and syncs with the server', async () => {
         writeSavedPlayersCache('u1', 'l1', 'm1', ['p-cached'])
         api.fetchSavedPlayerIds.mockResolvedValue(['p-server'])
