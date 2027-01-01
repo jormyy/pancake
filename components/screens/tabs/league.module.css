@@ -9,5 +9,6 @@
 }
 
 .draftStatus { composes: meta from '../../ui/text.module.css'; max-width: 13em; text-align: right; text-wrap: balance; }
+.headerStatus { composes: meta from '../../ui/text.module.css'; max-width: 24em; text-align: right; text-wrap: balance; }
 
 .announcement { composes: srOnly from '../../ui/base.module.css'; }

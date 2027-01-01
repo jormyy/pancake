@@ -67,6 +67,7 @@ function LeaguePage({ owner, screen, locks }: {
 }) {
     const { width } = useWindowDimensions()
     const phone = width > 0 && width < breakpoints.phone
+    const wide = width >= breakpoints.compact
     const visit = useStandingsVisit(owner)
     const back = useRef<HTMLButtonElement>(null)
     const returnTo = useRef<LeagueSection | null>(null)
@@ -76,6 +77,8 @@ function LeaguePage({ owner, screen, locks }: {
     const activeTabLabel = LEAGUE_TAB_LABELS[screen.tab]
     const offline = screen.isTabLoaded && !screen.isOnline
     const offlineLabel = `Offline. Showing saved ${activeTabLabel} data.`
+    // On wide viewports ScreenStatusOverlay floats at bottom: 144px, covering Schedule's current row at laptop height.
+    const headerOffline = offline && ((phone && screen.tab === 'draft') || (wide && screen.tab === 'schedule'))
     // Back can interrupt the live announcement. Orca also suppresses descriptions too similar to “League sections”.
     const announcementId = phone ? 'league-section-announcement' : undefined
 
@@ -255,8 +258,8 @@ function LeaguePage({ owner, screen, locks }: {
                 backRef={back}
                 backDescribedBy={announcementId}
                 backLabel="League sections"
-                actions={phone && screen.tab === 'draft' && offline
-                    ? <span className={styles.draftStatus} role="status">{offlineLabel}</span> : null}
+                actions={headerOffline
+                    ? <span className={phone ? styles.draftStatus : styles.headerStatus} role="status">{offlineLabel}</span> : null}
                 tabs={primary ? (
                     <SegmentedControl
                         variant="tabs"
@@ -294,7 +297,7 @@ function LeaguePage({ owner, screen, locks }: {
             </div>
             {screen.tab === 'bracket' ? null : (
                 <ScreenStatusOverlay>
-                    {screen.tab !== 'draft' && offline ? (
+                    {screen.tab !== 'draft' && !headerOffline && offline ? (
                         <span className={styles.freshness} aria-live="polite">
                             {offlineLabel}
                         </span>
