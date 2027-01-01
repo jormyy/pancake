@@ -7,7 +7,7 @@ import { usePanelActivity } from '@/contexts/panel-activity'
 import { cachedScreenView, invalidateScreenView, readScreenView, revalidateScreenVersion, saveScreenView, screenCacheKey, type ScreenEnvelope, type ScreenScope } from '@/lib/cache/screen-cache'
 import { mergePlayerPage, playerPageOffset, type PlayerPages } from '@/lib/cache/player-pages'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
-import { leagueVersionSnapshot } from '@/lib/league-version'
+import { compareLeagueVersions, leagueVersionSnapshot } from '@/lib/league-version'
 import { leagueSnapshotRevision, leagueVersionsConnected, listenForLeagueChanges } from '@/lib/league-changes'
 import { readsAllowed } from '@/lib/lifecycle'
 import { screenScope } from '@/lib/cache/screen-scope'
@@ -64,8 +64,11 @@ function useRowActions(scope: ScreenScope | null, view: ReturnType<typeof useScr
     const checked = page && verifiedPages.get(page)
     const priorCheck = checked ?? (completed && reading.current?.page ? reading.current : undefined)
     const changed = priorCheck && priorCheck.revision !== revision
-    const unconfirmed = active && leagueId && leagueVersionSnapshot(leagueId).needsVerification
-    const confirming = Boolean(completed && unconfirmed && page && !page.dirty && !checked && page.value === data)
+    const version = active && leagueId ? leagueVersionSnapshot(leagueId) : undefined
+    const unconfirmed = version?.needsVerification
+    const awaitingVersion = Boolean(completed && version && page && !page.dirty && !checked && page.value === data
+        && (unconfirmed || compareLeagueVersions(page.version, version.version) < 0))
+    const confirming = Boolean(awaitingVersion && unconfirmed)
     // A live check can serve its own visit without a stream. Reuse on a later
     // visit also requires continuous hints and the cache's version freshness window.
     const retained = checked?.generation === generation && leagueId && page && (local.current === page
@@ -78,14 +81,16 @@ function useRowActions(scope: ScreenScope | null, view: ReturnType<typeof useScr
         }
         if (!active || local.current !== page) local.current = null
         if (page && (offline || view.error)) verifiedPages.delete(page)
-        // A cold read can finish before Home's cursor is confirmed. Keep only
-        // that reply pending and show the loading state until both agree.
         reading.current = active && waiting && key ? { key, generation }
-            : confirming && key ? { key, generation, page, revision } : null
-    }, [active, waiting, key, completed, confirming, actionsPending, page, generation, revision, offline, view.error])
+            : awaitingVersion && key ? { key, generation, page, revision } : null
+    }, [active, waiting, key, completed, awaitingVersion, actionsPending, page, generation, revision, offline, view.error])
     useEffect(() => {
-        if (active && changed && page && !page.dirty && readsAllowed()) invalidateScreenView(page.lookupScope ?? page.scope)
-    }, [active, changed, page])
+        if (!active || !page || page.dirty || !readsAllowed()) return
+        if (changed) invalidateScreenView(page.lookupScope ?? page.scope)
+        // A watch event can advance the league before the new Saved key enters
+        // the cache. Let the cache verify or replace that reply, keeping rows visible.
+        else if (awaitingVersion && !unconfirmed) void refresh()
+    }, [active, changed, page, awaitingVersion, unconfirmed, refresh])
     // Confirming the same version publishes no cache change. The screen still
     // needs to re-evaluate the pending reply when that live check finishes.
     const [, versionChecked] = useReducer((count: number) => count + 1, 0)
