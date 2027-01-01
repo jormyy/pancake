@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import type { DynastyTradeAnalysis, DynastyTradeTeamResult } from '@pancake/core'
+import { ChangedOffer } from '@/components/trades/ChangedOffer'
 import { ParticipantTradePanel } from '@/components/trades/ParticipantTradePanel'
 import { TradeValueCard } from '@/components/trades/TradeValueCard'
 import { ScrollArea } from '@/components/ui/ScrollArea'
@@ -30,11 +31,17 @@ const quotes = {
 }
 const plan = { dropPlayerIds: [], irPlayerIds: [], taxiPlayerIds: [] }
 
-/** The proposal editor's own scroller, value card and team panel. New values arrive when the check sends "values". */
+/** The proposal editor's own notices, scroller, value card and team panel. New values arrive when the check sends "values", and "offer" changes the offer behind it. */
 export default function TradeAnchor() {
     const { scrollRef, leadRef } = useScrollAnchor()
     const [to, setTo] = useState<'west' | 'east'>('west')
     const [valued, setValued] = useState(to)
+    const [changed, setChanged] = useState(false)
+    useEffect(() => {
+        const change = () => setChanged(shown => !shown)
+        addEventListener('offer', change)
+        return () => removeEventListener('offer', change)
+    }, [])
     useEffect(() => {
         const arrive = () => setValued(to)
         addEventListener('values', arrive)
@@ -43,7 +50,8 @@ export default function TradeAnchor() {
     return (
         <MemoryRouter>
             <style>{fonts}</style>
-            <div style={{ height: '100dvh', display: 'flex' }}>
+            <div style={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}>
+                <div className={styles.notices}>{changed ? <ChangedOffer onReopen={() => {}} /> : null}</div>
                 <ScrollArea ref={scrollRef} style={{ flex: 1, minHeight: 0 }} contentClassName={styles.scrollContent} data-testid="editor">
                     <div ref={leadRef} className={styles.lead}>
                         <TradeValueCard analysis={quotes[valued]} updating={valued !== to} loading={false} empty={false} myMemberId="home"

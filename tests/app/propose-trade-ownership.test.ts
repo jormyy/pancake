@@ -272,7 +272,8 @@ it.each([
     expect(findByTestId(view.baseElement, 'trade-roster-status').textContent).toContain(message)
     await act(async () => { await press(findByLabel(view.baseElement, 'Close trade review')) })
     expect(button('trade-submit').disabled).toBe(true)
-    expect(view.baseElement.textContent).toContain(message)
+    // The editor scrolls past anything that appears inside it, so the reason belongs outside.
+    expect(button('trade-editor').contains(view.getByText(new RegExp(`^${message}`)))).toBe(false)
     const reopen = view.queryByRole('button', { name: 'Reopen offer' })
     if (!offer.replacedByTradeId) expect(reopen).toBeNull()
     else {
@@ -288,7 +289,9 @@ it.each([['requestPickId', 'pick'], ['requestPlayerId', 'player']])('says when a
     mocks.params = { recipientMemberId: 'member-b', [param]: 'no-longer-tradeable' }
     mocks.tradeItems = []
     const view = await act(async () => render(React.createElement(ProposeTradeScreen)))
-    expect(view.getByRole('alert').textContent).toBe(`member-b can’t trade that ${kind} right now.`)
+    const reason = view.getByRole('alert')
+    expect(reason.textContent).toBe(`That ${kind} isn’t available from member-b.`)
+    expect(findByTestId(view.baseElement, 'trade-editor').contains(reason)).toBe(false)
     expect(mocks.selectAsset).not.toHaveBeenCalled()
     mocks.tradeItems = [{ kind: 'player', fromMemberId: 'member-b', toMemberId: 'member-a', playerId: 'player-b' }]
     await act(async () => view.rerender(React.createElement(ProposeTradeScreen)))

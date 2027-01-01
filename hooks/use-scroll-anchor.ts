@@ -27,6 +27,7 @@ export function useScrollAnchor() {
         }
         const bouncing = () => scrollNode.scrollTop < 0 || scrollNode.scrollTop > scrollNode.scrollHeight - scrollNode.clientHeight
         let height = leadNode.offsetHeight
+        let edge = scrollNode.offsetTop
         let anchor: Element | null = null
         let anchorTop = 0
         let pressed: Element | null = null
@@ -37,7 +38,7 @@ export function useScrollAnchor() {
             leadNode.style.marginBottom = gap ? `${gap}px` : ''
         }
         const track = () => {
-            if (leadNode.offsetHeight !== height) return
+            if (leadNode.offsetHeight !== height || scrollNode.offsetTop !== edge) return
             if (spacer) setSpacer(usedScrollSpace(scrollNode, spacer))
             // A resize during elastic scrolling must not turn the bounce into an anchor.
             if (bouncing()) {
@@ -63,8 +64,11 @@ export function useScrollAnchor() {
             scrollNode.scrollTop = Math.max(0, left)
             track()
         }
-        const observer = new ResizeObserver(() => {
+        // A notice above the scroller pushes everything in it down as surely as a taller lead. A keyboard only shortens it.
+        const observer = new ResizeObserver(entries => {
+            if (scrollNode.offsetTop === edge && entries.every(entry => entry.target === scrollNode)) return
             height = leadNode.offsetHeight
+            edge = scrollNode.offsetTop
             if (anchor?.isConnected && !bouncing()) {
                 const below = anchor === leadNode.nextElementSibling
                 const position = scrollNode.scrollTop + anchor.getBoundingClientRect().top - anchorTop - (below ? gap : 0)
@@ -82,6 +86,7 @@ export function useScrollAnchor() {
         scrollNode.addEventListener('pointerdown', press)
         scrollNode.addEventListener('focusin', press)
         observer.observe(leadNode)
+        observer.observe(scrollNode)
         stop.current = () => {
             observer.disconnect()
             scrollNode.removeEventListener('scroll', track)

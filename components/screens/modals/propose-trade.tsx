@@ -829,13 +829,32 @@ export default function ProposeTradeScreen() {
                 // Picker state belongs to this trip, not to the submission identity or every scroll event.
                 if (draftToKeep && draftSeasonId && !missingRequest && sheet?.picker) recoveryReady.current = saveTradeComposerDraft(JSON.stringify({ ...proposal, picker: sheet.picker }))
             }}>
-            <ScrollArea key="editor" ref={scrollRef} style={FILL} contentClassName={styles.scrollContent} contentStyle={{ paddingInline: padX }}>
+            {/* The editor scrolls to hold its controls still when something is added above them, which would carry these out of sight. */}
+            <div className={styles.notices} style={{ paddingInline: padX }}>
+                {tradingClosed ? (
+                    <div className={styles.lockBanner}>
+                        <span className={styles.lockBannerText}>Trades are locked only from the trade deadline until the champion is finalized.</span>
+                    </div>
+                ) : null}
+                {saveFailed ? <ErrorBanner message="Could not save your changes. Retry before leaving this trade." onRetry={() => setSaveAttempt(n => n + 1)} /> : null}
+                {pickUnavailable && requestScope ? <div className={styles.lockBanner} role="alert">
+                    <span className={styles.lockBannerText}>Pick unavailable from {composer.participantName(requestScope.owner)}. Remove it to continue.</span>
+                </div> : null}
+                {refusedRequest && refusedRequest.memberId === selectedRecipientId && !items.some(item => item.fromMemberId === selectedRecipientId) ? (
+                    <div className={styles.lockBanner} role="alert">
+                        <span className={styles.lockBannerText}>That {refusedRequest.kind} isn’t available from {composer.participantName(selectedRecipientId)}.</span>
+                    </div>
+                ) : null}
+                {replacedBy && !submitting && !retainedAttempt ? (
+                    <ChangedOffer onReopen={() => router.push(`/trades?tab=offers&tradeId=${replacedBy}`)} />
+                ) : sourceClosed && !submitting && !retainedAttempt ? (
+                    <div className={styles.lockBanner} role="alert">
+                        <span className={styles.lockBannerText}>This offer is no longer open.</span>
+                    </div>
+                ) : null}
+            </div>
+            <ScrollArea key="editor" ref={scrollRef} style={FILL} contentClassName={styles.scrollContent} contentStyle={{ paddingInline: padX }} data-testid="trade-editor">
                 <div ref={leadRef} className={styles.lead}>
-                    {tradingClosed ? (
-                        <div className={styles.lockBanner}>
-                            <span className={styles.lockBannerText}>Trades are locked only from the trade deadline until the champion is finalized.</span>
-                        </div>
-                    ) : null}
                     {itemLimitMessage ? (
                         <div className={styles.lockBanner} role="alert" aria-live="polite" data-testid="trade-item-limit">
                             <span className={styles.lockBannerText}>{itemLimitMessage}</span>
@@ -844,22 +863,6 @@ export default function ProposeTradeScreen() {
                     {participantLimitMessage ? (
                         <div className={styles.lockBanner} role="alert" aria-live="polite" data-testid="trade-participant-limit">
                             <span className={styles.lockBannerText}>{participantLimitMessage}</span>
-                        </div>
-                    ) : null}
-                    {saveFailed ? <ErrorBanner message="Could not save your changes. Retry before leaving this trade." onRetry={() => setSaveAttempt(n => n + 1)} /> : null}
-                    {pickUnavailable && requestScope ? <div className={styles.lockBanner} role="alert">
-                        <span className={styles.lockBannerText}>Pick unavailable from {composer.participantName(requestScope.owner)}. Remove it to continue.</span>
-                    </div> : null}
-                    {refusedRequest && refusedRequest.memberId === selectedRecipientId && !items.some(item => item.fromMemberId === selectedRecipientId) ? (
-                        <div className={styles.lockBanner} role="alert">
-                            <span className={styles.lockBannerText}>{composer.participantName(selectedRecipientId)} can’t trade that {refusedRequest.kind} right now.</span>
-                        </div>
-                    ) : null}
-                    {replacedBy && !submitting && !retainedAttempt ? (
-                        <ChangedOffer onReopen={() => router.push(`/trades?tab=offers&tradeId=${replacedBy}`)} />
-                    ) : sourceClosed && !submitting && !retainedAttempt ? (
-                        <div className={styles.lockBanner} role="alert">
-                            <span className={styles.lockBannerText}>This offer is no longer open.</span>
                         </div>
                     ) : null}
                     {missingRequest ? <span className={styles.emptyText} role="alert">This request is no longer saved. Return to the roster and request the pick again.</span>
