@@ -31,7 +31,7 @@ vi.mock('@/components/EmptyState', async () => { const { mockHost } = await impo
 vi.mock('@/lib/league', () => ({ getLeagueMembers: mocks.members }))
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.read }))
 vi.mock('@/lib/players', async () => { return ({ getPlayer: async () => ({ id: 'target', display_name: 'IR target', injury_status: mocks.injury }) }) })
-vi.mock('@/lib/waivers', () => ({ claimProcessDateLabel: () => 'Tomorrow', claimProcessTimeLabel: () => 'tomorrow', getMyWaiverPriority: async () => 1, scheduledClaimLabel: () => 'Tomorrow', getWaiverClearsAt: async () => null, submitWaiverClaim: mocks.claim }))
+vi.mock('@/lib/waivers', () => ({ claimProcessDateLabel: () => 'Tomorrow', claimProcessTimeLabel: () => 'tomorrow', getMyWaiverPriority: async () => 1, scheduledClaimLabel: () => 'Tomorrow', getWaiverClearsAt: async () => null, checkRosterHold: async () => [], submitWaiverClaim: mocks.claim }))
 vi.mock('@/lib/roster-add-flow', () => ({ loadAddLimitState: async () => null }))
 vi.mock('@/lib/format', () => ({ isIneligibleIR: () => false, playerHeadshotUrl: () => null }))
 vi.mock('@/lib/alert', () => ({ showAlert: mocks.alert, showSuccess: vi.fn(), confirmAction: vi.fn() }))

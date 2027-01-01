@@ -49,6 +49,7 @@ import { partitionRoster, rosterLimits, rosterLocation, sameRosterLimits, staleR
 import { EmptyState } from '@/components/EmptyState'
 import { useGoBack } from '@/components/ui/useGoBack'
 
+const CLAIM_REFRESH_ERROR = 'Could not refresh the waiver claim. Try again.'
 const CLAIM_CARD = { gap: spacing.lg }
 const DROP_GROUP = { overflow: 'hidden' } as const
 const FILL = { flex: 1 }
@@ -192,7 +193,7 @@ export default function ClaimPlayerScreen() {
             } catch (e) {
                 if (claimLoadSeqRef.current !== requestId || ownerRef.current !== owner || !isCurrent(generation)) return
                 console.error(e)
-                setLoadError('Could not refresh the waiver claim. Try again.')
+                setLoadError(CLAIM_REFRESH_ERROR)
             } finally {
                 if (claimLoadSeqRef.current === requestId && ownerRef.current === owner && isCurrent(generation)) setLoading(false)
             }
@@ -233,14 +234,17 @@ export default function ClaimPlayerScreen() {
     const faab = currentLeague?.waiver_mode === 'faab'
     const balanceUnknown = faab && transactionState == null
     const { addBlockedReason, explainBlock } = useAddLimitGate({ transactionState, refresh: refreshTransactionState })
+    const claimReady = online && canAct() && !loading && !loadError && !!player && !!limits
     const holdCheck = useRosterHoldCheck({
         memberId,
+        ownerKey,
         addPlayerId: playerId,
         dropPlayerIds: selectedDrop ? [selectedDrop.players.id] : [],
         toIr,
         toTaxi,
-        enabled: online && !loading && !!player && !!memberId,
+        enabled: claimReady,
     })
+    const refreshError = loadError ?? (holdCheck.failed ? CLAIM_REFRESH_ERROR : null)
 
     const focusDropChooser = useCallback(() => {
         const id = firstDropIdRef.current
@@ -254,7 +258,7 @@ export default function ClaimPlayerScreen() {
     }, [])
 
     async function handleSubmit() {
-        if ((!online || !canAct()) || submittingRef.current === ownerRef.current) return
+        if (!online || !canAct() || !holdCheck.canSubmit() || submittingRef.current === ownerRef.current) return
         if (!current || !user || !playerId || !currentLeague || !limits) return
         if (loading || !player || loadError) return
         if (balanceUnknown) return
@@ -294,6 +298,7 @@ export default function ClaimPlayerScreen() {
                 showAlert(notice.title, notice.message)
                 return
             }
+            if (!holdCheck.canSubmit()) return
             if (claimId) {
                 await editWaiverClaim(claimId, current.id, {
                     dropPlayerId: selectedDrop?.players.id ?? null,
@@ -313,8 +318,13 @@ export default function ClaimPlayerScreen() {
             goBack()
         } catch (e) {
             if (ownerRef.current === owner && !await rosterLegality.report(e)) {
-                reportPickupError(e, { refresh: refreshTransactionState })
-                void holdCheck.recheck()
+                // A full refresh already checks the hold against the refreshed roster.
+                let refreshing = false
+                reportPickupError(e, { refresh: () => {
+                    refreshing = true
+                    refreshTransactionState()
+                } })
+                if (!refreshing) void holdCheck.recheck()
             }
         } finally {
             if (submittingRef.current === owner) submittingRef.current = null
@@ -328,9 +338,8 @@ export default function ClaimPlayerScreen() {
         : phone && (!serverClockKnown() || claimId || (clearsAt !== null && !Number.isFinite(Date.parse(clearsAt)))) ? 'unconfirmed'
         : claimProcessDateLabel(clearsAt, clock, currentLeague?.timezone)
     const limitsPendingReason = player && !limits && !loadError ? staleRosterLimitsNotice(null).message : null
-    const claimReady = online && canAct() && !loading && !loadError && !!player && !!limits
     const selectedDropLocks = readAssetLocks(selectedDrop).filter(lock => lock.sourceId !== claimId)
-    const submitDisabled = submitting || !claimReady || balanceUnknown || (needsDrop && !selectedDrop) || selectedDropLocks.length > 0 || placementBlocked || holdCheck.conflicts.length > 0
+    const submitDisabled = submitting || !claimReady || balanceUnknown || (needsDrop && !selectedDrop) || selectedDropLocks.length > 0 || placementBlocked || !holdCheck.canSubmit()
     const compactDropMode = isCompactLandscape && (needsDrop || activeFull)
 
     const twoColumn = (needsDrop || activeFull) && !isCompactLandscape && usableWidth >= TWO_COLUMN_MIN
@@ -543,9 +552,9 @@ export default function ClaimPlayerScreen() {
             <ScreenFrame className={styles.container}>
                 <div className={styles.flex1} aria-busy={loading}>
                 {renderScreenHeader()}
-                {loadError ? (
-                    <button type="button" onClick={() => setLoadAttempt(value => value + 1)} aria-label="Retry waiver claim load" className={styles.loadRetry}>
-                        <span role="alert" className={styles.retryText}>{loadError} Tap to retry.</span>
+                {refreshError ? (
+                    <button type="button" onClick={() => loadError ? setLoadAttempt(value => value + 1) : void holdCheck.recheck()} aria-label="Retry waiver claim load" className={styles.loadRetry}>
+                        <span role="alert" className={styles.retryText}>{refreshError} Tap to retry.</span>
                     </button>
                 ) : null}
                 {balanceUnknown && !loading ? (

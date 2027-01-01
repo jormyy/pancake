@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
-import { elements, findAllByLabel } from '@/tests/helpers/dom-tree'
+import { elements, findAllByLabel, reactPropsOf } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
 import { RosterHoldWarning } from '@/components/roster/RosterHoldWarning'
@@ -10,27 +10,28 @@ import { RequestError } from '@/lib/shared/errors'
 import { rosterPlayer } from './helpers/fixtures'
 
 vi.mock('@/lib/cache/screen-cache', async () => { return ({ cachedScreenView: () => undefined, subscribeScreenView: () => () => {},
-    readScreenView: async () => ({ context: { seasonId: 'season' }, player: { id: 'target', display_name: 'Target', injury_status: null },
-        roster: await mocks.read(), priority: 1, clearsAt: null, transactionState: null, members: [{ id: 'member', user_id: 'user' }], claims: [], taxiExitIds: [] }),
+    readScreenView: async () => ({ context: { seasonId: 'season' }, player: { id: mocks.playerId, display_name: 'Target', injury_status: null },
+        roster: await mocks.read(), priority: 1, clearsAt: null, transactionState: null, members: [{ id: mocks.memberId, user_id: 'user' }],
+        claims: mocks.claimId ? [{ id: mocks.claimId, playerId: mocks.playerId, status: 'pending' }] : [], taxiExitIds: [] }),
 }) })
 vi.mock('@/lib/shared/season', () => ({ getCurrentSeasonId: async () => 'season' }))
 
-const mocks = vi.hoisted(() => ({ claim: vi.fn(), read: vi.fn(), alert: vi.fn(), confirm: vi.fn(), checkRosterHold: vi.fn(), retract: vi.fn(), epoch: 0 }))
+const mocks = vi.hoisted(() => ({ claim: vi.fn(), edit: vi.fn(), claimId: '', memberId: 'member', playerId: 'target', online: true, read: vi.fn(), alert: vi.fn(), confirm: vi.fn(), checkRosterHold: vi.fn(), retract: vi.fn(), epoch: 0 }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 402, height: 874 }) }))
 vi.mock('@/components/ui/MaterialIcons', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ default: mockHost('Icon') }) })
-vi.mock('@/lib/navigation', () => ({ Stack: { Screen: () => null }, useLocalSearchParams: () => ({ playerId: 'target' }), useRouter: () => ({ replace: vi.fn() }) }))
+vi.mock('@/lib/navigation', () => ({ Stack: { Screen: () => null }, useLocalSearchParams: () => ({ playerId: mocks.playerId, claimId: mocks.claimId }), useRouter: () => ({ replace: vi.fn() }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
-vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'member' }, currentLeague: { id: 'league', roster_size: 2, ir_slots: 1, taxi_slots: 0, status: 'active' } }) }))
-vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => true }))
+vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: mocks.memberId }, currentLeague: { id: 'league', roster_size: 2, ir_slots: 1, taxi_slots: 0, status: 'active' } }) }))
+vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => mocks.online }))
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => vi.fn() }))
 vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ LoadingState: mockHost('LoadingState'), usePageMetrics: () => ({ padX: 16, usableWidth: 370 }), PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement(mockHost('Header'), null, actions) }) })
 vi.mock('@/components/ui/ScreenFrame', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ScreenFrame: mockHost('ScreenFrame') }) })
 vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
 vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
-vi.mock('@/lib/league', () => ({ getLeagueMembers: async () => [{ id: 'member', user_id: 'user' }] }))
+vi.mock('@/lib/league', () => ({ getLeagueMembers: async () => [{ id: mocks.memberId, user_id: 'user' }] }))
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.read }))
 vi.mock('@/lib/players', async () => { return ({ getPlayer: async () => ({ id: 'target', display_name: 'Target', injury_status: null }) }) })
-vi.mock('@/lib/waivers', () => ({ claimProcessDateLabel: () => 'Tomorrow', claimProcessTimeLabel: () => 'tomorrow', getMyWaiverPriority: async () => 1, scheduledClaimLabel: () => 'Tomorrow', getWaiverClearsAt: async () => null, submitWaiverClaim: mocks.claim, checkRosterHold: mocks.checkRosterHold,
+vi.mock('@/lib/waivers', () => ({ claimProcessDateLabel: () => 'Tomorrow', claimProcessTimeLabel: () => 'tomorrow', getMyWaiverPriority: async () => 1, scheduledClaimLabel: () => 'Tomorrow', getWaiverClearsAt: async () => null, submitWaiverClaim: mocks.claim, editWaiverClaim: mocks.edit, checkRosterHold: mocks.checkRosterHold,
     rosterHoldPartnerLabel: (names: string[]) => names.length === 0 ? '' : names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` }))
 vi.mock('@/lib/trades', () => ({ undoTradeAcceptance: mocks.retract }))
 vi.mock('@/lib/roster-add-flow', () => ({ loadAddLimitState: async () => null }))
@@ -54,13 +55,96 @@ const flush = async () => { await act(async () => { await new Promise(resolve =>
 
 beforeEach(() => {
     vi.clearAllMocks()
+    mocks.claimId = ''
+    mocks.playerId = 'target'
+    mocks.memberId = 'member'
+    mocks.online = true
     mocks.epoch = 0
     mocks.read.mockResolvedValue([rosterPlayer()])
-    mocks.checkRosterHold.mockResolvedValue([])
+    mocks.checkRosterHold.mockReset().mockResolvedValue([])
     mocks.retract.mockResolvedValue(undefined)
     mocks.confirm.mockImplementation((_title, _message, onConfirm) => onConfirm())
 })
 afterEach(async () => { if (screen) await act(async () => { screen?.unmount() }); screen = undefined })
+
+const claimScreen = () => React.createElement(ClaimPlayerScreen)
+const action = () => screen!.getByLabelText(mocks.claimId ? 'Save waiver claim' : 'Submit waiver claim') as HTMLButtonElement
+const click = (label: string) => act(async () => { fireEvent.click(screen!.getByLabelText(label)) })
+
+it.each(['Submit', 'Save'])('gates %s from the first commit through drop changes and late hold replies', async label => {
+    if (label === 'Save') mocks.claimId = 'pending'
+    const first = Promise.withResolvers<typeof conflict[]>()
+    const removed = Promise.withResolvers<typeof conflict[]>()
+    mocks.checkRosterHold.mockReturnValueOnce(first.promise).mockResolvedValueOnce([]).mockReturnValueOnce(removed.promise)
+    const write = mocks.claimId ? mocks.edit : mocks.claim
+    const committed: boolean[] = []
+    await act(async () => {
+        screen = render(React.createElement(React.Profiler, { id: 'claim', onRender: () => {
+            const button = document.querySelector<HTMLButtonElement>(`[aria-label="${label} waiver claim"]`)
+            if (button) committed.push(button.disabled)
+        } }, claimScreen()))
+    })
+    expect(committed).toContain(true)
+    expect(committed).not.toContain(false)
+    await act(async () => reactPropsOf(action()).onClick())
+    expect(write).not.toHaveBeenCalled()
+    await click('Select Player A to drop')
+    expect(action().disabled).toBe(false)
+    const oldClick = reactPropsOf(action()).onClick
+    committed.length = 0
+    await click('Select Player A to drop')
+    await act(async () => { first.resolve([]) })
+    expect(committed).not.toContain(false)
+    await act(async () => oldClick())
+    expect(write).not.toHaveBeenCalled()
+    await act(async () => { removed.resolve([conflict]) })
+    expect(action().disabled).toBe(true)
+    expect(screen!.getByText(conflict.message)).toBeTruthy()
+    await click('Select Player A to drop')
+    await act(async () => { fireEvent.click(action()) })
+    expect(write).toHaveBeenCalledOnce()
+})
+
+it('rechecks the current member and player on reconnect and ignores a superseded hold', async () => {
+    const old = Promise.withResolvers<typeof conflict[]>()
+    const fresh = Promise.withResolvers<typeof conflict[]>()
+    mocks.checkRosterHold.mockReturnValueOnce(old.promise)
+    await act(async () => { screen = render(claimScreen()) })
+    mocks.memberId = 'next'
+    await act(async () => screen!.rerender(claimScreen()))
+    expect(mocks.checkRosterHold).toHaveBeenLastCalledWith('next', expect.objectContaining({ addPlayerId: 'target' }))
+    mocks.playerId = 'other'
+    await act(async () => screen!.rerender(claimScreen()))
+    expect(mocks.checkRosterHold).toHaveBeenLastCalledWith('next', expect.objectContaining({ addPlayerId: 'other' }))
+    mocks.online = false
+    await act(async () => screen!.rerender(claimScreen()))
+    expect(action().disabled).toBe(true)
+    mocks.checkRosterHold.mockReturnValueOnce(fresh.promise)
+    mocks.online = true
+    await act(async () => screen!.rerender(claimScreen()))
+    await act(async () => { old.resolve([conflict]) })
+    expect(action().disabled).toBe(true)
+    expect(screen!.queryByText(conflict.message)).toBeNull()
+    await act(async () => { fresh.resolve([]) })
+    await act(async () => { fireEvent.click(action()) })
+    expect(mocks.claim).toHaveBeenCalledWith('next', 'league', 'other', undefined, { bidAmount: 0 })
+})
+
+it('retries a failed hold read and leaves a missing legacy endpoint to the server write', async () => {
+    mocks.checkRosterHold.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new RequestError('Not found', { status: 404 }))
+    await act(async () => { screen = render(claimScreen()) })
+    expect(action().disabled).toBe(true)
+    await click('Retry waiver claim load')
+    expect(mocks.checkRosterHold).toHaveBeenCalledTimes(2)
+    expect(action().disabled).toBe(false)
+    expect(mocks.claim).not.toHaveBeenCalled()
+    mocks.claim.mockRejectedValueOnce(new RequestError(conflict.message, { code: 'roster_hold' }))
+    mocks.checkRosterHold.mockResolvedValueOnce([conflict])
+    await act(async () => { fireEvent.click(action()) })
+    expect(mocks.alert).toHaveBeenCalledWith('Roster spot needed', conflict.message)
+    expect(action().disabled).toBe(true)
+    expect(screen!.getByText(conflict.message)).toBeTruthy()
+})
 
 it('shows each hold conflict inline and disables submit until it clears', async () => {
     mocks.checkRosterHold.mockResolvedValue([conflict])

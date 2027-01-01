@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useScope } from '@/hooks/use-scope'
+import { useScope, type ScopeTicket } from '@/hooks/use-scope'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { checkRosterHold, rosterHoldPartnerLabel, type RosterHoldConflict } from '@/lib/waivers'
 import { confirmAction, showAlert } from '@/lib/alert'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { errorCode, errorStatus, getErrorMessage } from '@/lib/shared/errors'
+
+type HoldAnswer = {
+    ticket: ScopeTicket
+    status: 'checked' | 'legacy' | 'failed'
+    conflicts: RosterHoldConflict[]
+}
 
 export function useRosterHoldCheck({
     memberId,
+    ownerKey,
     addPlayerId,
     dropPlayerIds,
     toIr = false,
@@ -14,28 +21,29 @@ export function useRosterHoldCheck({
     enabled = true,
 }: {
     memberId: string | undefined
+    ownerKey?: string
     addPlayerId?: string | null
     dropPlayerIds?: string[]
     toIr?: boolean
     toTaxi?: boolean
     enabled?: boolean
 }) {
-    const [conflicts, setConflicts] = useState<RosterHoldConflict[]>([])
-    const [checking, setChecking] = useState(false)
+    const [answer, setAnswer] = useState<HoldAnswer | null>(null)
     const [undoingTradeId, setUndoingTradeId] = useState<string | null>(null)
     const [undoNotice, setUndoNotice] = useState<string | null>(null)
     useStartsOverOnReturn(undoingTradeId !== null)
-    const scope = useScope(memberId)
+    const scope = useScope(memberId, ownerKey)
     const dropKey = (dropPlayerIds ?? []).join(',')
+    // Changing a choice invalidates the answer during render, before the next effect.
+    // Undo belongs to the owner and must still recheck the latest choices when it finishes.
+    const reads = useScope(memberId, ownerKey, enabled, addPlayerId, dropKey, toIr, toTaxi)
+    const current = answer?.ticket.live() ? answer : null
+    const canSubmit = () => current?.ticket.live() === true && current.status !== 'failed' && current.conflicts.length === 0
 
     const run = useCallback(async () => {
-        const ticket = scope.latest()
-        if (!enabled || !memberId) {
-            setConflicts([])
-            setChecking(false)
-            return []
-        }
-        setChecking(true)
+        if (!enabled || !memberId) return
+        const ticket = reads.latest()
+        setAnswer(null)
         try {
             const next = await checkRosterHold(memberId, {
                 addPlayerId: addPlayerId ?? undefined,
@@ -43,19 +51,21 @@ export function useRosterHoldCheck({
                 toIr,
                 toTaxi,
             })
-            ticket.commit(() => setConflicts(next))
-            return next
-        } catch {
-            ticket.commit(() => setConflicts([]))
-            return []
-        } finally {
-            ticket.commit(() => setChecking(false))
+            ticket.commit(() => setAnswer({ ticket, status: 'checked', conflicts: next }))
+        } catch (error) {
+            // Earlier routers lack this endpoint. Only their explicit route miss falls back to the write check.
+            const legacy = getErrorMessage(error) === 'Not found' && (errorStatus(error) === 404 || errorCode(error) === 'not_found')
+            ticket.commit(() => setAnswer({ ticket, status: legacy ? 'legacy' : 'failed', conflicts: [] }))
         }
-    }, [addPlayerId, dropKey, enabled, memberId, scope, toIr, toTaxi])
+    }, [addPlayerId, dropKey, enabled, memberId, reads, toIr, toTaxi])
 
     const latestCheck = useRef(run)
     latestCheck.current = run
     useEffect(() => { void run() }, [run])
+    useEffect(() => {
+        setUndoingTradeId(null)
+        setUndoNotice(null)
+    }, [scope])
     useEffect(() => {
         if (!undoNotice) return
         const timer = setTimeout(() => setUndoNotice(null), 5000)
@@ -73,7 +83,6 @@ export function useRosterHoldCheck({
                 const { undoTradeAcceptance } = await import('@/lib/trades')
                 await undoTradeAcceptance(conflict.tradeId, memberId, conflict.version)
                 ticket.commit(() => {
-                    setConflicts((current) => current.filter((row) => row.tradeId !== conflict.tradeId))
                     setUndoNotice(`Acceptance undone. Your trade${withLabel} stays open.`)
                 })
             } catch (error) {
@@ -85,5 +94,9 @@ export function useRosterHoldCheck({
         }, 'Undo acceptance')
     }, [memberId, scope])
 
-    return { conflicts, checking, recheck: run, undoAcceptance, undoingTradeId, undoNotice }
+    return {
+        conflicts: current?.conflicts ?? [], checking: enabled && !!memberId && !current,
+        failed: current?.status === 'failed', canSubmit, recheck: () => latestCheck.current(),
+        undoAcceptance, undoingTradeId, undoNotice,
+    }
 }

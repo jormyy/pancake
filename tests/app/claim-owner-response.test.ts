@@ -32,7 +32,7 @@ vi.mock('@/components/EmptyState',async ()=>{ const { mockHost } = await import(
 vi.mock('@/lib/league',()=>({getLeagueMembers:state.members}))
 vi.mock('@/lib/roster',()=>({getRoster:async()=>[]}))
 vi.mock('@/lib/players',()=>({getPlayer:state.player}))
-vi.mock('@/lib/waivers',()=>({claimProcessDateLabel:()=> 'Tomorrow',claimProcessTimeLabel:()=> 'tomorrow',getMyWaiverPriority:async()=>1,scheduledClaimLabel: () => 'Tomorrow', getWaiverClearsAt:async()=>null,submitWaiverClaim:state.claim}))
+vi.mock('@/lib/waivers',()=>({claimProcessDateLabel:()=> 'Tomorrow',claimProcessTimeLabel:()=> 'tomorrow',getMyWaiverPriority:async()=>1,scheduledClaimLabel: () => 'Tomorrow', getWaiverClearsAt:async()=>null,checkRosterHold: async () => [], submitWaiverClaim:state.claim}))
 vi.mock('@/lib/roster-add-flow',()=>({loadAddLimitState:state.balance}))
 vi.mock('@/lib/format',()=>({isIneligibleIR:()=>false,playerHeadshotUrl:()=>null}))
 vi.mock('@/lib/pickup',async importOriginal=>({...await importOriginal<typeof import('@/lib/pickup')>(),addLimitSummary:()=>'',reportPickupError:state.report}))
