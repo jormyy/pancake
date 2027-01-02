@@ -157,6 +157,7 @@ export function ActivityFeed({
                 <BeforeTradePlayer.Provider value={() => remember({})}>
                     <VirtualList
                         ref={restoreList}
+                        sizesKey={listKey}
                         contentClassName={styles.activityRows}
                         {...pullRefresh}
                         className={styles.list}

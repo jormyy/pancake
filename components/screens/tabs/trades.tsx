@@ -421,7 +421,7 @@ function TradesScreen() {
     } : null
     const restoredPadding = tab === 'offers' ? Math.max(spacing.none, extraSpace - statusScroll.paddingBottom) : spacing.none
     const list = (
-        <VirtualList ref={restoreList} onScroll={event => { statusScroll.onScroll(event); track(event, statusScroll.paddingBottom) }} data={listData} keyExtractor={tradeListKey}
+        <VirtualList ref={restoreList} sizesKey={listKey} onScroll={event => { statusScroll.onScroll(event); track(event, statusScroll.paddingBottom) }} data={listData} keyExtractor={tradeListKey}
             key={`${tab}:${gridColumns}`}
             numColumns={gridColumns}
             contentClassName={tab === 'offers' ? styles.offers : undefined}

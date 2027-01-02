@@ -4,7 +4,10 @@ import React, { createRef } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { VirtualList, type VirtualListRef } from '@/components/ui/VirtualList'
 
-afterEach(cleanup)
+afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+})
 
 const rows = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `r${index}`, label: `Row ${index}` }))
 const Separator = () => <hr data-testid="separator" />
@@ -120,4 +123,74 @@ it('mounts only the rows around the viewport of a long list', () => {
     expect(mounted()).not.toContain('Row 0')
     expect(mounted().length).toBeLessThan(60)
     expect(spacer.style.height).toBe(`${290 * 64}px`)
+})
+
+it('keeps the focused row of a long list mounted while it scrolls away, and lets it go once focus leaves', () => {
+    render(<VirtualList data-testid="list" data={rows(600)} keyExtractor={item => item.id} renderItem={({ item }) => <button>{item.label}</button>} />)
+    const list = screen.getByTestId('list')
+    const mounted = () => screen.getAllByText(/^Row \d+$/).map(node => node.textContent)
+    const spacer = list.firstElementChild!.firstElementChild as HTMLElement
+    spacer.getBoundingClientRect = () => ({ top: -list.scrollTop }) as DOMRect
+    const scrollTo = (row: number) => {
+        geometry(list, { scrollTop: row * 64, scrollHeight: 600 * 64, clientHeight: 640 })
+        fireEvent.scroll(list)
+    }
+    screen.getByText('Row 2').focus()
+    for (const row of [300, 500]) {
+        scrollTo(row)
+        expect(document.activeElement?.textContent).toBe('Row 2')
+        expect(mounted()).toContain(`Row ${row}`)
+        const spaces = [...list.querySelectorAll<HTMLElement>('[data-spacer]')].reduce((total, node) => total + parseInt(node.style.height), 0)
+        expect(spaces).toBe((600 - mounted().length) * 64)
+    }
+    screen.getByText('Row 2').blur()
+    scrollTo(100)
+    expect(mounted()).not.toContain('Row 2')
+})
+
+/** Gives a list a viewport of 640px and rows whose heights depend on their number. */
+function layOut(rowHeight: (row: number) => number) {
+    const size = (node: HTMLElement) => node.dataset.spacer === undefined ? rowHeight(Number(node.textContent!.slice(4))) : parseFloat(node.style.height)
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+        let top = 0
+        for (let node = this.previousElementSibling; node; node = node.previousElementSibling) top += size(node as HTMLElement)
+        return top
+    })
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(640)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        return { top: this.dataset.spacer === undefined ? 0 : -this.parentElement!.parentElement!.scrollTop } as DOMRect
+    })
+}
+const uneven = (row: number) => row % 5 ? 60 : 200
+const topOf = (row: number) => Array.from({ length: row }, (_, index) => uneven(index)).reduce((total, height) => total + height, 0)
+
+it('returns to the same rows of a long list whose rows have different heights', () => {
+    layOut(uneven)
+    const ref = createRef<VirtualListRef>()
+    const view = <VirtualList ref={ref} sizesKey="activity" data-testid="list" data={rows(300)} keyExtractor={item => item.id} renderItem={({ item }) => <span>{item.label}</span>} />
+    const first = render(view)
+    for (let offset = 0; offset < topOf(250); offset += 500) {
+        screen.getByTestId('list').scrollTop = offset
+        fireEvent.scroll(screen.getByTestId('list'))
+    }
+    first.unmount()
+    render(view)
+    React.act(() => ref.current!.scrollToOffset({ offset: topOf(203) }))
+    const before = screen.getByText('Row 203').closest<HTMLElement>('[data-row]')!
+    expect(before.offsetTop).toBe(topOf(203))
+})
+
+it('keeps the rows in view in place when another page makes a list long', () => {
+    layOut(uneven)
+    const view = (count: number) => <VirtualList data-testid="list" data={rows(count)} keyExtractor={item => item.id} renderItem={({ item }) => <button>{item.label}</button>} />
+    const { rerender } = render(view(50))
+    const list = screen.getByTestId('list')
+    list.scrollTop = topOf(42)
+    fireEvent.scroll(list)
+    const row = screen.getByText('Row 42')
+    rerender(view(100))
+    rerender(view(100))
+    expect(screen.getByText('Row 42')).toBe(row)
+    expect(row.parentElement!.offsetTop).toBe(topOf(42))
+    expect(screen.queryByText('Row 99')).toBeNull()
 })
