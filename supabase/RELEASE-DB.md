@@ -443,7 +443,7 @@ Run `tests/db/setup-schedule-transitions.sql`. Confirm that a real 0–0 final a
 
 None of the seven changes a stored row when installed. Their rollbacks are [private trade holds](rollbacks/20270115103900_private_trade_holds.sql), [trade previews](rollbacks/20270115103800_trade_preview_access.sql), [stuck trades](rollbacks/20270115103700_trade_roster_expiry.sql), [settlement](rollbacks/20270115103600_trade_settlement_isolation.sql), [waiver placement](rollbacks/20270115103500_waiver_ir_placement.sql), [pins](rollbacks/20270115103400_private_lineup_pins.sql) and [Quick Add drops](rollbacks/20270115103100_quick_add_drop.sql). Undoing settlement brings back the fault where one broken trade stops every league. To undo the 48-hour rule, drain the same two workers first. The undo puts back the three earlier functions and drops the clock, so a stuck trade waits without an end again; trades already expired stay expired. Installing the rule again gives every trade still waiting a new 48 hours. Completed trades, awards and waiting reasons are kept.
 
-#### Retention and growth
+#### Retention migration
 
 - `20270115104000` follows `20270115103900`, for 901 migrations. It permanently deletes expired rows on the next daily pass: agree the counts in [Retention and growth](#retention-and-growth) before applying it. It needs no Edge or frontend release. Undo it before `20270115103900`. The undo stops the five new cleanups but cannot bring back a deleted row.
 
