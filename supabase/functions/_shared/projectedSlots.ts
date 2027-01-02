@@ -331,13 +331,34 @@ function nextHashEpoch(): number {
     return htEpoch
 }
 
-// A long-lived isolate that also serves requests drops the buffers once its batch is done.
+// A long-lived isolate that also serves requests drops every buffer that grew once its batch is done.
 /** @public Imported through the generated edge copy. */
 export function releaseSlotScratch(): void {
     scratch = null
+    normalTable = null
+    sPairIdx = sCounts = sOwner = sSwapFirst = sSwapSecond = sSwapHolder = sFlatStart = sFlatSlot = sFlatBase =
+        sFlatDigit = sFlatAt = sFlatLast = sFlatReversed = sDraftHolder = sMemberStart = sMembers = sTaxiEnd =
+        sStatus = sEnteringId = sEnteringState = sEnteringEnded = sEnteringCount = sRookieAt = sRookieLast =
+        sRookieState = sTeamRookies = sTeamCount = sDrawState = sDiverged = sCId = sCState = sCEnded = sAct = sTax =
+        sNodeKey = sNodeDigit = sNodeDigitBase = sNodeChild = sNodeNext = sNode = sLive = sEdge = sDrafted =
+        sSnapStart = sSnapRookies = sSnapDiffs = sSnapDiverged = sSnapPool = sOrder = sSlotOf = sTeamAt = E_I32
+    sPairData = sWins0 = sFinalGames = sPoints0 = sBaseStrength = sShrink = sNoise = sRookieValue = sWeightAt =
+        sLater = sEnteringNow = sEnteringNext = sCNow = sCNext = sKeep = sActKeep = sVal = sNodeStrength = sWins =
+        sPoints = sOffset = sKey = sKey2 = sStrength = E_F64
 }
-/** @public Read by the edge batch test. */
-export const slotScratchBytes = (): number => [...(scratch?.values() ?? [])].reduce((sum, buffer) => sum + buffer.byteLength, 0)
+
+/** @public Read by the edge batch tests; core/tests/projectedSlotsMemory.test.ts holds it to the memory really kept. */
+export const slotScratchBytes = (): number => [
+    ...(scratch?.values() ?? []), normalTable,
+    sPairIdx, sCounts, sOwner, sSwapFirst, sSwapSecond, sSwapHolder, sFlatStart, sFlatSlot, sFlatBase, sFlatDigit,
+    sFlatAt, sFlatLast, sFlatReversed, sDraftHolder, sMemberStart, sMembers, sTaxiEnd, sStatus, sEnteringId,
+    sEnteringState, sEnteringEnded, sEnteringCount, sRookieAt, sRookieLast, sRookieState, sTeamRookies, sTeamCount,
+    sDrawState, sDiverged, sCId, sCState, sCEnded, sAct, sTax, sNodeKey, sNodeDigit, sNodeDigitBase, sNodeChild,
+    sNodeNext, sNode, sLive, sEdge, sDrafted, sSnapStart, sSnapRookies, sSnapDiffs, sSnapDiverged, sSnapPool, sOrder,
+    sSlotOf, sTeamAt, sPairData, sWins0, sFinalGames, sPoints0, sBaseStrength, sShrink, sNoise, sRookieValue,
+    sWeightAt, sLater, sEnteringNow, sEnteringNext, sCNow, sCNext, sKeep, sActKeep, sVal, sNodeStrength, sWins,
+    sPoints, sOffset, sKey, sKey2, sStrength,
+].reduce((sum, buffer) => sum + (buffer?.byteLength ?? 0), 0)
 
 function rankDraftOrder(order: Int32Array, n: number, winRate: Float64Array, perGame: Float64Array): void {
     for (let i = 0; i < n; i++) order[i] = i
