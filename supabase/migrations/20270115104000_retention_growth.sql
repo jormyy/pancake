@@ -86,6 +86,8 @@ DECLARE v_count bigint;
 BEGIN
   WITH victims AS (
     SELECT r.id FROM public.dynasty_news r WHERE r.published_at<p_now-interval '90 days'
+      -- The offseason publishes little, so the newest 200 stay whatever their age.
+      AND r.id NOT IN (SELECT n.id FROM public.dynasty_news n ORDER BY n.published_at DESC,n.id DESC LIMIT 200)
     ORDER BY r.published_at,r.id LIMIT 5000 FOR UPDATE OF r SKIP LOCKED
   ) DELETE FROM public.dynasty_news r USING victims v WHERE r.id=v.id;
   GET DIAGNOSTICS v_count=ROW_COUNT;
@@ -119,7 +121,7 @@ INSERT INTO private.retention_rules(relation_name,retention_rule,worker,run_orde
   ('public.player_projections','Weeks from the previous Pacific scoring week on; 5000 rows per batch','retain_player_projections',171),
   ('private.forecast_projection_inputs','Game dates from the last 7 days on; 5000 rows per batch','retain_forecast_projection_inputs',172),
   ('private.forecast_season_points','Current league seasons until 30 days after their last week; 5000 rows per batch','retain_forecast_season_points',173),
-  ('public.dynasty_news','Articles published in the last 90 days; 5000 rows per batch','retain_dynasty_news',174)
+  ('public.dynasty_news','Articles published in the last 90 days and at least the newest 200; 5000 rows per batch','retain_dynasty_news',174)
 ON CONFLICT(relation_name) DO UPDATE SET retention_rule=EXCLUDED.retention_rule,worker=EXCLUDED.worker,run_order=EXCLUDED.run_order;
 
 CREATE OR REPLACE FUNCTION private.retain_matchup_forecasts(p_now timestamptz DEFAULT now())
@@ -785,6 +787,158 @@ BEGIN
       clock_timestamp()+interval '10 minutes',jsonb_build_object('followup',true,'queuedAt',clock_timestamp()));
   END IF;
   RETURN v_result;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION private.emit_league_resource_change()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_rows text; v_details text; v_change record;
+BEGIN
+  IF TG_OP='DELETE' AND TG_TABLE_NAME IN ('player_projections','projection_sync_runs','fantasypros_projection_rows','sleeper_projection_rows')
+    AND current_setting('pancake.projection_cleanup',true)='on' THEN RETURN NULL; END IF;
+  IF TG_OP='INSERT' THEN v_rows := 'SELECT * FROM resource_new_rows';
+  ELSIF TG_OP='DELETE' THEN v_rows := 'SELECT * FROM resource_old_rows';
+  ELSE
+    v_rows := $rows$SELECT n.* FROM resource_new_rows n JOIN resource_old_rows o USING(id)
+      WHERE (to_jsonb(n)-ARRAY['updated_at','fetched_at','last_modified']) IS DISTINCT FROM (to_jsonb(o)-ARRAY['updated_at','fetched_at','last_modified'])
+      UNION ALL SELECT o.* FROM resource_old_rows o JOIN resource_new_rows n USING(id)
+      WHERE (to_jsonb(n)-ARRAY['updated_at','fetched_at','last_modified']) IS DISTINCT FROM (to_jsonb(o)-ARRAY['updated_at','fetched_at','last_modified'])$rows$;
+  END IF;
+  CASE TG_TABLE_NAME
+    WHEN 'leagues' THEN
+      IF TG_OP='UPDATE' THEN
+        v_rows := $rows$SELECT n.* FROM resource_new_rows n JOIN resource_old_rows o USING(id)
+          WHERE n.scoring_settings IS DISTINCT FROM o.scoring_settings$rows$;
+      END IF;
+      v_details := $details$SELECT league.id AS league_id,
+        CASE WHEN season.id IS NOT NULL THEN jsonb_build_object('resource','scoring','season_id',season.id) END AS detail
+        FROM changed league LEFT JOIN public.league_seasons season ON season.league_id=league.id$details$;
+    WHEN 'search_cache_refresh_state' THEN
+      v_details := $details$SELECT league.id AS league_id,
+        CASE WHEN season.id IS NOT NULL THEN jsonb_build_object('resource','averages','season_id',season.id) END AS detail
+        FROM public.leagues league LEFT JOIN public.league_seasons season ON season.league_id=league.id
+        WHERE EXISTS (SELECT 1 FROM changed WHERE source_revision IS NOT NULL AND refreshed_at IS NOT NULL)$details$;
+    WHEN 'player_projections' THEN
+      v_details := $details$SELECT season.league_id,
+        jsonb_build_object('resource','projections','season_id',season.id) AS detail
+        FROM changed projection JOIN public.league_seasons season ON season.season_year=projection.season_year$details$;
+    WHEN 'sleeper_projection_rows' THEN
+      v_details := $details$SELECT season.league_id,
+        jsonb_build_object('resource','projections','season_id',season.id) AS detail
+        FROM changed projection JOIN public.league_seasons season ON season.season_year=projection.season_year
+        WHERE projection.game_date>=date_trunc('week',timezone('America/Los_Angeles',now()))::date$details$;
+    WHEN 'projection_sync_runs' THEN
+      v_details := $details$SELECT season.league_id,
+        jsonb_build_object('resource','projections','season_id',season.id) AS detail
+        FROM changed run JOIN public.league_seasons season ON run.season_year IS NULL OR season.season_year=run.season_year
+        WHERE run.source='fantasypros' AND run.status IN ('success','failed','skipped') AND run.completed_at IS NOT NULL$details$;
+    WHEN 'fantasypros_projection_rows' THEN
+      v_details := $details$SELECT season.league_id,
+        jsonb_build_object('resource','projections','season_id',season.id) AS detail
+        FROM changed projection JOIN public.projection_sync_runs run ON run.id=projection.run_id
+        JOIN public.league_seasons season ON COALESCE(projection.season_year,run.season_year) IS NULL
+          OR season.season_year=COALESCE(projection.season_year,run.season_year)
+        WHERE run.status='success' AND run.completed_at IS NOT NULL$details$;
+    ELSE RAISE EXCEPTION 'Unsupported league resource source';
+  END CASE;
+  FOR v_change IN EXECUTE format($query$
+    WITH changed AS (%s),details AS (%s),distinct_details AS (
+      SELECT DISTINCT details.league_id,details.detail FROM details
+      JOIN public.leagues league ON league.id=details.league_id AND league.deleted_at IS NULL
+    ) SELECT league_id,CASE WHEN count(*)<=16 AND bool_and(detail IS NOT NULL)
+        THEN jsonb_agg(detail ORDER BY detail::text) END AS details
+      FROM distinct_details GROUP BY league_id ORDER BY league_id
+  $query$,v_rows,v_details) LOOP
+    INSERT INTO public.league_change_hints AS stored(league_id,topic,revision,scopes,details)
+      VALUES(v_change.league_id,'resources',1,NULL,v_change.details)
+    ON CONFLICT(league_id,topic) DO UPDATE SET revision=stored.revision+1,
+      scopes=NULL,details=EXCLUDED.details,updated_at=clock_timestamp();
+  END LOOP;
+  RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION private.league_version_capture()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE changed_sql text; leagues_sql text; affected record;
+  ignored text[] := ARRAY['updated_at','set_at'];
+  home_changes jsonb; home_changed boolean; forecast_ids jsonb;
+BEGIN
+  IF TG_OP='DELETE' AND TG_TABLE_NAME IN ('player_projections','projection_sync_runs','fantasypros_projection_rows','sleeper_projection_rows')
+    AND current_setting('pancake.projection_cleanup',true)='on' THEN RETURN NULL; END IF;
+  IF TG_TABLE_NAME IN ('standings_current','matchup_totals','player_season_averages','trade_value_cache') THEN
+    ignored := ignored||ARRAY['version','refreshed_at'];
+  END IF;
+  IF TG_TABLE_NAME='matchup_forecasts' THEN ignored:=ignored||ARRAY['calculated_at','valid_until','input_revision']; END IF;
+  IF TG_TABLE_NAME='profiles' THEN ignored := ignored||ARRAY['push_token','push_token_revocation_hash']; END IF;
+  IF TG_TABLE_NAME='nba_games' THEN
+    ignored := ignored||ARRAY['live_stats_elapsed_seconds','live_scoreboard_elapsed_seconds','stats_synced_at'];
+  END IF;
+  IF TG_OP='INSERT' THEN
+    IF NOT EXISTS(SELECT 1 FROM version_new_rows) THEN RETURN NULL; END IF;
+  ELSIF TG_OP='DELETE' THEN
+    IF NOT EXISTS(SELECT 1 FROM version_old_rows) THEN RETURN NULL; END IF;
+  ELSIF NOT EXISTS(
+      (SELECT to_jsonb(n)-ignored FROM version_new_rows n EXCEPT SELECT to_jsonb(o)-ignored FROM version_old_rows o)
+      UNION ALL
+      (SELECT to_jsonb(o)-ignored FROM version_old_rows o EXCEPT SELECT to_jsonb(n)-ignored FROM version_new_rows n)) THEN
+    RETURN NULL;
+  END IF;
+  IF TG_TABLE_NAME='matchup_forecasts' THEN
+    IF TG_OP='INSERT' THEN SELECT COALESCE(jsonb_agg(matchup_id),'[]') INTO forecast_ids FROM version_new_rows;
+    ELSIF TG_OP='DELETE' THEN SELECT COALESCE(jsonb_agg(matchup_id),'[]') INTO forecast_ids FROM version_old_rows;
+    ELSE SELECT COALESCE(jsonb_agg(matchup_id),'[]') INTO forecast_ids FROM (
+      SELECT matchup_id FROM version_new_rows UNION SELECT matchup_id FROM version_old_rows) changed;
+    END IF;
+    SELECT COALESCE(jsonb_agg(DISTINCT value),'[]') INTO forecast_ids
+      FROM jsonb_array_elements(COALESCE(NULLIF(current_setting('pancake.forecast_changes',true),'')::jsonb,'[]')||forecast_ids);
+    PERFORM set_config('pancake.forecast_changes',forecast_ids::text,true);
+  END IF;
+  IF TG_TABLE_NAME='standings_current' THEN
+    IF TG_OP='INSERT' THEN
+      SELECT EXISTS(SELECT 1 FROM version_new_rows WHERE COALESCE(wins,0)<>0 OR COALESCE(losses,0)<>0) INTO home_changed;
+    ELSIF TG_OP='DELETE' THEN
+      SELECT EXISTS(SELECT 1 FROM version_old_rows WHERE COALESCE(wins,0)<>0 OR COALESCE(losses,0)<>0) INTO home_changed;
+    ELSE
+      SELECT EXISTS(
+        (SELECT jsonb_build_array(n.member_id,n.league_season_id,n.wins,n.losses) FROM version_new_rows n
+          EXCEPT SELECT jsonb_build_array(o.member_id,o.league_season_id,o.wins,o.losses) FROM version_old_rows o)
+        UNION ALL
+        (SELECT jsonb_build_array(o.member_id,o.league_season_id,o.wins,o.losses) FROM version_old_rows o
+          EXCEPT SELECT jsonb_build_array(n.member_id,n.league_season_id,n.wins,n.losses) FROM version_new_rows n)
+      ) INTO home_changed;
+    END IF;
+    home_changes:=COALESCE(NULLIF(current_setting('pancake.home_changes',true),'')::jsonb,'{}'::jsonb);
+    PERFORM set_config('pancake.home_changes',jsonb_set(home_changes,ARRAY[TG_TABLE_NAME],
+      to_jsonb(COALESCE((home_changes->>TG_TABLE_NAME)::boolean,false) OR home_changed))::text,true);
+  END IF;
+  IF TG_OP='INSERT' THEN changed_sql := 'SELECT to_jsonb(n) AS data FROM version_new_rows n';
+  ELSIF TG_OP='DELETE' THEN changed_sql := 'SELECT to_jsonb(o) AS data FROM version_old_rows o';
+  ELSE
+    changed_sql := format($rows$
+      (SELECT to_jsonb(n)-%L::text[] AS data FROM version_new_rows n
+       EXCEPT SELECT to_jsonb(o)-%L::text[] FROM version_old_rows o)
+      UNION ALL
+      (SELECT to_jsonb(o)-%L::text[] FROM version_old_rows o
+       EXCEPT SELECT to_jsonb(n)-%L::text[] FROM version_new_rows n)
+    $rows$,ignored,ignored,ignored,ignored);
+  END IF;
+  CASE TG_ARGV[1]
+    WHEN 'league' THEN leagues_sql := 'SELECT (data->>''league_id'')::uuid AS league_id FROM changed';
+    WHEN 'user' THEN leagues_sql := 'SELECT member.league_id FROM changed JOIN public.league_members member ON member.user_id=COALESCE((data->>''user_id'')::uuid,(data->>''id'')::uuid)';
+    WHEN 'self' THEN leagues_sql := 'SELECT (data->>''id'')::uuid AS league_id FROM changed';
+    WHEN 'draft' THEN leagues_sql := 'SELECT draft.league_id FROM changed JOIN public.drafts draft ON draft.id=(data->>''draft_id'')::uuid';
+    WHEN 'trade' THEN leagues_sql := 'SELECT trade.league_id FROM changed JOIN public.trades trade ON trade.id=(data->>''trade_id'')::uuid';
+    WHEN 'season' THEN leagues_sql := 'SELECT season.league_id FROM (SELECT DISTINCT (data->>''season_year'')::integer AS season_year FROM changed) changed_season JOIN public.league_seasons season ON season.season_year=changed_season.season_year';
+    WHEN 'global' THEN leagues_sql := 'SELECT league.id AS league_id FROM public.leagues league WHERE league.deleted_at IS NULL AND EXISTS(SELECT 1 FROM changed)';
+    ELSE RAISE EXCEPTION 'Unsupported league version source: %',TG_TABLE_NAME;
+  END CASE;
+  FOR affected IN EXECUTE format('WITH changed AS (%s) SELECT DISTINCT league_id FROM (%s) affected WHERE league_id IS NOT NULL ORDER BY league_id',changed_sql,leagues_sql) LOOP
+    PERFORM private.league_version_enqueue(affected.league_id,TG_ARGV[0],TG_TABLE_NAME);
+  END LOOP;
+  RETURN NULL;
 END;
 $$;
 

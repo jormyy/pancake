@@ -16,7 +16,7 @@ BEGIN
   INSERT INTO growth SELECT g.*;
   INSERT INTO public.players(id,first_name,last_name,position,eligible_positions) VALUES(g.player,'Growth','Fixture','PG',ARRAY['PG']);
   INSERT INTO public.season_weeks(season_year,week_number,week_start,week_end) VALUES
-    (9955,1,monday-28,monday-22),(9955,2,monday-7,monday-1),(9955,3,monday,monday+6),
+    (9955,1,monday-28,monday-22),(9955,2,today-7,today-1),(9955,3,monday,monday+6),
     (9954,1,today-400,today-394);
   INSERT INTO public.nba_games(id,nba_game_id,season_year,week_number,game_date,home_team,away_team,status)
     VALUES(g.game,'002growth',9955,3,today,'BOS','NYK','Scheduled');
@@ -70,11 +70,23 @@ BEGIN
   INSERT INTO private.forecast_season_points(league_id,season_year,player_id,scoring_hash,source_revision) VALUES
     (g.league_id,9955,g.player,'s','1'),(g.league_id,9954,g.player,'s','1');
   INSERT INTO public.dynasty_news(title,summary,source,published_at) VALUES
-    ('old','growth-fixture','test',now()-interval '91 days'),('new','growth-fixture','test',now()-interval '89 days');
+    ('old','growth-fixture','test',now()-interval '92 days'),('floor','growth-fixture','test',now()-interval '91 days'),
+    ('new','growth-fixture','test',now()-interval '89 days');
+  INSERT INTO public.dynasty_news(title,summary,source,published_at)
+    SELECT 'filler '||n,'growth-filler','test',now()-interval '10 days' FROM generate_series(1,198) n;
 END;
 $$;
 
 CREATE TEMP TABLE revisions AS SELECT kind,revision FROM private.forecast_input_revisions;
+-- Removing expired projections alone publishes no league version or reload hint.
+SET CONSTRAINTS ALL IMMEDIATE;
+DELETE FROM private.league_version_pending;
+CREATE TEMP TABLE hints AS SELECT * FROM public.league_change_hints;
+SELECT private.retain_player_projections();
+SELECT pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.league_version_pending)
+  AND NOT EXISTS(SELECT * FROM public.league_change_hints EXCEPT SELECT * FROM hints),
+  'removing expired projections tells no league to reload them');
+SET CONSTRAINTS ALL DEFERRED;
 SELECT private.run_retention();
 
 DO $$
@@ -94,8 +106,8 @@ BEGIN
     'projection inputs older than a week expire');
   PERFORM pg_temp.check_rules((SELECT array_agg(season_year)=ARRAY[9955] FROM private.forecast_season_points WHERE league_id=g.league_id),
     'a finished season drops its points');
-  PERFORM pg_temp.check_rules((SELECT array_agg(title)=ARRAY['new'] FROM public.dynasty_news WHERE summary='growth-fixture'),
-    'news older than 90 days expires');
+  PERFORM pg_temp.check_rules((SELECT array_agg(title ORDER BY title)=ARRAY['floor','new'] FROM public.dynasty_news WHERE summary='growth-fixture'),
+    'news older than 90 days expires beyond the newest 200');
   PERFORM pg_temp.check_rules(NOT EXISTS((SELECT kind,revision FROM private.forecast_input_revisions) EXCEPT (SELECT * FROM revisions)),
     'removing expired projections recomputes no forecast');
 END;
@@ -149,10 +161,16 @@ $$;
 DELETE FROM private.work_items;
 DELETE FROM private.retention_status;
 UPDATE private.retention_rules SET worker=NULL
-WHERE relation_name NOT IN ('public.edge_invocations','public.sync_runs');
+WHERE relation_name NOT IN ('public.edge_invocations','private.live_feed_audit','public.sync_runs');
+UPDATE private.retention_rules SET run_order=array_position(ARRAY['public.edge_invocations','private.live_feed_audit','public.sync_runs'],relation_name)
+WHERE worker IS NOT NULL;
 CREATE OR REPLACE FUNCTION private.retain_edge_invocations(p_now timestamptz DEFAULT now())
 RETURNS jsonb LANGUAGE plpgsql AS $$
 BEGIN PERFORM pg_sleep(2.05); RETURN jsonb_build_object('public.edge_invocations',0); END;
+$$;
+CREATE OR REPLACE FUNCTION private.retain_live_feed_audit(p_now timestamptz DEFAULT now())
+RETURNS jsonb LANGUAGE plpgsql AS $$
+BEGIN PERFORM pg_sleep(2.05); RETURN jsonb_build_object('private.live_feed_audit',0); END;
 $$;
 CREATE OR REPLACE FUNCTION private.retain_sync_runs(p_now timestamptz DEFAULT now())
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -164,12 +182,13 @@ BEGIN
   PERFORM pg_temp.check_rules((SELECT count(*)=1 AND bool_and(kind='retention-prune' AND due_at>now()) FROM private.work_items),
     'a cut pass queues one later follow-up');
   PERFORM private.run_retention();
-  PERFORM pg_temp.check_rules((SELECT count(*)=1 FROM private.work_items),'a waiting follow-up is not queued twice');
   PERFORM pg_temp.check_rules((SELECT count(*)=2 FROM private.retention_status WHERE last_checked_at IS NOT NULL),
-    'the next pass reaches the skipped worker');
+    'the next pass reaches a skipped worker and is cut again');
+  PERFORM pg_temp.check_rules((SELECT count(*)=1 FROM private.work_items),'a waiting follow-up is not queued twice');
   DELETE FROM private.work_items;
   PERFORM private.run_retention();
-  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.work_items),'a cut pass with every worker checked queues nothing');
+  PERFORM pg_temp.check_rules((SELECT count(*)=3 FROM private.retention_status WHERE last_checked_at IS NOT NULL)
+    AND NOT EXISTS(SELECT 1 FROM private.work_items),'a cut pass with every worker checked queues nothing');
 END;
 $$;
 SELECT label FROM rules_checks ORDER BY label;

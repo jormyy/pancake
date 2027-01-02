@@ -3239,7 +3239,7 @@
     },
     {
       "filename": "20270115104000_retention_growth.sql",
-      "sha256": "8d88e3ce3e049e2d8c342713cd48a50cd6504f15d158eb35850652f9427e3963"
+      "sha256": "ffe9b1bd6dba44362dcc5bf27088f65ac6825e83fb3a9103f8be55e4aecdeec4"
     }
   ],
   "preMigration": {

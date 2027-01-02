@@ -837,10 +837,10 @@ Rollback: apply `supabase/rollbacks/20261215160000_forecast_new_week_immediately
 | `public.player_projections` | weeks that ended before the previous Pacific scoring week, 5000 per pass |
 | `private.forecast_projection_inputs` | game dates more than 7 days old, 5000 per pass |
 | `private.forecast_season_points` | non-current league seasons, and seasons whose last week ended more than 30 days ago, 5000 per pass |
-| `public.dynasty_news` | articles published more than 90 days ago, 5000 per pass |
+| `public.dynasty_news` | articles published more than 90 days ago, except the newest 200, 5000 per pass |
 | `public.edge_invocations` | expired monthly partitions; each function's newest success and failure move to the default partition |
 
-Routine `work.succeeded` jobs are no longer written to `public.league_events`; rows already there keep their two-year life. A pass cut at two seconds queues one follow-up ten minutes later.
+Routine `work.succeeded` jobs are no longer written to `public.league_events`; rows already there keep their two-year life. A pass cut at two seconds queues one follow-up ten minutes later. Projection cleanup deletes publish no league version or reload hint.
 
 Count the first deletions, read-only, before applying:
 
@@ -858,7 +858,8 @@ UNION ALL SELECT 'forecast_projection_inputs',count(*) FROM private.forecast_pro
 UNION ALL SELECT 'forecast_season_points',count(*) FROM private.forecast_season_points p, d
   WHERE NOT EXISTS(SELECT 1 FROM public.league_seasons s WHERE s.league_id=p.league_id AND s.season_year=p.season_year AND s.is_current)
     OR NOT EXISTS(SELECT 1 FROM public.season_weeks w WHERE w.season_year=p.season_year AND w.week_end>=d.et-30)
-UNION ALL SELECT 'dynasty_news',count(*) FROM public.dynasty_news WHERE published_at<now()-interval '90 days';
+UNION ALL SELECT 'dynasty_news',count(*) FROM public.dynasty_news WHERE published_at<now()-interval '90 days'
+  AND id NOT IN (SELECT id FROM public.dynasty_news ORDER BY published_at DESC,id DESC LIMIT 200);
 ```
 
 Run `tests/db/retention-growth.sql`, `tests/db/retention-timeout.sql`, `tests/db/retention-daily.sql` and `tests/db/work-queue-lifecycle.sql` on an isolated stack. The [rollback](rollbacks/20270115104000_retention_growth.sql) restores the earlier functions and stops the five new cleanups.
