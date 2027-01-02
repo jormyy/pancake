@@ -12,7 +12,10 @@ beforeEach(() => { alert.mockClear(); setSessionOwner('account') })
 
 const open = (lock: SendLock = 'roster:member', onEarlierEnd = vi.fn()) => ({ ...renderHook(() => useSending(lock, onEarlierEnd)), onEarlierEnd })
 const drop = (screen: ReturnType<typeof open>, name: string, act_: () => Promise<unknown>, target = name) =>
-    act(async () => { void screen.result.current.run(decide(`drop ${name}`), target, write => write(act_)) })
+    act(async () => {
+        const decision = decide(`drop ${name}`)
+        void screen.result.current.run(decision, target, write => write(act_).catch(error => { decision.fail(error) }))
+    })
 
 it('keeps one change going across visits: a repeat is quiet, the same player waits, and another one is free', async () => {
     const saved = Promise.withResolvers<true>()
@@ -46,8 +49,9 @@ it('starts clean for the next account, which hears nothing of the last one', asy
     const first = open()
     await drop(first, 'Alex', () => saved.promise)
     // A screen that stays mounted has to show it at once, without another change to wake it.
-    act(() => setSessionOwner('someone else'))
+    await act(async () => setSessionOwner('someone else'))
     expect(first.result.current.target).toBeNull()
+    expect(alert).toHaveBeenCalledExactlyOnceWith('Check your last change', 'Your account changed before we could confirm it.')
     first.unmount()
     const other = open()
     await drop(other, 'Jordan', () => next.promise)
