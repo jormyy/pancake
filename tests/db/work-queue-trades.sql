@@ -71,6 +71,8 @@ BEGIN
   PERFORM pg_temp.assert_trade_dispatch('expired offer',true);
   PERFORM public.expire_pending_trades_atomic(50);
   PERFORM pg_temp.assert_trade_dispatch('expired offer drained',false);
+  -- The roster check reads an accepted trade's teams. No offer is pending here, so adding them queues no alert.
+  INSERT INTO public.trade_participants(trade_id,member_id,sort_order,is_initiator) VALUES(v_trade,v_member,0,true),(v_trade,v_other,1,false);
   UPDATE public.trades SET status='accepted',veto_window_expires_at=now()+interval '1 second' WHERE id=v_trade;
   PERFORM pg_temp.assert_trade_dispatch('future accepted trade',false);
   UPDATE public.trades SET veto_window_expires_at=now()-interval '1 second' WHERE id=v_trade;
@@ -87,6 +89,7 @@ BEGIN
   UPDATE public.leagues SET status='drafting' WHERE id=v_league;
   IF EXISTS(SELECT 1 FROM public.notification_outbox) THEN RAISE EXCEPTION 'Drafting gate fixture has unrelated notifications'; END IF;
   PERFORM pg_temp.assert_trade_dispatch('drafting due trade',true);
+  DELETE FROM public.trade_participants WHERE trade_id=v_trade;
   UPDATE public.trades SET status='completed' WHERE id=v_trade;
   PERFORM pg_temp.assert_trade_dispatch('completed trade alerts',true);
   PERFORM public.claim_notification_outbox_atomic(100,60);
