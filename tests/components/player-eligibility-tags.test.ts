@@ -266,7 +266,7 @@ it('marks a row avatar on the Los Angeles birthday while keeping the picture', a
     const screen = await render(React.createElement(PlayerRowContent, {
         name: 'Birthday Player', team: 'LAL', positions: ['PG'], jerseyNumber: '3', birthdate: '2000-12-07', nbaId: '1629029',
     }))
-    expect(findMock(screen.baseElement, 'Avatar').props.uri).toContain('/260x190/1629029.png')
+    expect(findMock(screen.baseElement, 'Avatar').props.uri).toContain('/players/headshot/1629029')
     expect(findAllByLabel(screen.baseElement, "Birthday Player's birthday today")).toHaveLength(1)
     vi.setSystemTime(new Date('2026-12-08T18:00:00Z'))
     const next = await render(React.createElement(PlayerRowContent, {

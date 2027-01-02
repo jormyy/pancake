@@ -31,9 +31,12 @@ const screens = [
     deferredLeague, deferredRoster, deferredTrades, deferredPlayers, deferredProfile, deferredDraft,
     deferredMatchup, deferredTeamRoster, deferredClaimPlayer, deferredLineup, deferredProposeTrade,
     deferredCommissionerSettings, deferredDraftRoom, deferredRookieDraftRoom, deferredPlayerDetail,
-    deferredTimeline, deferredCreateLeague, deferredJoinLeague, deferredChangePassword,
+    deferredTimeline, deferredCreateLeague, deferredJoinLeague, deferredChangePassword, deferredNotificationSettings,
 ]
-const ahead = [deferredLeague, deferredRoster, deferredTrades, deferredPlayers, deferredPlayerDetail]
+const ahead = [
+    deferredLeague, deferredRoster, deferredTrades, deferredPlayers, deferredPlayerDetail, deferredMatchup, deferredLineup,
+    deferredTeamRoster, deferredClaimPlayer, deferredProposeTrade, deferredProfile, deferredNotificationSettings, deferredTimeline,
+]
 
 const routes = [
     ['/draft', deferredDraft],
@@ -141,7 +144,7 @@ describe('preloadAuthenticatedScreens', () => {
         }
 
         const called = screens.filter(screen => spies.get(screen)!.mock.calls.length > 0)
-        // The route being opened and the few screens most visits reach; nothing else is downloaded ahead.
+        // The route being opened and every screen that is of use offline; the rest are not downloaded ahead.
         expect(called).toHaveLength(ahead.length + 1)
         expect(callOrder).toEqual([deferredDraft, ...ahead])
     })

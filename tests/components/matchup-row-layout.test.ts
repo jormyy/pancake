@@ -44,7 +44,7 @@ it.each([
     expect(findAllMocks(screen.baseElement, 'Avatar')).toHaveLength(1)
     expect(inlineStyle(findByTestId(screen.baseElement, 'matchup-player-avatar'))).toMatchObject({ width: 34, height: 34 })
     expect(findMock(screen.baseElement, 'Avatar').props.size).toBe(32)
-    expect(findMock(screen.baseElement, 'Avatar').props.uri).toBe(nbaId === '1629018' ? 'https://cdn.nba.com/headshots/nba/latest/260x190/1629018.png' : undefined)
+    expect(findMock(screen.baseElement, 'Avatar').props.uri).toBe(nbaId === '1629018' ? 'http://127.0.0.1:57121/functions/v1/api/players/headshot/1629018' : undefined)
     expect(texts(screen.baseElement)).toContain(expected)
     expect(findByLabel(screen.baseElement, `Open ${displayName} player profile`)).toBeTruthy()
 })

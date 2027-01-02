@@ -27,7 +27,7 @@ const rowProps = () => ({ myPlayer: rowPlayer('Mine', 'TOR', 'DTD'), oppPlayer: 
 it.each(['1629018', 'IOS67', null])('retains valid headshots on wide rows: %s', async nbaId => {
     const props = rowProps()
     await act(async () => { screen = render(React.createElement(MatchupRow, { ...props, myPlayer: { ...props.myPlayer, nbaId }, compact: false })) })
-    expect(findAllMocks(screen.baseElement, 'Avatar')[0].props.uri).toBe(nbaId === '1629018' ? 'https://cdn.nba.com/headshots/nba/latest/260x190/1629018.png' : undefined)
+    expect(findAllMocks(screen.baseElement, 'Avatar')[0].props.uri).toBe(nbaId === '1629018' ? 'http://127.0.0.1:57121/functions/v1/api/players/headshot/1629018' : undefined)
 })
 
 it.each([

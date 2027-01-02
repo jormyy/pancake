@@ -1,18 +1,14 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { createLivePoller, fetchLiveSnapshot, gamePhase, type LiveSnapshot } from '@pancake/core'
+import { createLivePoller, fetchLiveSnapshot, gamePhase, PAST_TIP_LIMIT_MS, recentlyTipped, type LiveSnapshot } from '@pancake/core'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { usePanelActivity } from '@/contexts/panel-activity'
 import type { LiveViewGame } from '@/lib/cache/view-types'
-
-// A game still "Scheduled" this long after tip-off was postponed or lost its status, so it stops polling.
-const PAST_TIP_LIMIT_MS = 6 * 60 * 60_000
 
 export function liveSnapshotDates(games: readonly LiveViewGame[], date: string, now: number): string {
     return [...new Set(games.filter(game => {
         const phase = gamePhase(game)
         return phase === 'live' || phase === 'finalPending'
-            || phase === 'upcoming' && game.game_time != null && Date.parse(game.game_time) <= now
-                && now - Date.parse(game.game_time) < PAST_TIP_LIMIT_MS
+            || phase === 'upcoming' && recentlyTipped(game.game_time, now)
     }).map(game => game.game_date || date))].sort().join(',')
 }
 

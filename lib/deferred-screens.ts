@@ -24,13 +24,23 @@ export const deferredNotificationSettings = createDeferredScreen(() => import('@
 
 type DeferredScreenPreloader = { preload: () => Promise<unknown> }
 
-// Only the screens most visits reach are fetched ahead; the others download when first opened.
+// Fetched ahead because they show saved data or keep a change for later without a connection.
+// The rest need a connection to do anything, so they download when first opened.
 const AUTHENTICATED_SCREENS: DeferredScreenPreloader[] = [
     deferredLeague,
     deferredRoster,
     deferredTrades,
     deferredPlayers,
     deferredPlayerDetail,
+    deferredMatchup,
+    deferredLineup,
+    deferredTeamRoster,
+    deferredClaimPlayer,
+    deferredProposeTrade,
+    deferredProfile,
+    deferredNotificationSettings,
+    deferredTimeline,
+    deferredDraft,
 ]
 
 const DEFERRED_ROUTE_SCREENS: Record<string, DeferredScreenPreloader> = {

@@ -115,7 +115,7 @@ function NavIcon({ name, active = false, size = controlSize.icon.md }: { name: I
 }
 
 function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
-    const { memberships, current, setCurrent, membershipStatus } = useLeagueContext()
+    const { memberships, current, setCurrent, membershipStatus, refresh } = useLeagueContext()
     const { height: viewportHeight } = useWindowDimensions()
     const [open, setOpen] = useState(false)
     const [anchor, setAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
@@ -171,6 +171,8 @@ function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
         const { left, top, width, height } = node.getBoundingClientRect()
         setAnchor({ x: left, y: top, width, height })
         setOpen(true)
+        // Only the league on screen has a live channel, so the other names are read when they are shown.
+        void refresh()
     }
     const nameClass = light ? styles.leagueNameLight : styles.leagueName
     const metaClass = light ? styles.leagueMetaLight : styles.leagueMeta

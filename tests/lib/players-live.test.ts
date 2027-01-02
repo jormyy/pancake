@@ -22,6 +22,13 @@ describe('visible player display', () => {
         expect(applyVisiblePlayerTotals(playerRow(), row(), null).avg_fantasy_points).toBeNull()
         expect(applyVisiblePlayerTotals(playerRow(), row({ totals: {} }), { points: 1 }).avg_points).toBeNull()
     })
+    it('drops the live label from a game still scheduled six hours after it should have started', () => {
+        const live = (now: string, started_at: string | null = null) => applyVisiblePlayerTotals(playerRow(), row({ started_at }), {}, Date.parse(now)).playing_now
+        expect(live('2026-10-25T01:59:59Z')).toBe(true)
+        expect(live('2026-10-25T02:00:00Z')).toBe(false)
+        // A late start counts from when the game began.
+        expect(live('2026-10-25T02:00:00Z', '2026-10-24T21:00:00Z')).toBe(true)
+    })
     it('starts the live label at tipoff and removes it when the game ends or no game is available', () => {
         expect(applyVisiblePlayerTotals(playerRow(), row(), {}, Date.parse('2026-10-24T19:59:59Z')).playing_now).toBe(false)
         expect(applyVisiblePlayerTotals(playerRow(), row(), {}, Date.parse('2026-10-24T20:00:00Z')).playing_now).toBe(true)

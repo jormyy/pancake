@@ -42,3 +42,16 @@ it.each(['Create', 'Join'])('%s makes the new league selectable without a remoun
         expect(page.getByLabelText('Switch league').textContent).toContain('Second league')
     } finally { page.unmount() }
 })
+
+it('shows a league off screen under its new name when the list opens', async () => {
+    const first = { id: 'member', team_name: 'Owls', leagues: { id: 'first', name: 'First league' } }
+    const second = { id: 'other', team_name: 'Comets', leagues: { id: 'second', name: 'Second league' } }
+    api.read.mockResolvedValue([first, second])
+    const page = render(<MemoryRouter><LeagueProvider><WebAppShell><div /></WebAppShell></LeagueProvider></MemoryRouter>)
+    try {
+        await page.findByText('First league')
+        api.read.mockResolvedValue([first, { ...second, leagues: { ...second.leagues, name: 'Renamed league' } }])
+        await act(async () => { fireEvent.click(page.getByLabelText('Switch league')) })
+        expect(page.getByLabelText('Switch to Renamed league')).toBeTruthy()
+    } finally { page.unmount() }
+})

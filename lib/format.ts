@@ -1,5 +1,7 @@
 import { compactPlayerName } from '@/lib/compact-player-name'
 
+import { API_URL } from '@/lib/shared/api'
+
 export function getInitials(name: string | null | undefined): string {
 
     const safe = (name ?? '').trim()
@@ -14,8 +16,8 @@ export function getInitials(name: string | null | undefined): string {
 
 export function playerHeadshotUrl(nbaId: string | null | undefined): string | null {
     if (!nbaId || !/^\d{3,10}$/.test(nbaId)) return null
-    // The league's CDN caches these close to the phone; the API proxy is for clients that cannot reach it.
-    return `https://cdn.nba.com/headshots/nba/latest/260x190/${nbaId}.png`
+    // The NBA's own server refuses some browsers and keeps a photo for only 12 hours.
+    return `${API_URL}/players/headshot/${nbaId}`
 }
 
 export function shortName(name: string): string {
