@@ -27,6 +27,7 @@ See [docs/verification.md](docs/verification.md) for local stack rules, document
 
 Offload Linux-compatible Node, Deno, Python, typecheck, lint, and full-gate suites (`npm run check:gate`, `npm run check:quality`, `npm test`, `npm run test:pick-workers`, `npm run test:bench:profile`, `npm run test:bench:oracle`, and focused Vitest/Deno/Node runs) to **Fly Sprites** via the `sprite` CLI when available instead of saturating local Macs.
 
+- Before running Pancake’s merge checks on a Fly Sprite, use the Deno version in the edge job of `.github/workflows/ci.yml`. Verify it with `deno --version`. Keep the separate edge-runtime check on its own pinned version.
 - Pass `--skip-console` on `sprite create` and `--force` on `sprite destroy`.
 - Use a unique per-task Sprite name prefix, check org capacity before creating Sprites, and destroy only—and every—Sprite your task created before finishing (including on errors).
 - Keep local Docker/Supabase stack verification (`npm run verify:launch`, `npm run test:db`), browser journeys (`.claude/skills/verify-pancake/SKILL.md`), and macOS/iOS-only checks on isolated local environments.
