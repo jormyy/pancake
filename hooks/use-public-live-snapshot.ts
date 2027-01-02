@@ -4,11 +4,15 @@ import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { usePanelActivity } from '@/contexts/panel-activity'
 import type { LiveViewGame } from '@/lib/cache/view-types'
 
+// A game still "Scheduled" this long after tip-off was postponed or lost its status, so it stops polling.
+const PAST_TIP_LIMIT_MS = 6 * 60 * 60_000
+
 export function liveSnapshotDates(games: readonly LiveViewGame[], date: string, now: number): string {
     return [...new Set(games.filter(game => {
         const phase = gamePhase(game)
         return phase === 'live' || phase === 'finalPending'
             || phase === 'upcoming' && game.game_time != null && Date.parse(game.game_time) <= now
+                && now - Date.parse(game.game_time) < PAST_TIP_LIMIT_MS
     }).map(game => game.game_date || date))].sort().join(',')
 }
 
@@ -28,6 +32,8 @@ export function usePublicLiveSnapshot(date: string, games: readonly LiveViewGame
         const now = Date.now()
         const upcoming = games.filter(game => gamePhase(game) === 'upcoming' && game.game_time)
             .map(game => Date.parse(game.game_time!)).filter(Number.isFinite)
+            // Wake at each tip-off to start polling, and again where a game that never started stops.
+            .flatMap(tip => [tip, tip + PAST_TIP_LIMIT_MS])
         if (upcoming.some(value => value <= now && value > time)) { setTime(now); return }
         const next = upcoming.filter(value => value > now)
         if (!next.length) return

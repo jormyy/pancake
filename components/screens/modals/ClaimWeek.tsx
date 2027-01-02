@@ -72,8 +72,10 @@ export function ClaimWeek({ accountId, leagueId, memberId, seasonId, playerId, c
         const refresh = () => ticket.commit(() => { scope.supersede(); setRevision(n => n + 1) })
         const stopChanges = subscribeLeagueVersion(request.leagueId, refresh)
         const stopClaims = listenForMemberClaimsChanges(request.memberId, refresh)
-        const stopFocus = onLifecycle(['focus', 'rejoin', 'visible'], refresh)
-        void loadClaimWeek(request, ticket.live).then(preview => ticket.commit(() => {
+        // Returning to the page fires both focus and visible; the read already out answers the second.
+        let reading = true
+        const stopFocus = onLifecycle(['focus', 'rejoin', 'visible'], event => { if (event === 'rejoin' || !reading) refresh() })
+        void loadClaimWeek(request, ticket.live).finally(() => { reading = false }).then(preview => ticket.commit(() => {
             const remaining = preview.refreshAt - serverTime()
             if (remaining <= 0) return refresh()
             timer = setTimeout(refresh, remaining)

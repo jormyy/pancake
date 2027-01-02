@@ -152,3 +152,25 @@ describe('My deadlines follows real session generation changes', () => {
         } finally { view.unmount() }
     })
 })
+
+it('reads once when focus follows the return to the page', async () => {
+    const page = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    state.read.mockResolvedValue(snapshot(7))
+    const view = renderHook(() => useMyDeadlines(settings()))
+    const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    await settle()
+    page.mockReturnValue('hidden')
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    const held = Promise.withResolvers<ReturnType<typeof snapshot>>()
+    state.read.mockClear()
+    state.read.mockReturnValue(held.promise)
+    page.mockReturnValue('visible')
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    await act(async () => { held.resolve(snapshot(7)) })
+    await settle()
+    expect(state.read).toHaveBeenCalledOnce()
+    view.unmount()
+    page.mockRestore()
+})
+

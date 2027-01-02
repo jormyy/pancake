@@ -21,6 +21,13 @@ describe('public live snapshot dates', () => {
             game('2026-11-21', 'Scheduled', '7:00 pm ET'),
         ], '2026-11-21', now)).toBe('2026-11-19,2026-11-20,2026-11-21')
     })
+
+    it('stops polling a game still scheduled six hours after tip-off', () => {
+        const games = [game('2026-11-21', 'Scheduled', '7:00 pm ET')]
+        const hour = 60 * 60_000
+        expect(liveSnapshotDates(games, '2026-11-21', Date.parse(tipped) + 6 * hour - 1)).toBe('2026-11-21')
+        expect(liveSnapshotDates(games, '2026-11-21', Date.parse(tipped) + 6 * hour)).toBe('')
+    })
 })
 
 const snapshot = (capturedAt: number, games: { away: string; home: string; updatedAt: number; statusText: string }[]): LiveSnapshot => ({

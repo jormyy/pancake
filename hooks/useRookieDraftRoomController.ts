@@ -77,6 +77,8 @@ function invalidPick(room: RookieDraftState | null, memberId: string | undefined
 
 // Give the manager on the clock priority, including when consecutive deadlines are both at zero.
 const UNSURE_EXPIRY_DELAY_MS = 1_500
+// About three minutes of backed-off reports. The server's own minute job settles a clock that no room did.
+const MAX_EXPIRY_ATTEMPTS = 8
 const pendingBoards = new Map<string, Promise<RookieDraftState>>()
 
 function restoredBoard(key: string) {
@@ -153,7 +155,7 @@ export function useRookieDraftRoomController({
     const completionEpochRef = useRef(0)
     const completionPhaseRef = useRef<string | null>(null)
     const expiryAttemptRef = useRef<{
-        key: string; attempts: number; nextAt: number; inFlight: boolean; completed: boolean
+        key: string; attempts: number; nextAt: number; inFlight: boolean; completed: boolean; epoch: number; limit: number
     } | null>(null)
     const zeroClockRef = useRef<{ seconds: number | null; clockEnd: number | null }>({ seconds: null, clockEnd: null })
     const roomSnapshotRef = useRef(state)
@@ -489,9 +491,15 @@ export function useRookieDraftRoomController({
             const delay = onClock && !leftOver ? Math.max(0, firstReportAt.current - Date.now()) : UNSURE_EXPIRY_DELAY_MS
             expiryAttemptRef.current = {
                 key, attempts: 0, nextAt: performance.now() + delay, inFlight: false, completed: false,
+                epoch, limit: MAX_EXPIRY_ATTEMPTS,
             }
         }
         const attempt = expiryAttemptRef.current
+        // Coming back or reconnecting earns a fresh set of reports.
+        if (attempt.epoch !== epoch) {
+            attempt.epoch = epoch
+            attempt.limit = attempt.attempts + MAX_EXPIRY_ATTEMPTS
+        }
         let active = true
         let retry: ReturnType<typeof setTimeout> | undefined
         const generation = mutationGenerationRef.current
@@ -501,7 +509,7 @@ export function useRookieDraftRoomController({
         const run = async () => {
             if (!isCurrent() || attempt.completed) return
             if (!attempt.inFlight && canAct()
-                && performance.now() >= attempt.nextAt) {
+                && attempt.attempts < attempt.limit && performance.now() >= attempt.nextAt) {
                 attempt.inFlight = true
                 attempt.attempts += 1
                 attempt.nextAt = performance.now() + [2000, 5000, 10000, 30000][Math.min(attempt.attempts - 1, 3)]
@@ -518,7 +526,8 @@ export function useRookieDraftRoomController({
                     attempt.inFlight = false
                 }
             }
-            if (isCurrent() && !attempt.completed) {
+            // A room that cannot act schedules nothing; becoming able to act runs this effect again.
+            if (isCurrent() && !attempt.completed && canAct() && attempt.attempts < attempt.limit) {
                 const wait = attempt.nextAt - performance.now()
                 retry = setTimeout(() => { void run() }, attempt.attempts === 0 && wait > 0 ? Math.ceil(wait) : Math.max(500, wait))
             }

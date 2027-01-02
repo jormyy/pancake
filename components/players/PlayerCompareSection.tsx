@@ -507,13 +507,13 @@ export function PlayerCompareSection({ ignoreLink = false }: { ignoreLink?: bool
         loading: playerLoadingA,
         error: playerErrorA,
         retry: retryPlayerA,
-    } = useComparePlayerData(aId, leagueId, canSearch && Boolean(aId))
+    } = useComparePlayerData(aId, leagueId, canSearch && Boolean(aId), panelActive)
     const {
         data: playerDataB,
         loading: playerLoadingB,
         error: playerErrorB,
         retry: retryPlayerB,
-    } = useComparePlayerData(bId, leagueId, canSearch && Boolean(bId))
+    } = useComparePlayerData(bId, leagueId, canSearch && Boolean(bId), panelActive)
 
     const seasonChoices = useMemo(
         () =>
@@ -554,10 +554,12 @@ export function PlayerCompareSection({ ignoreLink = false }: { ignoreLink?: bool
     const [coverageError, setCoverageError] = useState<Error | null>(null)
     const [coverageAttempt, setCoverageAttempt] = useState(0)
     const coverageScope = useScope('compare-coverage', leagueId, coverageKey, coverageAttempt)
+    const requestedCoverage = useRef<ReturnType<typeof coverageScope.latest>>(undefined)
     useEffect(() => {
         const years = coverageKey ? coverageKey.split(',').map(Number) : []
-        if (!leagueId || years.length === 0) return
+        if (!panelActive || !leagueId || years.length === 0 || requestedCoverage.current?.live()) return
         const ticket = coverageScope.latest()
+        requestedCoverage.current = ticket
         setCoverageError(null)
         loadCompareCoverage(leagueId, years)
             .then((next) => {
@@ -568,7 +570,7 @@ export function PlayerCompareSection({ ignoreLink = false }: { ignoreLink?: bool
                     setCoverageError(error instanceof Error ? error : new Error(String(error)))
                 })
             })
-    }, [leagueId, coverageKey, coverageScope])
+    }, [leagueId, coverageKey, coverageScope, panelActive])
     const coverageReady = coverageSeasons.every((year) => Boolean(coverage[year]))
 
     const columnA = useMemo<CompareColumn | null>(() => {

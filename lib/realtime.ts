@@ -1,7 +1,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { readStoredAuthState, supabase } from '@/lib/supabase'
 import { onSessionCachesCleared, sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
-import { announceRejoin, onLifecycle, readsAllowed } from '@/lib/lifecycle'
+import { announceRejoin, isVisible, onLifecycle, readsAllowed } from '@/lib/lifecycle'
 import { type FallbackTableChangeWatch, type TableChangeWatch } from '@/lib/realtime-config'
 
 type TableChangeSubscription =
@@ -23,6 +23,24 @@ onSessionCachesCleared(() => {
     if (generation === sessionGeneration()) return
     generation = sessionGeneration()
     for (const handle of subscriptions) reportRealtimeCleanup('previous account', unsubscribeFromTableChanges(handle))
+})
+
+// A hidden page cannot show a change, so it holds no channels or socket. The dropped status makes each
+// subscription reload what it missed once it rejoins.
+type Pausable = { pause: () => Promise<void> | void; resume: () => void }
+const pausables = new Set<Pausable>()
+let pausing: Promise<unknown> = Promise.resolve()
+onLifecycle(['visible', 'hidden'], event => {
+    if (!pausables.size) return
+    if (event === 'visible') {
+        // A channel cannot be replaced, or the socket reopened, until the old ones have finished closing.
+        void pausing.then(() => { if (isVisible()) for (const pausable of pausables) pausable.resume() })
+        return
+    }
+    // A quick return and hide must still wait for the removals of the earlier hide.
+    pausing = Promise.all([pausing, ...[...pausables].map(pausable => pausable.pause())])
+        .then(() => isVisible() ? undefined : supabase.realtime.disconnect())
+        .catch(error => console.error('Could not pause realtime.', error))
 })
 
 // The SDK snapshots its token at subscribe(), before its asynchronous socket authentication finishes.
@@ -47,6 +65,8 @@ function joinPrivate(channel: RealtimeChannel, current: () => boolean, report: (
                 const latest = readStoredAuthState().session
                 if (!latest || latest.user.id !== owner || latest.access_token !== supabase.realtime.accessTokenValue) return failed()
             }
+            // Subscribing opens the socket, and the page may have been hidden during the reads above.
+            if (!readsAllowed()) return false
             channel.subscribe(report)
             retry.cancel()
         } catch { return failed() }
@@ -58,7 +78,7 @@ function joinPrivate(channel: RealtimeChannel, current: () => boolean, report: (
 type ChangePayload = Parameters<TableChangeWatch['onChange']>[0]
 type HintBatch = { hints: { event?: ChangePayload['eventType']; row?: Record<string, unknown>; payload?: ChangePayload }[] }
 type BroadcastListener = { receive: (payload: ChangePayload) => void; status: (status: RealtimeSubscriptionStatus) => void }
-type BroadcastConnection = { channel: RealtimeChannel; listeners: Set<BroadcastListener>; status?: RealtimeSubscriptionStatus; stopJoin?: () => void; rebuild: ReturnType<typeof setTimeout> | null }
+type BroadcastConnection = { channel: RealtimeChannel; listeners: Set<BroadcastListener>; status?: RealtimeSubscriptionStatus; stopJoin?: () => void; rebuild: ReturnType<typeof setTimeout> | null; pausable?: Pausable }
 const broadcasts = new Map<string, BroadcastConnection>()
 const retiringBroadcasts = new Map<string, { channel: RealtimeChannel; pending: Promise<unknown> }>()
 const leagueBroadcastTables = new Set([
@@ -93,6 +113,12 @@ function acquireBroadcast(topic: string, listener: BroadcastListener): Broadcast
     broadcasts.set(topic, connection)
     const current = () => broadcasts.get(topic) === connection && connection.listeners.size > 0
     const rejoined = rejoinTracker()
+    let paused = false
+    const report = (status: RealtimeSubscriptionStatus) => {
+        connection.status = status
+        rejoined(status)
+        for (const receiver of connection.listeners) receiver.status(status)
+    }
     const open = () => {
         const channel = connection.channel
         channel.on('broadcast', { event: 'change' }, ({ payload }: { payload: ChangePayload | HintBatch }) => {
@@ -112,19 +138,39 @@ function acquireBroadcast(topic: string, listener: BroadcastListener): Broadcast
             }
         })
         connection.stopJoin = joinPrivate(channel, current, status => {
-            if (!current() || connection.channel !== channel) return
-            connection.status = status
-            rejoined(status)
-            for (const receiver of connection.listeners) receiver.status(status)
+            if (paused || !current() || connection.channel !== channel) return
+            report(status)
             if (status !== 'CLOSED' || connection.rebuild || !current()) return
             connection.rebuild = setTimeout(() => {
-                connection.rebuild = null
                 if (!current()) return
-                connection.channel = supabase.channel(topic, { config: { private: true } })
-                open()
+                // The pending handle stays set so that the removal's own CLOSED does not schedule another rebuild.
+                void removeClosedChannel(channel).then(() => {
+                    connection.rebuild = null
+                    if (paused || !current()) return
+                    connection.channel = supabase.channel(topic, { config: { private: true } })
+                    open()
+                })
             }, CLOSED_REJOIN_MS)
         })
     }
+    connection.pausable = {
+        pause: () => {
+            if (paused || !connection.stopJoin) return
+            paused = true
+            connection.stopJoin()
+            if (connection.rebuild) clearTimeout(connection.rebuild)
+            connection.rebuild = null
+            report('CHANNEL_ERROR')
+            return removeClosedChannel(connection.channel)
+        },
+        resume: () => {
+            if (!paused) return
+            paused = false
+            connection.channel = supabase.channel(topic, { config: { private: true } })
+            open()
+        },
+    }
+    pausables.add(connection.pausable)
     const start = () => {
         if (!connection.listeners.size) return
         if (retiring) connection.channel = supabase.channel(topic, { config: { private: true } })
@@ -142,6 +188,7 @@ async function releaseBroadcast(topic: string, connection: BroadcastConnection, 
     connection.listeners.delete(listener)
     if (connection.listeners.size) return
     if (broadcasts.get(topic) === connection) broadcasts.delete(topic)
+    pausables.delete(connection.pausable!)
     if (connection.rebuild) clearTimeout(connection.rebuild)
     connection.rebuild = null
     if (!connection.stopJoin) return
@@ -150,6 +197,12 @@ async function releaseBroadcast(topic: string, connection: BroadcastConnection, 
     retiringBroadcasts.set(topic, retiring)
     try { await retiring.pending }
     finally { if (retiringBroadcasts.get(topic) === retiring) retiringBroadcasts.delete(topic) }
+}
+
+// A replaced channel stays registered with the client, and rejoins by itself, until it is removed.
+async function removeClosedChannel(channel: RealtimeChannel): Promise<void> {
+    try { await supabase.removeChannel(channel) }
+    catch (error) { console.error('Could not remove a closed realtime channel.', error) }
 }
 
 function subscribeToBroadcasts(subscription: SubscriptionWithStatus, topics: string[]): TableChangeHandle {
@@ -269,13 +322,19 @@ function subscribeToPostgres(channelName: string, subscription: SubscriptionWith
     const recovery = subscription.onReconnect ? reconnectRecovery(subscription.onReconnect) : null
     const rejoined = rejoinTracker()
     let disposed = false
+    let paused = false
     let rebuild: ReturnType<typeof setTimeout> | null = null
+    const report = (status: RealtimeSubscriptionStatus) => {
+        rejoined(status)
+        subscription.onStatus?.(status)
+        recovery?.onStatus(status)
+    }
     let stopJoin: () => void
     let channel!: RealtimeChannel
     const open = () => {
         const opened = supabase.channel(`${channelName}:${++channelNonce}`, { config: { private: true } })
         channel = opened
-        const current = () => !disposed && channel === opened
+        const current = () => !disposed && !paused && channel === opened
         const register = (watch: FallbackTableChangeWatch, onChange: TableChangeWatch['onChange']) => {
             opened.on(
                 'postgres_changes',
@@ -295,19 +354,37 @@ function subscribeToPostgres(channelName: string, subscription: SubscriptionWith
         }
         stopJoin = joinPrivate(opened, current, status => {
             if (!current()) return
-            rejoined(status)
-            subscription.onStatus?.(status)
-            recovery?.onStatus(status)
+            report(status)
             if (status !== 'CLOSED' || rebuild) return
             rebuild = setTimeout(() => {
-                rebuild = null
-                if (!disposed) open()
+                void removeClosedChannel(opened).then(() => {
+                    rebuild = null
+                    if (!disposed && !paused) open()
+                })
             }, CLOSED_REJOIN_MS)
         })
     }
     open()
+    const pausable: Pausable = {
+        pause: () => {
+            if (paused) return
+            paused = true
+            stopJoin()
+            if (rebuild) clearTimeout(rebuild)
+            rebuild = null
+            report('CHANNEL_ERROR')
+            return removeClosedChannel(channel)
+        },
+        resume: () => {
+            if (!paused) return
+            paused = false
+            open()
+        },
+    }
+    pausables.add(pausable)
     return async () => {
         disposed = true
+        pausables.delete(pausable)
         if (rebuild) clearTimeout(rebuild)
         stopJoin()
         recovery?.cancel()

@@ -5,6 +5,7 @@ import { listenForLeagueChanges } from '@/lib/league-changes'
 import { fetchSavedPlayerIds, normalizeSavedPlayerIds, readSavedPlayersCache, setPlayerSaved, writeSavedPlayersCache } from '@/lib/saved-players'
 import { onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
 import { decide } from '@/lib/decision'
+import { onLifecycle, readsAllowed } from '@/lib/lifecycle'
 
 type Membership = {
     savedIds: Set<string>
@@ -51,6 +52,7 @@ function createMembership(key: string, generation: number, accountId: string, le
     let writeError: string | null = null
     let duringRead: Map<string, boolean> | null = null
     let invalidated = false
+    let deferred = false
     let observers = 0
     let stop: (() => void) | undefined
     const snapshot = (): Membership => {
@@ -88,6 +90,9 @@ function createMembership(key: string, generation: number, accountId: string, le
                     if (duringRead) invalidated = true
                     else void store.refresh()
                 })
+                const stopChanges = stop
+                const stopResume = onLifecycle(['visible'], () => { if (deferred) void store.refresh() })
+                stop = () => { stopChanges(); stopResume() }
                 void store.refresh()
             }
             return () => { if (--observers === 0) store.disconnect() }
@@ -96,9 +101,13 @@ function createMembership(key: string, generation: number, accountId: string, le
             stop?.()
             stop = undefined
             invalidated = false
+            deferred = false
         },
         async refresh() {
             if (!live()) return
+            // Nothing can show a hidden page's answer, so the read waits for the return.
+            deferred = !readsAllowed()
+            if (deferred) return
             invalidated = false
             const changes = new Map<string, boolean>()
             duringRead = changes

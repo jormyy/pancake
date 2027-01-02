@@ -327,7 +327,8 @@ export function useMyDeadlines(settings?: DeadlineSettings) {
                 || (staleSince !== null && change.topic === 'version')
                 || (leagueStatus === 'playoffs' && change.topic === 'score')) void load()
         })
-        const stopFocus = onLifecycle(['focus', 'rejoin'], load)
+        // Becoming visible already starts a read, so the focus that comes with it needs no second one.
+        const stopFocus = onLifecycle(['focus', 'rejoin'], event => { if (event === 'rejoin' || !running) void load() })
         scheduleCutoff(liveVerified(ownerKey)?.data.refreshAt)
         if (!running) void load()
         return () => {

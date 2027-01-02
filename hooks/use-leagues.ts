@@ -33,7 +33,7 @@ type LeagueResource = {
     validated: boolean
 }
 
-export function useLeagues() {
+export function useLeagues(selectedMembershipId: string | null = null) {
     const { user } = useAuth()
     const userId = user?.id ?? null
     const online = useOnlineStatus()
@@ -217,22 +217,30 @@ export function useLeagues() {
         })
     }, [refreshQueue, userId])
 
-    const leagueRealtimeKey = useMemo(
-        () => memberships.map((membership) => membership.leagues.id).sort().join(':'),
-        [memberships],
-    )
+    // Only the league on screen is watched. The user's own channel still reports joining and leaving any league.
+    const watchedLeagueId = (memberships.find((membership) => membership.id === selectedMembershipId) ?? memberships[0])?.leagues.id ?? null
+    const previousWatchRef = useRef<{ userId: string; leagueId: string } | null>(null)
 
     useEffect(() => {
         const userId = user?.id
         if (!userId) return
 
-        const leagueIds = leagueRealtimeKey ? leagueRealtimeKey.split(':') : []
+        // A league that was not being watched may have changed since it was last read.
+        const previous = previousWatchRef.current
+        if (watchedLeagueId) {
+            // Leaving a removed league follows a read, so only a switch between current leagues needs another.
+            if (previous?.userId === userId && previous.leagueId !== watchedLeagueId
+                && membershipsRef.current.memberships.some((membership) => membership.leagues.id === previous.leagueId)) refreshQueue.trigger()
+            previousWatchRef.current = { userId, leagueId: watchedLeagueId }
+        }
+
+        const watchedLeagueIds = watchedLeagueId ? [watchedLeagueId] : []
         let disposed = false
         const channel = subscribeToTableChanges(
-            `league-context:${userId}:${leagueRealtimeKey || 'none'}`,
+            `league-context:${userId}:${watchedLeagueId ?? 'none'}`,
             { mode: 'fallback', watches: [
                 { table: 'league_members', filter: `user_id=eq.${userId}` },
-                ...leagueIds.flatMap((leagueId) => [
+                ...watchedLeagueIds.flatMap((leagueId) => [
                     { table: 'leagues', filter: `id=eq.${leagueId}` },
                     { table: 'league_members', filter: `league_id=eq.${leagueId}` },
                 ]),
@@ -243,7 +251,7 @@ export function useLeagues() {
             disposed = true
             reportRealtimeCleanup('league context', unsubscribeFromTableChanges(channel))
         }
-    }, [leagueRealtimeKey, refreshQueue, user?.id])
+    }, [watchedLeagueId, refreshQueue, user?.id])
 
     const membershipStatus = !userId ? 'signed-out'
         : memberships.length > 0 ? 'available'

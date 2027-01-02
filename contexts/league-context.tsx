@@ -43,7 +43,6 @@ function readSelectedMembershipId(userId: string | null): string | null {
 
 export function LeagueProvider({ children, returningMemberId }: PropsWithChildren<{ returningMemberId?: string }>) {
     const { user } = useAuth()
-    const { memberships, loading, error: membershipError, membershipStatus, membershipValidated, online, refresh } = useLeagues()
     const userId = user?.id ?? null
     // Expiry clears the saved selection. Prefer the interrupted visit over the first league, never over a newer selection.
     const persistedMembershipId = useMemo(() => readSelectedMembershipId(userId), [userId]) ?? returningMemberId ?? null
@@ -52,6 +51,7 @@ export function LeagueProvider({ children, returningMemberId }: PropsWithChildre
         membershipId: persistedMembershipId,
     }))
     const currentId = selection.userId === userId ? selection.membershipId : persistedMembershipId
+    const { memberships, loading, error: membershipError, membershipStatus, membershipValidated, online, refresh } = useLeagues(currentId)
 
     const current = useMemo(
         () => userId ? memberships.find((m) => m.id === currentId)

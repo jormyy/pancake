@@ -76,3 +76,15 @@ it('keeps the same day mounted while rechecking an unexpired preview', async () 
     expect(day.isConnected).toBe(false)
     expect(ui.getByRole('button', { name: 'Retry preview' })).toBeTruthy()
 })
+
+it('reads once when returning fires both visible and focus', async () => {
+    const next = Promise.withResolvers<Preview>()
+    const read = vi.mocked(loadClaimWeek).mockResolvedValueOnce(preview).mockReturnValue(next.promise)
+    const ui = render(<ClaimWeek {...props} />)
+    await act(async () => { fireEvent.click(ui.getByRole('button', { name: 'This week' })) })
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    expect(read).toHaveBeenCalledTimes(2)
+    await act(async () => next.resolve(preview))
+})
+

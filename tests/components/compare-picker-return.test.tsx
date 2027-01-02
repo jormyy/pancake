@@ -8,7 +8,10 @@ import { invalidateScreenView, saveScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
 
 const setParams = vi.fn()
-vi.doMock('@/lib/navigation', () => ({ useIsFocused: () => true, useLocalSearchParams: () => ({}), useRouter: () => ({ setParams }) }))
+const route = vi.hoisted(() => ({ params: {} as Record<string, string>, coverage: vi.fn() }))
+vi.mock('@/lib/player-compare', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/player-compare')>(),
+    loadCompareCoverage: route.coverage, loadComparePlayer: () => new Promise(() => {}) }))
+vi.doMock('@/lib/navigation', () => ({ useIsFocused: () => true, useLocalSearchParams: () => route.params, useRouter: () => ({ setParams }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'account' } }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
     currentLeague: { id: 'league' }, current: { id: 'member' }, membershipValidated: true, online: boundary.online,
@@ -23,6 +26,8 @@ beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date', 'requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] })
     vi.setSystemTime(new Date('2026-10-27T18:00:00Z'))
     setParams.mockClear()
+    route.params = {}
+    route.coverage.mockReset().mockResolvedValue({})
     boundary.read.mockResolvedValue(searchPayload())
 })
 afterEach(cleanup)
@@ -34,6 +39,17 @@ async function visit() {
     view.rerender(panel(false))
     return view
 }
+
+it('asks for season coverage only once the Compare panel is showing', async () => {
+    route.params = { a: 'player' }
+    const view = render(panel(false))
+    await act(async () => {})
+    expect(route.coverage).not.toHaveBeenCalled()
+    await act(async () => { view.rerender(panel(true)) })
+    await act(async () => { view.rerender(panel(false)) })
+    await act(async () => { view.rerender(panel(true)) })
+    expect(route.coverage).toHaveBeenCalledOnce()
+})
 
 it('lets a warm Compare choice open immediately during the clean version check', async () => {
     const view = await visit()

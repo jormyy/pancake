@@ -10,11 +10,13 @@ import { useRookieDraftRoomController } from '@/hooks/useRookieDraftRoomControll
 import type { RookieTimerExpiryBehavior } from '@/lib/draft'
 import type { RookieDraftState } from '@/lib/rookieDraft'
 
-const server = vi.hoisted(() => ({ board: null as RookieDraftState | null, expire: vi.fn(), reportedAt: [] as number[] }))
+const server = vi.hoisted(() => ({ board: null as RookieDraftState | null, expire: vi.fn(), reportedAt: [] as number[], unreadable: false }))
 vi.mock('@/lib/persistent-cache', () => ({ readPersistentCache: () => null, writePersistentCache: vi.fn() }))
 vi.mock('@/lib/cache/screen-cache', () => ({
-    readScreenView: async (_scope: unknown, options: { checkVersion: boolean }) => options.checkVersion === false
-        ? { prospects: [] } : structuredClone(server.board),
+    readScreenView: async (_scope: unknown, options: { checkVersion: boolean }) => {
+        if (server.unreadable) throw new Error('Unreadable board')
+        return options.checkVersion === false ? { prospects: [] } : structuredClone(server.board)
+    },
 }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
@@ -84,10 +86,11 @@ beforeEach(() => {
     vi.setSystemTime(new Date('2026-10-13T12:00:00Z'))
     deadline = Date.now() + ZERO_IN_MS
     setSessionOwner('rookie-clock-test')
-    const page = Object.defineProperty(new EventTarget(), 'visibilityState', { get: () => 'visible' })
+    const page = Object.defineProperty(new EventTarget(), 'visibilityState', { configurable: true, get: () => 'visible' })
     vi.stubGlobal('document', page)
     server.expire.mockReset()
     server.reportedAt = []
+    server.unreadable = false
 })
 afterEach(async () => {
     await act(async () => { renderer?.unmount() })
@@ -119,4 +122,27 @@ it('shows no error to a manager whose room reported another team\'s clock and fa
     await advance(ZERO_IN_MS + 3_000)
     expect(server.expire).toHaveBeenCalledWith('draft', WATCHING)
     expect(room.pickError).toBeNull()
+})
+
+it('stops reporting a clock that never settles until the room is reopened or returned to', async () => {
+    await openRoom('auto_pick', WATCHING)
+    server.expire.mockResolvedValue({ processed: false })
+    await advance(ZERO_IN_MS + 300_000)
+    expect(server.expire).toHaveBeenCalledTimes(8)
+})
+
+it('does not poll a clock at zero while the room cannot act on it', async () => {
+    await openRoom('auto_pick', WATCHING)
+    await advance(ZERO_IN_MS - 1_000)
+    // Returning to a board that cannot be read leaves actions closed.
+    server.unreadable = true
+    for (const state of ['hidden', 'visible']) await act(async () => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+        document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await advance(30_000)
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    await advance(30_000)
+    expect(timers.mock.calls.filter(([, delay]) => delay === 500)).toEqual([])
+    expect(server.expire).not.toHaveBeenCalled()
 })
