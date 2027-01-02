@@ -47,6 +47,9 @@ async function start(name: Name, width: number, at = '/start') {
     const { KeptTabs } = await import('@/components/navigation/KeptTabs')
     const { WebAppShell } = await import('@/components/navigation/WebTabShell')
     const { FeedbackProvider } = await import('@/components/ui/feedback')
+    const { rememberLeagueTimezone } = await import('@/lib/league-timezones')
+    // The replaced league context does this. Without it a press asks for the Pacific day until 3 AM Eastern.
+    rememberLeagueTimezone(app.league.id, app.league.timezone)
     const [path, , load] = pages[name]
     const Page = (await load()).default
     router = createMemoryRouter([
@@ -67,7 +70,7 @@ const offers = [
     trade({ id: 'others', status: 'accepted', completedAt: null, vetoWindowExpiresAt: later, proposerMemberId: 'owls', recipientMemberId: 'hawks',
         routedItems: [{ kind: 'faab', amount: 5, fromMemberId: 'owls', toMemberId: 'hawks' }] }),
 ]
-const context = { leagueId: 'league', memberId: 'member', seasonId: 'season', today: '2026-10-28', member: { role: 'manager' }, league: { trade_veto_mode: 'member_vote' } }
+const context = { leagueId: 'league', memberId: 'member', seasonId: 'season', today: '2026-10-28', member: { role: 'manager' }, league: { timezone: app.league.timezone, trade_veto_mode: 'member_vote' } }
 const answers: Record<Name, () => unknown> = {
     Matchup: async () => ({ ...(await import('../helpers/home-view-fixture')).homePayload(), leagueMatchups: ['matchup', 'second'].map((id, index) => ({
         id, homeMemberId: `home-${id}`, awayMemberId: `away-${id}`, homeTeamName: `Home ${id}`, awayTeamName: `Away ${id}`,
