@@ -62,8 +62,8 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20270115103900_private_trade_holds.sql",
-    "sha256": "cd854e769292301422fb0d6fec514df4fdcd687fe7ba6db30b9038166a67dd71"
+    "through": "20270115104000_retention_growth.sql",
+    "sha256": "e20f99512a589580572b61a5110d50a884e2ae8e8949c2c086adfdfdf95511c5"
   },
   "filesSha256": "36b6de0d45a755c7fcf4c302258877baced4c55c994e6ff98f8a05382e443510"
 }
