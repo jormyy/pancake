@@ -190,4 +190,5 @@ it('recomputes when a scoring settings object is mutated, preserves +0, and hand
     expect(roundFantasyPoints(-1.00499999)).toBe(-1)
     expect(roundFantasyPoints(-1.00500001)).toBe(-1.01)
     expect(roundFantasyPoints(1e12 + 0.005)).toBe(1e12 + 0.01)
+    expect(roundFantasyPoints(8763004445.005)).toBe(8763004445.01)
 })

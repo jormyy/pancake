@@ -113,6 +113,24 @@ Deno.test('a traded player scores only for the team that owned him at each tip, 
   assert.deepEqual(totals, { beforeTrade: [17, 0], afterTrade: [0, 23], bothGames: [17, 23] })
 })
 
+Deno.test('eight leagues scored together keep to eight database reads at a time', async () => {
+  const nativeFetch = globalThis.fetch
+  let open = 0, most = 0
+  globalThis.fetch = async (input, init) => {
+    most = Math.max(most, ++open)
+    try {
+      await new Promise(resolve => setTimeout(resolve, 2))
+      return await nativeFetch(input, init)
+    } finally { open-- }
+  }
+  try {
+    const leagues = await Promise.all(Array.from({ length: 8 }, () => calcWeekMaxPossiblePointsByMember(
+      [MEMBER_A, MEMBER_B], 'league', 'season', 2101, { points: 1 }, '2101-01-01', '2101-01-07')))
+    for (const points of leagues) assert.deepEqual([...points], [[MEMBER_A, 300], [MEMBER_B, 451]])
+    assert.equal(most, 8)
+  } finally { globalThis.fetch = nativeFetch }
+})
+
 Deno.test({
   name: 'close test server',
   sanitizeOps: false,

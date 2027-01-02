@@ -154,6 +154,7 @@ async function scoreLineups() {
     '../lib/nba': './nba.ts',
     '../lib/supabase': './supabase.ts',
     '../lib/fetchAllPages': './fetchAllPages.ts',
+    '../lib/runBounded': './runBounded.ts',
     './scoreShared': './scoreShared.ts',
   })
   return `${HEADER}${source}`

@@ -120,12 +120,11 @@ function decimalValue(value) {
     return parsed;
 }
 function roundFantasyPoints(value) {
-    if (!Number.isFinite(value))
-        return value;
     if (value === 0)
         return 0;
     const abs = value < 0 ? -value : value;
-    if (abs < 1e12) {
+    // Past a million, value * 100 is off by more than the margin that sends half cents to the exact path.
+    if (abs < 1e6) {
         const scaled = abs * 100;
         const rounded = Math.round(scaled);
         const diff = Math.abs(scaled - rounded);

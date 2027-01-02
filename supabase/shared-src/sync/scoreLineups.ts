@@ -2,7 +2,12 @@ import { calculateFantasyPoints, roundFantasyPoints, snakeToStatLine } from '../
 import { isRegularSeasonGameId } from '../lib/nba'
 import { supabase } from '../lib/supabase'
 import { fetchAllPages } from '../lib/fetchAllPages'
+import { limitCalls } from '../lib/runBounded'
 import { endOfETDayUTC } from './scoreShared'
+
+// Eight leagues are scored at once and each reads several batches, so they share these places.
+const databaseCall = limitCalls(8)
+const readPages: typeof fetchAllPages = page => fetchAllPages((from, to) => databaseCall(() => page(from, to)))
 
 type LineupPlayer = {
     member_id: string
@@ -328,7 +333,7 @@ function sortSlotsByFlexibility(slots: string[]): string[] {
 }
 
 async function loadStarterSlots(leagueId: string): Promise<string[]> {
-    const templates = await fetchAllPages<LineupSlotTemplate>((from, to) => supabase
+    const templates = await readPages<LineupSlotTemplate>((from, to) => supabase
         .from('lineup_slot_templates')
         .select('slot_type, slot_count')
         .eq('league_id', leagueId)
@@ -605,7 +610,7 @@ async function loadLineupRows(
     leagueSeasonId: string,
     weekNumber: number,
 ): Promise<LineupSlot[]> {
-    return fetchAllPages<LineupSlot>((from, to) => supabase
+    return readPages<LineupSlot>((from, to) => supabase
         .from('weekly_lineups')
         .select('member_id, player_id, slot_type, game_date')
         .in('member_id', memberIds)
@@ -629,7 +634,7 @@ function loadPlayerStatsForWeek(
     weekStart: string,
     weekEnd: string,
 ): Promise<StatRow[]> {
-    return fetchAllPages<StatRow>((from, to) => supabase
+    return readPages<StatRow>((from, to) => supabase
         .from('player_game_stats')
         .select(
             'player_id,game_date,points,rebounds,assists,steals,blocks,turnovers,' +
@@ -724,7 +729,7 @@ async function loadMaxPossiblePointsInput(
     weekEnd: string,
 ): Promise<MaxPossiblePointsInput> {
     const [rosterRows, rosterTransactionRows] = await Promise.all([
-        fetchAllPages<RosterPlayerForScore>((from, to) => supabase
+        readPages<RosterPlayerForScore>((from, to) => supabase
             .from('roster_players')
             .select('member_id, player_id, acquired_at, is_on_ir, is_on_taxi, players(position, eligible_positions)')
             .in('member_id', memberIds)
@@ -735,7 +740,7 @@ async function loadMaxPossiblePointsInput(
             .order('player_id')
             .order('id')
             .range(from, to)),
-        fetchAllPages<RosterTransactionForScore>((from, to) => supabase
+        readPages<RosterTransactionForScore>((from, to) => supabase
             .from('roster_transactions')
             .select('id, member_id, player_id, transaction_type, occurred_at, acquired_to_taxi, players(position, eligible_positions)')
             .in('member_id', memberIds)

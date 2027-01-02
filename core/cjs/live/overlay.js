@@ -116,12 +116,11 @@ function overlayLiveScores(saved, snapshot, settings, now) {
                         tmp.push(rawPlayers[i]);
                 ordered = tmp;
             }
-            // Track unique playerIds with one index map and zero wrapper allocations unless a playerId repeats.
+            // Most playerIds appear once: keys are built only when one repeats.
             const firstSeenIdx = new Map();
+            const matchedAt = new Array(ordered.length);
             let seen = null;
             let resolved = null;
-            let resolvedDates = null;
-            let resolvedGameIds = null;
             const snapDate = snapshot.date;
             for (let i = 0; i < ordered.length; i++) {
                 const player = ordered[i];
@@ -188,37 +187,19 @@ function overlayLiveScores(saved, snapshot, settings, now) {
                     continue;
                 }
                 if (prevIdx === undefined) {
-                    if (resolvedDates) {
-                        resolvedDates[i] = matched.gameDate;
-                        resolvedGameIds[i] = game.id;
-                    }
+                    matchedAt[i] = matched;
                 }
                 else {
                     if (!resolved)
                         resolved = new Set();
-                    const prevGameId = resolvedGameIds?.[prevIdx];
-                    if (prevGameId !== undefined) {
-                        const prevSeen = ordered[prevIdx];
-                        resolved.add(`${prevSeen.memberId}\0${prevSeen.playerId}\0${resolvedDates[prevIdx]}\0${prevGameId}`);
-                    }
-                    else {
-                        // First occurrence resolved before any duplicate appeared; recover its matched game once.
-                        const prevSeen = ordered[prevIdx];
-                        const prevMatch = prevSeen.gameId ? byNbaId.get(prevSeen.gameId) : ensureByDateTeam()?.get(`${prevSeen.gameDate ?? snapDate}\0${prevSeen.team ?? ''}`)?.[0];
-                        if (prevMatch && (!prevSeen.gameDate || prevSeen.gameDate === prevMatch.gameDate)) {
-                            resolved.add(`${prevSeen.memberId}\0${prevSeen.playerId}\0${prevMatch.gameDate}\0${prevMatch.game.id}`);
-                        }
-                    }
+                    const prevSeen = ordered[prevIdx];
+                    const prevMatch = matchedAt[prevIdx];
+                    if (prevMatch)
+                        resolved.add(`${prevSeen.memberId}\0${prevSeen.playerId}\0${prevMatch.gameDate}\0${prevMatch.game.id}`);
                     const resolvedKey = `${player.memberId}\0${player.playerId}\0${matched.gameDate}\0${game.id}`;
                     if (resolved.has(resolvedKey))
                         continue;
                     resolved.add(resolvedKey);
-                    if (!resolvedDates) {
-                        resolvedDates = new Array(ordered.length);
-                        resolvedGameIds = new Array(ordered.length);
-                    }
-                    resolvedDates[i] = matched.gameDate;
-                    resolvedGameIds[i] = game.id;
                 }
                 if (game.status === 'Scheduled')
                     continue;

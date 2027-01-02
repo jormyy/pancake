@@ -126,6 +126,15 @@ describe('public live-score overlay', () => {
     expect(overlayLiveScores(saved, snapshot(), { points: 1 }, now).matchups[0].homePoints).toBe(105)
   })
 
+  it('counts a player once when two saved rows reach the same game, one of them only by team and date', () => {
+    const source = snapshot()
+    source.games[0].nbaId = null
+    const saved = basis()
+    saved[0].players.push({ ...saved[0].players[0], gameId: null })
+    const result = overlayLiveScores(saved, source, { points: 1 }, now)
+    expect(result.matchups[0]).toMatchObject({ homePoints: 104, awayPoints: 82, stale: false })
+  })
+
   it('overlays the same player across two distinct games in one matchup without false duplicate rejection', () => {
     const source = snapshot()
     source.games.push({
