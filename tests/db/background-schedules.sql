@@ -1,6 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
-\ir ../../../tests/db/rules-support.sql
+\ir rules-support.sql
+\ir scheduler-chunk-support.sql
 UPDATE public.nba_games SET status='Final' WHERE status='InProgress';
 SET LOCAL app.supabase_url='http://127.0.0.1:1';
 SET LOCAL app.edge_internal_token='schedule-test';
@@ -42,13 +43,15 @@ $$;
 DELETE FROM private.work_items;
 DO $$
 DECLARE f record; game uuid:=gen_random_uuid(); matchup uuid:=gen_random_uuid(); player uuid:=gen_random_uuid();
-  year integer:=extract(year FROM now())::integer; day date:=(now() AT TIME ZONE 'America/New_York')::date;
+  year integer:=9559; day date:=(now() AT TIME ZONE 'America/New_York')::date;
   claim record; screen jsonb; forecast jsonb:='{"modelVersion":"test","teams":[{},{}]}';
   version bigint; trade uuid; item private.work_items%ROWTYPE;
 BEGIN
   SELECT * INTO f FROM pg_temp.rules_fixture(2,year);
   INSERT INTO public.season_weeks(season_year,week_number,week_start,week_end) VALUES(year,49,day,day+6);
   INSERT INTO public.players(id,first_name,last_name,nba_team) VALUES(player,'Schedule','Player','BOS');
+  INSERT INTO public.roster_players(league_id,league_season_id,member_id,player_id,acquired_via)
+    VALUES(f.league_id,f.season_id,f.member_ids[1],player,'draft');
   INSERT INTO public.nba_games(id,nba_game_id,season_year,week_number,game_date,game_time,home_team,away_team,status)
     VALUES(game,'002-schedule-live',year,49,day,now()-interval '1 hour','BOS','NYK','InProgress');
   INSERT INTO public.matchups(id,league_id,league_season_id,week_number,home_member_id,away_member_id)
@@ -60,25 +63,27 @@ BEGIN
   UPDATE public.player_game_stats SET points=12 WHERE game_id=game AND player_id=player;
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM analytics.player_season_totals WHERE player_id=player),
     'another live tick leaves season totals untouched');
-  PERFORM private.complete_forecast_input_chunk() FROM generate_series(1,10);
+  PERFORM pg_temp.drain_forecast_chunks();
   SELECT * INTO claim FROM public.claim_matchup_forecasts(25) WHERE matchup_id=matchup;
   PERFORM pg_temp.check_rules(claim.claim_token IS NOT NULL,'live forecast is claimable');
   PERFORM pg_temp.check_rules(public.complete_matchup_forecast(matchup,claim.revision,claim.claim_token,forecast,now()+interval '1 hour'),
     'live forecast publishes');
   UPDATE public.matchups SET home_points=12 WHERE id=matchup;
-  PERFORM pg_temp.check_rules((SELECT due_at FROM private.matchup_forecast_schedule WHERE matchup_id=matchup)>=now()+interval '30 minutes',
-    'score ticks wait thirty minutes after the previous forecast');
+  PERFORM pg_temp.check_rules((SELECT due_at FROM private.matchup_forecast_schedule WHERE matchup_id=matchup)<=now(),
+    'a live score change is due at once');
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM public.claim_matchup_forecasts(25) WHERE matchup_id=matchup),
-    'another worker cannot recompute within thirty minutes');
-  UPDATE public.matchup_forecasts SET calculated_at=now()-interval '31 minutes' WHERE matchup_id=matchup;
-  UPDATE public.nba_games SET live_scoreboard_elapsed_seconds=2000 WHERE id=game;
-  UPDATE private.forecast_refresh_requests SET available_at=now() WHERE matchup_id=matchup;
-  UPDATE private.matchup_forecast_queue SET available_at=now() WHERE matchup_id=matchup;
-  PERFORM private.complete_forecast_input_chunk() FROM generate_series(1,10);
+    'a changed score is checked before a worker can claim it');
+  PERFORM pg_temp.drain_forecast_chunks();
   SELECT * INTO claim FROM public.claim_matchup_forecasts(25) WHERE matchup_id=matchup;
-  PERFORM pg_temp.check_rules(claim.claim_token IS NOT NULL,'elapsed game time triggers the next half-hour forecast');
+  PERFORM pg_temp.check_rules(claim.claim_token IS NOT NULL,'the next dispatch forecasts the new score');
   PERFORM pg_temp.check_rules(public.complete_matchup_forecast(matchup,claim.revision,claim.claim_token,forecast,now()+interval '1 hour'),
-    'half-hour clock update publishes');
+    'new score forecast publishes');
+  UPDATE public.nba_games SET live_scoreboard_elapsed_seconds=2000 WHERE id=game;
+  PERFORM pg_temp.drain_forecast_chunks();
+  SELECT * INTO claim FROM public.claim_matchup_forecasts(25) WHERE matchup_id=matchup;
+  PERFORM pg_temp.check_rules(claim.claim_token IS NOT NULL,'a later quarter triggers a forecast without a new score');
+  PERFORM pg_temp.check_rules(public.complete_matchup_forecast(matchup,claim.revision,claim.claim_token,forecast,now()+interval '1 hour'),
+    'later quarter forecast publishes');
   UPDATE public.nba_games SET status='Final' WHERE id=game;
   PERFORM pg_temp.check_rules((SELECT points=12 AND games_played=1 FROM analytics.player_season_totals WHERE player_id=player),
     'game finalization publishes season totals once');
@@ -87,7 +92,7 @@ BEGIN
     'final-stat corrections stay exact');
   PERFORM pg_temp.check_rules((SELECT due_at FROM private.matchup_forecast_schedule WHERE matchup_id=matchup) IS NULL,'forecasts stop outside games');
   UPDATE public.matchups SET is_finalized=true,winner_member_id=f.member_ids[1] WHERE id=matchup;
-  PERFORM private.complete_forecast_input_chunk() FROM generate_series(1,10);
+  PERFORM pg_temp.drain_forecast_chunks();
   SELECT * INTO claim FROM public.claim_matchup_forecasts(25) WHERE matchup_id=matchup;
   PERFORM pg_temp.check_rules(claim.claim_token IS NOT NULL,'matchup end overrides the forecast interval');
   PERFORM pg_temp.check_rules(public.complete_matchup_forecast(matchup,claim.revision,claim.claim_token,forecast,now()+interval '1 hour'),
@@ -95,7 +100,7 @@ BEGIN
   PERFORM pg_temp.check_rules((SELECT due_at FROM private.matchup_forecast_schedule WHERE matchup_id=matchup) IS NULL,'final forecast does not repeat');
   PERFORM pg_temp.check_rules((SELECT valid_until>now()+interval '1 year' FROM public.matchup_forecasts WHERE matchup_id=matchup),
     'final odds remain valid after background work stops');
-  PERFORM private.complete_forecast_input_chunk() FROM generate_series(1,10);
+  PERFORM pg_temp.drain_forecast_chunks();
   DELETE FROM private.screen_refresh_queue WHERE league_season_id<>f.season_id;
   SELECT value INTO screen FROM jsonb_array_elements(public.view_refresh_work(p_params:='{"operation":"claim"}'))
     WHERE value->>'seasonId'=f.season_id::text;

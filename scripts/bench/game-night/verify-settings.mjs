@@ -10,7 +10,7 @@ try {
   stack = await startStack(evidence)
   const results = []
   for (const file of values.test ?? [
-    'supabase/functions/refresh-views/schedule.test.sql',
+    'tests/db/background-schedules.sql',
     'tests/db/statistics-maintenance.sql',
     'tests/db/statistics-freshness.sql',
     'tests/db/io-write-reductions.sql',
