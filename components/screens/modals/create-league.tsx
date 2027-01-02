@@ -16,6 +16,7 @@ import { shareInviteMessage } from '@/lib/invite-share'
 import { clearEditorDraft, readEditorDraft, saveEditorDraft } from '@/lib/editor-draft'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { decide } from '@/lib/decision'
+import { createRequestId } from '@/lib/api-client'
 
 const confirmationKind = 'created-league'
 const isInviteCode = (value: unknown): value is string => typeof value === 'string' && value.length > 0
@@ -53,6 +54,8 @@ export default function CreateLeagueScreen() {
         if (owner) clearEditorDraft(confirmationKind, owner)
         goBack()
     }
+    // A league can be there although no answer came back. Asking again with the same id finds it, and never makes a second one.
+    const asked = useRef({ terms: '', requestId: '' })
     const sharingRef = useRef(false)
     const isCompactLandscape = useCompactFormLayout()
 
@@ -72,11 +75,14 @@ export default function CreateLeagueScreen() {
             setError('Auction budget must be at least $100.')
             return
         }
+        const terms = JSON.stringify([owner, leagueName.trim(), teamName.trim(), budget])
+        if (asked.current.terms !== terms) asked.current = { terms, requestId: createRequestId() }
+        const { requestId } = asked.current
         const decision = decide('create the league')
         await send(decision, createTarget, async write => {
             setError(null)
             try {
-                const league = await write(() => createLeague(owner, leagueName.trim(), teamName.trim(), budget))
+                const league = await write(() => createLeague(owner, leagueName.trim(), teamName.trim(), budget), { requestId })
                 if (generation !== sessionGeneration()) return
                 if (activeRef.current) {
                     const saved = saveEditorDraft(confirmationKind, owner, league.invite_code)

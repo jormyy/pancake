@@ -195,8 +195,8 @@ function refreshAfterMutation(path: string, leagueId: string | null): void {
 
 async function sendApiPost<T>(path: string, body: string, options: ApiRequestOptions, beforeDispatch?: () => void): Promise<T> {
     const generation = sessionGeneration()
-    // Nothing has been sent while this is read, so it has its own time. Waking up starts it again.
-    const headers = await within(SIGN_IN_LIMIT_MS, prepare(options), () => new Error('We could not check your sign-in, so nothing was sent. Try again.'), SIGN_IN_LIMIT_MS)
+    // Nothing has been sent while this is read, so it has its own time.
+    const headers = await within(SIGN_IN_LIMIT_MS, prepare(options), () => new Error('We could not check your sign-in, so nothing was sent. Try again.'))
     const admit = () => {
         if (options.expectedUserId && generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
         if (liveActionPolicy(path)) assertMutationOnline()

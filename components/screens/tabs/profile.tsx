@@ -19,7 +19,6 @@ import { Button, ErrorBanner, Page, PageHeader, SegmentedControl, usePageMetrics
 import { showAlert, confirmAction } from '@/lib/alert'
 import { decide } from '@/lib/decision'
 import { hasBlockingMutations, isSendingMutation } from '@/lib/cache/mutation-queue'
-import { errorCode } from '@/lib/shared/errors'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { useGoBack } from '@/components/ui/useGoBack'
 import { DEFAULT_THEME, readThemePreference, setThemePreference, type ThemePreference } from '@/lib/theme-preference'
@@ -97,10 +96,9 @@ export default function ProfileScreen() {
                 // Closing the form first would show the old team name beside the confirmation.
                 if (team && session === sessionGeneration()) await refresh()
             } catch (e) {
-                const failure = errorCode(e) === '55P03' ? new Error('Other updates are running. Try again.') : e
                 // A lost response can hide a stored name, so read both again. The form keeps what was typed.
                 if (activeUserIdRef.current === ownerId) await Promise.allSettled([retryProfile(), refresh()])
-                decision.fail(failure, activeUserIdRef.current === ownerId && 'Not saved')
+                decision.fail(e, activeUserIdRef.current === ownerId && 'Not saved')
                 return
             }
             if (activeUserIdRef.current === ownerId) setEditing(false)

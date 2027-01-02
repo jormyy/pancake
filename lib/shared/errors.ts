@@ -35,15 +35,15 @@ export class RequestError extends Error {
     }
 }
 
-// The database rolls these back and says so itself, but PostgREST reports them as a 500.
-const ROLLED_BACK = new Set(['P0002', '55P03'])
+// The app's own "not found", which the database rolls back. PostgREST reports it as a 500.
+const NOT_FOUND = 'P0002'
 
 /**
  * The one reading of an answer that is not a success. True only when the server surely changed nothing.
  * After any other, each 5xx included, the change may have been saved.
  */
 export function isRefusal(status: number, code?: string): boolean {
-    return status >= 400 && status < 500 && status !== 408 && status !== 429 || code !== undefined && ROLLED_BACK.has(code)
+    return status >= 400 && status < 500 && status !== 408 && status !== 429 || code === NOT_FOUND
 }
 
 /** No answer came back for a request. A change it carried may have been saved. */

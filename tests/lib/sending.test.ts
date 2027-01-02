@@ -151,13 +151,13 @@ it('makes a change that was chosen to free a place wait for any other, and holds
     expect([room('Jordan'), ...held('Jordan')]).toEqual([BUSY, null])
 })
 
-it('gives an answer that was held back while the device slept its time again', async () => {
+it.each(['comes', 'never comes'])('waits three more seconds after the device slept for an answer that %s', async how => {
     const answer = Promise.withResolvers<boolean>()
     const first = start('Alex', write => write(() => answer.promise))
     vi.setSystemTime(Date.now() + LIMIT * 2)
-    await pass(LIMIT * 2 - 1)
+    await pass(LIMIT + 2_999)
     expect(held('Alex')).toEqual([''])
-    answer.resolve(true)
-    await pass(0)
-    await expect(first).resolves.toBe('ended')
+    if (how === 'comes') answer.resolve(true)
+    await pass(1)
+    await (how === 'comes' ? expect(first).resolves.toBe('ended') : expect(first).rejects.toBeInstanceOf(UnconfirmedError))
 })

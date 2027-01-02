@@ -162,13 +162,13 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         ])
     })
 
-    it.each([400, 403, 404, 409, 422])('classifies HTTP %i as permanent while keeping 401/408/429/503 retryable', async status => {
+    it.each<{ status: number; code?: string }>([{ status: 400 }, { status: 403 }, { status: 404 }, { status: 409 }, { status: 422 }, { status: 500, code: 'P0002' }])('classifies %j as permanent while keeping 401/408/429/503 retryable', async ({ status, code }) => {
         const session = await import('@/lib/session-cache-registry')
         session.setSessionOwner('user-1')
         const queue = await import('@/lib/cache/mutation-queue')
         const { RequestError } = await import('@/lib/shared/errors')
 
-        queue.configureMutationReplay(async () => { throw new RequestError(`HTTP ${status}`, { status }) })
+        queue.configureMutationReplay(async () => { throw new RequestError(`HTTP ${status}`, { status, code }) })
         const req = queue.queueMutation({ accountId: 'user-1', leagueId: 'league-A', rowIds: [], path: `/status-${status}`, body: '{}' })
         const rejection = expect(req).rejects.toThrow(`HTTP ${status}`)
         online = true

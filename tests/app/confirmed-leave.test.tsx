@@ -7,6 +7,8 @@ import ChangePassword from '@/components/screens/modals/change-password'
 import CreateLeague from '@/components/screens/modals/create-league'
 import JoinLeague from '@/components/screens/modals/join-league'
 import { NotificationAnnouncementComposer } from '@/components/settings/NotificationAnnouncementComposer'
+import { takeRequestId } from '@/lib/api-client'
+import { unanswered } from '@/lib/shared/errors'
 
 const calls = vi.hoisted(() => ({ send: vi.fn(), alert: vi.fn() }))
 vi.mock('@/lib/alert', () => ({ showAlert: calls.alert, showSuccess: vi.fn() }))
@@ -63,4 +65,21 @@ it.each(FORMS)('does not %s twice after a double tap, or when the person returns
     await act(async () => { reply.resolve({ inviteCode: 'CODE' }) })
     expect(calls.send).toHaveBeenCalledOnce()
     expect(calls.alert).not.toHaveBeenCalled()
+})
+
+// The first try may have made the league although no answer came back. The same request finds it again.
+it('asks for the same league again after no answer, and for another one once the names change', async () => {
+    const ids: (string | undefined)[] = []
+    calls.send.mockImplementation(async () => {
+        ids.push(takeRequestId())
+        throw unanswered()
+    })
+    render(<CreateLeague />)
+    fill({ 'League name': 'Maple League', 'Your team name': 'Maple' })
+    await press('Create league')
+    await press('Create league')
+    fill({ 'League name': 'Oak League' })
+    await press('Create league')
+    expect(ids).toEqual([expect.any(String), ids[0], expect.any(String)])
+    expect(ids[2]).not.toBe(ids[0])
 })

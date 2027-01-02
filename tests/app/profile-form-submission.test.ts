@@ -9,6 +9,7 @@ import * as resources from '@/hooks/use-profile-resource'
 import { queuedRpcFetch } from '@/lib/cache/rpc-queue'
 import { discardMutation, pendingMutations } from '@/lib/cache/mutation-queue'
 import { clearScreenViews } from '@/lib/cache/screen-cache'
+import { unanswered } from '@/lib/shared/errors'
 import { fixtureProject } from '../helpers/auth-session'
 import NotificationSettingsScreen from '@/app/(modals)/notification-settings'
 
@@ -454,11 +455,11 @@ it('does not show a new display name as saved while the save is pending', async 
     expect(mocks.success).toHaveBeenCalledOnce()
 })
 
-it('keeps both names in the open form when another update refuses the save', async () => {
-    mocks.saveNames.mockRejectedValueOnce({ code: '55P03', message: 'canceling statement due to lock timeout' })
+it('keeps both names in the open form when nobody knows whether they were saved', async () => {
+    mocks.saveNames.mockRejectedValueOnce(unanswered())
     await act(async () => { input('Display name').props.onChange('Hopeful'); input('Team name').props.onChange('Hopeful team') })
     await act(async () => { await button('Save').props.onClick() })
-    expect(mocks.alert).toHaveBeenCalledExactlyOnceWith('Not saved', 'Other updates are running. Try again.')
+    expect(mocks.alert).toHaveBeenCalledExactlyOnceWith('Check your last change', 'We tried to save your profile, but no answer came back. It may have gone through. Check before you try again.')
     expect(mocks.success).not.toHaveBeenCalled()
     expect(textValues()).toContain('Manager')
     expect(textValues()).not.toContain('Hopeful')

@@ -65,7 +65,9 @@ describe('apiPost timeout lifecycle', () => {
         vi.stubGlobal('fetch', fetchMock)
 
         const result = expect(apiPost('/test', {})).rejects.toThrow('We could not check your sign-in, so nothing was sent. Try again.')
-        await vi.advanceTimersByTimeAsync(60_000)
+        // The device slept meanwhile, which gives it three seconds more.
+        vi.setSystemTime(Date.now() + 120_000)
+        await vi.advanceTimersByTimeAsync(63_000)
 
         await result
         expect(fetchMock).not.toHaveBeenCalled()

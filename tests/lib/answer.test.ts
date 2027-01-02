@@ -34,7 +34,8 @@ it('keeps a caller\'s own abort apart from a lost connection', async () => {
     await expect(codeOf(limitAnswer(async () => { throw new TypeError('Failed to fetch') })(url))).resolves.toBe(UNANSWERED)
 })
 
-// The one rule for every answer. PostgREST reports the app's own P0002 and 55P03 refusals as 500, and they too change nothing.
+// The one rule for every answer. PostgREST reports the app's own P0002 refusals as 500, and they too change nothing.
+// 55P03 is no refusal: a second try can meet the lock of its own first try, which still goes on and is saved.
 const ANSWERS: [status: number, body: string, code: string][] = [
     [504, '<html>Gateway Timeout</html>', UNANSWERED],
     [502, '{"message":"upstream"}', UNANSWERED],
@@ -46,7 +47,7 @@ const ANSWERS: [status: number, body: string, code: string][] = [
     [429, '{"message":"Too many requests"}', UNANSWERED],
     [408, '{"code":"P0001","message":"Request timeout"}', UNANSWERED],
     [500, '{"code":"P0002","message":"They are no longer on your roster."}', 'P0002'],
-    [500, '{"code":"55P03","message":"could not obtain lock"}', '55P03'],
+    [500, '{"code":"55P03","message":"canceling statement due to lock timeout"}', UNANSWERED],
     [409, '{"code":"PT409","message":"This offer changed."}', 'PT409'],
     [400, '{"code":"P0001","message":"Roster is full"}', 'P0001'],
 ]

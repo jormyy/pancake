@@ -119,7 +119,7 @@ export async function sendOne(lock: SendLock, sent: Sent, send: (write: Write) =
     const record: Held = { target, action, place, lock, key: keyOf(lock), end, forget: finish }
     const restart = () => {
         stopTimer()
-        if (!over) stopTimer = startDeadline(LIMIT_MS, end, LIMIT_MS)
+        if (!over) stopTimer = startDeadline(LIMIT_MS, end)
     }
     const write: Write = async (act, { requestId = createRequestId(), more = false } = {}) => {
         if (over) throw waiting ? new QueuedError() : new NotSentError(owed ?? NOT_SENT)
