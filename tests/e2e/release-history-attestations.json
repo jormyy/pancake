@@ -4446,6 +4446,13 @@
       "statementCount": 5,
       "statementsSha256": "dbbb5eb68e1f2fb6df7d331a7a9773896198eb906b34c57fa9f3d52d5bb50f8d",
       "sha256": "70388d3def193a17d4617d7de19225538a4a3a9ecc58814efa1903c41514bb80"
+    },
+    {
+      "name": "private_trade_holds",
+      "version": "20270115103900",
+      "statementCount": 9,
+      "statementsSha256": "9733ea09589949be30790196c7eeec07244001104eb42b6369e1991aa4b76b10",
+      "sha256": "6c4fdcd0f516cd4dfb0e513b864d49614d656519fad31e3375c5540a2b174fb0"
     }
   ]
 }

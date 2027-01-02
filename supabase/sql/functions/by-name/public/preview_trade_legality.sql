@@ -44,6 +44,6 @@ BEGIN
     SELECT COALESCE(jsonb_agg(CASE WHEN value->>'toMemberId'=v_override.key THEN value||jsonb_build_object('toIR',false,'toTaxi',false) ELSE value END),'[]')
       INTO v_items FROM jsonb_array_elements(v_items);
   END LOOP;
-  RETURN private.check_trade_legality(p_league_id,v_season,v_members,v_items,v_plans,p_trade_id);
+  RETURN private.check_trade_legality(p_league_id,v_season,v_members,v_items,v_plans,p_trade_id,p_user_id);
 END;
 $$;

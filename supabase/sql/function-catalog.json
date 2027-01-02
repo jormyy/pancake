@@ -47,7 +47,7 @@
     "private.cancel_conflicting_trade_offers()": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.cancel_pending_trades_for_moved_assets(uuid)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.canonical_trade_estimate_terms(jsonb)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
-    "private.check_trade_legality(uuid,uuid,uuid[],jsonb,jsonb,uuid)": {"acl":["postgres|EXECUTE|false|postgres","service_role|EXECUTE|false|postgres"],"owner":"postgres"},
+    "private.check_trade_legality(uuid,uuid,uuid[],jsonb,jsonb,uuid,uuid)": {"acl":["postgres|EXECUTE|false|postgres","service_role|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.claim_cron_dispatch(text,interval,timestamp with time zone)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.claim_request(uuid,uuid)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.clear_future_unlocked_lineups(uuid,uuid,uuid,uuid)": {"acl":["PUBLIC|EXECUTE|false|postgres","postgres|EXECUTE|false|postgres"],"owner":"postgres"},
