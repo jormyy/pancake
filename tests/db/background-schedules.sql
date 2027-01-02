@@ -98,7 +98,7 @@ BEGIN
   PERFORM pg_temp.check_rules(public.complete_matchup_forecast(matchup,claim.revision,claim.claim_token,forecast,now()+interval '1 hour'),
     'final forecast publishes');
   PERFORM pg_temp.check_rules((SELECT due_at FROM private.matchup_forecast_schedule WHERE matchup_id=matchup) IS NULL,'final forecast does not repeat');
-  PERFORM pg_temp.check_rules((SELECT valid_until>now()+interval '1 year' FROM public.matchup_forecasts WHERE matchup_id=matchup),
+  PERFORM pg_temp.check_rules((SELECT valid_until>now() AND valid_until<now()+interval '30 days' FROM public.matchup_forecasts WHERE matchup_id=matchup),
     'final odds remain valid after background work stops');
   PERFORM pg_temp.drain_forecast_chunks();
   DELETE FROM private.screen_refresh_queue WHERE league_season_id<>f.season_id;

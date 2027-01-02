@@ -9,7 +9,7 @@ DECLARE v_history boolean:=false; v_projection boolean:=false; v_source boolean:
   live_players uuid[];
 BEGIN
   IF TG_TABLE_NAME='search_cache_refresh_state' THEN RETURN NULL; END IF;
-  IF TG_OP='DELETE' AND TG_TABLE_NAME IN('projection_sync_runs','fantasypros_projection_rows','sleeper_projection_rows')
+  IF TG_OP='DELETE' AND TG_TABLE_NAME IN('player_projections','projection_sync_runs','fantasypros_projection_rows','sleeper_projection_rows')
     AND current_setting('pancake.projection_cleanup',true)='on' THEN RETURN NULL; END IF;
   IF TG_TABLE_NAME IN('player_projections','fantasypros_projection_rows','sleeper_projection_rows','projection_sync_runs') THEN
     IF TG_OP='TRUNCATE' THEN v_source:=true;

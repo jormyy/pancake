@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115103900",
+  "candidateVersion": "20270115104000",
   "common": {
     "functions": [
       {
@@ -858,7 +858,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "p_id bigint, p_token uuid, p_error text DEFAULT NULL::text",
-          "bodySha256": "16718257fbf8a7ef954ec8ff795b29447deb226cec8a8a11f31da8d5704d32e6",
+          "bodySha256": "675f87ecffa1792ba20900de02f25cc06eb9bbe3a45e78b75e9858c645a35f48",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -3236,6 +3236,10 @@
     {
       "filename": "20270115103900_private_trade_holds.sql",
       "sha256": "6c4fdcd0f516cd4dfb0e513b864d49614d656519fad31e3375c5540a2b174fb0"
+    },
+    {
+      "filename": "20270115104000_retention_growth.sql",
+      "sha256": "8d88e3ce3e049e2d8c342713cd48a50cd6504f15d158eb35850652f9427e3963"
     }
   ],
   "preMigration": {

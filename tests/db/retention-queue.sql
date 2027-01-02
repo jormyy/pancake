@@ -39,8 +39,6 @@ BEGIN
     AND (SELECT count(*)=2 FROM private.work_items WHERE id IN(v_boundary_work,v_dead_work)),'successful work expires while cutoff and dead evidence stay');
   PERFORM pg_temp.check_rules((SELECT count(*)=3 AND sum(rows_pruned)=3 FROM private.retention_status
     WHERE relation_name IN ('private.request_receipts','public.perf_beacons','private.work_items')),'imported cleanup keeps exact prune summaries');
-  PERFORM pg_temp.check_rules((SELECT count(*)=1 FROM public.league_events
-    WHERE kind='work.succeeded' AND detail->>'work_id'=v_item.id::text),'retention keeps the queue completion event');
   PERFORM private.enqueue_scheduled_work('2004-06-22 10:01 UTC');
   PERFORM pg_temp.check_rules((SELECT count(*)=2 FROM private.work_items WHERE kind='retention-prune'),'next UTC day gets a new retention item');
   PERFORM pg_temp.check_rules((SELECT count(*)=1 AND bool_and(jobname='work-dispatcher') FROM cron.job WHERE jobname NOT IN ('io-hint-drain','io-cron-history-retention','public-read-retention','screen-statistics')),'retention and views share the sole dispatcher cron entry');

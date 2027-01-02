@@ -4453,6 +4453,13 @@
       "statementCount": 9,
       "statementsSha256": "9733ea09589949be30790196c7eeec07244001104eb42b6369e1991aa4b76b10",
       "sha256": "6c4fdcd0f516cd4dfb0e513b864d49614d656519fad31e3375c5540a2b174fb0"
+    },
+    {
+      "name": "retention_growth",
+      "version": "20270115104000",
+      "statementCount": 32,
+      "statementsSha256": "3038a5d92599f058a98c4ce7885aa162aefa6d8ca872ec0fd65353ee286274d4",
+      "sha256": "8d88e3ce3e049e2d8c342713cd48a50cd6504f15d158eb35850652f9427e3963"
     }
   ]
 }

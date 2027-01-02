@@ -821,3 +821,40 @@ It touches no function, needs no Edge or frontend release, and can apply in any 
 Production already has this view and catch-up: they were applied on 2026-11-23 to fill week 6's forecasts, without recording the migration. The view is `CREATE OR REPLACE` and the catch-up only moves requests that are still parked, so applying the migration again in the release is safe.
 Run `npm run test:db:matchup-forecast-week-start` and `npm run test:db:matchup-forecast-budget` on a private stack.
 Rollback: apply `supabase/rollbacks/20261215160000_forecast_new_week_immediately.sql`.
+
+## Retention and growth
+
+`20270115104000_retention_growth.sql` needs no Edge or frontend release. Installing it deletes nothing; the daily retention pass then **permanently deletes** rows, in batches, and the rollback cannot restore them. Agree the deletions before applying it.
+
+| Table | Deleted |
+| --- | --- |
+| `public.matchup_forecasts` | forecasts of finished or voided matchups whose last week ended more than 7 days ago, including every one saved as valid for 100 years |
+| `private.live_feed_audit` | rows written more than 30 days ago, 5000 per pass |
+| `public.player_projections` | weeks that ended before the previous Pacific scoring week, 5000 per pass |
+| `private.forecast_projection_inputs` | game dates more than 7 days old, 5000 per pass |
+| `private.forecast_season_points` | non-current league seasons, and seasons whose last week ended more than 30 days ago, 5000 per pass |
+| `public.dynasty_news` | articles published more than 90 days ago, 5000 per pass |
+| `public.edge_invocations` | expired monthly partitions; each function's newest success and failure move to the default partition |
+
+Routine `work.succeeded` jobs are no longer written to `public.league_events`; rows already there keep their two-year life. A pass cut at two seconds queues one follow-up ten minutes later.
+
+Count the first deletions, read-only, before applying:
+
+```sql
+WITH d AS (SELECT (now() AT TIME ZONE 'America/New_York')::date AS et,
+  date_trunc('week',timezone('America/Los_Angeles',now()))::date AS week)
+SELECT 'matchup_forecasts' AS relation,count(*) AS rows FROM public.matchup_forecasts f JOIN public.matchups m ON m.id=f.matchup_id
+  JOIN public.league_seasons s ON s.id=m.league_season_id
+  JOIN public.season_weeks w ON w.season_year=s.season_year AND w.week_number=COALESCE(m.end_week_number,m.week_number), d
+  WHERE (m.is_voided OR w.week_end<d.et-7) AND (m.is_finalized OR f.valid_until<now()-interval '7 days')
+UNION ALL SELECT 'live_feed_audit',count(*) FROM private.live_feed_audit WHERE written_at<now()-interval '30 days'
+UNION ALL SELECT 'player_projections',count(*) FROM public.player_projections p
+  JOIN public.season_weeks w ON w.season_year=p.season_year AND w.week_number=p.week_number, d WHERE w.week_end<d.week-7
+UNION ALL SELECT 'forecast_projection_inputs',count(*) FROM private.forecast_projection_inputs, d WHERE game_date<d.et-7
+UNION ALL SELECT 'forecast_season_points',count(*) FROM private.forecast_season_points p, d
+  WHERE NOT EXISTS(SELECT 1 FROM public.league_seasons s WHERE s.league_id=p.league_id AND s.season_year=p.season_year AND s.is_current)
+    OR NOT EXISTS(SELECT 1 FROM public.season_weeks w WHERE w.season_year=p.season_year AND w.week_end>=d.et-30)
+UNION ALL SELECT 'dynasty_news',count(*) FROM public.dynasty_news WHERE published_at<now()-interval '90 days';
+```
+
+Run `tests/db/retention-growth.sql`, `tests/db/retention-timeout.sql`, `tests/db/retention-daily.sql` and `tests/db/work-queue-lifecycle.sql` on an isolated stack. The [rollback](rollbacks/20270115104000_retention_growth.sql) restores the earlier functions and stops the five new cleanups.

@@ -8,7 +8,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' SET lock_timeout = '100ms
 AS $$
 DECLARE
   v_rule record; v_entry record; v_counts jsonb; v_result jsonb:='{}'::jsonb;
-  v_started timestamptz:=clock_timestamp(); v_error text;
+  v_started timestamptz:=clock_timestamp(); v_error text; v_cut boolean:=false;
 BEGIN
   IF p_now IS NULL THEN RAISE EXCEPTION 'A retention time is required.' USING ERRCODE='22023'; END IF;
   IF NOT pg_try_advisory_xact_lock(hashtextextended('private.run_retention',0)) THEN
@@ -19,7 +19,8 @@ BEGIN
     WHERE rules.worker IS NOT NULL
     ORDER BY status.last_checked_at NULLS FIRST,rules.run_order,rules.relation_name
   LOOP
-    EXIT WHEN clock_timestamp()-v_started>=interval '2 seconds';
+    v_cut:=clock_timestamp()-v_started>=interval '2 seconds';
+    EXIT WHEN v_cut;
     BEGIN
       EXECUTE format('SELECT private.%I($1)',v_rule.worker) INTO v_counts USING p_now;
       FOR v_entry IN SELECT key,value::bigint AS removed FROM jsonb_each_text(v_counts) LOOP
@@ -36,9 +37,21 @@ BEGIN
       VALUES(v_rule.relation_name,p_now,v_error)
       ON CONFLICT(relation_name) DO UPDATE SET last_checked_at=p_now,last_error=EXCLUDED.last_error;
       v_result:=v_result||jsonb_build_object(v_rule.relation_name,jsonb_build_object('error',v_error));
-      IF SQLSTATE='57014' THEN RETURN v_result; END IF;
+      v_cut:=SQLSTATE='57014';
+      EXIT WHEN v_cut;
     END;
   END LOOP;
+  -- A cut pass continues in one queued follow-up while a worker is still unchecked since the last daily pass;
+  -- once every worker is checked, follow-ups stop.
+  IF v_cut AND EXISTS(SELECT 1 FROM private.retention_rules rules
+      LEFT JOIN private.retention_status status USING(relation_name)
+      WHERE rules.worker IS NOT NULL
+        AND COALESCE(status.last_checked_at,'-infinity')<p_now-interval '12 hours')
+    AND NOT EXISTS(SELECT 1 FROM private.work_items r WHERE r.kind='retention-prune'
+      AND r.status IN ('pending','failed') AND r.payload->>'followup'='true') THEN
+    PERFORM private.work_enqueue('retention-prune','retention-followup:'||to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),
+      clock_timestamp()+interval '10 minutes',jsonb_build_object('followup',true,'queuedAt',clock_timestamp()));
+  END IF;
   RETURN v_result;
 END;
 $$;
