@@ -77,9 +77,15 @@ BEGIN
   INTO seasons FROM completed season LEFT JOIN public.league_members champion ON champion.id = season.champion_id;
 
   WITH completed AS (
-    SELECT trade.id, trade.completed_at, trade.league_season_id
-    FROM public.trades trade
-    WHERE trade.league_id = p_league_id AND trade.status = 'completed' AND trade.completed_at IS NOT NULL
+    -- The newest 200 of each season are listed; the counts below still cover every trade.
+    SELECT ranked.id, ranked.completed_at, ranked.league_season_id
+    FROM (
+      SELECT trade.id, trade.completed_at, trade.league_season_id,
+        row_number() OVER (PARTITION BY trade.league_season_id ORDER BY trade.completed_at DESC, trade.id DESC) AS position
+      FROM public.trades trade
+      WHERE trade.league_id = p_league_id AND trade.status = 'completed' AND trade.completed_at IS NOT NULL
+    ) ranked
+    WHERE ranked.position <= 200
   ), participant_ids AS (
     SELECT participant.trade_id, participant.member_id, COALESCE(participant.sort_order, 100) AS sort_order
     FROM completed trade
@@ -93,6 +99,7 @@ BEGIN
     SELECT item.trade_id, item.to_member_id, 'player'::text AS kind, COALESCE(min(player.display_name), 'Player') AS label,
       '{}'::jsonb AS pick
     FROM public.trade_items item
+    JOIN completed trade ON trade.id = item.trade_id
     JOIN public.players player ON player.id = item.player_id
     WHERE item.league_id = p_league_id AND item.player_id IS NOT NULL
     GROUP BY item.trade_id, item.to_member_id, item.player_id
@@ -103,6 +110,7 @@ BEGIN
         'originalTeamName', min(COALESCE(owner.team_name, 'Team')), 'projectedSlot', min(pick.projected_slot),
         'draftSlot', min(slot.pick_in_round))
     FROM public.trade_items item
+    JOIN completed trade ON trade.id = item.trade_id
     JOIN public.draft_picks pick ON pick.id = item.pick_id AND pick.league_id = p_league_id
     LEFT JOIN public.league_members owner ON owner.id = pick.original_owner_id AND owner.league_id = p_league_id
     -- A practice (mock) room can be linked to league picks; only a league draft's order is a pick's real slot.
@@ -112,6 +120,7 @@ BEGIN
     UNION ALL
     SELECT item.trade_id, item.to_member_id, 'faab', '$' || item.faab_amount || ' FAAB', '{}'::jsonb
     FROM public.trade_items item
+    JOIN completed trade ON trade.id = item.trade_id
     WHERE item.league_id = p_league_id AND item.faab_amount > 0
     GROUP BY item.trade_id, item.to_member_id, item.faab_amount
   )

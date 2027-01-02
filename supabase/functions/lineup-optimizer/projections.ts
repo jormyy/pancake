@@ -2,6 +2,7 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.121.0'
 import type { Database } from '../_shared/database.ts'
 import type { OptimizerSetting } from './settings.ts'
 import { fetchAllPages } from '../_shared/fetchAllPages.ts'
+import { transientRpcError } from '../_shared/transientError.ts'
 
 type ProjectionRow = Pick<Database['public']['Functions']['get_league_projection_rows']['Returns'][number],
   'player_id' | 'projection_fantasy_points' | 'projection_source' | 'projection_source_label' | 'projection_view'>
@@ -17,11 +18,14 @@ export function createScheduledProjectionLoader(client: SupabaseClient<Database>
     const members = settings.filter(row => row.league_id === setting.league_id
       && row.league_season_id === setting.league_season_id).map(row => row.member_id)
     for (let memberOffset = 0; memberOffset < members.length; memberOffset += 100) {
-      const rows = await fetchAllPages((from, to) => client.from('roster_players').select('player_id')
-        .eq('league_id', setting.league_id).eq('league_season_id', setting.league_season_id)
-        .in('member_id', members.slice(memberOffset, memberOffset + 100))
-        .eq('is_on_ir', false).eq('is_on_taxi', false)
-        .order('player_id').range(from, to))
+      const rows = await fetchAllPages(async (from, to) => {
+        const { data, error, status } = await client.from('roster_players').select('player_id')
+          .eq('league_id', setting.league_id).eq('league_season_id', setting.league_season_id)
+          .in('member_id', members.slice(memberOffset, memberOffset + 100))
+          .eq('is_on_ir', false).eq('is_on_taxi', false)
+          .order('player_id').range(from, to)
+        return { data, error: error && transientRpcError(error, status) }
+      })
       ids.push(...rows.map(row => row.player_id))
     }
     return ids
@@ -31,12 +35,12 @@ export function createScheduledProjectionLoader(client: SupabaseClient<Database>
     const rows: ProjectionRow[] = []
     for (let offset = 0; offset < ids.length; offset += PAGE_SIZE) {
       const chunk = ids.slice(offset, offset + PAGE_SIZE)
-      const { data, error } = await client.rpc('get_league_projection_rows', {
+      const { data, error, status } = await client.rpc('get_league_projection_rows', {
         p_league_id: setting.league_id, p_season_year: context.seasonYear,
         p_game_date: context.date, p_view: 'today', p_player_ids: chunk,
         p_limit: chunk.length, p_offset: 0,
       }).select('player_id,projection_fantasy_points,projection_source,projection_source_label,projection_view')
-      if (error) throw error
+      if (error) throw transientRpcError(error, status)
       rows.push(...data)
     }
     return rows

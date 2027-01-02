@@ -39,6 +39,7 @@ function installFetch(plan: Plan) {
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init)
     const name = new URL(request.url).pathname.split('/').at(-1) ?? ''
+    if (name === 'roster_players') return Response.json([])
     if (!new URL(request.url).pathname.includes('/rest/v1/rpc/')) throw new Error(`Unexpected request ${name}`)
     const body = await request.json().catch(() => ({})) as Body
     const excluded = Array.isArray(body.p_excluded_members) ? body.p_excluded_members as string[] : []

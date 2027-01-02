@@ -1,5 +1,5 @@
 -- Bounded operational totals and explicit coverage state; individual simulation draws are never stored.
-CREATE OR REPLACE FUNCTION public.pick_refresh_dashboard()
+CREATE OR REPLACE FUNCTION public.pick_refresh_dashboard(p_open_only boolean DEFAULT false)
 RETURNS TABLE(path text,revision text,generation text,queued bigint,processed bigint,unchanged bigint,stale bigint,overdue bigint,failed bigint,
   unsupported bigint,picks_changed bigint,priced bigint,stages bigint,bytes bigint,duration_ms bigint,cpu_ms bigint,cpu_unavailable bigint,retries bigint,queue_age_seconds double precision,
   scan_complete boolean,completed_at timestamptz,rearmed_at timestamptz,alert text)
@@ -51,5 +51,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
           AND (run.path='daily' AND item.payload->>'day'=run.revision OR run.path='source' AND item.payload->>'sourceVersion'=run.revision
             AND COALESCE(item.payload->>'generation','')=run.generation))>=32 THEN 'approaching-limit'
     END
-  FROM private.pick_refresh_runs run ORDER BY run.completed_at IS NOT NULL,run.created_at DESC LIMIT 100;
+  FROM private.pick_refresh_runs run
+  -- The minute alert pass reads only runs it can still act on: open ones, and an exhaustion not yet recorded.
+  WHERE NOT p_open_only OR run.completed_at IS NULL OR (run.alert_notified_at IS NULL
+    AND run.alert_state IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted'))
+  ORDER BY run.completed_at IS NOT NULL,run.created_at DESC LIMIT 100;
 $$;

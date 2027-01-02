@@ -7,13 +7,14 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = '' AS $
 DECLARE context jsonb; roster jsonb; ownership jsonb; waivers jsonb; v_player public.players%ROWTYPE; player_json jsonb;
   v_season_id uuid; v_is_current boolean;
 BEGIN
-  context := public.view_context(p_league_id, p_member_id, p_params);
+  -- view_roster authorizes the reader and returns the context this screen needs.
+  roster := public.view_roster(p_league_id, p_member_id, p_params - 'targetMemberId' - 'inventoryOnly' - 'section');
+  context := roster->'context';
   IF p_params->>'playerId' IS NULL THEN RAISE EXCEPTION 'Player not found.' USING ERRCODE = 'P0002'; END IF;
   SELECT * INTO v_player FROM public.players WHERE id = (p_params->>'playerId')::uuid;
   IF NOT FOUND THEN RAISE EXCEPTION 'Player not found.' USING ERRCODE = 'P0002'; END IF;
   v_season_id := (context->>'seasonId')::uuid;
   v_is_current := (context->'season'->>'is_current')::boolean;
-  roster := public.view_roster(p_league_id, p_member_id, p_params - 'targetMemberId');
   SELECT jsonb_set(roster, '{roster}', COALESCE(jsonb_agg(row_data || jsonb_build_object('assetLocks',
     COALESCE((SELECT jsonb_agg(lock) FROM jsonb_array_elements(row_data->'assetLocks') lock
       WHERE lock->>'sourceKind'<>'claim' OR lock->>'sourceId' IS DISTINCT FROM p_params->>'claimId'), '[]'::jsonb))), '[]'::jsonb))

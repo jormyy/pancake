@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { buildSlotSnapshot } from '../_shared/pickSlotProjectionWork.ts'
+import { slotScratchBytes } from '../_shared/projectedSlots.ts'
 
 // A real league's get_pick_slot_inputs reading with ids replaced; tests/pick-slot-projection-work.test.ts owns its mapping.
 const source = JSON.parse(Deno.readTextFileSync(new URL('../../../tests/fixtures/pick-slot-input.json', import.meta.url)))
@@ -95,6 +96,7 @@ Deno.test('a league item publishes changed pick slots and matching prices togeth
   const prices = saved.save_pick_slot_refresh.p_price_rows.filter(row => row.priced)
   assert.equal(prices.length, 2)
   assert.ok(prices.every(row => row.details?.model === 'slot-sim-v1' && row.slotProjectedAt === source.readAt))
+  assert.equal(slotScratchBytes(), 0, 'the shared api isolate keeps no simulation buffers after the batch')
 })
 
 Deno.test('a league item stops instead of claiming success after lease loss', async () => {

@@ -6,10 +6,11 @@
 // plus noise. The fitted constants come from a backtest of simulated leagues replaying the 2021-22 to 2025-26 NBA seasons under Pancake's rules.
 // The module is self-contained so scripts/generate-edge-shared.mjs can copy it into Edge unchanged.
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SLOT_PROJECTION_VERSION = void 0;
+exports.slotScratchBytes = exports.SLOT_PROJECTION_VERSION = void 0;
 exports.playerValue = playerValue;
 exports.lastTaxiYear = lastTaxiYear;
 exports.slotOddsToThirds = slotOddsToThirds;
+exports.releaseSlotScratch = releaseSlotScratch;
 exports.planRosters = planRosters;
 exports.projectPickSlots = projectPickSlots;
 exports.SLOT_PROJECTION_VERSION = 'slot-sim-v1';
@@ -247,6 +248,14 @@ function nextHashEpoch() {
     }
     return htEpoch;
 }
+// A long-lived isolate that also serves requests drops the buffers once its batch is done.
+/** @public Imported through the generated edge copy. */
+function releaseSlotScratch() {
+    scratch = null;
+}
+/** @public Read by the edge batch test. */
+const slotScratchBytes = () => [...(scratch === null || scratch === void 0 ? void 0 : scratch.values()) ?? []].reduce((sum, buffer) => sum + buffer.byteLength, 0);
+exports.slotScratchBytes = slotScratchBytes;
 function rankDraftOrder(order, n, winRate, perGame) {
     for (let i = 0; i < n; i++)
         order[i] = i;

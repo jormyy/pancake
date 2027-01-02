@@ -42,7 +42,8 @@ BEGIN
     RETURN jsonb_build_object('block', items);
   END IF;
   roster := public.view_roster(p_league_id, p_member_id, (p_params - 'targetMemberId') || jsonb_build_object('inventoryOnly', true));
-  RETURN jsonb_build_object('context', context, 'block', items, 'items', items, 'roster', (SELECT COALESCE(jsonb_agg(entry || jsonb_build_object('tradeValue',
+  -- Deployed clients recognize this view by its 'block' key; the entries themselves are in 'items'.
+  RETURN jsonb_build_object('context', context, 'items', items, 'block', '[]'::jsonb, 'roster', (SELECT COALESCE(jsonb_agg(entry || jsonb_build_object('tradeValue',
       (SELECT ranking.trade_value FROM public.dynasty_rankings ranking WHERE ranking.player_id=(entry->'players'->>'id')::uuid
         AND ranking.source='onenumberhoops.com' ORDER BY ranking.fetched_at DESC,ranking.source_rank LIMIT 1)) ORDER BY ordinal), '[]'::jsonb)
       FROM jsonb_array_elements(roster->'roster') WITH ORDINALITY row(entry,ordinal)), 'picks', roster->'picks',

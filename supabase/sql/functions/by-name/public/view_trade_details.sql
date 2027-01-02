@@ -5,11 +5,17 @@
 CREATE OR REPLACE FUNCTION public.view_trade_details(p_league_id uuid, p_member_id uuid, p_params jsonb DEFAULT '{}')
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = '' AS $$
 DECLARE context jsonb; trade public.trades%ROWTYPE; participants jsonb; items jsonb; estimate jsonb; unavailable text; result jsonb; analysis_context jsonb;
-  teams integer;
+  teams integer; inventory jsonb;
 BEGIN
-  context := public.view_context(p_league_id, p_member_id, p_params);
   SELECT * INTO trade FROM public.trades WHERE id = (p_params->>'tradeId')::uuid AND league_id = p_league_id;
-  IF NOT FOUND THEN RETURN jsonb_build_object('context', context, 'trade', NULL, 'analysis', NULL); END IF;
+  -- The full screen needs the reader's roster, whose read authorizes them and carries the context.
+  IF trade.id IS NOT NULL AND NOT COALESCE((p_params->>'cardOnly')::boolean, false) THEN
+    inventory := public.view_roster(p_league_id, p_member_id, p_params - 'targetMemberId' - 'inventoryOnly' - 'section');
+    context := inventory->'context';
+  ELSE
+    context := public.view_context(p_league_id, p_member_id, p_params);
+  END IF;
+  IF trade.id IS NULL THEN RETURN jsonb_build_object('context', context, 'trade', NULL, 'analysis', NULL); END IF;
   SELECT COALESCE(jsonb_agg(jsonb_build_object('memberId', participant.member_id, 'teamName', COALESCE(member.team_name, 'Unknown'),
     'sortOrder', participant.sort_order, 'isInitiator', participant.is_initiator, 'acceptedAt', participant.accepted_at,
     'dropPlayerIds', participant.drop_player_ids, 'rosterMoves', participant.roster_moves)
@@ -79,12 +85,12 @@ BEGIN
   IF COALESCE((p_params->>'cardOnly')::boolean, false) THEN
     RETURN jsonb_build_object('trade', result);
   END IF;
-  analysis_context := public.view_context(p_league_id, p_member_id, jsonb_build_object('seasonId', trade.league_season_id,'tradeId',trade.id));
+  analysis_context := public.view_context(p_league_id, p_member_id, jsonb_build_object('seasonId', trade.league_season_id,'tradeId',trade.id,'skipShared',true));
   RETURN jsonb_build_object('context', context, 'trade', result,
-    'roster', public.view_roster(p_league_id, p_member_id, p_params - 'targetMemberId')->'roster',
+    'roster', inventory->'roster',
     'savedQuote', (SELECT jsonb_build_object('id', q.id, 'analysis', q.analysis, 'modelVersion', q.model_version, 'inputVersion', q.input_version, 'createdAt', q.created_at, 'expiresAt', q.expires_at, 'seasonYear', q.inputs->'seasonYear') FROM public.trade_estimates e JOIN public.trade_estimate_quotes q ON q.id = e.quote_id WHERE e.trade_id = trade.id),
     'rosterPreview', CASE WHEN COALESCE((p_params->>'includeRosterPreview')::boolean, true)
-      THEN public.view_trade_preview(p_league_id, p_member_id, p_params) END,
+      THEN public.view_trade_preview(p_league_id, p_member_id, p_params || jsonb_build_object('skipShared', true)) END,
     'analysis', (SELECT revaluation FROM public.trade_value_cache WHERE trade_id = trade.id),
     'analysisStale', COALESCE((analysis_context->>'tradeAnalysisStale')::boolean,true));
 END;

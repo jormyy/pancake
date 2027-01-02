@@ -112,7 +112,8 @@ BEGIN
     VALUES(trade,'proposer',asset,NULL,f.member_ids[1],f.member_ids[2]),(trade,'recipient',NULL,pick,f.member_ids[2],f.member_ids[1]);
   PERFORM set_config('request.jwt.claim.sub',f.user_ids[1]::text,true);
   PERFORM pg_temp.check_rules(private.trade_value_player_inputs(f.league_id,f.member_ids[1],9596,ARRAY[asset],1)=
-    (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.player_id) FROM public.get_dynasty_forecast_inputs(f.league_id,f.member_ids[1],9596,ARRAY[asset],'',1,0) row),
+    -- Career games reach the screen only; trade valuation neither reads nor fingerprints them.
+    (SELECT jsonb_agg(to_jsonb(row) - 'career_regular_season_games' ORDER BY row.player_id) FROM public.get_dynasty_forecast_inputs(f.league_id,f.member_ids[1],9596,ARRAY[asset],'',1,0) row),
     'bounded trade player inputs preserve the existing forecast values');
   before:=public.get_trade_revaluation_inputs(f.user_ids[1],f.member_ids[1],trade)->>'inputVersion';
   INSERT INTO public.dynasty_rankings(source,source_rank,source_player_name,source_player_id,player_id,trade_value,fetched_at)

@@ -107,10 +107,10 @@ export async function syncNBAIds(now = new Date(), prepared?: NbaIndex, espnList
     setUnique(byNormName, norm, personId)
   }
 
-  const players = await fetchAllPlayers<{ id: string; display_name: string | null; nba_id: string | null }>(
-    supabase,
-    'id, display_name, nba_id',
-  )
+  // Nothing was written since the first read unless a link was pending.
+  const players = plan.pending.length
+    ? await fetchAllPlayers<{ id: string; display_name: string | null; nba_id: string | null }>(supabase, 'id, display_name, nba_id')
+    : stored
 
   const dbNormCounts = new Map<string, number>()
   const dbExactCounts = new Map<string, number>()
@@ -172,16 +172,6 @@ export async function syncNBAIds(now = new Date(), prepared?: NbaIndex, espnList
       experience.set(String(row[pidIdx]), Math.max(0, seasonYear - 1 - firstYear))
     }
   }
-  if (experience.size > 0) {
-    const current = await fetchAllPlayers<{ id: string; nba_id: string | null; years_exp: number | null }>(supabase, 'id, nba_id, years_exp')
-    for (const player of current) {
-      if (!player.nba_id || player.years_exp != null || !experience.has(player.nba_id)) continue
-      const { error } = await supabase.from('players').update({ years_exp: experience.get(player.nba_id)! })
-        .eq('id', player.id).eq('nba_id', player.nba_id).is('years_exp', null)
-      if (error) failures.push(`NBA experience ${player.id}: ${error.message}`)
-    }
-  }
-
   // Jersey numbers stay text: 0 and 00 are different numbers.
   const isJersey = (value: string) => /^\d{1,2}$/.test(value)
   const jerseyIndex = headers.indexOf('JERSEY_NUMBER')
@@ -196,9 +186,21 @@ export async function syncNBAIds(now = new Date(), prepared?: NbaIndex, espnList
   for (const { espn_id, jersey } of espnListed) {
     if (jersey && isJersey(jersey)) espnJerseys.set(espn_id, jersey)
   }
+  // One read after the merge serves both passes; the experience pass writes only years_exp.
+  const merged = experience.size > 0 || indexJerseys.size > 0 || espnJerseys.size > 0
+    ? await fetchAllPlayers<{ id: string; espn_id: string | null; nba_id: string | null; years_exp: number | null; jersey_number: string | null }>(supabase, 'id, espn_id, nba_id, years_exp, jersey_number')
+    : []
+  if (experience.size > 0) {
+    for (const player of merged) {
+      if (!player.nba_id || player.years_exp != null || !experience.has(player.nba_id)) continue
+      const { error } = await supabase.from('players').update({ years_exp: experience.get(player.nba_id)! })
+        .eq('id', player.id).eq('nba_id', player.nba_id).is('years_exp', null)
+      if (error) failures.push(`NBA experience ${player.id}: ${error.message}`)
+    }
+  }
+
   if (indexJerseys.size > 0 || espnJerseys.size > 0) {
-    const current = await fetchAllPlayers<{ id: string; espn_id: string | null; nba_id: string | null; jersey_number: string | null }>(supabase, 'id, espn_id, nba_id, jersey_number')
-    for (const player of current) {
+    for (const player of merged) {
       // ESPN wins: the NBA index keeps a player's old number long after it changes.
       const espn = player.espn_id ? espnJerseys.get(player.espn_id) : undefined
       const jersey = espn ?? (player.nba_id ? indexJerseys.get(player.nba_id) : undefined)

@@ -11,7 +11,7 @@ const backend = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, re
   if (path.endsWith('/league_members')) return json([{ id: 'member', user_id: 'user' }])
   if (path.endsWith('/notification_preferences')) return json([])
   if (path.endsWith('/profiles')) return json([{ id: 'user', push_token: null }])
-  if (path.endsWith('/web_push_subscriptions')) { subscriptionReads++; return json(subscribed ? [{ endpoint: 'https://push.example.test/member' }] : []) }
+  if (path.endsWith('/web_push_subscriptions')) { subscriptionReads++; return json(subscribed ? [{ user_id: 'user', endpoint: 'https://push.example.test/member' }] : []) }
   if (path.endsWith('/rpc/notif_admit_delivery_atomic')) return json(true)
   throw new Error(`Unexpected notification request: ${path}`)
 })
@@ -43,6 +43,7 @@ Deno.test({ name: 'production notification reservations skip absent devices and 
     for (const name of ['WEB_PUSH_VAPID_PUBLIC_KEY', 'WEB_PUSH_VAPID_PRIVATE_KEY', 'WEB_PUSH_VAPID_SUBJECT']) Deno.env.delete(name)
     assert.deepEqual(await notifyMembers([{ memberId: 'member', title: 'Update', body: 'Update', delivery: { id: 'probe', claimToken: 'claim' } }]),
       [{ memberId: 'member', status: 'failed', retryable: true, error: 'Web push is not configured' }])
-    assert.equal(subscriptionReads, 25)
+    // 25 reads when every row asked twice on its own; rows delivered side by side now share them.
+    assert.ok(subscriptionReads <= 15, `${subscriptionReads} subscription reads`)
   } finally { await backend.shutdown() }
 } })

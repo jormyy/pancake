@@ -6594,6 +6594,7 @@ export type Database = {
           avg_steals: number
           avg_three_pointers_made: number
           avg_turnovers: number
+          career_regular_season_games: number
           display_name: string
           dynasty_ranking_id: string
           eligible_positions: string[]
@@ -6840,6 +6841,16 @@ export type Database = {
         Args: { p_include_history?: boolean; p_league_id: string }
         Returns: Json
       }
+      get_player_compare_coverage: {
+        Args: { p_season_years: number[] }
+        Returns: {
+          first_recorded: string
+          last_recorded: string
+          recorded_games: number
+          scheduled_games: number
+          season_year: number
+        }[]
+      }
       get_pre_tipoff_lineup_context: {
         Args: {
           p_league_id: string
@@ -7074,7 +7085,7 @@ export type Database = {
         }[]
       }
       pick_refresh_dashboard: {
-        Args: Record<PropertyKey, never>
+        Args: { p_open_only?: boolean }
         Returns: {
           alert: string
           bytes: number
@@ -7633,6 +7644,14 @@ export type Database = {
           p_trade_id: string
         }
         Returns: string
+      }
+      screen_pick_rows: {
+        Args: { p_context: Json; p_league_id: string; p_target: string }
+        Returns: Json
+      }
+      screen_transaction_state: {
+        Args: { p_league_id: string; p_member_id: string }
+        Returns: Json
       }
       search_players: {
         Args: {

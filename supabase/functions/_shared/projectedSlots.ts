@@ -331,6 +331,14 @@ function nextHashEpoch(): number {
     return htEpoch
 }
 
+// A long-lived isolate that also serves requests drops the buffers once its batch is done.
+/** @public Imported through the generated edge copy. */
+export function releaseSlotScratch(): void {
+    scratch = null
+}
+/** @public Read by the edge batch test. */
+export const slotScratchBytes = (): number => [...(scratch?.values() ?? [])].reduce((sum, buffer) => sum + buffer.byteLength, 0)
+
 function rankDraftOrder(order: Int32Array, n: number, winRate: Float64Array, perGame: Float64Array): void {
     for (let i = 0; i < n; i++) order[i] = i
     for (let i = 1; i < n; i++) {

@@ -4460,6 +4460,13 @@
       "statementCount": 34,
       "statementsSha256": "a7a0caf4636f884916967c4cf5065ebbc1464be17f0585a18fedc966a13b12f7",
       "sha256": "ffe9b1bd6dba44362dcc5bf27088f65ac6825e83fb3a9103f8be55e4aecdeec4"
+    },
+    {
+      "name": "idle_cron_and_query_waste",
+      "version": "20270115200000",
+      "statementCount": 34,
+      "statementsSha256": "83eaa52f2827fd9c4d1ab83ef28df40b5ffa8b8558a59ecea2a53425122882a1",
+      "sha256": "6b8e20f6ebf0c0f9ca6ddc4462e06adc8735d8708e4112eb0aff30e1d26148b3"
     }
   ]
 }

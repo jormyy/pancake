@@ -529,40 +529,17 @@ export async function getPlayerCompareStarts(leagueId: string, playerId: string)
 export async function getPlayerCompareCoverage(seasonYears: number[]): Promise<SeasonCoverage[]> {
     const years = [...new Set(seasonYears)]
     if (years.length === 0) return []
-    const columns = ['season_year', 'game_date', 'status'].join(', ')
-    const rows = await fetchAllPages<{
-        season_year: number
-        game_date: string
-        status: string
-    }>((from, to) =>
-        supabase
-            .from('nba_games')
-            .select(columns)
-            .like('nba_game_id', '002%')
-            .in('season_year', years)
-            .order('season_year', { ascending: true })
-            .order('game_date', { ascending: true })
-            .order('id', { ascending: true })
-            .range(from, to)
-            .returns<{ season_year: number; game_date: string; status: string }[]>(),
-    )
-    const grouped = new Map<number, { recorded: string[]; scheduled: number }>()
-    for (const year of years) grouped.set(year, { recorded: [], scheduled: 0 })
-    for (const row of rows) {
-        const bucket = grouped.get(row.season_year)
-        if (!bucket) continue
-        bucket.scheduled += 1
-        if (row.status === 'Final') bucket.recorded.push(row.game_date)
-    }
+    const { data, error } = await supabase.rpc('get_player_compare_coverage', { p_season_years: years })
+    if (error) throw error
+    const rows = new Map((data ?? []).map(row => [row.season_year, row]))
     return years.map((year) => {
-        const bucket = grouped.get(year)!
-        const recorded = bucket.recorded.sort()
+        const row = rows.get(year)
         return {
             seasonYear: year,
-            firstRecorded: recorded[0] ?? null,
-            lastRecorded: recorded.at(-1) ?? null,
-            recordedGames: recorded.length,
-            scheduledGames: bucket.scheduled,
+            firstRecorded: row?.first_recorded ?? null,
+            lastRecorded: row?.last_recorded ?? null,
+            recordedGames: row?.recorded_games ?? 0,
+            scheduledGames: row?.scheduled_games ?? 0,
         }
     })
 }

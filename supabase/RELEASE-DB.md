@@ -446,6 +446,10 @@ None of the seven changes a stored row when installed. Their rollbacks are [priv
 
 - `20270115104000` follows `20270115103900`, for 901 migrations. It permanently deletes expired rows on the next daily pass: agree the counts in [Retention and growth](#retention-and-growth) before applying it. It needs no Edge or frontend release. Undo it before `20270115103900`. The undo stops the five new cleanups but cannot bring back a deleted row.
 
+#### Idle scheduled work and oversized screen reads
+
+- `20270115200000` stops score syncs for finished weeks whose saved scores match their inputs, queues the setup rollover only while a league is in setup, and limits coverage alerts to unfinished runs. It changes what several screen reads fetch, not what they show, and lists at most the newest 200 completed trades for each season in league history. It adds `public.get_player_compare_coverage`, a `career_regular_season_games` column on `public.get_dynasty_forecast_inputs`, and three helpers for the screen reads. `public.pick_refresh_dashboard` gains `p_open_only`. Apply it before the web app, which needs the new function and column, and deploy `api`, `process-trades`, `lineup-optimizer` and `sync-players` after it. It changes no stored row. Its [rollback](rollbacks/20270115200000_idle_cron_and_query_waste.sql) restores the earlier functions; restore the web app first. Run `tests/db/work-queue-weekly-scoring.sql`, `tests/db/work-queue-schedules.sql` and `tests/db/pick-slot-scheduling.sql`.
+
 #### Combined recovery
 
 1. Stop promotion and identify the applied prefix and active versions. Restore the previous frontend and service worker first if published. Restore the previous CLI as one package, never a mix of options and executable.

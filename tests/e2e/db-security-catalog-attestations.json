@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115104000",
+  "candidateVersion": "20270115200000",
   "common": {
     "functions": [
       {
@@ -3240,6 +3240,10 @@
     {
       "filename": "20270115104000_retention_growth.sql",
       "sha256": "ffe9b1bd6dba44362dcc5bf27088f65ac6825e83fb3a9103f8be55e4aecdeec4"
+    },
+    {
+      "filename": "20270115200000_idle_cron_and_query_waste.sql",
+      "sha256": "6b8e20f6ebf0c0f9ca6ddc4462e06adc8735d8708e4112eb0aff30e1d26148b3"
     }
   ],
   "preMigration": {

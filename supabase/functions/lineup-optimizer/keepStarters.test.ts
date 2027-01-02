@@ -56,6 +56,7 @@ Deno.test('the Edge worker submits intentional no-game fallbacks through apply',
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init)
     const name = new URL(request.url).pathname.split('/').at(-1)
+    if (name === 'roster_players') return Response.json([])
     if (name === 'claim_lineup_tipoff_dispatch') return Response.json(context.date)
     if (name === 'get_pending_tipoff_members') return Response.json(batches++ === 0 ? [{ league_id: 'league', league_season_id: 'season', member_id: 'member' }] : [])
     if (name === 'get_pending_auto_ir_members') return Response.json([])

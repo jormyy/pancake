@@ -363,6 +363,15 @@ BEGIN
     AND (error LIKE 'stalled-coverage: daily pick refresh stalled-progress'
       OR error LIKE 'unsupported-coverage: source pick refresh unsupported-source')),
     'independent alert recording persists stalled and unsupported coverage');
+  PERFORM private.ensure_pick_refresh_run('daily','finished-history');
+  PERFORM private.ensure_pick_refresh_run('daily','finished-exhausted');
+  UPDATE private.pick_refresh_runs SET completed_at=now(),
+    alert_state=CASE WHEN revision='finished-exhausted' THEN 'coordinator-exhausted' END
+    WHERE path='daily' AND revision IN ('finished-history','finished-exhausted');
+  PERFORM pg_temp.check_rules((SELECT array_agg(revision)=ARRAY['finished-exhausted'] FROM public.pick_refresh_dashboard(true)
+    WHERE revision IN ('finished-history','finished-exhausted')),
+    'alert evaluation skips finished history but keeps an exhausted run that has not alerted');
+  PERFORM pg_temp.check_rules(public.record_pick_coverage_alerts()=1,'a finished exhausted run alerts once');
   -- An absent daily run raises its alert once for that day.
   PERFORM pg_temp.check_rules(public.record_pick_coverage_alerts('2095-07-02 08:30:00+00'::timestamptz)=0,
     'absent coverage waits for the real five-hour Eastern cadence instead of alerting two hours early');
