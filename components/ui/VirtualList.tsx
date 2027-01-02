@@ -1,4 +1,4 @@
-import { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, type ComponentType, type ReactElement, type ReactNode, type TouchEventHandler, type UIEvent, type CSSProperties } from 'react'
+import { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ComponentType, type ReactElement, type ReactNode, type TouchEventHandler, type UIEvent, type CSSProperties } from 'react'
 import { cx } from '@/lib/cx'
 import styles from './VirtualList.module.css'
 
@@ -69,8 +69,26 @@ function lastRowStart<T>(data: readonly T[], columns: number, fullSpan?: (item: 
     return rowStart
 }
 
+/** A longer single-column list mounts only the rows near its viewport. */
+const WINDOW_MIN_ROWS = 60
+const WINDOW_FIRST_ROWS = 30
+const ESTIMATED_ROW_HEIGHT = 64
+
+type Range = { start: number; end: number }
+
+/** The rows that reach into `from`..`to`, in pixels from the first row's top. */
+function rowsBetween(count: number, height: (index: number) => number, from: number, to: number): Range {
+    let start = 0
+    let top = 0
+    while (start < count - 1 && top + height(start) <= from) top += height(start++)
+    let end = start
+    while (end < count && (end === start || top < to)) top += height(end++)
+    return { start, end }
+}
+
 /**
- * A vertical list. It renders every row and lets the browser skip the work for rows off screen (`content-visibility`).
+ * A vertical list. A short list renders every row and lets the browser skip the work for rows off screen
+ * (`content-visibility`). A long one keeps only the rows around its viewport mounted, between two spacers.
  */
 function VirtualListInner<T>({
     data, renderItem, keyExtractor, ItemSeparatorComponent, ListHeaderComponent, ListFooterComponent, ListEmptyComponent, numColumns = 1, fullSpan,
@@ -81,14 +99,72 @@ function VirtualListInner<T>({
     const scroller = useRef<HTMLDivElement>(null)
     const content = useRef<HTMLDivElement>(null)
     const endReachedFor = useRef<number | string | null>(null)
+    const windowed = numColumns === 1 && data.length > WINDOW_MIN_ROWS
+    const keys = windowed ? data.map(keyExtractor) : []
+    const [range, setRange] = useState<Range>({ start: 0, end: WINDOW_FIRST_ROWS })
+    const spacer = useRef<HTMLDivElement>(null)
+    const heights = useRef(new Map<string, number>())
+    // Fixed at the first measurement, so unmeasured rows above the viewport never move it.
+    const estimate = useRef(0)
+    const rowHeight = (index: number) => heights.current.get(keys[index]) ?? (estimate.current || ESTIMATED_ROW_HEIGHT)
+    const start = Math.min(range.start, Math.max(0, data.length - 1))
+    const end = Math.min(Math.max(range.end, start + 1), data.length)
+    const heightOf = (from: number, to: number) => {
+        let total = 0
+        for (let index = from; index < to; index += 1) total += rowHeight(index)
+        return total
+    }
+
+    const measure = () => {
+        const cells = content.current?.querySelectorAll<HTMLElement>(':scope > [data-row]')
+        if (!cells) return
+        let total = 0
+        let measured = 0
+        cells.forEach((cell, position) => {
+            const next = cells[position + 1]
+            const after = cell.nextElementSibling as HTMLElement | null
+            // The distance to the next row includes the separator and any gap.
+            const height = next ? next.offsetTop - cell.offsetTop
+                : cell.offsetHeight + (after && after.dataset.spacer === undefined ? after.offsetHeight : 0)
+            if (height <= 0) return
+            heights.current.set(cell.dataset.row!, height)
+            total += height
+            measured += 1
+        })
+        if (!estimate.current && measured) estimate.current = total / measured
+    }
+
+    const place = () => {
+        const node = scroller.current
+        const first = spacer.current
+        if (!windowed || !node || !first || node.clientHeight === 0) return
+        const view = node.clientHeight
+        const from = node.scrollTop - (first.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop)
+        const needed = rowsBetween(data.length, rowHeight, from - view / 2, from + view * 1.5)
+        const wanted = rowsBetween(data.length, rowHeight, from - view, from + view * 2)
+        if (start <= needed.start && end >= needed.end && end - start <= (wanted.end - wanted.start) * 2) return
+        if (wanted.start !== range.start || wanted.end !== range.end) setRange(wanted)
+    }
+    const placeRef = useRef(place)
+    useLayoutEffect(() => {
+        placeRef.current = place
+        if (!windowed) return
+        measure()
+        place()
+    })
+
     useLayoutEffect(() => {
         if (endReachedKey !== undefined && endReachedKey !== endReachedFor.current) endReachedFor.current = null
     }, [endReachedKey])
 
-    useImperativeHandle(ref, () => ({
-        scrollToOffset: ({ offset }) => { if (scroller.current) scroller.current.scrollTop = offset },
-        scrollTo: ({ y }) => { if (scroller.current) scroller.current.scrollTop = y },
-    }), [])
+    useImperativeHandle(ref, () => {
+        const move = (offset: number) => {
+            if (!scroller.current) return
+            scroller.current.scrollTop = offset
+            placeRef.current()
+        }
+        return { scrollToOffset: ({ offset }) => move(offset), scrollTo: ({ y }) => move(y) }
+    }, [])
 
     const checkEnd = useCallback(() => {
         const node = scroller.current
@@ -110,6 +186,7 @@ function VirtualListInner<T>({
                 if (entry.target === node) onViewportResize?.(node.clientHeight)
                 else onContentResize?.(inner.offsetHeight)
             }
+            placeRef.current()
             checkEnd()
         })
         observer.observe(node)
@@ -121,6 +198,7 @@ function VirtualListInner<T>({
 
     const handleScroll = (event: UIEvent<HTMLDivElement>) => {
         const node = event.currentTarget
+        placeRef.current()
         onScroll?.(scrollMetrics(node))
         checkEnd()
     }
@@ -139,12 +217,24 @@ function VirtualListInner<T>({
                 </div>
             ))}
         </div>
-        : data.map((item, index) => (
+        : !windowed ? data.map((item, index) => (
             <Fragment key={keyExtractor(item, index)}>
                 <div className={styles.item}>{renderItem({ item, index })}</div>
                 {separator(index)}
             </Fragment>
-        ))
+        )) : <>
+            <div ref={spacer} data-spacer="" aria-hidden="true" className={styles.spacer} style={{ height: heightOf(0, start) }} />
+            {data.slice(start, end).map((item, offset) => {
+                const index = start + offset
+                return (
+                    <Fragment key={keys[index]}>
+                        <div className={styles.cell} data-row={keys[index]}>{renderItem({ item, index })}</div>
+                        {separator(index)}
+                    </Fragment>
+                )
+            })}
+            <div data-spacer="" aria-hidden="true" className={styles.spacer} style={{ height: heightOf(end, data.length) }} />
+        </>
     return (
         <div ref={scroller} className={cx(styles.scroller, className)} style={style} onScroll={handleScroll} data-testid={testId}
             onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel}>

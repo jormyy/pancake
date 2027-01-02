@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, fireEvent, type RenderResult } from '@testing-library/react'
-import NotificationSettingsScreen from '@/app/(modals)/notification-settings'
+import NotificationSettingsScreen from '@/components/screens/modals/notification-settings'
 import { DEFAULT_NOTIFICATION_PREFERENCES, type NotificationPreferences } from '@/lib/notification-preferences'
 import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

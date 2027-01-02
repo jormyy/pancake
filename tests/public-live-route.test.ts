@@ -121,6 +121,15 @@ async function readBundled(handler: BundledHandler) {
   return JSON.parse(body)
 }
 
+it('answers a repeat read of the same snapshot with 304 and no body', async () => {
+  const handler = createLiveHandler({ now: () => now, disabled: () => true })
+  const url = `http://local/api/live/${date}`
+  const first = await handler(new Request(url))
+  const again = await handler(new Request(url, { headers: { 'if-none-match': first.headers.get('etag')! } }))
+  expect(again.status).toBe(304)
+  expect(await again.text()).toBe('')
+})
+
 function halftimeRefreshFeed(clock: { value: number }, halftimeClock: string) {
   const halftime = liveBox('0022600201','BOS','NYK',{period:2,clock:halftimeClock,statusText:'Halftime'})
   const midquarter = liveBox('0022600202','LAL','GSW',{period:2,clock:'PT05M30S',statusText:'Q2'})

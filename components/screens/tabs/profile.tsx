@@ -119,8 +119,9 @@ export default function ProfileScreen() {
         const decision = decide('change your photo')
         pickingAvatarOwnersRef.current.add(ownerId)
         setAvatarOwners((current) => new Set(current).add(ownerId))
+        let image: Awaited<ReturnType<typeof pickImage>> = null
         try {
-            const image = await pickImage()
+            image = await pickImage()
             if (!image || !decision.stands()) return
             const url = await uploadAvatar(ownerId, image)
             if (activeUserIdRef.current !== ownerId) return
@@ -128,6 +129,7 @@ export default function ProfileScreen() {
         } catch (e) {
             decision.fail(e, activeUserIdRef.current === ownerId)
         } finally {
+            if (image) URL.revokeObjectURL(image.uri)
             pickingAvatarOwnersRef.current.delete(ownerId)
             setAvatarOwners((current) => {
                 const next = new Set(current)

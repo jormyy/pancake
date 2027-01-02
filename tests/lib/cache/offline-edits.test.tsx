@@ -76,7 +76,7 @@ async function open(view: 'alerts' | 'block', notice = false) {
     const { OfflineMutationNotice } = await import('@/components/OfflineMutationNotice')
     const { createMemoryRouter, RouterProvider } = await import('react-router')
     const { FeedbackProvider } = await import('@/components/ui/feedback')
-    const { default: Screen } = view === 'alerts' ? await import('@/app/(modals)/notification-settings') : await import('@/components/screens/tabs/trades')
+    const { default: Screen } = view === 'alerts' ? await import('@/components/screens/modals/notification-settings') : await import('@/components/screens/tabs/trades')
     const router = createMemoryRouter([{ path: '*', element: <Screen /> }], { initialEntries: [view === 'alerts' ? '/notifications' : '/trades?tab=block'] })
     const { saveScreenView } = await import('@/lib/cache/screen-cache')
     const replaceProfile = (next: typeof profile) => {

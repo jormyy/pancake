@@ -4,7 +4,7 @@ import { act, render, fireEvent, type RenderResult } from '@testing-library/reac
 import { findAllMocks } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ProfileScreen from '@/components/screens/tabs/profile'
-import NotificationSettingsScreen from '@/app/(modals)/notification-settings'
+import NotificationSettingsScreen from '@/components/screens/modals/notification-settings'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import { signOut } from '@/lib/auth'
 import { enableWebPush, getWebPushStatus } from '@/lib/web-push'

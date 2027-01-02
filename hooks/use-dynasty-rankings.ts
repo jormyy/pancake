@@ -19,7 +19,7 @@ import {
     type UnmatchedRookieRanking,
 } from '@/lib/dynasty-decisions'
 import { getCurrentSeason, currentSeasonYear } from '@/lib/shared/season'
-import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
+import { readPersistentCache, removePersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { getErrorMessage } from '@/lib/shared/errors'
 import type { DynastyRankPlayer } from '@/lib/dynasty'
 import type { Json } from '@/types/database'
@@ -406,20 +406,25 @@ export function useDynastyRankings({
                 ])
                 // With nothing to show, read the last known season beside its check. Another season is read again below.
                 const expectedYear = hasDataRef.current ? undefined : latestScreenContext(userId, leagueId)?.seasonYear
-                const early = expectedYear === undefined || readPersistentCache(dynastyDecisionCacheKey({ userId, memberId, leagueId, seasonYear: expectedYear, scoringSignature }))
+                const latestKey = dynastyDecisionLatestCacheKey({ userId, memberId, leagueId, scoringSignature })
+                const readSaved = (seasonYear: number) => {
+                    const saved = readPersistentCache<DynastyRankingsCache>(latestKey)
+                    return saved?.seasonYear === seasonYear ? saved : null
+                }
+                const early = expectedYear === undefined || readSaved(expectedYear)
                     ? null : read(expectedYear)
                 early?.catch(() => {})
                 const season = await getCurrentSeason(leagueId)
                 if (requestSeqRef.current !== requestId || epoch !== networkEpochRef.current || sessionGeneration() !== generation) return
                 currentSeasonRef.current = season?.id ?? null
                 const seasonYear = season?.seasonYear ?? fallbackSeasonYear
-                const cacheScope = {
+                // Names the season being shown. One saved copy per league holds whichever season was read last.
+                const cacheKey = dynastyDecisionCacheKey({
                     userId, memberId, leagueId, seasonYear, scoringSignature,
-                }
-                const cacheKey = dynastyDecisionCacheKey(cacheScope)
+                })
                 const previousKey = activeKeyRef.current
                 activeKeyRef.current = cacheKey
-                const cached = readPersistentCache<DynastyRankingsCache>(cacheKey)
+                const cached = readSaved(seasonYear)
                 if (cached && (!force || !hasDataRef.current)) {
                     setInputs(cached.inputs)
                     setUnmatchedRookies(cached.unmatchedRookies)
@@ -452,10 +457,9 @@ export function useDynastyRankings({
                 lastLoadedAtRef.current = day === todayLeague(leagueTimezone(leagueId)) && sourceRevision !== null && sourceRevision === leagueSnapshotRevision(leagueId, 'daily') ? savedAt : 0
                 lastDayRef.current = day
                 const cacheValue = { inputs, unmatchedRookies, savedAt, seasonYear, day, revision: sourceRevision }
-                writePersistentCache<DynastyRankingsCache>(cacheKey, cacheValue)
-                writePersistentCache<DynastyRankingsCache>(dynastyDecisionLatestCacheKey({
-                    userId, memberId, leagueId, scoringSignature,
-                }), cacheValue)
+                // Earlier versions saved the same rows under this key too.
+                removePersistentCache(cacheKey)
+                writePersistentCache<DynastyRankingsCache>(latestKey, cacheValue)
             } catch (cause) {
                 if (requestSeqRef.current !== requestId || epoch !== networkEpochRef.current || sessionGeneration() !== generation) return
                 failedRef.current = true

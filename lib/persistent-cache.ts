@@ -9,6 +9,9 @@ type CacheEnvelope<T> = {
 const CACHE_PREFIX = 'pancake:'
 const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000
 const MAX_CACHE_ENTRIES = 64
+// In UTF-16 units, as storage quotas count. With the screen copies' own cap this leaves room for sign-in and queued edits.
+const MAX_CACHE_CHARS = 1.5 * 1024 * 1024
+const SCREEN_VIEW_PREFIX = 'pancake:screen-view:'
 const SELECTED_LEAGUE_PREFIX = 'pancake:selected-league:v1:'
 const MEMBERSHIP_PREFIX = 'pancake:league-memberships:v1:'
 const MEMBERSHIP_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
@@ -61,6 +64,7 @@ function isFresh(savedAt: number, maxAgeMs: number): boolean {
 function removeStorageKey(storage: Storage | null, key: string): void {
     memoryCache.delete(key)
     savedAtIndex.delete(key)
+    sizeIndex.delete(key)
     if (!storage) return
     parsedStorageCache.get(storage)?.delete(key)
     try {
@@ -81,6 +85,16 @@ function cacheKeys(storage: Storage, forPruning = false): string[] {
 }
 
 const savedAtIndex = new Map<string, number>()
+const sizeIndex = new Map<string, number>()
+
+function storedSize(storage: Storage, key: string): number {
+    let size = sizeIndex.get(key)
+    if (size === undefined) {
+        size = storage.getItem(key)?.length ?? 0
+        sizeIndex.set(key, size)
+    }
+    return size
+}
 
 function envelopeSavedAt(storage: Storage, key: string): number {
     const indexed = savedAtIndex.get(key)
@@ -121,11 +135,23 @@ function pruneStorage(storage: Storage, writtenKey?: string): void {
         const k = keys[i]
         if (!removed.has(k) && !isStartupKey(k)) remaining.push(k)
     }
-    if (remaining.length > MAX_CACHE_ENTRIES) {
-        remaining.sort(byOldest)
-        const excess = remaining.length - MAX_CACHE_ENTRIES
-        for (let i = 0; i < excess; i++) removeStorageKey(storage, remaining[i])
+    remaining.sort(byOldest)
+    let count = remaining.length
+    let chars = remaining.reduce((total, key) => total + storedSize(storage, key), 0)
+    for (const key of remaining) {
+        if (count <= MAX_CACHE_ENTRIES && chars <= MAX_CACHE_CHARS) break
+        if (key === writtenKey) continue
+        count -= 1
+        chars -= storedSize(storage, key)
+        removeStorageKey(storage, key)
     }
+}
+
+// Copies that a later read can fetch again, in the order to give them up: this cache's oldest, then screen copies.
+function evictable(storage: Storage, writtenKey: string): string[] {
+    const byOldest = (a: string, b: string) => envelopeSavedAt(storage, a) - envelopeSavedAt(storage, b)
+    const own = cacheKeys(storage, true).filter(key => key !== writtenKey && !isStartupKey(key)).sort(byOldest)
+    return own.concat(cacheKeys(storage).filter(key => key.startsWith(SCREEN_VIEW_PREFIX)).sort(byOldest))
 }
 
 function pruneMemoryCache(): void {
@@ -182,29 +208,31 @@ export function writePersistentCache<T>(key: string, value: T): void {
     }
 
     const serialized = JSON.stringify(envelope)
-    try {
-        storage.setItem(key, serialized)
-        memoryCache.delete(key)
-        savedAtIndex.set(key, envelope.savedAt)
-        storageParsedMap(storage).set(key, { raw: serialized, envelope })
-        pruneStorage(storage, key)
-    } catch {
-
+    let candidates: string[] | undefined
+    for (;;) {
         try {
-            const oldest = cacheKeys(storage, true).filter((candidate) => !isStartupKey(candidate)).sort(
-                (a, b) => envelopeSavedAt(storage, a) - envelopeSavedAt(storage, b),
-            )[0]
-            if (oldest) removeStorageKey(storage, oldest)
             storage.setItem(key, serialized)
-            memoryCache.delete(key)
-            savedAtIndex.set(key, envelope.savedAt)
-            storageParsedMap(storage).set(key, { raw: serialized, envelope })
+            break
         } catch {
-            removeStorageKey(storage, key)
-            memoryCache.set(key, envelope)
-            pruneMemoryCache()
+            let next: string | undefined
+            try {
+                candidates ??= evictable(storage, key)
+                next = candidates.shift()
+            } catch {}
+            if (next === undefined) {
+                removeStorageKey(storage, key)
+                memoryCache.set(key, envelope)
+                pruneMemoryCache()
+                return
+            }
+            removeStorageKey(storage, next)
         }
     }
+    memoryCache.delete(key)
+    savedAtIndex.set(key, envelope.savedAt)
+    sizeIndex.set(key, serialized.length)
+    storageParsedMap(storage).set(key, { raw: serialized, envelope })
+    try { pruneStorage(storage, key) } catch {}
 }
 
 export function removePersistentCache(key: string): void {
@@ -216,6 +244,7 @@ export function clearPersistentCaches({ preservePending = false } = {}): void {
     memoryCache.clear()
     parsedStorageCache = new WeakMap()
     savedAtIndex.clear()
+    sizeIndex.clear()
     const storage = localStorageForCache()
     try {
         if (storage) for (const key of cacheKeys(storage)) {

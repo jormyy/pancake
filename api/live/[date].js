@@ -1095,6 +1095,21 @@ function offSwitch() {
   const runtime = globalThis;
   return (runtime.Deno?.env.get("LIVE_SCORES_OFF") ?? runtime.process?.env.LIVE_SCORES_OFF) === "1";
 }
+function entityTag(body) {
+  let low = 2166136261, high = 84696351;
+  for (let index = 0;index < body.length; index++) {
+    low = Math.imul(low ^ body.charCodeAt(index), 16777619);
+    high = Math.imul(high ^ body.charCodeAt(index), 16777619);
+  }
+  return `"${body.length.toString(16)}-${(low >>> 0).toString(16)}-${(high >>> 0).toString(16)}"`;
+}
+function reply(request, body, headers) {
+  const etag = entityTag(body);
+  if (request.headers.get("if-none-match")?.split(",").some((tag) => tag.trim().replace(/^W\//, "") === etag)) {
+    return new Response(null, { status: 304, headers: { ...headers, etag } });
+  }
+  return new Response(request.method === "HEAD" ? null : body, { headers: { ...headers, etag } });
+}
 function createLiveHandler(options = {}) {
   const now = options.now ?? Date.now;
   const disabled = options.disabled ?? offSwitch;
@@ -1134,10 +1149,10 @@ function createLiveHandler(options = {}) {
             const saved = lastGood.get(date);
             if (!saved || now() - saved.capturedAt > 120000)
               throw new Error("Live refresh is backing off");
-            return new Response(request.method === "HEAD" ? null : saved.body, { headers: {
+            return reply(request, saved.body, {
               ...headers,
               "cache-control": `public, max-age=0, s-maxage=${Math.max(1, Math.ceil(Math.min(refreshAt.get(date) - now(), 120000 - (now() - saved.capturedAt)) / 1000))}`
-            } });
+            });
           }
           refreshAt.set(date, now() + REFRESH_MS);
           pending = source(date).finally(() => {
@@ -1152,14 +1167,12 @@ function createLiveHandler(options = {}) {
         throw new Error("Live snapshot exceeds the payload budget");
       if (snapshot.mode === "public")
         lastGood.set(date, { body, capturedAt: snapshot.capturedAt });
-      return new Response(request.method === "HEAD" ? null : body, { headers: { ...headers, "cache-control": cachePolicy } });
+      return reply(request, body, { ...headers, "cache-control": cachePolicy });
     } catch {
       const saved = lastGood.get(date);
       const remaining = saved ? 120000 - (now() - saved.capturedAt) : 0;
       if (saved && remaining > 0 && remaining <= 120000)
-        return new Response(request.method === "HEAD" ? null : saved.body, {
-          headers: { ...headers, "cache-control": `public, max-age=0, s-maxage=${Math.min(REFRESH_MS / 1000, Math.ceil(remaining / 1000))}`, "x-live-snapshot-fallback": "1" }
-        });
+        return reply(request, saved.body, { ...headers, "cache-control": `public, max-age=0, s-maxage=${Math.min(REFRESH_MS / 1000, Math.ceil(remaining / 1000))}`, "x-live-snapshot-fallback": "1" });
       return Response.json({ error: "Live scores are temporarily unavailable" }, { status: 503, headers: { ...headers, "cache-control": "no-store" } });
     }
   };
@@ -1168,7 +1181,10 @@ function createLiveHandler(options = {}) {
 // server/live/vercel.ts
 var liveHandler = createLiveHandler();
 async function handler(request, response) {
-  const result = await liveHandler(new Request(`http://localhost${request.url ?? "/"}`, { method: request.method ?? "GET" }));
+  const result = await liveHandler(new Request(`http://localhost${request.url ?? "/"}`, {
+    method: request.method ?? "GET",
+    headers: { "if-none-match": request.headers?.["if-none-match"] ?? "" }
+  }));
   response.statusCode = result.status;
   for (const [name, value] of result.headers)
     response.setHeader(name, value);

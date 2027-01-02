@@ -24,7 +24,6 @@ import { useFocusAsyncData } from '@/hooks/use-focus-async-data'
 import { getDynastyNews, getMyDynastyNews, getMyDynastyNewsPlayerIds, type DynastyNewsItem, type DynastyRankPlayer } from '@/lib/dynasty'
 import { formatAvgPoints, playerHeadshotUrl } from '@/lib/format'
 import { getEligiblePositions } from '@/lib/players'
-import { API_URL } from '@/lib/shared/api'
 import { getLeagueMembers } from '@/lib/league'
 import { colors, controlSize, layout } from '@/constants/tokens'
 import { ScrollArea } from '@/components/ui/ScrollArea'
@@ -45,14 +44,9 @@ function isPlaceholderHeadshot(uri: string | null): boolean {
     return uri?.endsWith('/0.png') ?? false
 }
 
-function proxiedNbaHeadshotUrl(nbaId: string | null): string | null {
-    if (!nbaId) return null
-    return `${API_URL}/players/headshot/${nbaId}`
-}
-
 function playerAvatarUri(player: DynastyRankPlayer): string | null {
     if (player.headshotUrl && !isPlaceholderHeadshot(player.headshotUrl)) return player.headshotUrl
-    return proxiedNbaHeadshotUrl(player.nbaId) ?? playerHeadshotUrl(player.nbaId) ?? player.headshotUrl
+    return playerHeadshotUrl(player.nbaId) ?? player.headshotUrl
 }
 
 function formatDate(value: string | null, timezone?: string): string {

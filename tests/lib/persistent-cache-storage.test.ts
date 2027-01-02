@@ -56,6 +56,29 @@ it('retries storage after eviction without retaining a memory copy', () => {
     expect(readPersistentCache(key)).toBeNull()
 })
 
+it('gives up as many old copies as a full store needs, and screen copies last', () => {
+    writePersistentCache('pancake:test:a', 'a')
+    writePersistentCache('pancake:test:b', 'b')
+    entries.set('pancake:screen-view:v1:x', JSON.stringify({ savedAt: 1 }))
+    entries.set('pancake:offline-mutation:x', 'queued')
+    const set = storage.setItem
+    vi.spyOn(storage, 'setItem').mockImplementation((entry, value) => {
+        if (entries.size > 1) throw new Error('Quota exceeded')
+        set(entry, value)
+    })
+    writePersistentCache(key, 'fits at last')
+    expect([...entries.keys()]).toEqual(['pancake:offline-mutation:x', key])
+})
+
+it('drops the oldest copies once the cache passes its size cap', () => {
+    const large = 'x'.repeat(600 * 1024)
+    for (const name of ['a', 'b', 'c']) {
+        vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-31T00:00:00Z') + name.charCodeAt(0))
+        writePersistentCache(`pancake:test:${name}`, large)
+    }
+    expect([...entries.keys()]).toEqual(['pancake:test:b', 'pancake:test:c'])
+})
+
 it('discards an earlier memory fallback after storage recovers', () => {
     const write = vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new Error('Storage denied') })
     writePersistentCache(key, 'memory only')

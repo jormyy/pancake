@@ -60,7 +60,14 @@ export function useTradePlayerReturn(key: string, listKey = key) {
         if (!list || !view) return
         list.scrollToOffset({ offset: view.scrollTop })
         const focus = view.profileFocus
-        if (focus) document.getElementById(focus.rowId)?.querySelector<HTMLButtonElement>(`button[aria-label="${CSS.escape(focus.label)}"]`)?.focus({ preventScroll: true })
+        if (!focus) return
+        const apply = () => {
+            const row = document.getElementById(focus.rowId)
+            row?.querySelector<HTMLButtonElement>(`button[aria-label="${CSS.escape(focus.label)}"]`)?.focus({ preventScroll: true })
+            return Boolean(row)
+        }
+        // A long list mounts the rows at this offset in the render that follows.
+        if (!apply()) requestAnimationFrame(apply)
     }, [view])
     const restore = useCallback((node: HTMLDivElement | null) => {
         if (!node || !view?.scrollTop) return

@@ -105,3 +105,19 @@ it('lays out columns with full-row items and keeps separators inside their cells
     // No separator under any cell of the last row.
     expect(cells.map(cell => cell.querySelectorAll('[data-testid="separator"]').length)).toEqual([1, 1, 1, 1, 0, 0])
 })
+
+it('mounts only the rows around the viewport of a long list', () => {
+    render(<VirtualList data-testid="list" data={rows(600)} keyExtractor={item => item.id} renderItem={({ item }) => <span>{item.label}</span>} />)
+    const list = screen.getByTestId('list')
+    const mounted = () => screen.getAllByText(/^Row \d+$/).map(node => node.textContent)
+    expect(mounted().length).toBeLessThan(40)
+    const spacer = list.firstElementChild!.firstElementChild as HTMLElement
+    spacer.getBoundingClientRect = () => ({ top: -list.scrollTop }) as DOMRect
+    // Unmeasured rows are taken as 64px each.
+    geometry(list, { scrollTop: 300 * 64, scrollHeight: 600 * 64, clientHeight: 640 })
+    fireEvent.scroll(list)
+    expect(mounted()).toContain('Row 300')
+    expect(mounted()).not.toContain('Row 0')
+    expect(mounted().length).toBeLessThan(60)
+    expect(spacer.style.height).toBe(`${290 * 64}px`)
+})

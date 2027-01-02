@@ -42,7 +42,7 @@ function usePerfBeacon() {
             now: () => performance.now(), online: () => navigator.onLine,
             schedule: (callback, delay) => setTimeout(callback, delay),
             cancel: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-            sampleN: Number(process.env.EXPO_PUBLIC_PERF_SAMPLE_N) || 1,
+            sampleN: Number(process.env.EXPO_PUBLIC_PERF_SAMPLE_N) || 10,
             send: async (rows) => {
                 const auth = credentials.current
                 if (!auth.token || auth.userId !== userId || auth.memberId !== memberId) return

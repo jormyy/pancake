@@ -29,6 +29,7 @@ vi.mock('@/lib/shared/season', () => ({
 vi.mock('@/lib/persistent-cache', () => ({
     readPersistentCache: mocks.readPersistentCache,
     writePersistentCache: mocks.writePersistentCache,
+    removePersistentCache: () => {},
 }))
 vi.mock('@/lib/dynasty-decisions', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/lib/dynasty-decisions')>()

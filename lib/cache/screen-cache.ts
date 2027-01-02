@@ -27,7 +27,7 @@ export type ViewContext = {
 export type ScreenEnvelope<T> = { schema: 1 | 2; scope: ScreenScope; lookupScope?: ScreenScope; version: string; savedAt: number; value: T; dirty: boolean }
 const prefix = 'pancake:screen-view:v1:'
 const contextPrefix = 'pancake:screen-context:v1:'
-const maxBytes = 4 * 1024 * 1024
+const maxBytes = 3 * 1024 * 1024
 const maxEntries = 48
 const entries = new Map<string, ScreenEnvelope<unknown>>()
 const latestContextByScope = new Map<string, { savedAt: number; context: ViewContext }>()
@@ -47,7 +47,6 @@ const scoreReads = new Map<string, string>()
 // Tracks Home entries dirtied only by a realtime score/game/stat hint so an immediately following score-only version keeps section='scores'.
 const scoreHintDirty = new Set<string>()
 const entryBytes = new Map<string, number>()
-const serializedEntries = new Map<string, string>()
 const scopeKeyByLookup = new Map<string, string>()
 const lookupByScopeKey = new Map<string, string>()
 let totalBytes = 0
@@ -221,7 +220,7 @@ function persistScreenCopy(local: Storage, key: string, serialized: string): voi
     catch { try { local.removeItem(key) } catch {} }
 }
 
-function setEntry(lookup: string, scopeKey: string, entry: ScreenEnvelope<unknown>, serializedLength: number, serialized?: string): void {
+function setEntry(lookup: string, scopeKey: string, entry: ScreenEnvelope<unknown>, serializedLength: number): void {
     // An explicit season can reuse a v1 resolved key. Its former lookup must not later evict the new save.
     const displaced = lookupByScopeKey.get(scopeKey)
     if (displaced && displaced !== lookup) deleteEntry(displaced)
@@ -234,11 +233,15 @@ function setEntry(lookup: string, scopeKey: string, entry: ScreenEnvelope<unknow
     entries.delete(lookup)
     entries.set(lookup, entry)
     entryBytes.set(lookup, serializedLength)
-    if (serialized !== undefined) serializedEntries.set(lookup, serialized)
-    else serializedEntries.delete(lookup)
     totalBytes += serializedLength
     scopeKeyByLookup.set(lookup, scopeKey)
     lookupByScopeKey.set(scopeKey, lookup)
+}
+
+// A read in flight still compares its revision, so that one stays until the read ends.
+function forgetReadState(key: string): void {
+    forecastReads.delete(key); scoreReads.delete(key); scoreHintDirty.delete(key)
+    if (!pending.has(key)) revisions.delete(key)
 }
 
 function deleteEntry(lookup: string): void {
@@ -247,7 +250,7 @@ function deleteEntry(lookup: string): void {
         totalBytes -= prevBytes
         entryBytes.delete(lookup)
     }
-    serializedEntries.delete(lookup)
+    forgetReadState(lookup)
     const prevScopeKey = scopeKeyByLookup.get(lookup)
     if (prevScopeKey) {
         scopeKeyByLookup.delete(lookup)
@@ -276,7 +279,7 @@ function restoreSingleKey(local: Storage, key: string): void {
         }
         const existing = entries.get(lookup)
         if (!existing || existing.savedAt < entry.savedAt) {
-            setEntry(lookup, key, entry, byteLength(raw), legacy ? undefined : raw)
+            setEntry(lookup, key, entry, byteLength(raw))
         }
     } catch { try { local.removeItem(key) } catch {} }
 }
@@ -286,10 +289,12 @@ function restoreLookup(local: Storage, scope: ScreenScope, key: string): void {
     if (!entries.has(key) && scope.screen === 'home') restoreSingleKey(local, rawScopeKey(scope, false))
 }
 
-function restore(): void {
+// With `matches`, loads only those saved copies; the rest stay on disk until a screen asks for them.
+function restore(matches?: (key: string) => boolean): void {
     const local = storage()
     if (!local || fullyRestored) return
-    for (const key of savedKeys()) restoreSingleKey(local, key)
+    for (const key of savedKeys()) if (!matches || matches(key)) restoreSingleKey(local, key)
+    if (matches) return
     restoredStorage = local
     restoredStorageLength = local.length
     fullyRestored = true
@@ -404,6 +409,7 @@ function trimScreenCopies(local: Storage | null): void {
         if (count <= maxEntries && bytes <= maxBytes) break
         const lookup = lookupByScopeKey.get(item.key)
         if (lookup) deleteEntry(lookup)
+        else forgetReadState(item.key)
         try { local?.removeItem(item.key) } catch {}
         count--
         bytes -= item.bytes
@@ -558,7 +564,7 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
         deleteEntry(key)
         try { local?.removeItem(key) } catch {}
     } else {
-        setEntry(key, key, entry, serializedBytes, serialized)
+        setEntry(key, key, entry, serializedBytes)
         if (local) persistScreenCopy(local, key, serialized)
     }
     try {
@@ -631,24 +637,35 @@ function screenAffected(scope: ScreenScope, snapshot: LeagueVersionSnapshot, pre
 
 function persistEntryDirty(local: Storage | null, lookup: string, entry: ScreenEnvelope<unknown>): void {
     if (!local) return
+    persistEntry(local, lookup, entry)
+}
+
+function persistEntry(local: Storage, lookup: string, entry: ScreenEnvelope<unknown>): void {
     const scopeKey = scopeKeyByLookup.get(lookup) ?? screenCacheKey(entry.scope)
-    const prev = serializedEntries.get(lookup)
-    let serialized: string
-    if (prev && prev.endsWith(',"dirty":false}')) {
-        serialized = prev.slice(0, -6) + 'true}'
-    } else if (prev && prev.endsWith(',"dirty":true}')) {
-        return
-    } else {
-        serialized = JSON.stringify(entry)
+    try { persistScreenCopy(local, scopeKey, JSON.stringify(entry)) } catch {}
+}
+
+// A reset moves the version back, so no later comparison would catch a saved copy that stayed clean.
+function resetSavedCopies(local: Storage, leagueId: string, version: string): void {
+    const leagueToken = `"leagueId":${JSON.stringify(leagueId)}`
+    for (const key of savedKeys()) {
+        if (lookupByScopeKey.has(key) || !key.includes(leagueToken)) continue
+        try {
+            const entry = JSON.parse(local.getItem(key) ?? 'null') as ScreenEnvelope<unknown> | null
+            if (!entry) continue
+            const aboveVersion = compareLeagueVersions(entry.version, version) > 0
+            if (entry.dirty && !aboveVersion) continue
+            if (aboveVersion) entry.version = version
+            entry.dirty = true
+            persistScreenCopy(local, key, JSON.stringify(entry))
+        } catch {}
     }
-    serializedEntries.set(lookup, serialized)
-    persistScreenCopy(local, scopeKey, serialized)
 }
 
 function applyVersion(leagueId: string, snapshot: LeagueVersionSnapshot): void {
-    restore()
     const local = storage()
     const reset = snapshot.reset === true
+    if (reset && local && !fullyRestored) resetSavedCopies(local, leagueId, snapshot.version)
     for (const [key, entry] of entries) {
         if (entry.scope.leagueId !== leagueId) continue
         if (reset) {
@@ -658,15 +675,7 @@ function applyVersion(leagueId: string, snapshot: LeagueVersionSnapshot): void {
                 forecastReads.delete(key); scoreReads.delete(key); scoreHintDirty.delete(key)
                 entry.dirty = true
                 revisions.set(key, (revisions.get(key) ?? 0) + 1)
-                serializedEntries.delete(key)
-                if (local) {
-                    const scopeKey = scopeKeyByLookup.get(key) ?? screenCacheKey(entry.scope)
-                    try {
-                        const serialized = JSON.stringify(entry)
-                        serializedEntries.set(key, serialized)
-                        persistScreenCopy(local, scopeKey, serialized)
-                    } catch {}
-                }
+                if (local) persistEntry(local, key, entry)
                 publish(key)
             }
             continue
@@ -689,15 +698,7 @@ function applyVersion(leagueId: string, snapshot: LeagueVersionSnapshot): void {
             if (!wasDirty) persistEntryDirty(local, key, entry)
         } else {
             entry.version = snapshot.version
-            serializedEntries.delete(key)
-            if (local) {
-                const scopeKey = scopeKeyByLookup.get(key) ?? screenCacheKey(entry.scope)
-                try {
-                    const serialized = JSON.stringify(entry)
-                    serializedEntries.set(key, serialized)
-                    persistScreenCopy(local, scopeKey, serialized)
-                } catch {}
-            }
+            if (local) persistEntry(local, key, entry)
         }
         publish(key)
     }
@@ -706,7 +707,7 @@ function applyVersion(leagueId: string, snapshot: LeagueVersionSnapshot): void {
 export function invalidateScreenViews(leagueId?: string, matches?: (entry: ScreenEnvelope<unknown>) => boolean, options?: { scoreHint?: boolean }): void {
     const local = storage()
     if (matches) {
-        restore()
+        restore(leagueId ? key => key.includes(`"leagueId":${JSON.stringify(leagueId)}`) : undefined)
         for (const [key, entry] of entries) {
             if (leagueId && entry.scope.leagueId !== leagueId) continue
             if (!matches(entry)) continue
@@ -796,7 +797,7 @@ export function confirmProfileName(accountId: string, displayName: string, repla
         if (newer !== undefined) copy.dirty = true
     }
     const serialized = JSON.stringify(entry)
-    setEntry(key, storedKey, entry, byteLength(serialized), serialized)
+    setEntry(key, storedKey, entry, byteLength(serialized))
     if (local && stored) persistScreenCopy(local, storedKey, JSON.stringify(stored))
     trimScreenCopies(local)
     publish(key)
@@ -826,7 +827,6 @@ export function clearScreenViews(): void {
     entries.clear()
     latestContextByScope.clear()
     entryBytes.clear()
-    serializedEntries.clear()
     scopeKeyByLookup.clear()
     lookupByScopeKey.clear()
     totalBytes = 0
@@ -1055,7 +1055,7 @@ export function latestScreenContext(accountId: string, leagueId: string): ViewCo
     const entryContext = (latest?.value as { context?: ViewContext } | undefined)?.context
     if (entryContext && (!best || (latest && latest.savedAt > best.savedAt))) return entryContext
     if (best) return best.context
-    restore()
+    restore(key => key.includes(`"accountId":${JSON.stringify(accountId)}`) && key.includes(`"leagueId":${JSON.stringify(leagueId)}`))
     for (const item of entries.values()) {
         if (item.scope.accountId === accountId && item.scope.leagueId === leagueId) {
             if (!latest || item.savedAt > latest.savedAt) latest = item

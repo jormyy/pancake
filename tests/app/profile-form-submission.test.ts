@@ -11,7 +11,7 @@ import { discardMutation, pendingMutations } from '@/lib/cache/mutation-queue'
 import { clearScreenViews } from '@/lib/cache/screen-cache'
 import { unanswered } from '@/lib/shared/errors'
 import { fixtureProject } from '../helpers/auth-session'
-import NotificationSettingsScreen from '@/app/(modals)/notification-settings'
+import NotificationSettingsScreen from '@/components/screens/modals/notification-settings'
 
 const mocks = vi.hoisted(() => ({
     userId: 'user', memberId: 'member', teamName: 'Team', serverTeam: 'Team', platform: 'web',
