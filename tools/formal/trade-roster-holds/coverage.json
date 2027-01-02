@@ -63,7 +63,7 @@
   "migrations": {
     "dir": "supabase/migrations",
     "through": "20270115200000_idle_cron_and_query_waste.sql",
-    "sha256": "0f3b6167fb497dcae97bed2c5a30ecfedb656cd5e1e9f404350aff9ca03310a4"
+    "sha256": "1a02317d3ff61c016c85138a9d11b5843ad1f03042e854c2cdf4644656ab7099"
   },
   "filesSha256": "36b6de0d45a755c7fcf4c302258877baced4c55c994e6ff98f8a05382e443510"
 }

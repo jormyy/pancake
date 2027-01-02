@@ -1,5 +1,5 @@
 {
-  "filesSha256": "15c47be2b3c12c79835903b38a5a9a728512dc022bfafa9ccc4e7b27586b2f22",
+  "filesSha256": "1a83ff80f173b97c86b7aa5640dc612b7af56fe265ae127329ff2b48639ab059",
   "tlc": {
     "version": "1.7.4",
     "url": "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar",
