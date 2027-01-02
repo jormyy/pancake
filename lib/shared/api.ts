@@ -2,9 +2,10 @@ import { configureMutationReplay, hasBlockingMutations, holdMutationReplay, isMu
 import { invalidateScreenViews, refreshScreenVersions } from '@/lib/cache/screen-cache'
 import { sessionOwner , sessionGeneration } from '@/lib/session-cache-registry'
 import { supabase } from '@/lib/supabase'
-import { RequestError, UNANSWERED } from '@/lib/shared/errors'
+import { isRefusal, RequestError, UNANSWERED, unanswered } from '@/lib/shared/errors'
 import { createMutationFetch, requestId } from '@/lib/api-client'
-import { markUnanswered } from '@/lib/shared/answer'
+import { limitAnswer } from '@/lib/shared/answer'
+import { within } from '@/lib/shared/deadline'
 import { assertMutationOnline, withPwaMutation } from '@/lib/shared/pwa-mutation'
 
 import { API_URL } from '@/lib/shared/api-url'
@@ -33,14 +34,14 @@ function apiUrl(): string {
     return (runtimeApiUrlOverride() ?? DEFAULT_API_URL).replace(/\/+$/, '')
 }
 
-function apiErrorMessage(json: { error?: unknown; message?: unknown } | null, status: number): string {
+function apiErrorMessage(json: { error?: unknown; message?: unknown } | null | undefined): string | null {
     const error = typeof json?.error === 'string' && json.error.trim() ? json.error.trim() : null
     const message = typeof json?.message === 'string' && json.message.trim() ? json.message.trim() : null
 
-    return message ?? error ?? `API error: ${status}`
+    return message ?? error
 }
 
-async function authHeaders(options: { accessToken?: string; expectedUserId?: string }): Promise<Record<string, string>> {
+async function prepare(options: ApiRequestOptions): Promise<Record<string, string>> {
     let token = options.accessToken
     if (!token) {
         const { data: { session } } = await supabase.auth.getSession()
@@ -51,31 +52,25 @@ async function authHeaders(options: { accessToken?: string; expectedUserId?: str
     if (token) {
         headers['Authorization'] = `Bearer ${token}`
     }
+    headers['x-request-id'] = options.requestId!
+    await options.beforeSend?.()
     return headers
 }
 
-const DEFAULT_TIMEOUT_MS = 30_000
-const timedOut = (timeoutMs: number) => new RequestError(`Request timed out after ${timeoutMs}ms`, { code: UNANSWERED })
+// Renewing an expired sign-in can take half a minute by itself.
+const SIGN_IN_LIMIT_MS = 60_000
+// A whole season is worked through in one request. The server itself gives up after 150 seconds.
+const LONG_JOB_LIMIT_MS = 150_000
+const LONG_JOBS = /^\/(?:sync\/matchups|playoffs\/(?:generate|advance)|league\/(?:advance-season|lineup\/auto-set-season))$/
 
 interface ApiRequestOptions {
     queueLeagueId?: string
     requestId?: string
-    timeoutMs?: number
 
     accessToken?: string
 
     expectedUserId?: string
     beforeSend?: () => Promise<void>
-}
-
-function isAbortError(err: unknown): boolean {
-    if (!err || typeof err !== 'object') return false
-    const name = (err as { name?: unknown }).name
-    return name === 'AbortError' || name === 'TimeoutError'
-}
-
-function wrapAbortAsTimeout(err: unknown, timeoutMs: number): never {
-    throw isAbortError(err) ? timedOut(timeoutMs) : err
 }
 
 export async function apiReadPost<T = unknown>(
@@ -199,57 +194,24 @@ function refreshAfterMutation(path: string, leagueId: string | null): void {
 }
 
 async function sendApiPost<T>(path: string, body: string, options: ApiRequestOptions, beforeDispatch?: () => void): Promise<T> {
-    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-    const controller = new AbortController()
-    let timeoutHandle: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<never>((_, reject) => {
-        timeoutHandle = setTimeout(() => {
-            controller.abort()
-            reject(timedOut(timeoutMs))
-        }, timeoutMs)
-    })
-
-    const request = async (): Promise<T> => {
-        let res: Response
-        try {
-            const generation = sessionGeneration()
-            const headers = await authHeaders(options)
-            headers['x-request-id'] = options.requestId!
-            await options.beforeSend?.()
-            const admit = () => {
-                if (options.expectedUserId && generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
-                if (liveActionPolicy(path)) assertMutationOnline()
-                beforeDispatch?.()
-            }
-            const init = { method: 'POST', headers, body, signal: controller.signal, beforeRetry: admit }
-            admit()
-            res = await createMutationFetch((input, init) => fetch(input, init), sessionGeneration)(`${apiUrl()}${path}`, init)
-        } catch (err) {
-            wrapAbortAsTimeout(markUnanswered(err), timeoutMs)
-        }
-
-        let json: { ok?: unknown; error?: unknown; message?: unknown; code?: unknown } | null = null
-        try {
-            json = await res!.json()
-        } catch (err) {
-            const { ok, status } = res!
-            if (!ok) throw new RequestError(`API error: ${status}`, { status, code: status === 408 || status >= 502 ? UNANSWERED : undefined })
-            throw markUnanswered(err)
-        }
-        if (!res!.ok || json?.ok === false) {
-            throw new RequestError(apiErrorMessage(json, res!.status), {
-                code: typeof json?.code === 'string' ? json.code : undefined,
-                status: res!.status,
-            })
-        }
-        return json as T
+    const generation = sessionGeneration()
+    // Nothing has been sent while this is read, so it has its own time. Waking up starts it again.
+    const headers = await within(SIGN_IN_LIMIT_MS, prepare(options), () => new Error('We could not check your sign-in, so nothing was sent. Try again.'), SIGN_IN_LIMIT_MS)
+    const admit = () => {
+        if (options.expectedUserId && generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
+        if (liveActionPolicy(path)) assertMutationOnline()
+        beforeDispatch?.()
     }
-
-    try {
-        return await Promise.race([request(), timeout])
-    } finally {
-        if (timeoutHandle !== undefined) clearTimeout(timeoutHandle)
-    }
+    admit()
+    const answerOnce = limitAnswer((input, init) => fetch(input, init), LONG_JOBS.test(path) ? LONG_JOB_LIMIT_MS : undefined)
+    const response = await createMutationFetch(answerOnce, sessionGeneration)(`${apiUrl()}${path}`, { method: 'POST', headers, body, beforeRetry: admit } as RequestInit)
+    const { status } = response
+    // An empty result is a real answer. Words that cannot be read are not.
+    const json = await response.json().catch(() => undefined) as { ok?: unknown; error?: unknown; message?: unknown; code?: unknown } | null | undefined
+    if (response.ok && json !== undefined && json?.ok !== false) return json as T
+    const code = typeof json?.code === 'string' ? json.code : undefined
+    const refused = isRefusal(status, code)
+    throw new RequestError(apiErrorMessage(json) ?? (refused ? `API error: ${status}` : unanswered().message), { code: refused ? code : UNANSWERED, status })
 }
 
 configureMutationReplay(async (mutation, beforeDispatch) => {

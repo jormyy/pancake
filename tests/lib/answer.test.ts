@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { limitAnswer } from '@/lib/shared/answer'
-import { errorCode, UNANSWERED } from '@/lib/shared/errors'
+import { errorCode, isRefusal, UNANSWERED } from '@/lib/shared/errors'
 import { fenceDataRequests } from '@/lib/session-fetch'
 
 const url = 'https://fixture.test/rest/v1/roster_players'
@@ -34,14 +34,24 @@ it('keeps a caller\'s own abort apart from a lost connection', async () => {
     await expect(codeOf(limitAnswer(async () => { throw new TypeError('Failed to fetch') })(url))).resolves.toBe(UNANSWERED)
 })
 
-// Neither a gateway that gave up nor a broken connection knows what the database did. Its own refusal is an answer.
-it.each([
+// The one rule for every answer. PostgREST reports the app's own P0002 and 55P03 refusals as 500, and they too change nothing.
+const ANSWERS: [status: number, body: string, code: string][] = [
     [504, '<html>Gateway Timeout</html>', UNANSWERED],
     [502, '{"message":"upstream"}', UNANSWERED],
     [503, '{"code":"PGRST001","message":"Database client error. Retrying the connection."}', UNANSWERED],
-    [503, '{"code":"PGRST002","message":"Could not query the database"}', 'PGRST002'],
+    [503, '{"code":"PGRST002","message":"Could not query the database"}', UNANSWERED],
+    [503, '{"code":"WORKER_LIMIT","message":"Function failed due to not having enough compute resources"}', UNANSWERED],
+    [500, '{"code":"57014","message":"canceling statement due to statement timeout"}', UNANSWERED],
+    [500, '{"code":"XX000","message":"internal error"}', UNANSWERED],
+    [429, '{"message":"Too many requests"}', UNANSWERED],
+    [408, '{"code":"P0001","message":"Request timeout"}', UNANSWERED],
+    [500, '{"code":"P0002","message":"They are no longer on your roster."}', 'P0002'],
+    [500, '{"code":"55P03","message":"could not obtain lock"}', '55P03'],
+    [409, '{"code":"PT409","message":"This offer changed."}', 'PT409'],
     [400, '{"code":"P0001","message":"Roster is full"}', 'P0001'],
-])('reads a %i reply of %s as %s', async (status, body, code) => {
+]
+it.each(ANSWERS)('reads a %i reply of %s as %s', async (status, body, code) => {
     const reply = await fenceDataRequests(async () => new Response(body, { status }))(url)
     expect([reply.status, (await reply.json() as { code: string }).code]).toEqual([status, code])
+    expect(isRefusal(status, body.startsWith('{') ? (JSON.parse(body) as { code?: string }).code : undefined)).toBe(code !== UNANSWERED)
 })

@@ -211,6 +211,20 @@ it('keeps checking the roster while a chosen drop waits in the queue', async () 
     expect(latest.modalProps.visible).toBe(false)
 })
 
+it.each(['drop', 'move to IR'])('starts no second change that makes room while a %s is being sent', async first => {
+    const other = rosterPlayer({ id: 'other' })
+    await act(async () => { await latest.check() })
+    const sent = Promise.withResolvers<void>()
+    state.drop.mockReturnValue(sent.promise)
+    state.move.mockReturnValue(sent.promise)
+    const { onDrop, onMoveToIR } = latest.modalProps
+    await act(async () => { void (first === 'drop' ? onDrop(taxi) : onMoveToIR(taxi)) })
+    await act(async () => { await onDrop(other); await onMoveToIR(other) })
+    expect(state.drop.mock.calls.length + state.move.mock.calls.length).toBe(1)
+    expect(state.alert.mock.calls.map(call => call[1])).toEqual(Array(2).fill('Another roster change is still being sent. Try again in a moment.'))
+    await act(async () => { sent.resolve() })
+})
+
 it('closes a prior resolution when the saved problem cannot be verified', async () => {
     await act(async () => { await latest.check() })
     state.roster.mockRejectedValue(new Error('Roster unavailable'))

@@ -39,7 +39,7 @@ import type { TradeComposerMember } from '@/lib/trade-ui-model'
 import { confirmAction, showAlert } from '@/lib/alert'
 import { decide, type Decision } from '@/lib/decision'
 import { isSending, type Write } from '@/lib/sending'
-import { getErrorMessage, RequestError, UNANSWERED } from '@/lib/shared/errors'
+import { getErrorMessage, NotSentError, wasRefused } from '@/lib/shared/errors'
 import { getLeagueMembers } from '@/lib/league'
 import { checkRosterPick } from '@/lib/roster-pick-request'
 import { rosterLimits } from '@/lib/roster-capacity'
@@ -81,6 +81,9 @@ const SCROLL_REGION = { flex: 1, minHeight: 0 }
 // The scroller fills the region from a zero basis.
 const FILL = { flex: 1 }
 
+/** An offer that may have been sent. A later try of it keeps its request id, and brings its own decision and gate. */
+type Attempt = { ownerIdentity: string; intent: string; send: (decision: Decision, write: Write) => Promise<void> }
+
 export default function ProposeTradeScreen() {
     const recoveryReady = useRef(false)
     useEffect(() => holdPwaUpdate('trade editor', () => recoveryReady.current), [])
@@ -119,7 +122,7 @@ export default function ProposeTradeScreen() {
     const [{ teams: checkedTeams, input: previewInput }, setRosterPreviews] = useState<{ teams: TradeRosterPreview[]; input: string }>({ teams: [], input: '' })
     const [legalityAttempt, setLegalityAttempt] = useState(0)
     const [legalityError, setLegalityError] = useState<string | null>(null)
-    const [sendingHere, setSendingHere] = useState(false)
+    const [sentTarget, setSentTarget] = useState<string | null>(null)
     const [reviewing, setReviewing] = useState(false)
     const reviewingRef = useRef(reviewing)
     reviewingRef.current = reviewing
@@ -147,15 +150,13 @@ export default function ProposeTradeScreen() {
         return () => { disposed = true }
     }, [ownerIdentity, leagueId, online, membersAttempt])
     const formOwnerRef = useRef(ownerIdentity)
-    const writeDecision = useRef<Decision>(undefined)
-    const gate = useRef<Write>(undefined)
     const tradePrefillKey = useRef<string | null>(null)
     const activeOwnerRef = useRef(ownerIdentity)
     activeOwnerRef.current = ownerIdentity
     const mountedRef = useRef(false)
     const submissionRef = useRef<{ ownerIdentity: string; token: symbol } | null>(null)
     const askingToLeave = useRef(false)
-    const retainedAttemptRef = useRef<{ ownerIdentity: string; intent: string; send: () => Promise<void> } | null>(null)
+    const retainedAttemptRef = useRef<Attempt | null>(null)
     const routePrefillKeyRef = useRef<string | null>(null)
     const analyzerDraftKeyRef = useRef<string | null>(null)
     const membersRequestRef = useRef(0)
@@ -222,7 +223,7 @@ export default function ProposeTradeScreen() {
         }
         submissionRef.current = null
         retainedAttemptRef.current = null
-        setSendingHere(false)
+        setSentTarget(null)
         setReviewing(false)
     }, [ownerIdentity])
 
@@ -516,7 +517,8 @@ export default function ProposeTradeScreen() {
     const { target: changing, run: sendTrade } = useSending(myMemberId ? `trades:${myMemberId}` : null, (sent, target) => {
         if (sent && isSending(target, offerTarget)) finish()
     })
-    const submitting = sendingHere || isSending(changing, offerTarget)
+    // The form can change while its own offer is being sent, so the target that was sent counts too.
+    const submitting = isSending(changing, offerTarget) || (sentTarget !== null && isSending(changing, sentTarget))
     const retainedAttempt = retainedAttemptRef.current?.ownerIdentity === ownerIdentity &&
         retainedAttemptRef.current.intent === intent ? retainedAttemptRef.current : null
     useEffect(() => {
@@ -596,7 +598,6 @@ export default function ProposeTradeScreen() {
         if (!ownerIdentity) return
         const submission = { ownerIdentity, token: Symbol('trade-submission') }
         submissionRef.current = submission
-        setSendingHere(true)
         const here = () => ownsOwner(ownerIdentity) && submissionRef.current === submission
         // Only the open review shows why it was not sent.
         const inReview = () => here() && reviewingRef.current
@@ -629,8 +630,6 @@ export default function ProposeTradeScreen() {
                     return
                 }
             }
-            writeDecision.current = decision
-            gate.current = write
             let attempt = retainedAttemptRef.current
             if (attempt?.ownerIdentity !== ownerIdentity || attempt.intent !== intent) attempt = null
             if (!attempt) {
@@ -644,9 +643,9 @@ export default function ProposeTradeScreen() {
                     if (!seasonId) seasonId = await getCurrentSeasonId(leagueId)
                     return seasonId
                 }
-                // A later try of this same offer passes its own gate and keeps the request id.
-                const guarded = <Args extends unknown[], Result>(act: (...args: Args) => Promise<Result>) => (...args: Args) => gate.current!(() => {
-                    if (!writeDecision.current?.stands()) throw new Error('Return to this trade and try again.')
+                // Each try of this offer keeps its request id and sends through its own gate only.
+                const guard = (decision: Decision, write: Write) => <Args extends unknown[], Result>(act: (...args: Args) => Promise<Result>) => (...args: Args) => write(() => {
+                    if (!decision.stands()) throw new NotSentError('Return to this trade and try again.')
                     if (!retainedAttemptRef.current) {
                         if (closedRef.current) throw new Error('Trading is closed in this league.')
                         // Validation and season reads cannot create an offer. Only a write can lose its reply.
@@ -655,8 +654,8 @@ export default function ProposeTradeScreen() {
                         clearTradeComposerDraft(visit)
                     }
                     return act(...args)
-                }, requestId)
-                let send: () => Promise<void>
+                }, { requestId })
+                let send: Attempt['send']
                 if (multiTeamMode) {
                     const input = {
                         requestId,
@@ -676,8 +675,11 @@ export default function ProposeTradeScreen() {
                         leagueStatus: currentLeague?.status,
                         tradeDeadline,
                     }
-                    send = () => submitMultiTeamTradeComposer(input,
-                        { getCurrentSeasonId: resolvedSeason, proposeMultiTeamTrade: guarded(proposeMultiTeamTrade), counterMultiTeamTrade: guarded(counterMultiTeamTrade), editMultiTeamTrade: guarded(editMultiTeamTrade) })
+                    send = (...gate) => {
+                        const guarded = guard(...gate)
+                        return submitMultiTeamTradeComposer(input,
+                            { getCurrentSeasonId: resolvedSeason, proposeMultiTeamTrade: guarded(proposeMultiTeamTrade), counterMultiTeamTrade: guarded(counterMultiTeamTrade), editMultiTeamTrade: guarded(editMultiTeamTrade) })
+                    }
                 } else {
                     if (!selectedRecipientId || !twoTeamDraft) return
                     const payload = twoTeamDraft.payload
@@ -692,12 +694,15 @@ export default function ProposeTradeScreen() {
                         payload: { ...payload, estimateId: tradeAnalysis.quote?.id, rosterPlan, rosterPlans, offerPlayerIds: [...payload.offerPlayerIds], requestPlayerIds: [...payload.requestPlayerIds],
                             offerPickIds: [...payload.offerPickIds], requestPickIds: [...payload.requestPickIds] },
                     }
-                    send = () => submitTradeComposer(input,
-                        { getCurrentSeasonId: resolvedSeason, proposeTrade: guarded(proposeTrade), counterTrade: guarded(counterTrade), editTrade: guarded(editTrade) })
+                    send = (...gate) => {
+                        const guarded = guard(...gate)
+                        return submitTradeComposer(input,
+                            { getCurrentSeasonId: resolvedSeason, proposeTrade: guarded(proposeTrade), counterTrade: guarded(counterTrade), editTrade: guarded(editTrade) })
+                    }
                 }
                 attempt = { ownerIdentity, intent, send }
             }
-            await attempt.send()
+            await attempt.send(decision, write)
             const successCopy = tradeComposerSuccessCopy(mode)
             decision.done(successCopy.title, successCopy.message)
             if (here()) {
@@ -706,10 +711,9 @@ export default function ProposeTradeScreen() {
             }
             return true
         } catch (error) {
-            // The database gives every refusal a code. A used key means an earlier try was saved.
-            const rejected = error instanceof RequestError && Boolean(error.code) && error.code !== UNANSWERED
-                && error.message !== 'This request key already belongs to different trade terms.'
-            if (!inReview()) {
+            // A used key means an earlier try was saved.
+            const rejected = wasRefused(error) && getErrorMessage(error) !== 'This request key already belongs to different trade terms.'
+            if (error instanceof NotSentError || !inReview()) {
                 if (written && !rejected) decision.say('Check your offers', 'The trade may already have been sent. Check your offers before you send it again.')
                 else decision.fail(error)
             }
@@ -720,13 +724,10 @@ export default function ProposeTradeScreen() {
                     invalidateSeasonCache(leagueId)
                     void checkSource()
                 }
-                setLegalityError(getErrorMessage(error) ?? 'Could not propose trade.')
+                if (!(error instanceof NotSentError)) setLegalityError(getErrorMessage(error) ?? 'Could not propose trade.')
             }
         } finally {
-            if (submissionRef.current === submission) {
-                submissionRef.current = null
-                if (ownsOwner(ownerIdentity)) setSendingHere(false)
-            }
+            if (submissionRef.current === submission) submissionRef.current = null
         }
     }, [
         legalityInput, rosterPlans, capture, isCurrent, blockActions, user?.id, requestedPick, requestScope, pickScope, visit,
@@ -755,6 +756,7 @@ export default function ProposeTradeScreen() {
     const handleSubmit = async () => {
         if (!canAct() || !ownsOwner(ownerIdentity) || askingToLeave.current || !canSubmit) return
         const decision = decide(mode === 'edit' ? 'save the offer' : mode === 'counter' ? 'send the counteroffer' : 'send the trade')
+        setSentTarget(offerTarget)
         const waiting = await sendTrade(decision, sourceTradeId ? `${offerTarget}+${sourceTradeId}` : offerTarget, write => submitOffer(decision, write))
         // The queue sends it now, without this screen.
         if (!waiting || !submissionRef.current || !ownsOwner(ownerIdentity)) return

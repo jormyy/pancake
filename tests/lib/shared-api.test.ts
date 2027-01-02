@@ -64,9 +64,8 @@ describe('apiPost timeout lifecycle', () => {
         const fetchMock = vi.fn()
         vi.stubGlobal('fetch', fetchMock)
 
-        const request = apiPost('/test', {}, { timeoutMs: 25 })
-        const result = expect(request).rejects.toThrow('Request timed out after 25ms')
-        await vi.advanceTimersByTimeAsync(25)
+        const result = expect(apiPost('/test', {})).rejects.toThrow('We could not check your sign-in, so nothing was sent. Try again.')
+        await vi.advanceTimersByTimeAsync(60_000)
 
         await result
         expect(fetchMock).not.toHaveBeenCalled()
@@ -76,15 +75,10 @@ describe('apiPost timeout lifecycle', () => {
     it('times out when response body parsing stalls', async () => {
         vi.useFakeTimers()
         vi.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: null }, error: null })
-        vi.stubGlobal('fetch', vi.fn(async () => ({
-            ok: true,
-            status: 200,
-            json: () => new Promise(() => {}),
-        })))
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream())))
 
-        const request = apiPost('/test', {}, { timeoutMs: 25 })
-        const result = expect(request).rejects.toThrow('Request timed out after 25ms')
-        await vi.advanceTimersByTimeAsync(25)
+        const result = expect(apiPost('/test', {})).rejects.toMatchObject({ code: 'unanswered' })
+        await vi.advanceTimersByTimeAsync(30_000)
 
         await result
         expect(vi.getTimerCount()).toBe(0)
@@ -173,15 +167,12 @@ describe('pending API update protection', () => {
         vi.stubGlobal('fetch', vi.fn(async () => {
             expect(isPwaUpdateHeld()).toBe(true)
             if (mode === 'network') throw new Error('network failed')
-            return { ok: mode !== 'server', status: 400, json: async () => {
-                if (mode === 'json') throw new Error('json failed')
-                return { error: 'server failed' }
-            } }
+            return mode === 'server' ? Response.json({ error: 'server failed' }, { status: 400 }) : new Response('<html>')
         }))
         await expect(apiPost('/write', {}, { beforeSend: async () => {
             expect(isPwaUpdateHeld()).toBe(true)
             if (mode === 'admission') throw new Error('admission failed')
-        } })).rejects.toThrow(`${mode} failed`)
+        } })).rejects.toThrow(mode === 'json' ? 'No answer came back.' : `${mode} failed`)
         expect(isPwaUpdateHeld()).toBe(false)
     })
 
@@ -189,16 +180,14 @@ describe('pending API update protection', () => {
         vi.useFakeTimers()
         vi.stubGlobal('window', new EventTarget())
         vi.mocked(supabase.auth.getSession).mockReturnValue(new Promise(() => {}))
-        const first = apiPost('/first', {}, { timeoutMs: 25 })
-        const second = apiPost('/second', {}, { timeoutMs: 50 })
-        const firstResult = expect(first).rejects.toThrow('25ms')
-        const secondResult = expect(second).rejects.toThrow('50ms')
+        const first = expect(apiPost('/first', {})).rejects.toThrow('nothing was sent')
+        await vi.advanceTimersByTimeAsync(30_000)
+        const second = expect(apiPost('/second', {})).rejects.toThrow('nothing was sent')
+        await vi.advanceTimersByTimeAsync(30_000)
+        await first
         expect(isPwaUpdateHeld()).toBe(true)
-        await vi.advanceTimersByTimeAsync(25)
-        await firstResult
-        expect(isPwaUpdateHeld()).toBe(true)
-        await vi.advanceTimersByTimeAsync(25)
-        await secondResult
+        await vi.advanceTimersByTimeAsync(30_000)
+        await second
         expect(isPwaUpdateHeld()).toBe(false)
     })
 })

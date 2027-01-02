@@ -14,7 +14,7 @@ import { prefillTradeRosterPlan } from '@/lib/trade-composer'
 import { previewTradeLegality } from '@/lib/trade-legality'
 import { isTradeRosterLegal } from '@/lib/trade-legality-step'
 import { isSending } from '@/lib/sending'
-import { getErrorMessage, UnconfirmedError } from '@/lib/shared/errors'
+import { getErrorMessage, SendError } from '@/lib/shared/errors'
 import { showSuccess } from '@/lib/alert'
 import { decide } from '@/lib/decision'
 import { TradeLegalityScreen } from './TradeLegalityScreen'
@@ -123,7 +123,7 @@ export function PendingTradeRosterPlan({ trade, memberId, disabled, onCancel, on
                 if (trade.status === 'accepted') await write(() => setTradeRosterPlan(trade.id, memberId, plan))
                 else await write(() => acceptTrade(trade.id, memberId, trade.version, plan))
             } catch (cause) {
-                if (!ticket.live() || cause instanceof UnconfirmedError) { decision.fail(cause); return }
+                if (!ticket.live() || cause instanceof SendError) { decision.fail(cause); return }
                 ticket.commit(() => setSubmitError({ owner, message: getErrorMessage(cause) }))
                 const teams = await previewTradeLegality({ leagueId, tradeId: trade.id, plans: { [memberId]: plan } }).catch(() => null)
                 if (teams && recheck.live()) ticket.commit(() => setResult({ owner, scope: previewScope, teams }))

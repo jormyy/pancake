@@ -16,7 +16,7 @@ import { useSending } from '@/hooks/use-sending'
 import { showAlert } from '@/lib/alert'
 import { decide, type Decision } from '@/lib/decision'
 import { isSending } from '@/lib/sending'
-import { UnconfirmedError } from '@/lib/shared/errors'
+import { SendError } from '@/lib/shared/errors'
 import { feedbackBridge } from '@/components/ui/feedback'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
 import { Button, Card, usePageMetrics } from '@/components/ui'
@@ -132,7 +132,7 @@ function WaiverList({ active, onFindPlayer }: Props) {
                 return true
             } catch (cause) {
                 // The refresh after it would clear the message in the list.
-                if (cause instanceof UnconfirmedError) { decision.fail(cause); return }
+                if (cause instanceof SendError) { decision.fail(cause); return }
                 setError(cause instanceof Error ? cause.message : 'Could not update this claim. Try again.', kind === 'bid' ? claim.id : undefined)
                 if (!shown.current) decision.fail(cause)
             }

@@ -15,7 +15,7 @@ import { useSending } from '@/hooks/use-sending'
 import { isSending } from '@/lib/sending'
 import { decide, ROSTER_CHANGED, ROSTER_UNREAD, type FactTicket } from '@/lib/decision'
 import { dropPlayer, getRoster, type RosterPlayer } from '@/lib/roster'
-import { errorStatus, getErrorMessage } from '@/lib/shared/errors'
+import { getErrorMessage, wasRefused } from '@/lib/shared/errors'
 import { reportRealtimeCleanup } from '@/lib/realtime'
 import { partitionRoster, planRookiePlacement } from '@/lib/roster-capacity'
 import { serverClockKnown, serverClockOffset, subscribeServerClock } from '@/lib/server-clock'
@@ -810,7 +810,7 @@ export function useRookieDraftRoomController({
                             throw new Error('Check this pick again before confirming.')
                         }
                     },
-                }), current.requestId)
+                }), { requestId: current.requestId })
                 const names = new Map(roster.map(row => [row.id, row.players?.display_name ?? 'Player']))
                 const committed = ticket.commit(() => {
                     selectionScope.supersede()
@@ -825,8 +825,7 @@ export function useRookieDraftRoomController({
                 })
                 if (committed) await reloadRoom.run()
             } catch (e) {
-                const status = errorStatus(e)
-                const uncertain = !status || status >= 500 || status === 408
+                const uncertain = !wasRefused(e)
                 const message = uncertain ? 'No confirmation received. Check the board before retrying.' : getErrorMessage(e)
                 const committed = ticket.commit(() => setSelection(latest => latest ? {
                     ...latest, error: message, uncertain, recheckRoster: true, requestId: uncertain ? current.requestId : requestId(),

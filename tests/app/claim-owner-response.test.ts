@@ -148,6 +148,18 @@ it('sends a claim once when the person returns to the form before it was sent', 
     expect(showAlert).not.toHaveBeenCalled()
     expect(state.back).toHaveBeenCalledOnce()
 })
+it('says once that a claim was not sent when the check before it takes too long, and never sends it later', async () => {
+    vi.useFakeTimers()
+    try {
+        const members = Promise.withResolvers<{ id: string; user_id: string }[]>()
+        state.members.mockReturnValueOnce(members.promise)
+        await act(async () => { fireEvent.click(submit()) })
+        await act(async () => { await vi.advanceTimersByTimeAsync(7 * 60_000) })
+        await act(async () => { members.resolve([{ id: 'member-a', user_id: 'a' }]); await vi.advanceTimersByTimeAsync(1_000) })
+        expect(vi.mocked(showAlert).mock.calls).toEqual([[expect.any(String), expect.stringContaining('nothing was sent')]])
+        expect([state.claim.mock.calls.length, state.report.mock.calls.length, state.success.mock.calls.length]).toEqual([0, 0, 0])
+    } finally { vi.useRealTimers() }
+})
 
 it('keeps the saved claim visible while a remount revalidates', async () => {
     await act(async () => screen.unmount())

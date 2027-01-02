@@ -7,7 +7,7 @@ import { getLeagueFuturePickYears, updateLeagueConfiguration } from '@/lib/leagu
 import { decide } from '@/lib/decision'
 import { useSending } from '@/hooks/use-sending'
 import { isSending } from '@/lib/sending'
-import { getErrorMessage, UnconfirmedError } from '@/lib/shared/errors'
+import { getErrorMessage, SendError } from '@/lib/shared/errors'
 
 function FuturePickYearsEditor({ leagueId, disabled }: { leagueId: string; disabled: boolean }) {
     const [value, setValue] = useState('')
@@ -43,7 +43,7 @@ function FuturePickYearsEditor({ leagueId, disabled }: { leagueId: string; disab
                 await write(() => updateLeagueConfiguration(leagueId, { future_pick_years: years }, null))
                 if (active.current) { setBaseline(years); setValue(String(years)); setSaved(true) }
             } catch (reason) {
-                if (active.current && !(reason instanceof UnconfirmedError)) setError(getErrorMessage(reason) ?? 'Could not save future draft years.')
+                if (active.current && !(reason instanceof SendError)) setError(getErrorMessage(reason) ?? 'Could not save future draft years.')
                 else decision.fail(reason)
             }
         })

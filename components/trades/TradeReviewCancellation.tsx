@@ -12,7 +12,7 @@ import { confirmTarget } from '@/lib/confirmed-action'
 import { isOnline } from '@/lib/lifecycle'
 import { serverClockOffset } from '@/lib/server-clock'
 import { isSending } from '@/lib/sending'
-import { getErrorMessage, UnconfirmedError } from '@/lib/shared/errors'
+import { getErrorMessage, SendError } from '@/lib/shared/errors'
 import { withdrawTrade, type Trade } from '@/lib/trades'
 
 export function TradeReviewCancellation({
@@ -76,7 +76,7 @@ export function TradeReviewCancellation({
                     try {
                         await write(() => withdrawTrade(confirmedId, memberId))
                     } catch (cause) {
-                        if (cause instanceof UnconfirmedError || !savingTrade.commit(() => setError(getErrorMessage(cause)))) decision.fail(cause)
+                        if (cause instanceof SendError || !savingTrade.commit(() => setError(getErrorMessage(cause)))) decision.fail(cause)
                         return
                     }
                     // A refresh can change the trade before this reply arrives. Its outcome still belongs to the press.

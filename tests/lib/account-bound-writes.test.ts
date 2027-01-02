@@ -157,6 +157,7 @@ it('does not create Ava’s league for Ben', async () => {
     expect(leagues).toEqual([])
 })
 
+const UNCHECKED = 'We could not check your current password. Check your connection and try again.'
 const changePassword = () => auth.changePassword('maple-old', 'maple-new').then(() => 'changed', (error: Error) => error.message)
 
 it('changes the password of the account that asked and keeps it signed in', async () => {
@@ -180,6 +181,23 @@ it.each(['before the old password is checked', 'once the old password is checked
         expect(JSON.parse(localStorage.getItem(savedKey)!).user.id).toBe('Ben')
     },
 )
+
+// Only the sign-in service's own refusal says that the password is wrong.
+it.each<[string, string, (path: string) => Response | Promise<never> | undefined]>([
+    ['the password check is never answered', UNCHECKED, path => path.endsWith('/token') ? new Promise(() => {}) : undefined],
+    ['the password check fails on the server', UNCHECKED, path => path.endsWith('/token') ? Response.json({ msg: 'Too many requests' }, { status: 429 }) : undefined],
+    ['the account read is never answered', UNCHECKED, path => path.endsWith('/user') ? new Promise(() => {}) : undefined],
+    ['the password is wrong', 'Your current password is incorrect.', path => path.endsWith('/token') ? Response.json({ error_code: 'invalid_credentials', msg: 'Invalid login credentials' }, { status: 400 }) : undefined],
+])('changes no password and says why when %s', async (_case, words, answer) => {
+    vi.useFakeTimers()
+    const server = fetch
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => await answer(new URL(String(input)).pathname) ?? server(input, init)))
+    let outcome = 'waiting'
+    void changePassword().then(result => { outcome = result })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(outcome).toBe(words)
+    expect(passwords).toEqual({ Ava: 'maple-old', Ben: 'oak-ben' })
+})
 
 it('keeps a save made while an expired sign-in cannot renew, then sends it once it can', async () => {
     vi.useFakeTimers()

@@ -1,6 +1,6 @@
 import { showAlert, showSuccess } from '@/lib/alert'
 import { sessionGeneration } from '@/lib/session-cache-registry'
-import { getErrorMessage, SavedUnreadError, UnconfirmedError } from '@/lib/shared/errors'
+import { getErrorMessage, NotSentError, SavedUnreadError, UnconfirmedError } from '@/lib/shared/errors'
 
 export const ROSTER_CHANGED = 'Your roster changed. Check it and try again.'
 export const ROSTER_UNREAD = 'Your latest roster did not load. Check it and try again.'
@@ -72,6 +72,7 @@ export function decide(action: string, team?: FactTicket): Decision {
         done: (title, message) => { if (sameAccount()) showSuccess(title, message) },
         fail: (error, here = false) => {
             if (error instanceof UnconfirmedError) say('Check your last change', `We tried to ${words}, but no answer came back. It may have gone through. Check before you try again.`)
+            else if (error instanceof NotSentError) stop(error.message)
             else if (error instanceof SavedUnreadError) say('Check your roster', error.message)
             else say(here === true ? 'Error' : here || title, getErrorMessage(error))
         },

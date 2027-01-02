@@ -14,7 +14,7 @@ import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { useRosterLegality } from '@/hooks/use-roster-legality'
 import { useSending } from '@/hooks/use-sending'
 import { isSending } from '@/lib/sending'
-import { UnconfirmedError } from '@/lib/shared/errors'
+import { SendError } from '@/lib/shared/errors'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { getLeagueMembers } from '@/lib/league'
 import { useDraftActivity as useModalActivity } from '@/components/league/draft-room/useDraftActivity'
@@ -407,7 +407,7 @@ export default function ClaimPlayerScreen() {
             if (here()) goBack()
             return true
         } catch (e) {
-            if (!here() || e instanceof UnconfirmedError) decision.fail(e)
+            if (!here() || e instanceof SendError) decision.fail(e)
             else if (!await rosterLegality.report(e)) {
                 // A full refresh already checks the hold against the refreshed roster.
                 let refreshing = false

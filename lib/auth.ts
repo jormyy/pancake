@@ -10,6 +10,7 @@ import type { Profile } from '@/types/database'
 import { completeWebPushLogin, detachWebPushFromAccount, prepareWebPushLogin } from '@/lib/web-push'
 import { waitForAuthInitialization } from '@/lib/auth-lock'
 import { hasBlockingMutations } from '@/lib/cache/mutation-queue'
+import { isRefusal } from '@/lib/shared/errors'
 import { onSessionCachesCleared, sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 
 export async function signUp(
@@ -99,6 +100,8 @@ export async function signOut({ discardConfirmed = false }: { discardConfirmed?:
     })
 }
 
+const PASSWORD_UNCHECKED = 'We could not check your current password. Check your connection and try again.'
+
 export async function changePassword(currentPassword: string, newPassword: string) {
     return withPwaMutation('changePassword', async () => {
         const account = sessionOwner()
@@ -111,13 +114,14 @@ export async function changePassword(currentPassword: string, newPassword: strin
         }
         const { data: userData, error: userErr } = await supabase.auth.getUser()
         const email = userData.user?.email
+        if (userErr && !isRefusal(userErr.status ?? 0)) throw new Error(PASSWORD_UNCHECKED)
         if (userErr || !email) throw new Error('You must be signed in to change your password.')
         if (userData.user.id !== account) throw new Error('Your account changed. Please retry.')
         assertCurrent()
 
         const { data: login, error: reauthError } = await supabase.auth.signInWithPassword({ email, password: currentPassword })
         assertCurrent()
-        if (reauthError) throw new Error('Your current password is incorrect.')
+        if (reauthError) throw new Error(isRefusal(reauthError.status ?? 0) ? 'Your current password is incorrect.' : PASSWORD_UNCHECKED)
 
         await updateSessionPassword(login.session, newPassword, assertCurrent)
     })

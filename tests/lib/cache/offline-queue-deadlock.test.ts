@@ -508,7 +508,7 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         await queue.replayMutations()
         expect(send).not.toHaveBeenCalled()
 
-        await expect(run()).rejects.toThrow('Connection lost')
+        await expect(run()).rejects.toMatchObject({ code: 'unanswered' })
         // An idempotent transport retry with the same request ID is not a later queue replay.
         expect(new Set(send.mock.calls.map(([, init]) => new Headers(init?.headers).get('x-request-id'))).size).toBe(1)
         send.mockClear()

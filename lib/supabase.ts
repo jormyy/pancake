@@ -1,5 +1,5 @@
 import { queuedRpcFetch } from '@/lib/cache/rpc-queue'
-import { createClient, isAuthApiError, isAuthRetryableFetchError, isAuthSessionMissingError } from '@supabase/supabase-js'
+import { createClient, isAuthApiError, isAuthSessionMissingError } from '@supabase/supabase-js'
 import { Database } from '@/types/database'
 import { bindAccount, fenceDataRequests } from '@/lib/session-fetch'
 import { authStorageKey, inspectSession, readStoredAuth, type StoredAuthState } from '@/lib/auth-session'
@@ -12,7 +12,7 @@ import { createAuthLogoutGuard } from '@/lib/auth-logout-guard'
 import { clearPersistentCaches } from '@/lib/persistent-cache'
 import { createMutationFetch, guardedRpcNames, takeRequestId } from '@/lib/api-client'
 import { limitAnswer } from '@/lib/shared/answer'
-import { unanswered } from '@/lib/shared/errors'
+import { isRefusal, unanswered } from '@/lib/shared/errors'
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL!
 const supabasePublicKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY!
@@ -121,7 +121,7 @@ export const supabase = createClient<Database>(
         },
         // PostgREST retries would resend a request the session fence rejected, with the previous user's headers.
         db: { retry: false },
-        global: { fetch: authStorage.fetch(fenceDataRequests(queuedRpcFetch(limitAnswer(createMutationFetch((input, init) => fetch(input, init), sessionGeneration)), resolvedSupabaseUrl, resolvedSupabasePublicKey))) },
+        global: { fetch: authStorage.fetch(fenceDataRequests(queuedRpcFetch(createMutationFetch(limitAnswer((input, init) => fetch(input, init)), sessionGeneration), resolvedSupabaseUrl, resolvedSupabasePublicKey))) },
     },
 )
 
@@ -165,7 +165,7 @@ export async function updateSessionPassword(tokens: SessionTokens, password: str
     if (sessionError) throw sessionError
     assertCurrent()
     const { error } = await detached.auth.updateUser({ password })
-    if (error) throw isAuthRetryableFetchError(error) ? unanswered() : error
+    if (error) throw isRefusal(error.status ?? 0) ? error : unanswered()
 }
 
 export async function revokeDetachedSession(

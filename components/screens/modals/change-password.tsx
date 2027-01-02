@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { changePassword } from '@/lib/auth'
 import { Input, Button, usePageMetrics } from '@/components/ui'
 import { ModalScreen } from '@/components/ui/ModalScreen'
-import { getErrorMessage, UnconfirmedError } from '@/lib/shared/errors'
+import { getErrorMessage, SendError } from '@/lib/shared/errors'
 import { decide } from '@/lib/decision'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import styles from './change-password.module.css'
@@ -60,7 +60,7 @@ export default function ChangePasswordScreen() {
                 })
                 return true
             } catch (e) {
-                if (e instanceof UnconfirmedError || !ticket.commit(() => setError({ field: 'current', message: getErrorMessage(e) ?? 'Could not change your password.' }))) decision.fail(e)
+                if (e instanceof SendError || !ticket.commit(() => setError({ field: 'current', message: getErrorMessage(e) ?? 'Could not change your password.' }))) decision.fail(e)
             }
         })
     }

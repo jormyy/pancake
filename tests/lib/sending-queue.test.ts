@@ -35,10 +35,10 @@ beforeEach(async () => {
     localStorage.setItem('sb-auth-fixture-auth-token', JSON.stringify({ ...authSession('Ava'), expires_in: 3600 }))
     app = await open()
 })
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
 const send = (target: string, act: () => Promise<unknown>, requestId?: string) =>
-    app.sendOne(LOCK, { target, action: `change ${target}` }, write => write(act, requestId).then(settled, settled))
+    app.sendOne(LOCK, { target, action: `change ${target}` }, write => write(act, { requestId }).then(settled, settled))
 const blocks = (target: string, place = false) => app.sendingBlocks(LOCK, { target, action: `change ${target}`, place })
 const sure = <T extends string>(id: string) => id as Confirmed<T>
 
@@ -106,4 +106,92 @@ it('keeps a change that waits offline closed after a reload, and opens it once t
     device.onLine = true
     await app.replayMutations()
     expect([app.sendingTarget(LOCK), blocks('claim')]).toEqual([null, null])
+})
+
+it('stops an action with more to send when its first part waits in the queue', async () => {
+    device.onLine = false
+    const { toggleIR } = await roster()
+    const second = vi.fn(async () => {})
+    let told = ''
+    await expect(app.sendOne(LOCK, { target: 'row+player', action: 'move a player to IR and add another' }, async write => {
+        try {
+            await write(() => toggleIR('row', true), { more: true })
+            await write(second)
+        } catch (error) { told = (error as Error).message }
+    })).resolves.toBe('waiting')
+    expect(told).toBe(QUEUED)
+    device.onLine = true
+    await app.replayMutations()
+    expect(app.pendingMutations()).toEqual([])
+    expect(second).not.toHaveBeenCalled()
+})
+
+// One goes straight to the database and the other through the app's API, which each had their own reading of an answer.
+const paths = { database: writers.dropPlayer, API: writers.cancelWaiverClaim }
+const answers = (...list: (() => Response | Promise<Response>)[]) => {
+    const reply = vi.fn<typeof fetch>(async () => (list.length > 1 ? list.shift()! : list[0])())
+    vi.stubGlobal('fetch', reply)
+    // The screens' own reads after it do not count.
+    return () => reply.mock.calls.filter(([input]) => /cancel|drop_player/.test(String(input))).length
+}
+const after = (ms: number, answer: () => Response) => () => new Promise<Response>(resolve => { setTimeout(() => resolve(answer()), ms) })
+const ok = () => Response.json({ ok: true })
+const outcomeOf = async (act: () => Promise<unknown>) => {
+    const { UnconfirmedError } = await import('@/lib/shared/errors')
+    const ended = { as: 'sending' }
+    void send('this', act).catch(() => {})
+    settled.mockImplementationOnce((result?: unknown) => {
+        ended.as = result instanceof UnconfirmedError ? 'unconfirmed' : (result as { message?: string } | undefined)?.message ?? 'saved'
+    })
+    return ended
+}
+
+it.each(Object.keys(paths).flatMap(path => ([
+    [path, 408, { message: 'Request timeout' }], [path, 429, { message: 'Too many requests' }],
+    [path, 500, { code: '57014', message: 'canceling statement due to statement timeout' }],
+    [path, 503, { code: 'WORKER_LIMIT', message: 'Function failed due to not having enough compute resources' }],
+    [path, 504, { message: 'upstream request timeout' }],
+] as const)))('does not call a change sent to the %s refused after a %i answer of %j', async (path, status, body) => {
+    answers(() => Response.json(body, { status }))
+    const ended = await outcomeOf(await paths[path as keyof typeof paths](''))
+    await vi.waitFor(() => expect(ended.as).toBe('unconfirmed'))
+})
+
+it.each([
+    ['database', 409, 'PT409', 'This offer changed.'], ['API', 409, 'PT409', 'This offer changed.'],
+    ['database', 500, 'P0002', 'Could not drop player — you may not have permission or they are no longer on your roster.'],
+] as const)('gives the reason of a change the %s refused with %i %s', async (path, status, code, message) => {
+    answers(() => Response.json({ code, message }, { status }))
+    const ended = await outcomeOf(await paths[path](''))
+    await vi.waitFor(() => expect(ended.as).toBe(message))
+})
+
+it.each(['database', 'API'] as const)('gives each try of a change sent to the %s its own time', async path => {
+    vi.useFakeTimers()
+    const sends = answers(after(26_000, () => Response.json({ message: 'busy' }, { status: 503 })), after(6_000, ok))
+    const ended = await outcomeOf(await paths[path](''))
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(ended.as).toBe('sending')
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect([ended.as, sends()]).toEqual(['saved', 2])
+})
+
+it.each(['database', 'API'] as const)('lets an answer from the %s arrive after the device slept', async path => {
+    vi.useFakeTimers()
+    const sends = answers(after(31_000, ok))
+    const ended = await outcomeOf(await paths[path](''))
+    await vi.advanceTimersByTimeAsync(0)
+    vi.setSystemTime(Date.now() + 35_000)
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect([ended.as, sends()]).toEqual(['saved', 1])
+})
+
+it('waits longer for a season job than for one tap', async () => {
+    vi.useFakeTimers()
+    const { apiPost } = await import('@/lib/shared/api')
+    answers(after(100_000, ok))
+    const jobs = ['/sync/matchups', '/league/advance-season', '/league/lineup/auto-set-season', '/trades/trade/withdraw']
+        .map(path => apiPost(path, { leagueId: 'league' }).then(() => 'done', () => 'unanswered'))
+    await vi.advanceTimersByTimeAsync(101_000)
+    await expect(Promise.all(jobs)).resolves.toEqual(['done', 'done', 'done', 'unanswered'])
 })

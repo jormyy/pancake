@@ -10,7 +10,7 @@ import { Button, Input } from '@/components/ui'
 import { ModalForm, modalFormStyles, useCompactFormLayout } from '@/components/ui/ModalForm'
 import { ModalScreen } from '@/components/ui/ModalScreen'
 import { isSending } from '@/lib/sending'
-import { getErrorMessage, UnconfirmedError } from '@/lib/shared/errors'
+import { getErrorMessage, SendError } from '@/lib/shared/errors'
 import { useGoBack } from '@/components/ui/useGoBack'
 import { shareInviteMessage } from '@/lib/invite-share'
 import { clearEditorDraft, readEditorDraft, saveEditorDraft } from '@/lib/editor-draft'
@@ -85,7 +85,7 @@ export default function CreateLeagueScreen() {
                 await refresh()
                 return true
             } catch (e) {
-                if (activeRef.current && !(e instanceof UnconfirmedError)) setError(getErrorMessage(e) ?? 'Something went wrong.')
+                if (activeRef.current && !(e instanceof SendError)) setError(getErrorMessage(e) ?? 'Something went wrong.')
                 else decision.fail(e)
             }
         })

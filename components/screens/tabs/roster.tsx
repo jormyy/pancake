@@ -452,7 +452,8 @@ export default function RosterScreen() {
         const name = item.players.display_name
         const toIR = rosterLocation(item) !== 'ir'
         const decision = decide(toIR ? `move ${name} to IR` : `activate ${name}`, facts.ticket())
-        if (!free(decision, item.id)) return
+        const needs = { place: toIR && rosterOverflow > 0 }
+        if (!free(decision, item.id, needs)) return
         // A second tap replaces the first while its lock check runs, so it asks once.
         const ticket = scope.latest()
         if (!await statusChangeAllowed(item, limits, ticket) || !isCurrentAction(generation, identity)) return
@@ -494,8 +495,8 @@ export default function RosterScreen() {
             } catch (e) {
                 decision.fail(e, isCurrentAction(generation, identity))
             }
-        }))
-    }, [ownerIdentity, scope, facts, currentLeague, limits, partitioned, load, isCurrentAction, limitsStillHold, statusChangeAllowed, free, send])
+        }, needs))
+    }, [ownerIdentity, scope, facts, currentLeague, limits, rosterOverflow, partitioned, load, isCurrentAction, limitsStillHold, statusChangeAllowed, free, send])
 
     const handleToggleTaxi = useCallback(async (item: RosterPlayer) => {
         const generation = actionGenerationRef.current
@@ -562,7 +563,7 @@ export default function RosterScreen() {
         const freeing = { name: chosen.players.display_name, action: freeAction }
         const decision = decide(`${freeAction === 'drop' ? `drop ${freeing.name}` : `move ${freeing.name} to IR`} and activate ${reserve.players.display_name}`, facts.ticket())
         const target = `${reserve.id}+${chosen.id}`
-        const needs = { place: freeAction === 'drop' }
+        const needs = { place: true }
         if (!free(decision, target, needs)) return
         confirmRosterActivation({ source: pending.source, reserveName: reserve.players.display_name, freeing }, async () => {
             if (!decision.stands() || (here() && !currentChoice())) return

@@ -35,15 +35,47 @@ export class RequestError extends Error {
     }
 }
 
+// The database rolls these back and says so itself, but PostgREST reports them as a 500.
+const ROLLED_BACK = new Set(['P0002', '55P03'])
+
+/**
+ * The one reading of an answer that is not a success. True only when the server surely changed nothing.
+ * After any other, each 5xx included, the change may have been saved.
+ */
+export function isRefusal(status: number, code?: string): boolean {
+    return status >= 400 && status < 500 && status !== 408 && status !== 429 || code !== undefined && ROLLED_BACK.has(code)
+}
+
 /** No answer came back for a request. A change it carried may have been saved. */
 export function unanswered(): RequestError {
     return new RequestError('No answer came back. Check your connection and try again.', { code: UNANSWERED, status: 504 })
 }
 
+/** True when the server said no, so that a next try is a new request. */
+export function wasRefused(error: unknown): boolean {
+    const code = errorCode(error)
+    return code !== UNANSWERED && (Boolean(code) || isRefusal(errorStatus(error) ?? 0))
+}
+
+/** How a confirmed action ended when the server did not say. `Decision.fail` has the words for it, and says them once. */
+export abstract class SendError extends Error {}
+
 /** A change was sent, and nobody knows whether it was saved. */
-export class UnconfirmedError extends Error {
+export class UnconfirmedError extends SendError {
     constructor() {
         super('No answer came back. It may have been saved. Check before you try again.')
+    }
+}
+
+/** The action had ended before this change of it, so the change was not sent. */
+export class NotSentError extends SendError {}
+
+export const STILL_PENDING = 'An earlier change is still pending. Try again once it is sent.'
+
+/** The change before this one waits in the queue, so the action stopped there. */
+export class QueuedError extends NotSentError {
+    constructor() {
+        super(STILL_PENDING)
     }
 }
 

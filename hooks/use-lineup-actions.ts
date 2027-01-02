@@ -234,7 +234,7 @@ export function useLineupActions({
             }
             const players = plan.kind === 'activate' ? [plan.activateRosterPlayerId, plan.freeRosterPlayerId] : plan.kind === 'toggle-ir' ? [plan.rosterPlayerId] : []
             const target = [selectedDate, ...players, JSON.stringify([selected, newSel])].filter(Boolean).join('+')
-            const execute = () => (players.length ? sendRoster : sendSlots)(decision, target, change)
+            const execute = () => (players.length ? sendRoster : sendSlots)(decision, target, change, { place: plan.kind === 'toggle-ir' && plan.makesRoom })
             if (plan.kind === 'activate' && plan.activateSource === 'taxi') {
                 const reserve = myLineup.taxi?.find(player => player.rosterPlayerId === plan.activateRosterPlayerId)
                 if (reserve) confirmRosterActivation({ source: 'taxi', reserveName: reserve.displayName }, execute)
@@ -307,7 +307,7 @@ export function useLineupActions({
                     decision.fail(e, opened.live())
                     if (e instanceof UnconfirmedError) opened.commit(() => setActivationOverflowPending(null))
                 }
-            }, { place: freeAction === 'drop' })
+            }, { place: true })
             if (waiting) opened.commit(() => setActivationOverflowPending(null))
         })
     }

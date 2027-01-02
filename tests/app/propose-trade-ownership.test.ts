@@ -7,7 +7,7 @@ import { signInWithQueue } from '@/tests/helpers/queued-change'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { RosterPlayer } from '@/lib/roster'
 import ProposeTradeScreen from '@/components/screens/modals/propose-trade'
-import { RequestError } from '@/lib/shared/errors'
+import { RequestError, UNANSWERED } from '@/lib/shared/errors'
 import { readTradeComposerDraft, saveTradeComposerDraft } from '@/lib/trade-composer-draft'
 import { clearSessionCaches } from '@/lib/session-cache-registry'
 import { notifyLeagueChange } from '@/lib/league-changes'
@@ -691,6 +691,40 @@ describe('propose trade async ownership', () => {
         expect(mocks.showAlert).not.toHaveBeenCalled()
         expect(mocks.back).toHaveBeenCalledOnce()
         again.unmount()
+    })
+
+    it('keeps the request of an offer whose server gave up, and sends the same one again', async () => {
+        const { view, reply, send } = await openSend({})
+        await send()
+        await act(async () => { reply.reject(new RequestError('Function failed due to not having enough compute resources', { code: UNANSWERED, status: 503 })) })
+        await send()
+        const [first, second] = mocks.submitTradeComposer.mock.calls.map(call => call[0].requestId)
+        expect([mocks.write.mock.calls.length, second]).toEqual([2, first])
+        view.unmount()
+    })
+
+    it('never sends an offer whose try has ended through the try that came after it', async () => {
+        vi.useFakeTimers()
+        onTestFinished(() => { vi.useRealTimers() })
+        const season = deferred<string>()
+        mocks.getCurrentSeasonId.mockResolvedValueOnce('season-a').mockReturnValueOnce(season.promise)
+        const { view, send } = await openSend({})
+        mocks.write.mockReset().mockResolvedValue('offer')
+        await send()
+        await act(async () => { await vi.advanceTimersByTimeAsync(7 * 60_000) })
+        expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Could not send the trade', 'The check before it took too long, so nothing was sent. Try again.')
+        const confirm = findByTestId(view.baseElement, 'trade-confirm-submit') as HTMLButtonElement
+        expect(confirm.disabled).toBe(false)
+        const again = deferred<string>()
+        mocks.write.mockReturnValueOnce(again.promise)
+        await send()
+        await act(async () => { season.resolve('season-a') })
+        expect(mocks.write).toHaveBeenCalledOnce()
+        await act(async () => { again.resolve('offer') })
+        expect(mocks.write).toHaveBeenCalledOnce()
+        expect(mocks.showAlert).toHaveBeenCalledOnce()
+        expect(mocks.showSuccess).toHaveBeenCalledOnce()
+        view.unmount()
     })
 
     it('sends nothing while it asks to discard, and sends again once that is declined', async () => {

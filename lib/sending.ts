@@ -3,7 +3,7 @@ import { expectRequest, subscribeMutations, waitingChanges } from '@/lib/cache/m
 import { refreshScreenVersions } from '@/lib/cache/screen-cache'
 import { onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
 import { startDeadline } from '@/lib/shared/deadline'
-import { errorCode, UNANSWERED, UnconfirmedError } from '@/lib/shared/errors'
+import { errorCode, NotSentError, QueuedError, type SendError, STILL_PENDING, UNANSWERED, UnconfirmedError } from '@/lib/shared/errors'
 
 const WAIT = {
     roster: 'Another roster change is still being sent. Try again in a moment.',
@@ -14,11 +14,11 @@ const WAIT = {
     league: 'Another league change is still being sent. Try again in a moment.',
     account: 'Your last change is still being sent. Try again in a moment.',
 } as const
-const QUEUED = 'An earlier change is still pending. Try again once it is sent.'
 const NOT_SENT = 'The check before it took too long, so nothing was sent. Try again.'
+const REST_NOT_SENT = 'The check before the last step took too long, so that step was not sent. Check what changed, then try again.'
 
-// Every request ends sooner by itself. These end what is stuck somewhere else.
-const LIMIT_MS = { reading: 60_000, writing: 90_000, settling: 10_000 }
+// Each request ends by itself, and this is longer than the slowest one with its second try. It ends only what is stuck somewhere else.
+const LIMIT_MS = 7 * 60_000
 
 /** What is changed together, with the team, league, draft or person it belongs to. */
 export type SendLock = `${keyof typeof WAIT}:${string}`
@@ -30,9 +30,13 @@ export type SendLock = `${keyof typeof WAIT}:${string}`
 export type Sent = { readonly target: string; readonly action: string; readonly place?: boolean }
 /** A screen visit that sends. `here` turns false once the person leaves it. */
 export type Visit = { here: boolean }
-/** Does the write itself. Everything before it is only reading, and everything after it only shows the result. Name `requestId` when the write has its own. */
-export type Write = <T>(act: () => PromiseLike<T>, requestId?: string) => Promise<T>
-type Held = Sent & { readonly lock: SendLock; readonly key: string; phase: keyof typeof LIMIT_MS }
+/**
+ * Does one change. Everything before the first and after the last is only reading and showing.
+ * Name `requestId` when the change has its own. Say `more` when another change of the same action comes after it:
+ * if this one has to wait in the queue, the action stops here instead of going on by itself later.
+ */
+export type Write = <T>(act: () => PromiseLike<T>, options?: { requestId?: string; more?: boolean }) => Promise<T>
+type Held = Sent & { readonly lock: SendLock; readonly key: string; readonly end: () => void; readonly forget: () => void }
 type Ended = Sent & { readonly lock: SendLock; readonly sent: boolean; readonly told: boolean }
 type EndListener = (ended: Ended) => unknown
 
@@ -45,7 +49,7 @@ const endListeners = new Set<EndListener>()
 const keyOf = (lock: SendLock) => `${sessionGeneration()}:${lock}`
 const publish = () => { for (const notify of [...readers]) notify() }
 onSessionCachesCleared(() => {
-    for (const record of records) if (!record.key.startsWith(`${sessionGeneration()}:`)) records.delete(record)
+    for (const record of [...records]) if (!record.key.startsWith(`${sessionGeneration()}:`)) record.end()
     publish()
 })
 
@@ -78,49 +82,60 @@ export function sendingBlocks(lock: SendLock, next: Sent): string | null {
     const shares = ({ target }: { target: string }) => next.target.split('+').some(id => isSending(target, id))
     const now = heldUnder(lock)
     if (now.some(({ target, action }) => target === next.target && action === next.action)) return ''
-    if (now.some(record => shares(record) || next.place && record.phase !== 'settling')) return WAIT[lock.slice(0, lock.indexOf(':')) as keyof typeof WAIT]
-    return waitingChanges(true).some(change => change.lock === lock && (shares(change) || next.place)) ? QUEUED : null
+    if (next.place ? now.length > 0 : now.some(shares)) return WAIT[lock.slice(0, lock.indexOf(':')) as keyof typeof WAIT]
+    return waitingChanges(true).some(change => change.lock === lock && (shares(change) || next.place)) ? STILL_PENDING : null
 }
 
 /**
  * Runs `send` unless something is in its way. `send` answers true when the change was saved.
  *
- * What it changes stays held while it reads and writes, and then until the screen has read the result, each for a limited time.
- * A write that has to wait in the queue is held there instead, and the caller goes on: 'waiting'. `stop` says why nothing was sent. `visit` is the screen visit that asked.
+ * One record lasts for the whole action: its reads, its writes and the screens' read of the result. What it changes stays held until then.
+ * Once it has ended, for any reason, `write` sends nothing more. Ending it early tells the person, through `stop` or as an unconfirmed write.
+ * A write that has to wait in the queue is held there instead, and the caller goes on: 'waiting'. `visit` is the screen visit that asked.
  */
 export async function sendOne(lock: SendLock, sent: Sent, send: (write: Write) => Promise<unknown>, { visit, stop }: { visit?: Visit; stop?: (reason: string) => unknown } = {}): Promise<'blocked' | 'waiting' | 'ended'> {
     if (sendingBlocks(lock, sent) !== null) return 'blocked'
     const { target, action, place } = sent
-    const record: Held = { target, action, place, lock, key: keyOf(lock), phase: 'reading' }
     let over = false
-    let unconfirmed = false
     let waiting = false
+    let unconfirmed = false
+    // What the person confirmed and nobody has sent yet, in the words for when it never is.
+    let owed: string | null = NOT_SENT
+    let loseAnswer: (() => void) | null = null
     let stopTimer = () => {}
     let goOnAlone = () => {}
     const alone = new Promise<void>(resolve => { goOnAlone = resolve })
-    const leave = () => {
+    const finish = () => {
+        over = true
         stopTimer()
         if (records.delete(record)) publish()
     }
-    const letGo = () => { leave(); goOnAlone() }
-    const enter = (phase: Held['phase'], onEnd: () => void) => {
-        stopTimer()
-        record.phase = phase
-        records.add(record)
-        stopTimer = startDeadline(LIMIT_MS[phase], onEnd)
-        publish()
+    const end = () => {
+        finish()
+        if (loseAnswer) { loseAnswer(); return }
+        if (owed) stop?.(owed)
+        goOnAlone()
     }
-    const write: Write = async (act, requestId = createRequestId()) => {
-        if (over) throw new Error(NOT_SENT)
-        // An earlier part may have waited in the queue, and something else may have started since.
-        const wait = records.has(record) ? null : sendingBlocks(lock, sent)
-        if (wait !== null) throw new Error(wait || QUEUED)
-        const forget = expectRequest(requestId, { lock, target, action, ...(place ? { place } : {}) }, () => { waiting = true; letGo() })
-        const late = new Promise<never>((_resolve, reject) => { enter('writing', () => reject(new UnconfirmedError())) })
-        let saved = false
+    const record: Held = { target, action, place, lock, key: keyOf(lock), end, forget: finish }
+    const restart = () => {
+        stopTimer()
+        if (!over) stopTimer = startDeadline(LIMIT_MS, end, LIMIT_MS)
+    }
+    const write: Write = async (act, { requestId = createRequestId(), more = false } = {}) => {
+        if (over) throw waiting ? new QueuedError() : new NotSentError(owed ?? NOT_SENT)
+        let giveUp: (reason: SendError) => void = () => {}
+        const given = new Promise<never>((_resolve, reject) => { giveUp = reject })
+        const forget = expectRequest(requestId, { lock, target, action, ...(place ? { place } : {}) }, () => {
+            waiting = true
+            finish()
+            if (more) giveUp(new QueuedError())
+            goOnAlone()
+        })
+        loseAnswer = () => giveUp(new UnconfirmedError())
+        owed = more ? REST_NOT_SENT : null
+        restart()
         try {
-            const result = await Promise.race([withRequestId(requestId, act), late])
-            saved = true
+            const result = await Promise.race([withRequestId(requestId, act), given])
             unconfirmed = false
             return result
         } catch (error) {
@@ -130,23 +145,25 @@ export async function sendOne(lock: SendLock, sent: Sent, send: (write: Write) =
             throw error instanceof UnconfirmedError ? error : new UnconfirmedError()
         } finally {
             forget()
-            if (records.has(record)) {
-                if (saved || unconfirmed) enter('settling', letGo)
-                else leave()
-            }
+            loseAnswer = null
+            restart()
         }
     }
-    enter('reading', () => { over = true; stop?.(NOT_SENT); letGo() })
+    records.add(record)
+    restart()
+    publish()
     const run = async () => {
         let saved = false
         try {
             saved = await send(write) === true
         } finally {
+            owed = null
             // Another account's screens have nothing to read for this one.
             if (record.key === keyOf(lock)) {
-                await Promise.allSettled([...endListeners].map(async listener => listener({ ...sent, lock, sent: saved, told: !unconfirmed && (visit?.here ?? false) })))
+                const shown = Promise.allSettled([...endListeners].map(async listener => listener({ ...sent, lock, sent: saved, told: !unconfirmed && (visit?.here ?? false) })))
+                if (!over) await Promise.race([shown, alone])
             }
-            leave()
+            finish()
         }
     }
     // What waits in the queue, or never comes back, goes on without whoever waits here.
@@ -156,5 +173,5 @@ export async function sendOne(lock: SendLock, sent: Sent, send: (write: Write) =
 
 /** For tests, which share one page. */
 export function forgetSending(): void {
-    records.clear()
+    for (const record of [...records]) record.forget()
 }

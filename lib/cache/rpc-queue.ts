@@ -3,7 +3,7 @@ import { guardedRpcNames, requestId } from '@/lib/api-client'
 import { confirmNotificationPreferences } from '@/lib/notification-preferences'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { refreshScreenVersions } from '@/lib/cache/screen-cache'
-import { RequestError } from '@/lib/shared/errors'
+import { isRefusal, RequestError, UNANSWERED } from '@/lib/shared/errors'
 import { releaseQueuedRpcHold, withPwaMutation } from '@/lib/shared/pwa-mutation'
 
 type SavedResponse = { body: string; status: number; headers: [string, string][] }
@@ -36,7 +36,7 @@ export function queuedRpcFetch(fetcher: typeof fetch, origin: string, publicKey:
                 if (typeof parsed.message === 'string' && parsed.message.trim()) message = parsed.message.trim()
                 if (typeof parsed.code === 'string') code = parsed.code
             } catch {}
-            throw new RequestError(message, { code, status: response.status })
+            throw new RequestError(message, { code: isRefusal(response.status, code) ? code : UNANSWERED, status: response.status })
         }
         if (generation === sessionGeneration() && sessionOwner() === job.accountId) {
             try { confirmNotificationPreferences(job) }

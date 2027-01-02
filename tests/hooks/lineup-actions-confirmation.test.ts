@@ -3,10 +3,11 @@ import React from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useLineupActions } from '@/hooks/use-lineup-actions'
+import { forgetSending, sendOne } from '@/lib/sending'
 
-const mocks = vi.hoisted(() => ({ activate: vi.fn(), move: vi.fn(), confirm: vi.fn(), today: '2026-10-24' }))
+const mocks = vi.hoisted(() => ({ activate: vi.fn(), toIR: vi.fn(), move: vi.fn(), confirm: vi.fn(), today: '2026-10-24' }))
 vi.mock('@/lib/lineup', async () => ({ planLineupMove: (await import('@/lib/lineup/movePlan')).planLineupMove, setPlayerSlotMoves: mocks.move }))
-vi.mock('@/lib/roster', () => ({ activateRosterPlayerWithLineup: mocks.activate, toggleIR: vi.fn() }))
+vi.mock('@/lib/roster', () => ({ activateRosterPlayerWithLineup: mocks.activate, toggleIR: mocks.toIR }))
 vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirm, showAlert: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('@/lib/shared/dates', () => ({ todayET: () => mocks.today }))
 
@@ -15,10 +16,12 @@ const player = (id: string) => ({ rosterPlayerId: id, playerId: `player-${id}`, 
 let screen: RenderResult
 let actions: ReturnType<typeof useLineupActions>
 const LIMITS = { roster_size: 1, ir_slots: 2, taxi_slots: 1 }
-const Probe = ({ source = 'taxi', full = false, date = '2026-10-24', league = LIMITS }: { source?: 'ir' | 'taxi'; full?: boolean; date?: string; league?: { roster_size?: number; ir_slots?: number; taxi_slots?: number } | null }) => {
+const ACTIVE = [player('Active')]
+const NOBODY: ReturnType<typeof player>[] = []
+const Probe = ({ source = 'taxi', full = false, date = '2026-10-24', league = LIMITS, bench = full ? ACTIVE : NOBODY }: { bench?: ReturnType<typeof player>[]; source?: 'ir' | 'taxi'; full?: boolean; date?: string; league?: { roster_size?: number; ir_slots?: number; taxi_slots?: number } | null }) => {
     const lineup = React.useMemo(() => ({ starters: [{ slotType: 'PG', player: null }],
-        bench: full ? [player('Active')] : [], ir: source === 'ir' ? [player('Reserve')] : [],
-        taxi: source === 'taxi' ? [player('Reserve')] : [] }), [source, full])
+        bench, ir: source === 'ir' ? [player('Reserve')] : [],
+        taxi: source === 'taxi' ? [player('Reserve')] : [] }), [source, bench])
     actions = useLineupActions({ actionContext: { memberId: 'member', leagueId: 'league', seasonId: 'season', weekNumber: 1, seasonYear: 2026 },
         myLineup: lineup, league, selectedDate: date, startedTeams: new Set(), reloadLineup: async () => {} })
     return null
@@ -129,3 +132,14 @@ it(`${synthetic}still writes a confirmed full activation once when limits are un
     expect(mocks.activate).toHaveBeenCalledOnce()
 })
 
+it.each([['over', 1, 0], ['within', 2, 1]] as const)('holds a move to IR while another change makes room, for a roster %s its limit', async (_where, size, sent) => {
+    const { showAlert } = await import('@/lib/alert')
+    void sendOne('roster:member', { target: 'Active', action: 'drop Active', place: size === 1 }, write => write(() => new Promise(() => {})))
+    const bench = [player('Active'), player('Second')]
+    await act(async () => { screen = render(React.createElement(Probe, { source: 'taxi', bench, league: { ...LIMITS, roster_size: size } })) })
+    await act(async () => { await actions.handleTap({ kind: 'bench', index: 1 }) })
+    await act(async () => { await actions.handleTap({ kind: 'ir', index: 0 }) })
+    expect(mocks.toIR).toHaveBeenCalledTimes(sent)
+    expect(showAlert).toHaveBeenCalledTimes(1 - sent)
+    forgetSending()
+})

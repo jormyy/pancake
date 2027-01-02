@@ -29,7 +29,7 @@ type LineupMovePlan =
           freeAction: 'drop' | 'ir' | null
           slotType: string | null
       }
-    | { kind: 'toggle-ir'; rosterPlayerId: string }
+    | { kind: 'toggle-ir'; rosterPlayerId: string; makesRoom: boolean }
     | { kind: 'slot-moves'; moves: LineupSlotMove[] }
 
 export type LineupMoveTargetState = 'valid' | 'invalid' | null
@@ -130,7 +130,10 @@ export function planLineupMove({
                 slotType: activationSlotType(lineup, activeSelection, irPlayer),
             }
         }
-        if (activePlayer) return { kind: 'toggle-ir', rosterPlayerId: activePlayer.rosterPlayerId }
+        if (activePlayer) {
+            const limits = rosterLimits(league)
+            return { kind: 'toggle-ir', rosterPlayerId: activePlayer.rosterPlayerId, makesRoom: !limits || activeRosterCount(lineup) > limits.rosterSize }
+        }
     }
 
     if (aSlot === 'TX' || bSlot === 'TX') {

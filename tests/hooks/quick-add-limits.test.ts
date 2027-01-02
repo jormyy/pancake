@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useQuickAdd } from '@/hooks/use-quick-add'
 import type { RosterLimits } from '@/lib/roster-capacity'
 import { rosterPlayer } from '../helpers/fixtures'
+import type { Write } from '@/lib/sending'
 import { signInWithQueue } from '../helpers/queued-change'
 
 const mocks = vi.hoisted(() => ({
@@ -31,6 +32,7 @@ vi.mock('@/lib/roster-add-flow', () => ({
 vi.mock('@/lib/alert', () => ({ showAlert: mocks.alert, showSuccess: mocks.success, confirmAction: vi.fn() }))
 
 
+const WAITS = 'An earlier change is still pending. Try again once it is sent.'
 const incoming = { id: 'player-b', display_name: 'Player B' }
 const changed = vi.fn()
 let renderer: RenderResult | null = null
@@ -87,14 +89,41 @@ it('closes the picker when its change waits in the queue, and leaves other playe
     await act(async () => latest.handleMoveToIRAndAdd(rosterPlayer({ id: 'drop' })))
     expect([latest.dropPickerPlayer, latest.dropping]).toEqual([null, null])
     expect([latest.isAdding(incoming.id), latest.isAdding('player-c')]).toEqual([true, false])
+    // The add would otherwise go by itself whenever the move is sent, so the person is told now and asks again.
+    expect(mocks.alert).toHaveBeenCalledExactlyOnceWith('Could not add Player B', WAITS)
+    expect(mocks.addOrRequestDrop).not.toHaveBeenCalled()
+    mocks.alert.mockClear()
 
     await act(async () => latest.setDropPickerPlayer(incoming))
     await act(async () => latest.handleMoveToIRAndAdd(rosterPlayer({ id: 'drop' })))
     expect(mocks.toggleIR).toHaveBeenCalledOnce()
-    expect(mocks.alert).toHaveBeenCalledExactlyOnceWith('Could not add Player B', 'An earlier change is still pending. Try again once it is sent.')
+    expect(mocks.alert).toHaveBeenCalledExactlyOnceWith('Could not add Player B', WAITS)
+    // The waiting move may already make the room that this one is for. A plain add does not make room.
     await act(async () => latest.setDropPickerPlayer({ id: 'player-c', display_name: 'Player C' }))
     await act(async () => latest.handleMoveToIRAndAdd(rosterPlayer({ id: 'other' })))
-    expect(mocks.toggleIR).toHaveBeenLastCalledWith('other', true)
+    expect(mocks.toggleIR).toHaveBeenCalledOnce()
+    expect(mocks.alert).toHaveBeenLastCalledWith('Could not add Player C', WAITS)
+    await act(async () => latest.handleAddActive())
+    expect(mocks.addOrRequestDrop).toHaveBeenCalledOnce()
+})
+
+it.each(['drop', 'move to IR', 'activation'])('stops a %s from the roster dialog at the queue, and adds nobody later', async kind => {
+    const waitInQueue = signInWithQueue()
+    await mount({ rosterSize: 1, irSlots: 2, taxiSlots: 0 })
+    const row = rosterPlayer({ id: 'row' })
+    const reserve = rosterPlayer({ id: 'reserve', is_on_ir: true })
+    const over = { roster: [row, rosterPlayer({ id: 'extra' }), reserve], ineligible: [reserve], taxiExitIds: new Set() }
+    mocks.loadGate.mockResolvedValue(over)
+    mocks.getRoster.mockResolvedValue(over.roster)
+    for (const sends of [mocks.toggleIR, mocks.dropForResolution]) sends.mockImplementation(waitInQueue)
+    mocks.resolveIR.mockImplementation(({ write }: { write: Write }) => write(waitInQueue))
+    await act(async () => latest.setDropPickerPlayer(incoming))
+    await act(async () => latest.handleAddActive())
+    expect(latest.irModal?.pendingPlayer).toEqual(incoming)
+    await act(async () => { void (kind === 'drop' ? latest.handleResolutionDrop(row) : kind === 'activation' ? latest.handleIRActivate(reserve) : latest.handleResolutionMoveToIR(row)) })
+    expect(latest.irModal).toBeNull()
+    expect(mocks.alert).toHaveBeenCalledExactlyOnceWith('Could not add Player B', WAITS)
+    expect(mocks.addOrRequestDrop).not.toHaveBeenCalled()
 })
 
 it('uses limits that arrive after mount for a drop-and-add', async () => {

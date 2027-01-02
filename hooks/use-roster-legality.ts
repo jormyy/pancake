@@ -130,11 +130,11 @@ export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, 
             }
         }
     }, [current, reads, limits, limitsStillHold, memberId, leagueId, snapshot, requestOwner, onChanged])
-    const ask = (action: string, players: RosterPlayer[], change: (decision: Decision, write: Write) => Promise<unknown>, drop?: { target: RosterPlayer; reason: DropReason }) => {
+    const ask = (action: string, players: RosterPlayer[], change: (decision: Decision, write: Write) => Promise<unknown>, drop?: { target: RosterPlayer; reason: DropReason }, place = drop !== undefined) => {
         const decision = decide(action, facts.ticket())
         // A change that waits in the queue does not keep the roster from being checked.
         const hold = { end: () => {} }
-        return send(decision, players.map(player => player.id).join('+'), write => resolve(decision, () => change(decision, write), drop, hold), { place: drop !== undefined })
+        return send(decision, players.map(player => player.id).join('+'), write => resolve(decision, () => change(decision, write), drop, hold), { place })
             .finally(() => hold.end())
     }
     const activate = async (decision: Decision, write: Write, player: RosterPlayer, drop?: RosterPlayer) => {
@@ -182,7 +182,7 @@ export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, 
             onSwapWithInjured: (healthyIrPlayer: RosterPlayer, injuredPlayer: RosterPlayer) => ask(`swap ${nameOf(healthyIrPlayer)} with ${nameOf(injuredPlayer)}`, [healthyIrPlayer, injuredPlayer],
                 (decision, write) => swapWithInjured(decision, write, healthyIrPlayer, injuredPlayer)),
             onDrop: (player: RosterPlayer) => ask(`drop ${nameOf(player)}`, [player], (_decision, write) => write(() => dropPlayer(player.id)), { target: player, reason: 'trim' }),
-            onMoveToIR: (player: RosterPlayer) => ask(`move ${nameOf(player)} to IR`, [player], (_decision, write) => write(() => toggleIR(player.id, true))),
+            onMoveToIR: (player: RosterPlayer) => ask(`move ${nameOf(player)} to IR`, [player], (_decision, write) => write(() => toggleIR(player.id, true)), undefined, true),
             onRefresh: () => { void ask('refresh your roster', [], async () => {}) },
             onCancel: () => { reads.supersede(); setSnapshot(null) },
         },

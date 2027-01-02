@@ -1,6 +1,7 @@
 import { createRequestId, requestId } from '@/lib/api-client'
 import { sessionOwner, onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
 import { onLifecycle } from '@/lib/lifecycle'
+import { isRefusal } from '@/lib/shared/errors'
 
 /** What a waiting action changes, in the words of `lib/sending`, so that no screen offers the same change again. */
 export type WaitingChange = { lock: string; target: string; action: string; place?: boolean }
@@ -119,7 +120,8 @@ function rejectionStatus(cause: unknown): number | undefined {
 
 function isPermanentRejection(cause: unknown): boolean {
     const status = rejectionStatus(cause)
-    return status !== undefined && status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429
+    // A new sign-in can turn a 401 into a yes.
+    return status !== undefined && status !== 401 && isRefusal(status)
 }
 
 function partitionKey(leagueId: string | null | undefined): string {

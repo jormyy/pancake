@@ -11,7 +11,7 @@ import { Button, Input } from '@/components/ui'
 import { ModalForm, modalFormStyles, useCompactFormLayout } from '@/components/ui/ModalForm'
 import { ModalScreen } from '@/components/ui/ModalScreen'
 import { isSending } from '@/lib/sending'
-import { getErrorMessage, UnconfirmedError } from '@/lib/shared/errors'
+import { getErrorMessage, SendError } from '@/lib/shared/errors'
 import { decide } from '@/lib/decision'
 import { useGoBack } from '@/components/ui/useGoBack'
 
@@ -43,7 +43,7 @@ export default function JoinLeagueScreen() {
             try {
                 await write(() => joinLeague(inviteCode.trim(), user!.id, teamName.trim()))
             } catch (e) {
-                if (e instanceof UnconfirmedError || !ticket.commit(() => setError(getErrorMessage(e) ?? 'Something went wrong.'))) decision.fail(e)
+                if (e instanceof SendError || !ticket.commit(() => setError(getErrorMessage(e) ?? 'Something went wrong.'))) decision.fail(e)
                 return false
             }
             await refresh()

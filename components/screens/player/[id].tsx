@@ -295,8 +295,9 @@ export default function PlayerDetailScreen() {
         const rosterPlayerId = rosterStatus.rosterPlayerId
         const ticket = dropScope.latest()
         const decision = decide(`drop ${player.display_name}`, facts.ticket())
-        const rows = pickupStateResource.ownerIdentity === ownerIdentity ? pickupStateResource.roster ?? [] : []
-        const place = activeRosterOverflow(partitionRoster(rows).active.length, limits?.rosterSize ?? null) > 0
+        const rows = pickupStateResource.ownerIdentity === ownerIdentity ? pickupStateResource.roster : null
+        // A roster that has not loaded may be over its limit, and then this drop makes room too.
+        const place = !rows || !limits || activeRosterOverflow(partitionRoster(rows).active.length, limits.rosterSize) > 0
         if (!free(decision, rosterPlayerId, { place })) return
         const held = facts.ticket(`player:${id}`)
         confirmAction(

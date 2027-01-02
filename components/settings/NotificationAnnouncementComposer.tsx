@@ -9,7 +9,7 @@ import { holdPwaUpdate } from '@/lib/pwa-update-guard'
 import { decide } from '@/lib/decision'
 import { useSending } from '@/hooks/use-sending'
 import { isSending } from '@/lib/sending'
-import { UnconfirmedError } from '@/lib/shared/errors'
+import { SendError } from '@/lib/shared/errors'
 import styles from './NotificationAnnouncementComposer.module.css'
 
 const FIELD = { flex: 1, minWidth: 0 }
@@ -42,12 +42,12 @@ export function NotificationAnnouncementComposer() {
         await send(decision, target, async write => {
             setState(value => ({ ...value, status: '' }))
             try {
-                await write(() => publishLeagueAnnouncement(currentLeague.id, body, requestId), requestId)
+                await write(() => publishLeagueAnnouncement(currentLeague.id, body, requestId), { requestId })
                 if (latest.current === key) setState({ key, body: '', requestId: crypto.randomUUID(), status: 'Published' })
             } catch (error) {
-                const unconfirmed = error instanceof UnconfirmedError
-                if (latest.current === key && !unconfirmed) setState(value => ({ ...value, status: 'Publish failed. Retry.' }))
-                if (unconfirmed || !open.current || latest.current !== key) decision.fail(error)
+                const ended = error instanceof SendError
+                if (latest.current === key && !ended) setState(value => ({ ...value, status: 'Publish failed. Retry.' }))
+                if (ended || !open.current || latest.current !== key) decision.fail(error)
             }
         })
     }
