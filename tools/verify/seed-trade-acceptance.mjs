@@ -85,6 +85,14 @@ const freeOn = (memberId) => `
      AND roster.member_id = ${q(memberId)}
      AND NOT roster.is_on_ir AND NOT roster.is_on_taxi
      AND NOT private.is_reserved_trade_asset(${q(ctx.leagueId)}, ${q(ctx.seasonId)}, ${q(memberId)}, roster.player_id)
+     AND NOT EXISTS (
+       SELECT 1 FROM trade_items item JOIN trades trade ON trade.id = item.trade_id
+        WHERE trade.league_season_id = roster.league_season_id AND trade.status IN ('pending', 'accepted')
+          AND item.player_id = roster.player_id)
+     AND NOT EXISTS (
+       SELECT 1 FROM waiver_claims claim
+        WHERE claim.league_season_id = roster.league_season_id AND claim.status = 'pending'
+          AND roster.player_id IN (claim.player_id, claim.drop_player_id))
    ORDER BY roster.player_id
    LIMIT 1`
 
