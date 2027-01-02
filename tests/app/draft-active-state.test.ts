@@ -26,7 +26,7 @@ it.each([
     let card!: RenderResult
     await act(async () => {
         card = render(React.createElement(ActiveDraftEntry, {
-            activeDraft: draft(status), activeDraftLoading: false, leagueStatus, isCommissioner: false, draftLoading: false,
+            activeDraft: draft(status), activeDraftLoading: false, leagueStatus, isCommissioner: false, draftLoading: false, draftChanging: false,
             onJoinDraft: vi.fn(), onReseedRookiePicks: vi.fn(),
         }))
     })

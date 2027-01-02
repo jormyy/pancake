@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import DraftRoomScreen from '@/components/screens/modals/draft-room'
 import RookieDraftRoomScreen from '@/components/screens/modals/rookie-draft-room'
 import { FeedbackProvider } from '@/components/ui/feedback'
+import { setTeamInView } from '@/lib/decision'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 
 const room = vi.hoisted(() => ({
@@ -47,10 +48,15 @@ function showDraft(kind: 'auction' | 'rookie', isMock = false, status = 'in_prog
     room.read.mockResolvedValue(state)
 }
 
+function showLeague(id: string) {
+    room.league = id
+    setTeamInView(`team-in-${id}`)
+}
+
 async function openRoom(kind: 'auction' | 'rookie', isMock?: boolean, status?: string) {
     vi.useFakeTimers()
     setSessionOwner('commissioner-account')
-    room.league = 'league'
+    showLeague('league')
     showDraft(kind, isMock, status)
     const path = kind === 'auction' ? '/draft-room' : '/rookie-draft-room'
     const router = createMemoryRouter([
@@ -90,7 +96,7 @@ async function leaveAppAndReturn() {
 const departures = ['change accounts', 'switch leagues', 'return to the original league', 'switch rooms', 'leave the room'] as const
 async function depart(router: Awaited<ReturnType<typeof openRoom>>, change: typeof departures[number]) {
     const switchLeague = async (id: string) => {
-        room.league = id
+        showLeague(id)
         await act(() => router.navigate(router.state.location))
     }
     if (change === 'change accounts') setSessionOwner('another-account')
@@ -127,11 +133,14 @@ it.each(departures)('ignores a late stop when commissioners %s', async change =>
     expect(router.state.location).toEqual(destination)
 })
 
-it.each(departures)('shows no late stop error when commissioners %s', async change => {
+it.each(departures)('says a stop was refused after commissioners %s', async change => {
     const { router, refuse } = await confirmStop('auction', false)
     await depart(router, change)
     await refuse()
-    expect(document.body.textContent).not.toContain('Could not stop draft')
+    // The next account must not read the last one's failure.
+    const own = change !== 'change accounts'
+    expect(document.body.textContent?.includes('Could not stop draft')).toBe(own)
+    expect(document.body.textContent).toContain(own ? 'The server refused it.' : 'Your account changed')
 })
 
 // A bid's live update blocks new commands until the room is read again. An action already under way must still finish.
@@ -178,12 +187,18 @@ describe.each([['Stop'], ['Reset']])('a %s confirmation left open', name => {
         expect(room.post).toHaveBeenCalledExactlyOnceWith(`/draft/auction/${name.toLowerCase()}`, {})
     })
 
-    it.each(departures)('sends nothing when commissioners %s', async change => {
+    it.each(departures)('is sent or says why not when commissioners %s', async change => {
         const router = await openRoom('auction')
+        room.post.mockResolvedValue(undefined)
         await press(`${name} draft`)
         await depart(router, change)
         await press(`${name} Draft`)
-        expect(room.post).not.toHaveBeenCalled()
+        if (change === 'leave the room' || change === 'switch rooms') {
+            expect(room.post).toHaveBeenCalledExactlyOnceWith(`/draft/auction/${name.toLowerCase()}`, {})
+        } else {
+            expect(room.post).not.toHaveBeenCalled()
+            expect(document.body.textContent).toMatch(/was not sent|before it was sent/)
+        }
     })
 })
 

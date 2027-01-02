@@ -48,7 +48,7 @@ function cutAdjustment(analysis: DynastyTradeAnalysis, myMemberId: string, parti
 const locations = { active: 'Regular', ir: 'IR', taxi: 'Taxi' }
 const spaceRules = new Set(['roster_size', 'active_slots', 'ir_limit', 'taxi_limit', 'reserved_capacity'])
 
-function completionPlan({ plan, roster, incoming, preview }: Proposal, memberId: string) {
+function completionPlan({ plan, roster, incoming, preview }: Proposal, memberId: string, pinned: boolean) {
     if (!plan) return []
     // The check can suggest players or return other managers’ plans. Only the editor owns selections.
     const own = preview?.memberId === memberId ? preview : undefined
@@ -64,7 +64,9 @@ function completionPlan({ plan, roster, incoming, preview }: Proposal, memberId:
         choices.push(unavailable ? `${action} (unavailable)` : action)
     }
     const names = new Map(roster.map(row => [row.players.id, row.players.display_name]))
-    for (const id of plan.dropPlayerIds) add(id, names.get(id), 'drop')
+    // Keep the latest drop in view even when the pinned list needs to scroll.
+    const drops = pinned ? [...plan.dropPlayerIds].reverse() : plan.dropPlayerIds
+    for (const id of drops) add(id, names.get(id), 'drop')
     for (const move of plan.rosterMoves ?? []) add(move.playerId, names.get(move.playerId), move.destination)
     for (const id of new Set([...plan.irPlayerIds, ...plan.taxiPlayerIds])) {
         const player = incoming.find(item => item.kind === 'player' && item.playerId === id && item.toMemberId === memberId)
@@ -79,6 +81,20 @@ function completionPlan({ plan, roster, incoming, preview }: Proposal, memberId:
     if (!own || own.reasons?.some(reason => reason.rule === 'destination_slot')) return ['Pending']
     if (own.reasons?.some(reason => spaceRules.has(reason.rule))) return ['No move chosen yet']
     return []
+}
+
+export function ProposalPlan({ proposal, myMemberId, pinned = false }: { proposal: Proposal; myMemberId: string; pinned?: boolean }) {
+    const moves = completionPlan(proposal, myMemberId, pinned)
+    const layout = pinned ? styles.pinnedPlan : styles.plan
+    return <div aria-live="polite" aria-atomic="true" aria-busy={proposal.checking && moves[0] === 'Pending'}
+        className={moves.length ? layout : undefined}>
+        {moves.length > 0 && <>
+            <span className={styles.note}>Your plan at completion</span>
+            <div className={styles.moves}>
+                {moves.map((move, index) => <span key={index} className={styles.label}>{move}</span>)}
+            </div>
+        </>}
+    </div>
 }
 
 export function TradeValueCard({
@@ -115,7 +131,6 @@ export function TradeValueCard({
     const comparison = shown && tradeComparison(shown.teams)
     const teams = comparison?.totals ?? []
     const leader = teams.find(team => team.memberId === comparison?.winnerMemberId)
-    const moves = proposal && !empty ? completionPlan(proposal, myMemberId) : []
     const ordered = [
         ...participantIds.flatMap((memberId) => teams.filter((team) => team.memberId === memberId)),
         ...teams.filter((team) => !participantIds.includes(team.memberId)),
@@ -172,15 +187,7 @@ export function TradeValueCard({
                         </div>
                     )}
                 </div>
-                {proposal && <div aria-live="polite" aria-atomic="true" aria-busy={proposal.checking && moves[0] === 'Pending'}
-                    className={moves.length ? styles.plan : undefined}>
-                    {moves.length > 0 && <>
-                        <span className={styles.note}>Your plan at completion</span>
-                        <div className={styles.moves}>
-                            {moves.map((move, index) => <span key={index} className={styles.label}>{move}</span>)}
-                        </div>
-                    </>}
-                </div>}
+                {proposal && !empty && <ProposalPlan proposal={proposal} myMemberId={myMemberId} />}
             </div>
         </Card>
     )

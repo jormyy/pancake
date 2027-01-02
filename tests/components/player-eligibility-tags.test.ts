@@ -170,19 +170,28 @@ it.each([false, true])('waivers Draft Age: keeps FP, minutes and taxi games inst
     const text = (node: HTMLElement) => node.textContent ?? ''
     const stats = findByTestId(screen.baseElement, 'player-stats-line')
     if (showStats) expect(textHosts(stats).slice(0, 2).map(text)).toEqual(['38.2', '28.0'])
-    else expect(text(stats)).toContain('38.2 FP · 28.0 mins')
+    else {
+        expect(text(stats)).toContain('38.2 FP · 28.0 mins')
+        expect(text(screen.baseElement).match(/38\.2|28\.0/g)).toEqual(['38.2', '28.0'])
+    }
     expect(taxiTags(screen, 'player-stats-line')).toEqual(['T:42'])
     expect(text(screen.baseElement)).not.toContain('Drafted at')
     await act(async () => screen.unmount())
 })
 
-it('keeps every desktop statistic inside the third player line', async () => {
+it.each([
+    ['season', 51, '51.0'],
+    ['window', null, '—'],
+] as const)('keeps all ten %s stats on the third line without substituting raw points for FP', async (statMode, fantasy, expected) => {
     const screen = await render(React.createElement(PlayerSearchItem, {
-        item: playerRow({ avg_fantasy_points: 51, avg_minutes_played: 32, avg_points: 23, avg_rebounds: 6, avg_assists: 7, avg_steals: 2, avg_blocks: 1, avg_three_pointers_made: 4, avg_turnovers: 5, games_played: 19 }),
+        statMode,
+        item: playerRow({ avg_fantasy_points: fantasy, avg_minutes_played: 32, avg_points: 23, avg_rebounds: 6, avg_assists: 7, avg_steals: 2, avg_blocks: 1, avg_three_pointers_made: 4, avg_turnovers: 5, games_played: 19 }),
         currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false, showStats: true, onAdd: () => {}, onClick: () => {},
     }))
     const stats = findByTestId(screen.baseElement, 'player-stats-line')
     expect(textHosts(stats)).toHaveLength(10)
+    expect(findByTestId(stats, 'player-stat-FP').textContent).toBe(expected)
+    expect(findByTestId(stats, 'player-stat-PTS').textContent).toBe('23.0')
     await act(async () => screen.unmount())
 })
 

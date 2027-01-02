@@ -39,7 +39,7 @@ vi.mock('@/lib/rookieDraft', () => ({
 vi.mock('@/lib/roster', () => ({ dropPlayer: mocks.drop, getRoster: mocks.getRoster, toggleTaxi: vi.fn() }))
 vi.mock('@/lib/roster-locks', () => ({ getRosterStatusChangeLockMessage: vi.fn() }))
 vi.mock('@/lib/realtime', () => ({ reportRealtimeCleanup: vi.fn() }))
-vi.mock('@/lib/alert', () => ({ getErrorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) }))
+vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), getErrorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) }))
 
 setSessionOwner('draft-test-user')
 
@@ -80,6 +80,19 @@ beforeEach(() => {
 })
 
 describe('useRookieDraftRoomController', () => {
+    it('settles on draft not found without a read when the link lacks a draft ID', async () => {
+        let room!: ReturnType<typeof useRookieDraftRoomController>
+        const Probe = () => {
+            room = useRookieDraftRoomController({ memberId: 'member', leagueId: 'league', rosterSize: 1 })
+            return null
+        }
+        const view = renderDetached(React.createElement(Probe))
+        try {
+            expect(room).toMatchObject({ loading: false, state: null, loadError: null })
+            expect(mocks.getState).not.toHaveBeenCalled()
+        } finally { view.unmount() }
+    })
+
     it('hides old read errors before rendering another draft', async () => {
         const nextRoom = deferred<RookieDraftState>()
         mocks.getState.mockImplementation((id: string) => id === 'a' ? Promise.reject(new Error('Old room failure')) : nextRoom.promise)
@@ -937,8 +950,6 @@ describe('annual draft trim prompt after roster settings change', () => {
         await view.resize(null)
         expect(view.latest.trimOverflow).toBeNull()
         expect(view.latest.trimAwaitingLimits).toBe(true)
-        await act(async () => { await view.prompt.handleTrimDrop('synthetic-a') })
-        expect(mocks.drop).not.toHaveBeenCalled()
         expect(mocks.getRoster).toHaveBeenCalledTimes(1)
         await view.resize(1)
         expect(view.latest.trimAwaitingLimits).toBe(false)
@@ -952,6 +963,18 @@ describe('annual draft trim prompt after roster settings change', () => {
         await act(async () => view.renderer.unmount())
     })
 
+    it('synthetic roster: sends a confirmed trim once while capacity loads again, and activates when it is back', async () => {
+        const view = await start(1)
+        await view.resize(null)
+        await act(async () => { await view.prompt.handleTrimDrop('synthetic-a') })
+        expect(mocks.drop).toHaveBeenCalledExactlyOnceWith('synthetic-a', 'draft-season', 'annual')
+        expect(mocks.activate).not.toHaveBeenCalled()
+        await view.resize(1)
+        expect(view.latest.trimOverflow).toBeNull()
+        expect(mocks.activate).toHaveBeenCalledExactlyOnceWith('annual')
+        await act(async () => view.renderer.unmount())
+    })
+
     it('synthetic roster: keeps a trim that unchanged capacity still requires and drops the chosen player once', async () => {
         const view = await start(1)
         await view.resize(1)
@@ -961,6 +984,16 @@ describe('annual draft trim prompt after roster settings change', () => {
         expect(mocks.drop).toHaveBeenCalledExactlyOnceWith('synthetic-a', 'draft-season', 'annual')
         expect(view.latest.trimOverflow).toBeNull()
         expect(mocks.activate).not.toHaveBeenCalled()
+        await act(async () => view.renderer.unmount())
+    })
+
+    it('consumes a trim choice once even before the roster check renders its busy state', async () => {
+        const view = await start(1)
+        await act(async () => {
+            await Promise.all([view.prompt.handleTrimDrop('synthetic-a'), view.prompt.handleTrimDrop('synthetic-b')])
+        })
+        expect(mocks.drop).toHaveBeenCalledExactlyOnceWith('synthetic-a', 'draft-season', 'annual')
+        expect(view.roster.map(row => row.id)).toEqual(['synthetic-b'])
         await act(async () => view.renderer.unmount())
     })
 

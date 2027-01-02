@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { fixture, literal as q, sql, type Identity, type Rookie } from './identity-db.ts'
+import { writeIdentityReport } from './identity-report.ts'
 
 assert.equal(await sql('SELECT count(*) FROM players'), '0', 'Use an empty isolated identity stack')
 const { resolvePlayerImports } = await import('../../functions/_shared/playerImports.ts')
@@ -201,8 +202,7 @@ try {
     assert.deepEqual(actual, expected, `Season totals lose a game for ${pick.name}`)
     evidence.push([pick.pick, pick.name, actual.id, actual.games, actual.played, actual.points, actual.rebounds, actual.assists].join('\t'))
   }
-  await Deno.mkdir('evidence', { recursive: true })
-  await Deno.writeTextFile('evidence/rookie-season-totals.tsv', evidence.join('\n') + '\n')
+  await writeIdentityReport('rookie-season-totals', evidence)
   for (const pick of picks.filter(pick => pick.games?.some(game => game.played === '1'))) {
     assert.equal(Number(await sql(`SELECT games_played FROM mv_player_season_averages WHERE player_id=${q(byPick.get(pick.pick)!)} AND season_year=2026`)), pick.games!.filter(game => game.played === '1').length)
   }

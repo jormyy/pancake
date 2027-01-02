@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { cacheCheck } from './e2e/pwa-update.mjs'
+import matrix from './e2e/surface-matrix.json'
 
 type Listener = (event: WorkerEvent) => void
 type WorkerEvent = { request?: Request; data?: { type: string }; waitUntil: (p: Promise<unknown>) => void; respondWith: (r: unknown) => void }
@@ -129,11 +131,21 @@ async function loadWorker(
 describe('service worker', () => {
     beforeEach(() => vi.restoreAllMocks())
 
-    it('precaches every declared boot asset on install', async () => {
-        const worker = await loadWorker()
+    it('precaches every declared boot asset where the update probe and surface matrix expect it', async () => {
+        const version = 'pancake-test-1'
+        const worker = await loadWorker({ version })
         await worker.install()
 
         expect(worker.fetches).toEqual(expect.arrayContaining(['/', '/_expo/static/js/web/app.js']))
+        const bootHashes = Object.fromEntries(worker.fetches.map(url => [
+            url, createHash('sha256').update(`body:https://app.test${url}`).digest('hex'),
+        ]))
+        const probe = new Function('caches', `return ${cacheCheck({ version, bootHashes })}`)
+        const report = JSON.parse(await probe(worker.caches))
+        expect.soft(report.problems).toEqual([])
+        expect(report.checked).toBe(2)
+        const contract = matrix.dataClasses.find(row => row.id === 'app-shell')
+        expect(contract?.cacheKey.replaceAll('<version>', version).split(', ').sort()).toEqual(report.keys.sort())
         const assets = await worker.caches.open('pancake-test-1-public-v1-assets')
         expect(assets.entries.size).toBe(1)
         const shell = await worker.caches.open('pancake-test-1-public-v1-shell')

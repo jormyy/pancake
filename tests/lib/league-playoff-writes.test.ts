@@ -20,3 +20,12 @@ it('writes the entrant plan and omits obsolete playoff week keys from old client
         p_slots: undefined,
     })
 })
+
+it('sends the year of the edited calendar with the partial configuration', async () => {
+    await updateLeagueConfiguration('league', { skipped_weeks: [2] }, null, 9464)
+    expect(supabase.rpc).toHaveBeenLastCalledWith('update_league_configuration_atomic', {
+        p_league_id: 'league',
+        p_settings: { expected_season_year: 9464, skipped_weeks: [2] },
+        p_slots: undefined,
+    })
+})

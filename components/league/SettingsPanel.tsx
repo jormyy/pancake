@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import type { WaiverPriorityRow } from '@/lib/waivers'
 import { cx } from '@/lib/cx'
+import { showAlert } from '@/lib/alert'
 import { countLabel } from '@/lib/format'
 import { PANEL_SCROLL } from '@/components/league/draftPanelScroll'
 import tableStyles from '@/components/league/leagueTable.module.css'
@@ -87,7 +88,7 @@ export function SettingsPanel({
             if (copiedTimer.current) clearTimeout(copiedTimer.current)
             copiedTimer.current = setTimeout(() => setCopied(false), 2000)
         } catch {
-            return
+            showAlert('Could not share invite', 'Copy the invite code shown on this page.')
         }
     }
 

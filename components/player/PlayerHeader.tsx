@@ -92,7 +92,9 @@ type Props = {
     saved?: boolean
     saveDisabled?: boolean
     saveError?: string | null
+    onRetrySaved?: () => void
     onToggleSave?: () => void
+    reserveSave?: boolean
     compact?: boolean
     padX?: number
     detail?: ReactNode
@@ -130,13 +132,18 @@ export function DynastyRankControl({ player }: { player: PlayerHeaderPlayer }) {
         <>
             <button
                 type="button"
-                onClick={() => setRankOpen(true)}
+                onClick={event => {
+                    event.currentTarget.focus({ preventScroll: true })
+                    setRankOpen(true)
+                }}
                 aria-label={`Dynasty rank #${rank}`}
+                aria-haspopup="dialog"
                 aria-description={rankExplanation?.text}
                 data-testid="player-rank-control"
                 className={styles.rankControl}
             >
-                <span className={cx(styles.summaryText, styles.oneLine)}>{`Dynasty rank #${rank}`}</span>
+                <span className={styles.summaryText}>{`Dynasty rank #${rank}`}</span>
+                <MaterialIcons name="chevron-right" size={controlSize.icon.sm} aria-hidden color={colors.textMuted} />
             </button>
             <Sheet visible={rankOpen} onClose={() => setRankOpen(false)} title={`Dynasty rank #${rank}`}>
                 <span className={styles.rankExplanation}>{rankExplanation?.text ?? 'This rank is stored from an unlabeled source.'}</span>
@@ -151,7 +158,7 @@ export function PlayerSummaryRow({ player }: { player: PlayerHeaderPlayer }) {
     if (!summary && !ranked) return null
     return (
         <div className={styles.summaryRow} data-testid="player-summary-row">
-            {summary ? <span className={cx(styles.summaryText, styles.oneLine)} data-testid="player-summary-line">{summary}</span> : null}
+            {summary ? <span className={styles.summaryText} data-testid="player-summary-line">{summary}</span> : null}
             {summary && ranked ? <span className={styles.summaryText} data-testid="player-summary-separator"> · </span> : null}
             <DynastyRankControl player={player} />
         </div>
@@ -172,7 +179,7 @@ export function playerAvailability(rosterStatus: Props['rosterStatus'], ownTeamN
 
 export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, action, backControl,
     leagueActive, actionsReady = true, dropDisabled = false, onDrop, saved = false, saveDisabled = false,
-    saveError = null, onToggleSave, compact = false,
+    saveError = null, onRetrySaved, onToggleSave, reserveSave = false, compact = false,
     padX = spacing.none, detail }: Props) {
     const headshotSize = compact ? controlSize.avatar.md : controlSize.avatar.lg
     const eligiblePositions = getEligiblePositions(player)
@@ -212,7 +219,7 @@ export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, ac
                                     />
                                 </div>
                             </button>
-                        ) : null}
+                        ) : reserveSave ? <div className={styles.saveSpace} aria-hidden="true" data-testid="player-bookmark-space" /> : null}
                         {action ? (
                             <Button size="sm" title={action.label}
                                 variant={action.blockedReason ? 'secondary' : 'primary'}
@@ -230,7 +237,12 @@ export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, ac
                     </div>
                 ) : null}
             </div>
-            {onToggleSave && saveError ? <span role="alert" className={styles.saveError}>{saveError}</span> : null}
+            {onToggleSave && saveError ? (
+                <div role="alert" className={styles.saveError}>
+                    {saveError}
+                    {onRetrySaved ? <Button size="sm" variant="secondary" title="Retry saved players" onClick={onRetrySaved} /> : null}
+                </div>
+            ) : null}
             {detail}
         </div>
     )

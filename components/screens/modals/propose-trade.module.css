@@ -1,6 +1,18 @@
 .container { composes: view from '../../ui/base.module.css'; flex: 1; background-color: var(--pancake-bg-screen); }
 .lead { composes: view from '../../ui/base.module.css'; width: 100%; min-width: 0; gap: var(--pancake-space-md); }
 
+.notices {
+    composes: view from '../../ui/base.module.css';
+    flex-shrink: 0;
+    width: 100%;
+    max-width: var(--pancake-layout-content-max-width);
+    align-self: center;
+    gap: var(--pancake-space-md);
+    padding-block: var(--pancake-space-md);
+}
+
+.notices:empty { display: none; }
+
 .scrollContent {
     width: 100%;
     max-width: var(--pancake-layout-content-max-width);

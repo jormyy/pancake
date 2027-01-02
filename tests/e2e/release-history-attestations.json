@@ -4201,6 +4201,272 @@
       "statementCount": 11,
       "statementsSha256": "ffdcfa893b618187fecf4b960e2bbf82c40910f409573c56e1c3e0c3db839290",
       "sha256": "222e1efd2484014a807fd3027cec01ecbdb13d843893e8d639c72f7f84588031"
+    },
+    {
+      "name": "trade_settlement_fairness",
+      "version": "20270115100000",
+      "statementCount": 9,
+      "statementsSha256": "c2272e47f50b62877ced117bf10af1434b325adaa26560e6f9957c8949e50880",
+      "sha256": "e5f2c555c513a2457acc1e7052166348ecd5d9612b2ce938ba3da573761ec839"
+    },
+    {
+      "name": "waiver_batch_preparation",
+      "version": "20270115100100",
+      "statementCount": 10,
+      "statementsSha256": "a87c33a3584db2fdbe11e19236dc69c03517e086c740b3d3f04b580d9c0279f6",
+      "sha256": "350bcb482e5bdb306c6c9188babf0bbabc54a6126fc73213ffbef805ae7409a3"
+    },
+    {
+      "name": "playoff_entry",
+      "version": "20270115100200",
+      "statementCount": 5,
+      "statementsSha256": "0f4ec42460ecbcee84f5a13041582b6b0abc93e6e6fc9d586dafff027fe61047",
+      "sha256": "5547a221ad75d6cb53329e18e9a5674ea7908d33685b9e26cf7f60c00f268e4c"
+    },
+    {
+      "name": "setup_schedule_transitions",
+      "version": "20270115100300",
+      "statementCount": 11,
+      "statementsSha256": "c7aade7f89f2f94fa54e1c299a770b2d79a84e176fdcb3e99237244e9c643a3e",
+      "sha256": "4ba1fcfb47b8adf585e2255f07fe35c90c1a055936af1e015ef3239f4a657604"
+    },
+    {
+      "name": "manual_season_advance",
+      "version": "20270115100400",
+      "statementCount": 5,
+      "statementsSha256": "46f457ebabede10578e3856cdae3e482b7787c9ea6192a96f13c5a85701cbdc7",
+      "sha256": "8b4e267cee3971b2b6d16f2be583ce2d90e33c812d112856e437445d5dd700c5"
+    },
+    {
+      "name": "waiver_bid",
+      "version": "20270115100500",
+      "statementCount": 3,
+      "statementsSha256": "e520ceb45269571697b5a11d54acb45989408eab9808c0a6c80f7042de4a39d8",
+      "sha256": "4ae90ab53cc046832f3e25dc45fe215199c22ba1c296900c5bd690dd60e5897b"
+    },
+    {
+      "name": "overnight_forecast_starts",
+      "version": "20270115100600",
+      "statementCount": 12,
+      "statementsSha256": "98f2e526fc9d9f14ab722db7a521f8abec9f70bbba1383ba4f3b9be0ed351e5d",
+      "sha256": "0f963a59d06a8af3b1ccfc840aa2d59b76017fad057f280a1ea7aa807a37432c"
+    },
+    {
+      "name": "playoff_skipped_weeks",
+      "version": "20270115100700",
+      "statementCount": 5,
+      "statementsSha256": "9da6f599905ec7c5d44d67e0aa37bd823b9c1b4a3aff94dc0c9c6774544e3a93",
+      "sha256": "5c37af092645a1e8f2a8b23bd470cb71e10705066c8574b1f04fd663d024b46a"
+    },
+    {
+      "name": "repair_locked_playoff_starts",
+      "version": "20270115100800",
+      "statementCount": 15,
+      "statementsSha256": "8016f86ac780f5109d7126f4536c94f1cbc16b9aa28960910b056e7e5e81a17f",
+      "sha256": "f46f3e23786de6e92355504924723352cb82020da8ee470d7f36a8594bcba7dc"
+    },
+    {
+      "name": "mock_room_delete",
+      "version": "20270115100900",
+      "statementCount": 5,
+      "statementsSha256": "204d3d12bc4c3659ecb9bd60c561e7333b16fcd933997ac00403a327716ec11a",
+      "sha256": "233896963671276cf9297340ee1310268948c82cbaa303d6cc8707f1af017b83"
+    },
+    {
+      "name": "commissioner_calendar_year",
+      "version": "20270115101000",
+      "statementCount": 5,
+      "statementsSha256": "58fc99c02563fe51e1e38f7d8b65d21b4a32f04a9e33318413c1a6b74a0abea8",
+      "sha256": "4cea4801bde00feb2d3fb36895e2f62f0db5f3a31822fa8860a9cea24d6f1cb3"
+    },
+    {
+      "name": "setup_playoff_previews",
+      "version": "20270115101100",
+      "statementCount": 5,
+      "statementsSha256": "d3994aeafa7b0938f786d5ea88ae35048745a97fa105f41b49a3179eec11bee7",
+      "sha256": "96be79c08d82b0d00c9eb6eb3ed3fae8c216b32aadfa0e57d1289c67f1b12c49"
+    },
+    {
+      "name": "forecast_locked_starters",
+      "version": "20270115101300",
+      "statementCount": 15,
+      "statementsSha256": "d15a5f0d6290d256a3c37655e5110adc2874243a839db775090f0c0959c58c57",
+      "sha256": "aec6dbc7c0f320b757616e27cdcfa6ccce81f7d3e715fef479d0d19efbd7dd2a"
+    },
+    {
+      "name": "forecast_lineup_pins",
+      "version": "20270115101400",
+      "statementCount": 9,
+      "statementsSha256": "be971e32f151963e34b08a9ddcd5c580129e656fc2b625fc0e03dc0ad950f680",
+      "sha256": "0f3f421736de6a52343ce6faba8c86d138658d5512bdaa1a1498a2ed8e951099"
+    },
+    {
+      "name": "all_regular_weeks_skipped",
+      "version": "20270115101500",
+      "statementCount": 5,
+      "statementsSha256": "f101227e86cfb90859a1d1deb77644f0e4feb94aeeb6755868d71cf45f281f14",
+      "sha256": "7a85c3e923dccdc93509ce15ec1118d3d413540607a106a1d16620f62e8875a7"
+    },
+    {
+      "name": "legacy_setup_previews",
+      "version": "20270115101600",
+      "statementCount": 5,
+      "statementsSha256": "092117e1164cd128942e1f46278b98be87c01be98d0b671500579cc33d6ba9a8",
+      "sha256": "2c86d66d5288f6ed794c66383f182548d078a0a22220fe21dbc5fbc955fa894b"
+    },
+    {
+      "name": "isolate_forecast_availability",
+      "version": "20270115101700",
+      "statementCount": 8,
+      "statementsSha256": "201c8f66b6470f65a55a4e174b002db1a3b2f88a3a5deb997dfc62dd5ac339a0",
+      "sha256": "df83825e795e46cc0b23f23d69c3d96113fb85dbcfa82c93df0f500d41666d38"
+    },
+    {
+      "name": "auction_nomination_candidates",
+      "version": "20270115101800",
+      "statementCount": 5,
+      "statementsSha256": "a1846bdc8220b71c3be05fdfc3e6a971e9daad604b990d726e476d2b8d8547e3",
+      "sha256": "0750458cf016fc87f2237e6919d8f2ecc4d07e4ab57470f55eaa92797f3e2988"
+    },
+    {
+      "name": "notification_preference_patch",
+      "version": "20270115101900",
+      "statementCount": 5,
+      "statementsSha256": "f7d08bb150855d6d7a5bc15529272a7c46161a9ced9b50caf52320a524e33950",
+      "sha256": "7c024594ddebde95174ac86c0ab558caf1742b40402ac1c0008cddc5ef0a8ffd"
+    },
+    {
+      "name": "profile_names",
+      "version": "20270115102000",
+      "statementCount": 7,
+      "statementsSha256": "ba963d73867f4d891f4c033411c41470c9d00106033e8fd70f8f062819e4875d",
+      "sha256": "aed8453b52e93cc5a2239e903baa8e17d9e6a0c0462aacf94a60d008a8147864"
+    },
+    {
+      "name": "projection_game_dates",
+      "version": "20270115102100",
+      "statementCount": 7,
+      "statementsSha256": "a04c020dbe8d625c8e4375b864e839e4349864d1689d11d9d7a8fea4ff905dbf",
+      "sha256": "1841591f6f5731f382d5cde80855f7a4b301c1ac21e3b58dc30d0aee92101fea"
+    },
+    {
+      "name": "player_projection_dates",
+      "version": "20270115102200",
+      "statementCount": 5,
+      "statementsSha256": "4cecdeaf7f416f47e011e10cdfdf9247a480adc2a1eb03f5cd323e665ef18eaa",
+      "sha256": "a513ec801ded58a69c467204fc389a75138d126c211ef278080e924322b5f3bc"
+    },
+    {
+      "name": "trade_acceptance",
+      "version": "20270115102300",
+      "statementCount": 14,
+      "statementsSha256": "dd8578fa912570cea6c218d14ff6888136bb86b48b02524c06a930b67b8e91fb",
+      "sha256": "889526b85ee939cba22be4ee11c9945d3a9347eb9583ff48c09e73486cf7dd8d"
+    },
+    {
+      "name": "alert_delivery",
+      "version": "20270115102400",
+      "statementCount": 8,
+      "statementsSha256": "a25a83c705db9235d314d8442d5e27f687d0c80bcba847f088c03a430ffc5cfe",
+      "sha256": "1b05011c93dd07eb90aacde3fd15de693f0b29b87abd8f90b784e6489b0a5818"
+    },
+    {
+      "name": "lineup_refills",
+      "version": "20270115102500",
+      "statementCount": 9,
+      "statementsSha256": "3dbb9cf185c5b65cc9427eb490070e3a8148386cb9364613a98120ddcb17a34b",
+      "sha256": "f14e3445a042fd6ae905e8fad22f869bcbd06c0f9d3e5c083fc87a61bede3e3e"
+    },
+    {
+      "name": "final_score_precedence",
+      "version": "20270115102600",
+      "statementCount": 5,
+      "statementsSha256": "f79e1cbc78e99695d9bef7436d71dec5969a32fe6dfcf051188364ee304d60e9",
+      "sha256": "6c8b9f65d4d18b3cdd748a3b10bba86f936ec6e2fc0951586add05e0c4598c81"
+    },
+    {
+      "name": "public_bracket_weeks",
+      "version": "20270115102700",
+      "statementCount": 5,
+      "statementsSha256": "4adbb97e2985d9c754fa714b49fd1c2477b52a3f9a4fdcbbf2ba001d8556fe1c",
+      "sha256": "894c198b3bdc4a704d3bf0b77dad92db9336fe231862ab664fa7b683d434383a"
+    },
+    {
+      "name": "setup_playoff_scoring",
+      "version": "20270115102800",
+      "statementCount": 9,
+      "statementsSha256": "5d49ecc71e2db91267820db37f4fc2ddb40541a4651cb0ee78d3c1973dbb3945",
+      "sha256": "ce7f250cd36ef29a320477c24f295fed4a014c54efe79d9e336aa381c4bc3fda"
+    },
+    {
+      "name": "quick_add_drop",
+      "version": "20270115103100",
+      "statementCount": 8,
+      "statementsSha256": "5595fb17d7a135bdbc79f988d5e4655d923912663b642cb5bacb0334500098ab",
+      "sha256": "fac1cd697af81b46d54d003de5f3914fe20a8b223dee06283b67b42c977e173a"
+    },
+    {
+      "name": "live_score_precedence",
+      "version": "20270115103200",
+      "statementCount": 5,
+      "statementsSha256": "9a8a4edc7d8c8ea001080976ead987a5edfe19e743687aba2133521beff2e824",
+      "sha256": "98bd93b942e36c2542cca47eb309bd75ee6f8fc7ec2d721d01684e0b86f57c35"
+    },
+    {
+      "name": "private_lineup_pins",
+      "version": "20270115103400",
+      "statementCount": 7,
+      "statementsSha256": "3bcb7ee297403fe7976b9d5cd70fee5ee99d510371775235128b5d27464861e6",
+      "sha256": "75adec6f6862e7359dde004ba387f762147ddea6e854d5dfa7c39d5a68b3b65b"
+    },
+    {
+      "name": "waiver_ir_placement",
+      "version": "20270115103500",
+      "statementCount": 5,
+      "statementsSha256": "d433f8375edd152456609c2cc2feb53854c093dd687acb9f7fba2c2d8ce52c00",
+      "sha256": "c4de79bcfc72a59843be71368b86c560831c9f3ae962e986efc5138a70f0103c"
+    },
+    {
+      "name": "trade_settlement_isolation",
+      "version": "20270115103600",
+      "statementCount": 5,
+      "statementsSha256": "d1fd356dede3d1629e3facb1ddb784e8ea95510a2984ee4cb852588fb6c3d4c2",
+      "sha256": "35d4dbd9d2868e9bca6f0bdb093a930088d797eb8ec866068e31d8808e9a8771"
+    },
+    {
+      "name": "trade_roster_expiry",
+      "version": "20270115103700",
+      "statementCount": 8,
+      "statementsSha256": "dd681669725d40d669bd485f8247fa124f8b765a76f5eee0171dd9689e110c28",
+      "sha256": "0f2fbe841276303bff584c36724acd6d27f926b74f930a62b5a71f4344639ae1"
+    },
+    {
+      "name": "trade_preview_access",
+      "version": "20270115103800",
+      "statementCount": 5,
+      "statementsSha256": "dbbb5eb68e1f2fb6df7d331a7a9773896198eb906b34c57fa9f3d52d5bb50f8d",
+      "sha256": "70388d3def193a17d4617d7de19225538a4a3a9ecc58814efa1903c41514bb80"
+    },
+    {
+      "name": "private_trade_holds",
+      "version": "20270115103900",
+      "statementCount": 9,
+      "statementsSha256": "9733ea09589949be30790196c7eeec07244001104eb42b6369e1991aa4b76b10",
+      "sha256": "6c4fdcd0f516cd4dfb0e513b864d49614d656519fad31e3375c5540a2b174fb0"
+    },
+    {
+      "name": "retention_growth",
+      "version": "20270115104000",
+      "statementCount": 34,
+      "statementsSha256": "a7a0caf4636f884916967c4cf5065ebbc1464be17f0585a18fedc966a13b12f7",
+      "sha256": "ffe9b1bd6dba44362dcc5bf27088f65ac6825e83fb3a9103f8be55e4aecdeec4"
+    },
+    {
+      "name": "idle_cron_and_query_waste",
+      "version": "20270115200000",
+      "statementCount": 34,
+      "statementsSha256": "83eaa52f2827fd9c4d1ab83ef28df40b5ffa8b8558a59ecea2a53425122882a1",
+      "sha256": "6b8e20f6ebf0c0f9ca6ddc4462e06adc8735d8708e4112eb0aff30e1d26148b3"
     }
   ]
 }

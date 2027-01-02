@@ -61,14 +61,15 @@ export function normalizedScheduleTimestamp(value: string | null): string | null
     return date.toISOString()
 }
 
-const etDateKeyFormatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/New_York',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-})
+let etDateKeyFormatter: Intl.DateTimeFormat | null = null
 
 export function etDateKey(now = new Date()): string {
+    etDateKeyFormatter ??= new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/New_York',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    })
     return etDateKeyFormatter.format(now)
 }
 

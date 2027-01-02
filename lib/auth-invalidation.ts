@@ -48,7 +48,9 @@ export function createAuthInvalidation(
     }
     const read = (name: string) => {
         const stored = storage.read(name)
-        return name === key && revision().signedOut ? { ...stored, value: null } : stored
+        // The logout guard needs physical availability even when another tab has confirmed logout.
+        const signedOut = name === key && revision().signedOut
+        return { available: stored.available, value: signedOut ? null : stored.value, signedOut }
     }
 
     const heldRefreshToken = (): string | null | undefined => {
@@ -98,10 +100,11 @@ export function createAuthInvalidation(
             changed()
         },
         receive: (value: Revision) => {
-
-            if (value.generation > memory.generation) memory = value
-            revision()
-            changed()
+            if (value.generation < memory.generation) return
+            // A peer can revoke access by event. A login still needs a matching stored revision.
+            if (value.signedOut && value.generation > memory.generation) memory = value
+            const latest = revision()
+            if (latest.generation === value.generation && latest.id === value.id && latest.signedOut === value.signedOut) changed()
         },
         current: revision,
         fetch: (fetchImpl: typeof fetch): typeof fetch => async (input, init) => {

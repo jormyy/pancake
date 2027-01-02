@@ -10,6 +10,9 @@
     pointer-events: none;
 }
 
+/* The room owns the offline message only while it shows last known availability, not during loading or errors. */
+.overlay[data-offline-fallback]:has(~ * [data-draft-offline]) { display: none; }
+
 .overlay > * { pointer-events: auto; }
 .notice { composes: view from './ui/base.module.css'; padding: var(--pancake-space-sm) var(--pancake-space-xl); background-color: var(--pancake-bg-subtle); }
 

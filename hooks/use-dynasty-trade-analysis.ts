@@ -15,6 +15,8 @@ import { deferLeagueRefresh, leaguePickSlotsChanged, listenForLeagueChanges } fr
 type Input = {
     enabled: boolean
     debounceMs?: number
+    /** The screen opened with these terms, so the first request does not wait for the editing to pause. */
+    openedWithTerms?: boolean
     leagueId: string
     memberId: string
     tradeId?: string
@@ -57,6 +59,7 @@ export function useDynastyTradeAnalysis(input: Input): {
         .map(pick => [pick.pickId, pick]))
     const pickLabels = [...picks.values()].map(pick => `${pick.pickId} ${tradeAnalysisPickLabel(pick)}`).join('\n')
     const debounceMs = input.debounceMs ?? 0
+    const firstAtOnce = useRef(input.openedWithTerms)
 
     useEffect(() => {
         if (!active) return
@@ -78,6 +81,7 @@ export function useDynastyTradeAnalysis(input: Input): {
         if (!active) return
         let cancelled = false
         const timer = setTimeout(() => {
+            firstAtOnce.current = false
             const body = { leagueId: input.leagueId, memberId: input.memberId }
             const requested = (input.tradeId
                 ? apiReadPost<{ revaluation: TradeRevaluation }>(`/trades/${input.tradeId}/revalue`, body, { expectedUserId: sessionOwner() ?? undefined }).then(response => response.revaluation)
@@ -94,7 +98,7 @@ export function useDynastyTradeAnalysis(input: Input): {
                 if (cancelled || sequence.current !== request || currentScope.current !== scope) return
                 setResult({ scope, value: null, error: error instanceof Error ? error.message : 'Trade estimate unavailable.' })
             })
-        }, debounceMs)
+        }, firstAtOnce.current ? 0 : debounceMs)
         return () => {
             cancelled = true
             clearTimeout(timer)

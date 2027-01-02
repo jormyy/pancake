@@ -18,12 +18,12 @@ BEGIN
   IF NOT FOUND THEN RETURN '[]'::jsonb; END IF;
   SELECT COALESCE(array_agg(player_id ORDER BY player_id),'{}'::uuid[]),
     md5(COALESCE(string_agg(player_id::text,',' ORDER BY player_id),'')) INTO v_ids,v_roster_hash
-  FROM public.roster_players WHERE league_id=c.league_id AND league_season_id=c.league_season_id
-    AND member_id IN(c.home_member_id,c.away_member_id);
+  FROM private.matchup_forecast_players(p_matchup_id);
   SELECT revision INTO STRICT v_projection_revision FROM private.forecast_input_revisions WHERE kind='projection';
   SELECT COALESCE(array_agg(DISTINCT g.game_date ORDER BY g.game_date),'{}'::date[]) INTO v_dates
   FROM public.nba_games g WHERE g.season_year=c.season_year
-    AND g.game_date BETWEEN GREATEST(c.week_start,v_today) AND c.week_end
+    AND g.game_date BETWEEN GREATEST(c.week_start,v_today-1) AND c.week_end
+    AND (g.game_date>=v_today OR g.id IN (SELECT game_id FROM private.overnight_forecast_starts(p_matchup_id)))
     AND public.is_regular_season_game_id(g.nba_game_id) AND g.status<>'Final' AND private.lineup_game_available(g.status,g.game_status_text);
   IF p_game_date IS NULL THEN
     INSERT INTO private.forecast_season_points AS stored(league_id,season_year,player_id,scoring_hash,source_revision,fantasy_points)
@@ -41,7 +41,7 @@ BEGIN
     ORDER BY a.player_id
     ON CONFLICT(league_id,season_year,player_id) DO UPDATE SET scoring_hash=EXCLUDED.scoring_hash,
       source_revision=EXCLUDED.source_revision,fantasy_points=EXCLUDED.fantasy_points;
-    DELETE FROM private.forecast_projection_inputs p WHERE p.matchup_id=p_matchup_id AND p.game_date<v_today;
+    DELETE FROM private.forecast_projection_inputs p WHERE p.matchup_id=p_matchup_id AND p.game_date<v_today AND p.game_date<>ALL(v_dates);
   END IF;
   SELECT COALESCE(array_agg(d.game_date ORDER BY d.game_date),'{}'::date[]) INTO v_dates
   FROM unnest(v_dates) d(game_date)

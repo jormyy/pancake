@@ -1,10 +1,10 @@
 import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { formatLeagueDateTime, leagueTimezoneLabel } from '@/lib/timezone'
 import { Badge } from '@/components/ui/Badge'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
-import { getMockDraftRoomStatus } from '@/lib/mockDraftRooms'
+import { displayedMockRoomStatus, forgetFinishedMockRooms } from '@/hooks/use-mock-rooms-controller'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
 import type {
     MockDraftRoom,
@@ -27,6 +27,7 @@ import panelStyles from '@/components/league/draftPanel.module.css'
 import { PANEL_SCROLL, PANEL_SCROLL_COMPACT_LANDSCAPE } from '@/components/league/draftPanelScroll'
 import styles from './MockRoomsPanel.module.css'
 import { useWebViewport } from '@/hooks/use-web-viewport'
+import { isSending } from '@/lib/sending'
 import { Button, usePageMetrics } from '@/components/ui'
 
 const ROOM_STATUS_LABELS: Record<MockDraftRoomStatus, string> = {
@@ -88,6 +89,7 @@ function PanelButton({ label, onClick, disabled, primary = false, singleLine = f
 function RoomAction({
     room,
     draftLoading,
+    sending,
     onOpen,
     onJoin,
     onLeave,
@@ -95,6 +97,7 @@ function RoomAction({
 }: {
     room: MockDraftRoom
     draftLoading: boolean
+    sending: boolean
     onOpen: (draftId: string, draftType: string) => void
     onJoin: (room: MockDraftRoom) => void
     onLeave: (room: MockDraftRoom) => void
@@ -104,7 +107,7 @@ function RoomAction({
     if (room.roomStatus === 'live' || room.roomStatus === 'completed') {
         const actionLabel = room.roomStatus === 'live' ? `Enter ${roomName}` : `View ${roomName}`
         return (
-            <PanelButton label={actionLabel} onClick={() => onOpen(room.id, room.draftType)} disabled={draftLoading}>
+            <PanelButton label={actionLabel} onClick={() => onOpen(room.id, room.draftType)} disabled={draftLoading || sending}>
                 {room.roomStatus === 'live' ? 'Enter Room' : 'View Room'}
             </PanelButton>
         )
@@ -112,7 +115,7 @@ function RoomAction({
     if (!room.isJoined) {
         const actionLabel = `Join ${roomName}`
         return (
-            <PanelButton label={actionLabel} onClick={() => onJoin(room)} disabled={draftLoading}>
+            <PanelButton label={actionLabel} onClick={() => onJoin(room)} disabled={draftLoading || sending}>
                 Join Room
             </PanelButton>
         )
@@ -120,19 +123,19 @@ function RoomAction({
     if (room.isCreator && room.roomStatus === 'active') {
         const startBlockedCopy = roomStartBlockedCopy(room)
         const canStart = !startBlockedCopy
-        const actionLabel = draftLoading && canStart
+        const actionLabel = sending && canStart
             ? `Starting ${roomName}`
             : startBlockedCopy
               ? `Start ${roomName} unavailable. ${startBlockedCopy}.`
               : `Start ${roomName}`
         const missing = Math.max(0, 2 - room.participants.length)
-        const buttonText = draftLoading && canStart
+        const buttonText = sending && canStart
             ? 'Starting...'
             : startBlockedCopy
               ? `Needs ${missing} ${missing === 1 ? 'Team' : 'Teams'}`
               : 'Start Room'
         return (
-            <PanelButton label={actionLabel} onClick={() => onStart(room)} disabled={draftLoading || !canStart} primary={canStart} singleLine className={cx(styles.startButton, (draftLoading || !canStart) && styles.disabled)}>
+            <PanelButton label={actionLabel} onClick={() => onStart(room)} disabled={draftLoading || sending || !canStart} primary={canStart} singleLine className={cx(styles.startButton, (draftLoading || sending || !canStart) && styles.disabled)}>
                 {buttonText}
             </PanelButton>
         )
@@ -140,7 +143,7 @@ function RoomAction({
     if (!room.isCreator) {
         const actionLabel = `Leave ${roomName}`
         return (
-            <PanelButton label={actionLabel} onClick={() => onLeave(room)} disabled={draftLoading}>
+            <PanelButton label={actionLabel} onClick={() => onLeave(room)} disabled={draftLoading || sending}>
                 Leave Room
             </PanelButton>
         )
@@ -151,6 +154,7 @@ function RoomAction({
 function RoomCard({
     room,
     draftLoading,
+    sending,
     compact,
     onOpen,
     onJoin,
@@ -160,6 +164,7 @@ function RoomCard({
 }: {
     room: MockDraftRoom
     draftLoading: boolean
+    sending: boolean
     compact?: boolean
     onOpen: (draftId: string, draftType: string) => void
     onJoin: (room: MockDraftRoom) => void
@@ -175,13 +180,14 @@ function RoomCard({
             <RoomAction
                 room={room}
                 draftLoading={draftLoading}
+                sending={sending}
                 onOpen={onOpen}
                 onJoin={onJoin}
                 onLeave={onLeave}
                 onStart={onStart}
             />
             {deletable ? (
-                <PanelButton label={`Delete ${room.roomName}`} onClick={() => onDelete(room)} disabled={draftLoading}>
+                <PanelButton label={`Delete ${room.roomName}`} onClick={() => onDelete(room)} disabled={draftLoading || sending}>
                     Delete
                 </PanelButton>
             ) : null}
@@ -225,6 +231,25 @@ function MockRoomsEmptyState({ compact }: { compact: boolean }) {
     )
 }
 
+function MockTimer({ selectedValue, onSelect, ...props }: ComponentProps<typeof DraftTimerControl>) {
+    const [editingFrom, setEditingFrom] = useState<number | null>(null)
+    const displayed = editingFrom ?? selectedValue
+    // Text changes bubble after onSelect. Keep the field's starting value until blur or a
+    // preset click, so echoing a prefix like 30 doesn't clear the rest of a custom entry.
+    return (
+        <div onChange={() => setEditingFrom(displayed)}>
+            <DraftTimerControl
+                {...props}
+                selectedValue={displayed}
+                onSelect={seconds => {
+                    setEditingFrom(null)
+                    onSelect(seconds)
+                }}
+            />
+        </div>
+    )
+}
+
 export function MockRoomsPanel({
     embedded = false,
     roomName,
@@ -235,6 +260,7 @@ export function MockRoomsPanel({
     onRoomScheduledAtChange,
     roomSubmitting,
     draftLoading,
+    sendingRooms,
     rooms,
     nominationMode,
     onNominationModeChange,
@@ -260,6 +286,7 @@ export function MockRoomsPanel({
     onRoomScheduledAtChange: (value: string) => void
     roomSubmitting: boolean
     draftLoading: boolean
+    sendingRooms: string | null
     rooms: MockDraftRoom[]
     onCreateRoom: () => Promise<boolean | undefined>
     onOpenRoom: (draftId: string, draftType: string) => void
@@ -273,17 +300,19 @@ export function MockRoomsPanel({
     const { padX } = usePageMetrics()
     const compactComposer = viewportHeight < 500
     const [creating, setCreating] = useState(false)
+    const [timerValid, setTimerValid] = useState(true)
     useStartsOverOnReturn(creating)
     const [initialInput, setInitialInput] = useState('')
     const input = JSON.stringify([roomName, roomDraftType, roomScheduledAt, nominationMode, draftTimerSeconds, rookieRounds, rookieTimerExpiryBehavior])
     useUnsentFormUpdate(creating && input !== initialInput, 'mock room form')
     const [now, setNow] = useState(Date.now)
     const renderTime = Math.max(now, Date.now())
-    const currentRooms = rooms.map((room) => ({ ...room, roomStatus: getMockDraftRoomStatus(room, renderTime) }))
+    const currentRooms = rooms.map((room) => ({ ...room, roomStatus: displayedMockRoomStatus(room, renderTime) }))
+    useEffect(() => forgetFinishedMockRooms(rooms), [rooms])
     useEffect(() => {
         const currentTime = Date.now()
         const nextStart = Math.min(...rooms
-            .filter((room) => getMockDraftRoomStatus(room, now) === 'scheduled')
+            .filter((room) => displayedMockRoomStatus(room, now) === 'scheduled')
             .map((room) => Date.parse(room.scheduledAt!)))
         if (!Number.isFinite(nextStart)) return
         const timer = setTimeout(() => setNow(Date.now()), Math.min(Math.max(0, nextStart - currentTime), 2_147_483_647))
@@ -292,7 +321,7 @@ export function MockRoomsPanel({
     const statuses: MockDraftRoomStatus[] = ['live', 'active', 'scheduled', 'completed']
 
     const createButton = (
-        <PanelButton label="Create mock draft room" onClick={async () => { if (await onCreateRoom()) setCreating(false) }} disabled={roomSubmitting} primary>
+        <PanelButton label="Create mock draft room" onClick={async () => { if (await onCreateRoom()) setCreating(false) }} disabled={roomSubmitting || !timerValid} primary>
             Create Room
         </PanelButton>
     )
@@ -309,6 +338,7 @@ export function MockRoomsPanel({
                             key={room.id}
                             room={room}
                             draftLoading={draftLoading}
+                            sending={isSending(sendingRooms, room.id)}
                             compact={compactComposer}
                             onOpen={onOpenRoom}
                             onJoin={onJoinRoom}
@@ -362,11 +392,13 @@ export function MockRoomsPanel({
                     aria-label="Mock room start time"
                 />
                 <span className={panelStyles.nominationModeLabel}>Timer</span>
-                <DraftTimerControl
+                <MockTimer
+                    key={roomDraftType}
                     selectedValue={draftTimerSeconds}
                     onSelect={onDraftTimerSecondsChange}
                     groupLabel="Mock draft timer"
                     rookie={roomDraftType === 'snake'}
+                    onValidityChange={setTimerValid}
                 />
                 <DraftRuleChips auction={roomDraftType === 'auction'} mock
                     nominationMode={nominationMode} onNominationModeChange={onNominationModeChange}

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import type { NBABoxScore } from '../_shared/nba.ts'
 
 Deno.env.set('SUPABASE_URL', 'http://database.invalid')
 Deno.env.set('PANCAKE_SUPABASE_SECRET_KEY', 'fixture-key')
@@ -159,6 +160,49 @@ Deno.test('a final stat write retries its captured game after the attempt stamp'
       results: [1, 2].map((id, index) => ({ index, player_id: 'player-' + id, action: 'updated' })) })
     assert.equal(name, 'save_game_stats_atomic')
     return count === 1 ? Response.json(lockTimeout, { status: 500 }) : Response.json(2)
+  })
+})
+
+Deno.test('a final with missing points or a scoring DNP keeps polling until the corrected box arrives', async () => {
+  const box: { game: NBABoxScore } = JSON.parse(await Deno.readTextFile('tests/fixtures/identity/boxscore-0022400768.json'))
+  const incomplete = structuredClone(box)
+  const line = incomplete.game.homeTeam.players.find(player => player.personId === 1630559)!.statistics
+  line.points -= 2
+  line.fieldGoalsMade--
+  const contradictory = structuredClone(box)
+  const starter = contradictory.game.homeTeam.players.find(player => player.personId === 1630559)!
+  assert.equal(starter.statistics.minutes, 'PT31M53.00S')
+  assert.equal(starter.statistics.points, 22)
+  starter.played = '0'
+  const players = [...box.game.homeTeam.players, ...box.game.awayTeam.players]
+  await withDatabase(async calls => {
+    for (const failure of [/130.*132/, /DNP.*1630559/]) {
+      const pending = await ingestTick(holder)
+      assert.deepEqual(calls.filter(name => name.startsWith('save_') || name === 'resolve_player_imports_atomic'), [])
+      assert.match(pending.failures[0], failure)
+      assert.deepEqual(pending.importedGameIds, [])
+      assert.equal(pending.lines, 0)
+      assert.equal(pending.keepRunning, true)
+    }
+
+    const corrected = await ingestTick(holder)
+    assert.deepEqual(corrected.failures, [])
+    assert.deepEqual(corrected.importedGameIds, [holder])
+    assert.equal(corrected.lines, 35)
+    assert.equal(corrected.keepRunning, false)
+    assert.deepEqual(calls.filter(name => name.startsWith('save_')), ['save_final_game_snapshot_atomic'])
+  }, (name, count) => {
+    if (name === 'get_live_poll_work') return Response.json([{
+      id: holder, nba_game_id: box.game.gameId, status: 'InProgress', needs_stats: true, needs_scoreboard: false,
+      game_date: '2025-02-10', season_year: 2025, week_number: 1, home_team: 'LAL', away_team: 'UTA',
+    }])
+    if (name === 'boxscore_0022400768.json') return Response.json([incomplete, contradictory, box][count - 1])
+    if (name === 'league_seasons') return Response.json([])
+    if (name === 'assert_nba_game_unambiguous') return Response.json(null)
+    if (name === 'resolve_player_imports_atomic') return Response.json({ stale_draft_numbers_cleared: 0,
+      results: players.map((player, index) => ({ index, player_id: String(player.personId), action: 'updated' })) })
+    assert.equal(name, 'save_final_game_snapshot_atomic')
+    return Response.json(players.length)
   })
 })
 

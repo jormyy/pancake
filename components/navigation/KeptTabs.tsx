@@ -1,3 +1,4 @@
+import { SavedScreenTab } from '@/contexts/saved-screen-day'
 import { Activity, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { UNSAFE_LocationContext as LocationContext, useLocation, useOutlet, type Location } from 'react-router'
 import { onPrepareTab, TabEntryContext, TabHoldsContext } from '@/contexts/kept-tab'
@@ -39,7 +40,9 @@ export function KeptTabs() {
                         <Activity mode={active ? 'visible' : 'hidden'}>
                             <div ref={keepLayout} className={styles.page}>
                                 <TabLocation active={active}>
-                                    <TabHoldsContext.Provider value={tab.holds}>{tab.outlet}</TabHoldsContext.Provider>
+                                    <SavedScreenTab value={tab.pathname}>
+                                        <TabHoldsContext.Provider value={tab.holds}>{tab.outlet}</TabHoldsContext.Provider>
+                                    </SavedScreenTab>
                                 </TabLocation>
                             </div>
                         </Activity>
@@ -64,12 +67,15 @@ function TabVisibility({ host, pathname }: { host: RefObject<HTMLDivElement | nu
             for (const tab of keptTabs(host)) if (tab.dataset.tab !== pathname) tab.style.visibility = 'hidden'
         }
         const frame = requestAnimationFrame(() => { timer = setTimeout(hideOthers) })
-        const stop = onPrepareTab(next => {
-            show(host, next)
-            // A frame still to come would replace this timer's handle, and the timer would later hide the opened tab.
-            cancelAnimationFrame(frame)
-            clearTimeout(timer)
-            timer = setTimeout(hideOthers, 1000)
+        const stop = onPrepareTab({
+            prepare: next => {
+                show(host, next)
+                // A frame still to come would replace this timer's handle, and the timer would later hide the opened tab.
+                cancelAnimationFrame(frame)
+                clearTimeout(timer)
+                timer = setTimeout(hideOthers, 1000)
+            },
+            keeps: next => next === pathname || [...keptTabs(host)].some(tab => tab.dataset.tab === next),
         })
         return () => {
             stop()

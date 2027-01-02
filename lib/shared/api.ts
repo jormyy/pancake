@@ -1,9 +1,11 @@
-import { configureMutationReplay, hasBlockingMutations, mutationRowIds } from '@/lib/cache/mutation-queue'
+import { configureMutationReplay, hasBlockingMutations, holdMutationReplay, isMutationReplayHeld, mutationRowIds, SessionReadUnavailable } from '@/lib/cache/mutation-queue'
 import { invalidateScreenViews, refreshScreenVersions } from '@/lib/cache/screen-cache'
 import { sessionOwner , sessionGeneration } from '@/lib/session-cache-registry'
 import { supabase } from '@/lib/supabase'
-import { RequestError } from '@/lib/shared/errors'
+import { isRefusal, RequestError, UNANSWERED, unanswered } from '@/lib/shared/errors'
 import { createMutationFetch, requestId } from '@/lib/api-client'
+import { limitAnswer } from '@/lib/shared/answer'
+import { within } from '@/lib/shared/deadline'
 import { assertMutationOnline, withPwaMutation } from '@/lib/shared/pwa-mutation'
 
 import { API_URL } from '@/lib/shared/api-url'
@@ -32,14 +34,14 @@ function apiUrl(): string {
     return (runtimeApiUrlOverride() ?? DEFAULT_API_URL).replace(/\/+$/, '')
 }
 
-function apiErrorMessage(json: { error?: unknown; message?: unknown } | null, status: number): string {
+function apiErrorMessage(json: { error?: unknown; message?: unknown } | null | undefined): string | null {
     const error = typeof json?.error === 'string' && json.error.trim() ? json.error.trim() : null
     const message = typeof json?.message === 'string' && json.message.trim() ? json.message.trim() : null
 
-    return message ?? error ?? `API error: ${status}`
+    return message ?? error
 }
 
-async function authHeaders(options: { accessToken?: string; expectedUserId?: string }): Promise<Record<string, string>> {
+async function prepare(options: ApiRequestOptions): Promise<Record<string, string>> {
     let token = options.accessToken
     if (!token) {
         const { data: { session } } = await supabase.auth.getSession()
@@ -50,33 +52,25 @@ async function authHeaders(options: { accessToken?: string; expectedUserId?: str
     if (token) {
         headers['Authorization'] = `Bearer ${token}`
     }
+    headers['x-request-id'] = options.requestId!
+    await options.beforeSend?.()
     return headers
 }
 
-const DEFAULT_TIMEOUT_MS = 30_000
+// Renewing an expired sign-in can take half a minute by itself.
+const SIGN_IN_LIMIT_MS = 60_000
+// A whole season is worked through in one request. The server itself gives up after 150 seconds.
+const LONG_JOB_LIMIT_MS = 150_000
+const LONG_JOBS = /^\/(?:sync\/matchups|playoffs\/(?:generate|advance)|league\/(?:advance-season|lineup\/auto-set-season))$/
 
 interface ApiRequestOptions {
     queueLeagueId?: string
     requestId?: string
-    timeoutMs?: number
 
     accessToken?: string
 
     expectedUserId?: string
     beforeSend?: () => Promise<void>
-}
-
-function isAbortError(err: unknown): boolean {
-    if (!err || typeof err !== 'object') return false
-    const name = (err as { name?: unknown }).name
-    return name === 'AbortError' || name === 'TimeoutError'
-}
-
-function wrapAbortAsTimeout(err: unknown, timeoutMs: number): never {
-    if (isAbortError(err)) {
-        throw new Error(`Request timed out after ${timeoutMs}ms`)
-    }
-    throw err
 }
 
 export async function apiReadPost<T = unknown>(
@@ -88,8 +82,59 @@ export async function apiReadPost<T = unknown>(
     return sendApiPost<T>(path, JSON.stringify({ ...body, requestId: id }), { ...options, requestId: id })
 }
 
-function requiresLiveDraft(path: string): boolean {
-    return /^\/draft\/[^/]+\/(?:bid|rookie-selection)$/.test(path)
+function liveActionPolicy(path: string) {
+    if (/^\/trades\/[^/]+\/veto$/.test(path)) {
+        return {
+            blocked: 'Resolve the pending action before voting or vetoing.',
+            stale: 'Your veto or vote was not sent. Review the trade again.',
+        }
+    }
+    const action = /^\/draft\/[^/]+\/([^/]+)$/.exec(path)?.[1]
+    if (path === '/draft/start' || path === '/draft/start-rookie' || action === 'start-mock-room') {
+        return {
+            blocked: 'Resolve the pending action before starting the draft.',
+            stale: 'Start was not sent. Check the draft before starting it again.',
+        }
+    }
+    switch (action) {
+        case 'pause':
+        case 'resume':
+            return {
+                blocked: `Resolve the pending action before you ${action} the draft.`,
+                stale: `The ${action} request was not sent. Check the draft room first.`,
+            }
+        case 'bid':
+            return {
+                blocked: 'Resolve the pending action in this league before bidding.',
+                stale: 'Check the live draft before bidding again.',
+            }
+        case 'nominate':
+            return {
+                blocked: 'Resolve the pending action before nominating a player.',
+                stale: 'Check the live draft before nominating again.',
+            }
+        case 'commissioner-pick':
+        case 'rookie-selection':
+            return {
+                blocked: 'Resolve the pending action before drafting.',
+                stale: 'Check the board before drafting again.',
+            }
+        case 'delete-mock-room':
+            return {
+                blocked: 'Resolve the pending action before deleting the mock room.',
+                stale: 'Check the mock room in League → Draft before deleting it.',
+            }
+        case 'reset':
+            return {
+                blocked: 'Resolve the pending action before resetting the draft.',
+                stale: 'To reset the draft, confirm again in the draft room.',
+            }
+        case 'stop':
+            return {
+                blocked: 'Resolve the pending action before stopping the draft.',
+                stale: 'To stop the draft, confirm again in the draft room.',
+            }
+    }
 }
 
 export async function apiPost<T = unknown>(
@@ -102,22 +147,43 @@ export async function apiPost<T = unknown>(
     const accountId = options.expectedUserId ?? sessionOwner()
     const leagueId = options.queueLeagueId ?? (typeof body.leagueId === 'string' ? body.leagueId : null)
     const memberId = options.queueLeagueId && typeof body.memberId === 'string' ? body.memberId : undefined
-    const liveDraft = requiresLiveDraft(path)
-    const sendOptions = { ...options, requestId: id }
-    if (liveDraft) {
+    const liveAction = liveActionPolicy(path)
+    if (liveAction) {
         assertMutationOnline()
         if (!accountId) throw new Error('Your account changed. Please retry.')
-        sendOptions.expectedUserId = accountId
     }
-    const send = () => sendApiPost<T>(path, payload, sendOptions)
-    if (accountId && (typeof navigator !== 'undefined' && navigator.onLine === false || hasBlockingMutations(accountId, leagueId, memberId))) {
-        if (liveDraft) throw new Error(path.endsWith('/bid') ? 'Resolve the pending action in this league before bidding.' : 'Resolve the pending action before drafting.')
+    // Only detached logout carries its own token. A room or registration check is additional to admission.
+    const owner = options.accessToken ? null : accountId
+    const generation = sessionGeneration()
+    const interrupted = new Error('Authorization interrupted.')
+    const beforeDispatch = () => {
+        if (!owner) return
+        if (generation !== sessionGeneration() || owner !== sessionOwner()) throw new Error('Your account changed. Please retry.')
+        if (hasBlockingMutations(owner, leagueId, memberId, true)) throw interrupted
+    }
+    const send = () => sendApiPost<T>(path, payload, { ...options, requestId: id, expectedUserId: owner ?? options.expectedUserId }, beforeDispatch)
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+    const enqueue = (accountId: string) => {
+        // During session renewal there may be no pending action for the manager to resolve.
+        if (!offline && isMutationReplayHeld() && /^\/draft\/[^/]+\/(nominate|withdraw-nomination|snake-pick|commissioner-pick)$/.test(path)) {
+            throw new Error('Check the live draft and try again once your session is restored.')
+        }
+        if (liveAction) throw new Error(liveAction.blocked)
+        if (options.beforeSend) throw new Error('Check your session and try again.')
         const rowIds = [...mutationRowIds(body), ...(path.match(/[0-9a-f]{8}-[0-9a-f-]{27}/gi) ?? [])]
         return withPwaMutation(`API ${path}`, send, { requestId: id, queued: { accountId, leagueId, memberId, rowIds, path, body: payload } })
     }
-    const result = await withPwaMutation(`API ${path}`, send, { requestId: id, waitForOnline: !liveDraft })
-    refreshAfterMutation(path, leagueId)
-    return result
+    if (accountId && (offline || hasBlockingMutations(accountId, leagueId, memberId, !!owner))) return enqueue(accountId)
+    try {
+        const result = await withPwaMutation(`API ${path}`, send, { requestId: id, waitForOnline: !liveAction })
+        refreshAfterMutation(path, leagueId)
+        return result
+    } catch (error) {
+        if (!owner || generation !== sessionGeneration() || owner !== sessionOwner()) throw error
+        if (error instanceof SessionReadUnavailable) holdMutationReplay(true)
+        else if (error !== interrupted) throw error
+        return enqueue(owner)
+    }
 }
 
 function refreshAfterMutation(path: string, leagueId: string | null): void {
@@ -127,64 +193,34 @@ function refreshAfterMutation(path: string, leagueId: string | null): void {
     }).catch(() => undefined)
 }
 
-async function sendApiPost<T>(path: string, body: string, options: ApiRequestOptions): Promise<T> {
-    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-    const controller = new AbortController()
-    let timeoutHandle: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<never>((_, reject) => {
-        timeoutHandle = setTimeout(() => {
-            controller.abort()
-            reject(new Error(`Request timed out after ${timeoutMs}ms`))
-        }, timeoutMs)
-    })
-
-    const request = async (): Promise<T> => {
-        let res: Response
-        try {
-            const generation = sessionGeneration()
-            const headers = await authHeaders(options)
-            headers['x-request-id'] = options.requestId!
-            await options.beforeSend?.()
-            if (options.expectedUserId && generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
-            if (requiresLiveDraft(path)) assertMutationOnline()
-            res = await createMutationFetch((input, init) => fetch(input, init), sessionGeneration)(`${apiUrl()}${path}`, {
-                method: 'POST',
-                headers,
-                body,
-                signal: controller.signal,
-            })
-        } catch (err) {
-            wrapAbortAsTimeout(err, timeoutMs)
-        }
-
-        let json: { ok?: unknown; error?: unknown; message?: unknown; code?: unknown } | null = null
-        try {
-            json = await res!.json()
-        } catch (err) {
-            if (!res!.ok) throw new RequestError(`API error: ${res!.status}`, { status: res!.status })
-            throw err
-        }
-        if (!res!.ok || json?.ok === false) {
-            throw new RequestError(apiErrorMessage(json, res!.status), {
-                code: typeof json?.code === 'string' ? json.code : undefined,
-                status: res!.status,
-            })
-        }
-        return json as T
+async function sendApiPost<T>(path: string, body: string, options: ApiRequestOptions, beforeDispatch?: () => void): Promise<T> {
+    const generation = sessionGeneration()
+    // Nothing has been sent while this is read, so it has its own time.
+    const headers = await within(SIGN_IN_LIMIT_MS, prepare(options), () => new Error('We could not check your sign-in, so nothing was sent. Try again.'))
+    const admit = () => {
+        if (options.expectedUserId && generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
+        if (liveActionPolicy(path)) assertMutationOnline()
+        beforeDispatch?.()
     }
-
-    try {
-        return await Promise.race([request(), timeout])
-    } finally {
-        if (timeoutHandle !== undefined) clearTimeout(timeoutHandle)
-    }
+    admit()
+    const answerOnce = limitAnswer((input, init) => fetch(input, init), LONG_JOBS.test(path) ? LONG_JOB_LIMIT_MS : undefined)
+    const response = await createMutationFetch(answerOnce, sessionGeneration)(`${apiUrl()}${path}`, { method: 'POST', headers, body, beforeRetry: admit } as RequestInit)
+    const { status } = response
+    // An empty result is a real answer. Words that cannot be read are not.
+    const json = await response.json().catch(() => undefined) as { ok?: unknown; error?: unknown; message?: unknown; code?: unknown } | null | undefined
+    if (response.ok && json !== undefined && json?.ok !== false) return json as T
+    const code = typeof json?.code === 'string' ? json.code : undefined
+    const refused = isRefusal(status, code)
+    throw new RequestError(apiErrorMessage(json) ?? (refused ? `API error: ${status}` : unanswered().message), { code: refused ? code : UNANSWERED, status })
 }
 
-configureMutationReplay(async mutation => {
-    // Older clients could queue a bid or pick after its turn. Leave it for discard, never a delayed send.
-    if (requiresLiveDraft(mutation.path)) throw new RequestError(mutation.path.endsWith('/bid')
-        ? 'Check the live draft before bidding again.' : 'Check the board before drafting again.', { status: 409 })
-    const result = await withPwaMutation(`API ${mutation.path}`, () => sendApiPost(mutation.path, mutation.body, { requestId: mutation.id, expectedUserId: mutation.accountId }), { requestId: mutation.id })
+configureMutationReplay(async (mutation, beforeDispatch) => {
+    // A saved command can outlive its turn or authority. A 409 shows the reason and allows discard but not retry.
+    const liveAction = liveActionPolicy(mutation.path)
+    if (liveAction) throw new RequestError(liveAction.stale, { status: 409 })
+    const result = await withPwaMutation(`API ${mutation.path}`, () => sendApiPost(mutation.path, mutation.body, {
+        requestId: mutation.id, expectedUserId: mutation.accountId,
+    }, beforeDispatch), { requestId: mutation.id })
     refreshAfterMutation(mutation.path, mutation.leagueId)
     return result
 })

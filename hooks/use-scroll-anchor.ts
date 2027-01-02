@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react'
+import { usedScrollSpace } from '@/lib/scroll-space'
 
 export function useScrollAnchor() {
     const scroller = useRef<HTMLElement | null>(null)
@@ -24,23 +25,55 @@ export function useScrollAnchor() {
             setSpacer(offset + scrollNode.clientHeight - content.offsetHeight)
             scrollNode.scrollTop = offset
         }
-        const trimSpacer = () => {
-            if (spacer) setSpacer(spacer - (scrollNode.scrollHeight - scrollNode.clientHeight - scrollNode.scrollTop))
-        }
+        const bouncing = () => scrollNode.scrollTop < 0 || scrollNode.scrollTop > scrollNode.scrollHeight - scrollNode.clientHeight
         let height = leadNode.offsetHeight
+        let edge = scrollNode.offsetTop
         let anchor: Element | null = null
         let anchorTop = 0
+        let pressed: Element | null = null
+        // Space held under the lead when it shrinks with nothing left above to scroll away. A margin keeps the lead's own height readable.
+        let gap = 0
+        const setGap = (next: number) => {
+            gap = next
+            leadNode.style.marginBottom = gap ? `${gap}px` : ''
+        }
         const track = () => {
-            if (leadNode.offsetHeight !== height) return
-            trimSpacer()
-            const top = scrollNode.getBoundingClientRect().top
-            anchor = [...Array.from(leadNode.children), leadNode.nextElementSibling].find(node => node && node.getBoundingClientRect().bottom > top) ?? null
+            if (leadNode.offsetHeight !== height || scrollNode.offsetTop !== edge) return
+            if (spacer) setSpacer(usedScrollSpace(scrollNode, spacer))
+            // A resize during elastic scrolling must not turn the bounce into an anchor.
+            if (bouncing()) {
+                anchor = null
+                return
+            }
+            const { top, bottom } = scrollNode.getBoundingClientRect()
+            const control = pressed?.getBoundingClientRect()
+            // A second quick tap must land on the same control, so what was pressed below the lead outranks what is in view above it.
+            anchor = control && control.bottom > top && control.top < bottom ? leadNode.nextElementSibling
+                : [...Array.from(leadNode.children), leadNode.nextElementSibling].find(node => node && node.getBoundingClientRect().bottom > top) ?? null
             anchorTop = anchor?.getBoundingClientRect().top ?? 0
         }
-        const observer = new ResizeObserver(() => {
+        const press = (event: Event) => {
+            pressed = event.target instanceof Element && !leadNode.contains(event.target) && event.target !== scrollNode ? event.target : null
+            track()
+        }
+        // Waits for the scroll to end: moving the page during a swipe stops it.
+        const release = () => {
+            if (!gap || leadNode.offsetHeight !== height || bouncing()) return
+            const left = scrollNode.scrollTop - gap
+            setGap(Math.max(0, -left))
+            scrollNode.scrollTop = Math.max(0, left)
+            track()
+        }
+        // A notice above the scroller pushes everything in it down as surely as a taller lead. A keyboard only shortens it.
+        const observer = new ResizeObserver(entries => {
+            if (scrollNode.offsetTop === edge && entries.every(entry => entry.target === scrollNode)) return
             height = leadNode.offsetHeight
-            if (anchor?.isConnected) {
-                const wanted = Math.max(0, scrollNode.scrollTop + anchor.getBoundingClientRect().top - anchorTop)
+            edge = scrollNode.offsetTop
+            if (anchor?.isConnected && !bouncing()) {
+                const below = anchor === leadNode.nextElementSibling
+                const position = scrollNode.scrollTop + anchor.getBoundingClientRect().top - anchorTop - (below ? gap : 0)
+                setGap(below && pressed?.isConnected ? Math.max(0, -position) : 0)
+                const wanted = Math.max(0, position)
                 const shortfall = wanted - (scrollNode.scrollHeight - scrollNode.clientHeight)
                 if (shortfall > 0) setSpacer(spacer + shortfall)
                 scrollNode.scrollTop = wanted
@@ -49,11 +82,19 @@ export function useScrollAnchor() {
         })
         track()
         scrollNode.addEventListener('scroll', track, { passive: true })
+        scrollNode.addEventListener('scrollend', release)
+        scrollNode.addEventListener('pointerdown', press)
+        scrollNode.addEventListener('focusin', press)
         observer.observe(leadNode)
+        observer.observe(scrollNode)
         stop.current = () => {
             observer.disconnect()
             scrollNode.removeEventListener('scroll', track)
+            scrollNode.removeEventListener('scrollend', release)
+            scrollNode.removeEventListener('pointerdown', press)
+            scrollNode.removeEventListener('focusin', press)
             setSpacer(0)
+            setGap(0)
         }
     }, [])
     const scrollRef = useCallback((node: HTMLElement | null) => {

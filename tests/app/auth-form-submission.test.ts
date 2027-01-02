@@ -19,6 +19,7 @@ vi.mock('@/components/ui/ModalScreen', () => ({
 vi.mock('@/components/auth/AuthScaffold', () => ({ AuthScaffold: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => mocks.back }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ loading: false, restorationStatus: null }) }))
+vi.mock('@/lib/supabase', () => ({ readStoredAuthState: () => ({ status: 'missing' }) }))
 vi.mock('@/lib/auth', () => ({ signIn: mocks.signIn, signUp: mocks.signUp, changePassword: mocks.changePassword }))
 vi.mock('@/lib/alert', () => ({ showSuccess: mocks.success }))
 
@@ -65,6 +66,23 @@ describe('auth form submission', () => {
             expect(mocks.success).toHaveBeenCalledOnce()
             expect(mocks.back).toHaveBeenCalledOnce()
         }
+    })
+
+    it('does not dismiss another editor when a password change finishes after Back', async () => {
+        const reply = Promise.withResolvers<void>()
+        mocks.changePassword.mockReturnValueOnce(reply.promise)
+        screen = render(React.createElement(ChangePasswordScreen))
+        for (const [label, value] of Object.entries(forms[2].values)) await fill(label, value)
+        let saving!: Promise<void>
+        await act(async () => { saving = submit() })
+        expect(mocks.changePassword).toHaveBeenCalledOnce()
+        screen.unmount()
+        screen = render(React.createElement(ChangePasswordScreen))
+        await fill('Current password', 'another-entry')
+        await act(async () => { reply.resolve(); await saving })
+        expect(mocks.back).not.toHaveBeenCalled()
+        expect(mocks.success).toHaveBeenCalledOnce()
+        expect(findAllMocks(screen.baseElement, 'Input').find(node => node.props.label === 'Current password')!.props.value).toBe('another-entry')
     })
 
     it.each(forms)('allows $name correction and retry after validation or server failure', async ({ Screen, request, values }) => {

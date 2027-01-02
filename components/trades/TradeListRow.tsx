@@ -11,6 +11,7 @@ import { useRouter } from '@/lib/navigation'
 
 import { TradeCard } from '@/components/trades/TradeCard'
 import { TradeBlockNoteButton, TradeBlockNoteEditor } from '@/components/trades/TradeBlockNoteEditor'
+import { useTradeBlockNote } from '@/components/trades/TradeBlockNotes'
 import type { TradeTabKey } from '@/lib/trade-ui-model'
 import { cx } from '@/lib/cx'
 import { playerEligiblePositions, playerSeasonContextText } from '@/lib/player-context'
@@ -38,9 +39,9 @@ export const TradeEmptyRow = memo(function TradeEmptyRow({ item }: { item: ItemO
     return <div className={styles.emptyRow}><span className={styles.emptyText}>{item.message}</span></div>
 })
 
-export function TradeCardFrame({ first, last, children }: { first: boolean; last: boolean; children: ReactNode }) {
+export function TradeCardFrame({ id, first, last, children }: { id?: string; first: boolean; last: boolean; children: ReactNode }) {
     return (
-        <div className={cx(styles.frameOuter, last && styles.cardSpacer)}>
+        <div id={id} className={cx(styles.frameOuter, last && styles.cardSpacer)}>
             <div className={cx(styles.cardFrame, first && styles.cardFirst, last && styles.cardLast, !first && !last && styles.rowDivider)}>
                 {children}
             </div>
@@ -75,7 +76,7 @@ export const TradeBlockListingRow = memo(function TradeBlockListingRow({
     const positions = block.asset.kind === 'player' ? playerEligiblePositions(block.asset) : []
     const note = block.note?.trim() ?? ''
     const busy = disabled || blockBusyId === block.id
-    const [editingNote, setEditingNote] = useState(false)
+    const editor = useTradeBlockNote(block)
     return <>
         <div className={cx(styles.blockRow, !tile && styles.compactBlockRow, tile && styles.tile)}>
             {block.asset.kind === 'player' ? (
@@ -94,7 +95,7 @@ export const TradeBlockListingRow = memo(function TradeBlockListingRow({
             </>}
             <div className={styles.blockActions}>
                 {mine ? <>
-                    <TradeBlockNoteButton label={label} disabled={busy} onClick={() => setEditingNote(true)} />
+                    <TradeBlockNoteButton label={label} disabled={busy} onClick={editor.start} />
                     <button type="button" className={styles.blockAction} onClick={() => onRemove(block)}
                         disabled={busy} aria-label={`Remove ${label} from trade block`}>
                         <span className={styles.blockActionText}>Remove</span>
@@ -113,10 +114,10 @@ export const TradeBlockListingRow = memo(function TradeBlockListingRow({
                 )}
             </div>
         </div>
-        {mine && editingNote ? (
+        {mine && editor.editing ? (
             <div className={styles.blockEditorRow}>
                 <TradeBlockNoteEditor item={block} label={label} disabled={busy} onSave={onSaveNote}
-                    onClose={() => setEditingNote(false)} />
+                    edit={editor.edit} onClose={editor.close} />
             </div>
         ) : null}
     </>
@@ -159,7 +160,7 @@ export const TradeBlockPlayerRow = memo(function TradeBlockPlayerRow({
             <TradePlayerLink compact playerId={player.id} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={positions}
                 birthdate={player.birthdate} yearsExp={player.years_exp} careerGames={player.career_regular_season_games} injuryStatus={player.injury_status} onTaxi={location === 'taxi'}
                 metadata={<span className={styles.blockMeta}>{location === 'ir' ? 'IR' : location === 'taxi' ? 'TAXI' : 'Active'}</span>} stats={context} />
-            <button type="button" className={cx(styles.blockAction, styles.listAction, listed && styles.blockActionDisabled)}
+            <button type="button" className={cx(styles.blockAction, styles.listAction, (listed || busy) && styles.blockActionDisabled)}
                 onClick={() => onList(item.player)} disabled={listed || busy}
                 aria-label={`${listed ? 'Listed' : 'List'} ${player.display_name} on trade block`}>
                 <span className={styles.blockActionText}>{listed ? 'Listed' : 'List'}</span>
@@ -192,7 +193,7 @@ export const TradeBlockPickRow = memo(function TradeBlockPickRow({
                     {item.pick.originalTeamName === myTeamName ? 'Own pick' : `via ${item.pick.originalTeamName}`}
                 </span>
             </div>
-            <button type="button" className={cx(styles.blockAction, styles.listAction, listed && styles.blockActionDisabled)}
+            <button type="button" className={cx(styles.blockAction, styles.listAction, (listed || busy) && styles.blockActionDisabled)}
                 onClick={() => onList(item.pick)} disabled={listed || busy}
                 aria-label={`${listed ? 'Listed' : 'List'} ${pickSpokenLabel(item.pick)} pick on trade block`}>
                 <span className={styles.blockActionText}>{listed ? 'Listed' : 'List'}</span>
@@ -229,7 +230,7 @@ export const TradeOfferRow = memo(function TradeOfferRow({
     isCommissioner: boolean
     acting: boolean
     decisionsDisabled?: boolean
-    onAccept: (trade: ItemOf<'trade'>['trade']) => void
+    onAccept: (trade: ItemOf<'trade'>['trade']) => unknown
     onReject: (tradeId: string) => void
     onVeto: (tradeId: string) => void
     onWithdraw: (tradeId: string) => void
@@ -257,5 +258,5 @@ export const TradeOfferRow = memo(function TradeOfferRow({
         onOpen={onOpen ? () => onOpen(item.trade) : undefined} />
         {accepting || initial ? <PendingTradeRosterPlan key={ownerKey} initial={initial} trade={item.trade} memberId={myMemberId} disabled={decisionsDisabled || acting}
             onCancel={() => setAcceptingState({ key: ownerKey, open: false })}
-            onConfirmed={() => { setAcceptingState({ key: ownerKey, open: false }); onAccept(item.trade) }} /> : null}</>
+            onConfirmed={() => { setAcceptingState({ key: ownerKey, open: false }); return onAccept(item.trade) }} /> : null}</>
 })

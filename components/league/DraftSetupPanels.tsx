@@ -21,6 +21,7 @@ export function DraftPanel({
     currentLeagueStatus,
     isCommissioner,
     draftLoading,
+    draftChanging,
     activeDraftError,
     onRetryActiveDraft,
     nominationMode,
@@ -42,6 +43,7 @@ export function DraftPanel({
     currentLeagueStatus?: LeagueStatus
     isCommissioner: boolean
     draftLoading: boolean
+    draftChanging: boolean
     activeDraftError?: string | null
     onRetryActiveDraft: () => void
     onStartDraft: () => void
@@ -72,6 +74,7 @@ export function DraftPanel({
                 leagueStatus={currentLeagueStatus}
                 isCommissioner={isCommissioner}
                 draftLoading={draftLoading}
+                draftChanging={draftChanging}
                 onJoinDraft={onJoinDraft}
                 onReseedRookiePicks={onReseedRookiePicks}
             />
@@ -94,7 +97,7 @@ export function DraftPanel({
                     <Button
                         title={canStartAuction ? 'Start Auction Draft' : 'Start Rookie Draft'}
                         onClick={canStartAuction ? onStartDraft : onStartRookieDraft}
-                        disabled={draftLoading || !timerValid}
+                        disabled={draftLoading || draftChanging || !timerValid}
                         aria-label={startLabel}
                     />
                 </div>

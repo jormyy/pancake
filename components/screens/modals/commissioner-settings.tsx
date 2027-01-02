@@ -30,10 +30,10 @@ export default function CommissionerSettingsScreen() {
     const compactMobile = width <= 400
     const { padX } = usePageMetrics()
     const {
-        adjustSlot, authorityReady, busyAction, draft, hasDraft, handleAddCountOverride, handleDeleteLeague,
+        adjustSlot, authorityReady, seasonChanging, draft, hasDraft, handleAddCountOverride, handleDeleteLeague,
         handleFaabOverride, isCommissioner, lifecycle, loadError, loadState, lowerPriorityActions,
         members, playoffCalendar, playoffFitMessage, playoffFitStatus, playoffRoundsNeedReview, navigateBack, overrideAdds, overrideFaab, overrideMemberId,
-        overrideSaving, retryLoad, save, saving, setOverrideAdds, setOverrideFaab,
+        overrideAddsSaving, overrideFaabSaving, retryLoad, save, saving, setOverrideAdds, setOverrideFaab,
         setOverrideMemberId, tradeVetoModeDescription, updateField, updateScoring,
     } = useCommissionerSettingsController()
     const {
@@ -86,9 +86,9 @@ export default function CommissionerSettingsScreen() {
                 className={cx(styles.actionButton, grid && !action.description && styles.actionButtonGrid)}
                 style={{ borderColor: color }}
                 onClick={action.onClick}
-                disabled={busyAction !== null || !authorityReady}
+                disabled={seasonChanging || !authorityReady}
                 aria-label={ariaLabel}
-                aria-disabled={busyAction !== null || !authorityReady}
+                aria-disabled={seasonChanging || !authorityReady}
             >
                 <span className={styles.actionButtonText} style={{ color }}>{action.label}</span>
             </button>
@@ -122,7 +122,7 @@ export default function CommissionerSettingsScreen() {
 
                     <span className={styles.sectionTitle} role="heading" aria-level={2}>Timezone</span>
                     <div className={styles.card}>
-                        <div className={styles.row}>
+                        <div className={styles.timezoneRow}>
                             <span className={styles.rowLabel}>League timezone</span>
                             <TextField
                                 className={cx(styles.scoreInput, styles.scoreInputWide)}
@@ -135,7 +135,7 @@ export default function CommissionerSettingsScreen() {
                                 onChange={value => updateField('timezone', value)}
                             />
                         </div>
-                        <span className={styles.actionDescription}>Waiver runs occur at local midnight. All times and day boundaries follow this timezone.</span>
+                        <span className={styles.settingHint}>Waivers run at midnight in this timezone.</span>
                     </div>
                     <NotificationAnnouncementComposer />
                     <span className={styles.sectionTitle} role="heading" aria-level={2}>Scoring</span>
@@ -268,7 +268,7 @@ export default function CommissionerSettingsScreen() {
                         <span className={styles.settingHint}>Team count locks after setup. Taxi rules apply at acquisition and season rollover. Expired tenure promotes the player; roster overflow needs resolution.</span>
                     </div>
 
-                    <FuturePickYearsSetting disabled={!authorityReady || saving || busyAction !== null} />
+                    <FuturePickYearsSetting disabled={!authorityReady || seasonChanging} />
 
                     <span className={styles.sectionTitle} role="heading" aria-level={2}>Playoffs</span>
                     <div className={styles.card}>
@@ -328,7 +328,7 @@ export default function CommissionerSettingsScreen() {
                             />
                         </div>
                         <span className={styles.settingHint}>
-                            Repeats every season. Trades lock after this day and reopen once a champion is crowned. Leave blank for no deadline.
+                            Repeats every season. Trades lock at midnight Eastern time the day after the deadline. They reopen once a champion is crowned. Leave blank for no deadline.
                         </span>
                     </div>
 
@@ -409,7 +409,7 @@ export default function CommissionerSettingsScreen() {
                                 placeholder="FAAB balance"
                                 placeholderColor={colors.inputPlaceholder}
                             />
-                            <button type="button" className={styles.overrideButton} onClick={handleFaabOverride} disabled={overrideSaving || !authorityReady}>
+                            <button type="button" className={styles.overrideButton} onClick={handleFaabOverride} disabled={overrideFaabSaving || !authorityReady}>
                                 <span className={cx(styles.chipText, styles.chipTextActive)}>Set FAAB</span>
                             </button>
                         </div>
@@ -422,7 +422,7 @@ export default function CommissionerSettingsScreen() {
                                 placeholder="Weekly adds used"
                                 placeholderColor={colors.inputPlaceholder}
                             />
-                            <button type="button" className={styles.overrideButton} onClick={handleAddCountOverride} disabled={overrideSaving || !authorityReady}>
+                            <button type="button" className={styles.overrideButton} onClick={handleAddCountOverride} disabled={overrideAddsSaving || !authorityReady}>
                                 <span className={cx(styles.chipText, styles.chipTextActive)}>Set Adds</span>
                             </button>
                         </div>

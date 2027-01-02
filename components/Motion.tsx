@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type CSSProperties } from 'react'
 import { spacing } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import styles from './Motion.module.css'
@@ -85,11 +85,13 @@ export function PressButton({
 }: PressButtonProps) {
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
     const longPressed = useRef(false)
-    useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
-    const cancelLongPress = () => {
-        if (timer.current) clearTimeout(timer.current)
+    const canLongPress = !!onLongPress && !disabled && !ariaDisabled && !ariaBusy
+    const cancelLongPress = useCallback(() => {
+        if (timer.current !== null) clearTimeout(timer.current)
         timer.current = null
-    }
+    }, [])
+    // Cancel before a due timer can run, but keep the hold across new inline callbacks.
+    useLayoutEffect(() => canLongPress ? cancelLongPress : undefined, [canLongPress, cancelLongPress])
     return (
         <button
             type="button"
@@ -108,14 +110,21 @@ export function PressButton({
             className={cx(styles.pressable, className)}
             // The caller's opacity never wins; pressing dims through CSS.
             style={{ ...style, opacity: disabled ? disabledOpacity : 1 }}
-            onPointerDown={onLongPress ? () => {
+            onPointerDown={canLongPress ? event => {
                 longPressed.current = false
                 cancelLongPress()
-                timer.current = setTimeout(() => { longPressed.current = true; onLongPress() }, delayLongPress)
+                const button = event.currentTarget
+                if (button.matches(':disabled')) return
+                timer.current = setTimeout(() => {
+                    timer.current = null
+                    if (button.matches(':disabled')) return
+                    longPressed.current = true
+                    onLongPress()
+                }, delayLongPress)
             } : undefined}
-            onPointerUp={onLongPress ? cancelLongPress : undefined}
-            onPointerLeave={onLongPress ? cancelLongPress : undefined}
-            onPointerCancel={onLongPress ? cancelLongPress : undefined}
+            onPointerUp={canLongPress ? cancelLongPress : undefined}
+            onPointerLeave={canLongPress ? cancelLongPress : undefined}
+            onPointerCancel={canLongPress ? cancelLongPress : undefined}
             onClick={event => {
                 if (longPressed.current) {
                     longPressed.current = false

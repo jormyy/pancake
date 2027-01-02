@@ -155,6 +155,7 @@
 
 .results { composes: view from '../../ui/base.module.css'; flex: 1; min-height: var(--pancake-layout-players-results-min-height); padding-top: var(--pancake-space-md); }
 .list { flex: 1; min-height: 0; }
+.playerCells > div { contain-intrinsic-block-size: auto var(--player-result-height, var(--pancake-table-row-height)); }
 
 .bandDetail {
     composes: text oneLine from '../../ui/base.module.css';

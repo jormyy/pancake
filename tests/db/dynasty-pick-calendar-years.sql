@@ -124,6 +124,9 @@ BEGIN
     'rollover preserves traded pick identities and ownership');
   PERFORM private.assert_trade_window(league,ARRAY[first_pick]);
   PERFORM pg_temp.assert_pick_calendar(true,'the current summer draft class remains inside the offseason trade window');
+  -- Rollover retires older classes, so this one is added after it. Its lowest id wins any choice that ignores the draft year.
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id)
+  VALUES('00000000-0000-4000-8000-000000000001',league,year-2,1,members[1],members[1]);
   draft:=public.start_rookie_draft_atomic(league,3,false);
   PERFORM pg_temp.assert_pick_calendar((SELECT count(*)=12 FROM public.snake_draft_picks WHERE draft_id=(draft->>'id')::uuid),
     'the rookie draft allocates all current summer slots');

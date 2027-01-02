@@ -15,7 +15,9 @@ BEGIN
   INSERT INTO private.lineup_refill_requests(member_id, league_id, league_season_id, requested_at)
   VALUES (p_member_id, p_league_id, p_league_season_id, clock_timestamp())
   ON CONFLICT (member_id) DO UPDATE SET league_id = EXCLUDED.league_id,
-    league_season_id = EXCLUDED.league_season_id, requested_at = EXCLUDED.requested_at;
+    league_season_id = EXCLUDED.league_season_id,
+    -- The timestamp passed to INSERT may predate a claim we waited behind.
+    requested_at = greatest(EXCLUDED.requested_at, lineup_refill_requests.requested_at + interval '1 microsecond');
   PERFORM private.ensure_lineup_refill_queued();
 END;
 $$;

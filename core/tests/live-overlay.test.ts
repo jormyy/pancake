@@ -125,4 +125,30 @@ describe('public live-score overlay', () => {
     saved[0].players[0].savedAt = now
     expect(overlayLiveScores(saved, snapshot(), { points: 1 }, now).matchups[0].homePoints).toBe(105)
   })
+
+  it('counts a player once when two saved rows reach the same game, one of them only by team and date', () => {
+    const source = snapshot()
+    source.games[0].nbaId = null
+    const saved = basis()
+    saved[0].players.push({ ...saved[0].players[0], gameId: null })
+    const result = overlayLiveScores(saved, source, { points: 1 }, now)
+    expect(result.matchups[0]).toMatchObject({ homePoints: 104, awayPoints: 82, stale: false })
+  })
+
+  it('overlays the same player across two distinct games in one matchup without false duplicate rejection', () => {
+    const source = snapshot()
+    source.games.push({
+      id: '0022', nbaId: '0022', espnId: '4002', gameDate: '2026-10-30', status: 'Final', updatedAt: now,
+      home: { team: 'BOS', score: 20, players: [line('10', 20)] },
+      away: { team: 'MIA', score: 15, players: [] },
+    })
+    const saved = basis()
+    saved[0].players.push({
+      playerId: 'p1', memberId: 'a', nbaId: '10', espnId: '20', team: 'BOS',
+      gameDate: '2026-10-30', gameId: '0022', savedPoints: 15, savedAt: now - 30000, starter: true,
+    })
+    const result = overlayLiveScores(saved, source, { points: 1 }, now)
+    expect(result.stale).toBe(false)
+    expect(result.matchups[0].homePoints).toBe(109)
+  })
 })

@@ -367,11 +367,8 @@ BEGIN
   EXECUTE 'SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey IMMEDIATE';
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM public.roster_players WHERE league_id = f.league_id AND player_id = v_ir AND is_on_ir), 'the held player returns when the hold guard is disabled');
 END $$;
-ROLLBACK TO SAVEPOINT negative_hold;
-SET CONSTRAINTS public.check_accepted_trade_capacity, public.trade_items_from_participant_fkey, public.trade_items_to_participant_fkey DEFERRED;
 
--- Guard against reintroducing table-level DDL locks on roster_players or
--- flushing global league_version_commit across unrelated leagues.
+-- Rolling back the negative control releases its locks, including any taken by trigger DDL.
 SELECT pg_temp.check_rules(
   NOT EXISTS (
     SELECT 1
@@ -396,4 +393,5 @@ SELECT pg_temp.check_rules(
 );
 
 SELECT count(*) AS passed_checks FROM rules_checks;
+ROLLBACK TO SAVEPOINT negative_hold;
 ROLLBACK;

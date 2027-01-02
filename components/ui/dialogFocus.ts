@@ -1,21 +1,24 @@
 export type DialogKeyboardEvent = {
     key: string
     shiftKey?: boolean
+    defaultPrevented?: boolean
     preventDefault?: () => void
 }
 
 const DIALOG_FOCUSABLE_SELECTOR = [
-    'button:not([disabled])',
+    'button',
     '[href]',
-    'input:not([disabled])',
-    'select:not([disabled])',
-    'textarea:not([disabled])',
+    'input',
+    'select',
+    'textarea',
     '[role="button"]:not([aria-disabled="true"])',
     '[tabindex]:not([tabindex="-1"])',
 ].join(',')
 
 export function focusableDialogElements(dialog: HTMLElement) {
     return Array.from(dialog.querySelectorAll<HTMLElement>(DIALOG_FOCUSABLE_SELECTOR))
+        // :disabled includes inherited fieldset state, except controls in its first legend.
+        .filter(element => !element.matches(':disabled'))
         .filter((element) => element.offsetParent !== null || element.getClientRects().length > 0)
 }
 
@@ -26,7 +29,8 @@ export function nextDialogFocusIndex(activeIndex: number, count: number, shiftKe
 }
 
 export function trapDialogTabFocus(dialogContainerId: string, event: DialogKeyboardEvent) {
-    if (event.key !== 'Tab' || typeof document === 'undefined') return
+    // A key handled by a portalled picker still bubbles to its parent sheet in React.
+    if (event.key !== 'Tab' || event.defaultPrevented || typeof document === 'undefined') return
 
     const dialog = document.getElementById(dialogContainerId)
     if (!(dialog instanceof HTMLElement)) return

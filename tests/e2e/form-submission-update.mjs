@@ -335,10 +335,10 @@ try {
         {
             name: 'profile-team-name',
             route: '/profile',
-            match: '/rest/v1/league_members',
-            method: 'PATCH',
+            match: '/rest/v1/rpc/save_profile_names_atomic',
+            method: 'POST',
             submit: 'Save',
-            reason: 'updateTeamName',
+            reason: 'saveProfileNames',
         },
     ]
     for (const def of definitions) {

@@ -12,6 +12,8 @@
 }
 
 .matchupRowCompact { padding-top: 0; padding-bottom: 0; gap: var(--pancake-matchup-row-compact-gap); }
+/* WebKit hit-tests in whole pixels. Snap the center line on odd widths without shrinking either score button. */
+.matchupRowCompact > * { left: calc(round(nearest, 50%, var(--pancake-border-thin)) - 50%); }
 .matchupRowDense { padding-top: var(--pancake-space-xxs); padding-bottom: var(--pancake-space-xxs); }
 .columnHeader { padding-top: var(--pancake-space-xs); padding-bottom: var(--pancake-space-xs); }
 
@@ -56,8 +58,8 @@
     padding-right: var(--pancake-space-sm);
 }
 
-.rowSideLeftCompact { padding-left: var(--pancake-matchup-row-compact-padding-horizontal); padding-right: var(--pancake-matchup-row-compact-score-gap); }
-.rowSideRightCompact { padding-left: var(--pancake-matchup-row-compact-score-gap); padding-right: var(--pancake-matchup-row-compact-padding-horizontal); }
+.rowSideLeftCompact { padding-left: var(--pancake-matchup-row-compact-padding-horizontal); }
+.rowSideRightCompact { padding-right: var(--pancake-matchup-row-compact-padding-horizontal); }
 .sideActive { align-self: stretch; background-color: var(--pancake-primary-light); }
 
 .sideActiveLeft {
@@ -80,40 +82,26 @@
 .sideActiveLeftCompact {
     border-left: var(--pancake-border-accent) solid var(--pancake-primary);
     padding-left: calc(var(--pancake-matchup-row-compact-padding-horizontal) - var(--pancake-border-accent));
-    padding-right: var(--pancake-matchup-row-compact-score-gap);
+    padding-right: 0;
     margin-right: 0;
 }
 
 .sideActiveRightCompact {
     border-right: var(--pancake-border-accent) solid var(--pancake-primary);
     padding-right: calc(var(--pancake-matchup-row-compact-padding-horizontal) - var(--pancake-border-accent));
-    padding-left: var(--pancake-matchup-row-compact-score-gap);
+    padding-left: 0;
     margin-left: 0;
 }
 
-.scoreTarget { min-height: var(--pancake-touch); justify-content: center; }
+.scoreTarget { min-width: var(--pancake-touch); min-height: var(--pancake-touch); justify-content: center; }
 
 .scoreTargetCompact {
     align-self: stretch;
-    justify-content: center;
     width: var(--pancake-matchup-row-compact-score-target-width);
-    min-height: var(--pancake-touch);
-    z-index: 1;
 }
 
-.scoreTargetCompactLeft {
-    align-items: flex-end;
-    margin-right: calc(-1 * var(--pancake-matchup-row-compact-score-hit-inset));
-    padding-right: var(--pancake-matchup-row-compact-score-hit-inset);
-    margin-left: calc(-1 * var(--pancake-matchup-row-compact-score-text-inset));
-}
-
-.scoreTargetCompactRight {
-    align-items: flex-start;
-    margin-left: calc(-1 * var(--pancake-matchup-row-compact-score-hit-inset));
-    padding-left: var(--pancake-matchup-row-compact-score-hit-inset);
-    margin-right: calc(-1 * var(--pancake-matchup-row-compact-score-text-inset));
-}
+.scoreTargetCompactLeft { align-items: flex-end; padding-right: var(--pancake-space-sm); }
+.scoreTargetCompactRight { align-items: flex-start; padding-left: var(--pancake-space-sm); }
 
 .playerBlock {
     flex: 1;
@@ -142,7 +130,7 @@
     font-variant-numeric: tabular-nums;
 }
 
-.fptsNumCompact { font-size: var(--pancake-type-caption-size); line-height: var(--pancake-type-caption-line); width: var(--pancake-matchup-row-compact-score-width); }
+.fptsNumCompact { font-size: var(--pancake-type-caption-size); line-height: var(--pancake-type-caption-line); width: 100%; }
 .fptsNumDense { font-size: var(--pancake-type-body-size); line-height: var(--pancake-type-body-line); width: var(--pancake-matchup-row-dense-score-width); }
 .fptsLeft { text-align: right; margin-right: 0; margin-left: var(--pancake-space-sm); }
 .fptsLeftCompact { margin-left: 0; }
@@ -219,7 +207,9 @@
 }
 
 .gameLine { composes: view from './ui/base.module.css'; flex: 1; min-width: 0; flex-direction: row; align-items: center; gap: var(--pancake-space-xxs); }
-.gameLineCompact { gap: var(--pancake-matchup-row-compact-game-line-gap); }
+/* On the smallest phones the clock can take its own line within the 56 px player button. */
+.playerContentCompact .detailRow { height: auto; min-height: var(--pancake-matchup-row-game-line-height); }
+.gameLineCompact { flex-wrap: wrap; gap: 0 var(--pancake-matchup-row-compact-game-line-gap); }
 
 .sideMeta {
     composes: meta from './ui/text.module.css';
@@ -237,7 +227,6 @@
 .gameSuffix { flex-shrink: 1; min-width: 0; font-variant-numeric: tabular-nums; }
 .gameSuffixCompact { flex-shrink: 0; }
 .gameSuffixUnavailable { color: var(--pancake-text-secondary); font-weight: var(--pancake-weight-semibold); }
-/* Only the compact clock uses this, and it clips like that clock's ellipsizeMode="clip". */
 .compactGameText { font-family: var(--pancake-font-display-medium); font-weight: var(--pancake-weight-regular); text-overflow: clip; }
 .detailText { flex: 1; min-width: 0; text-overflow: clip; }
 
@@ -253,18 +242,22 @@
 
 .slotChipCenter {
     composes: view from './ui/base.module.css';
-    width: var(--pancake-matchup-row-slot-width);
-    height: var(--pancake-touch);
-    border-radius: var(--pancake-radius-md);
+    width: var(--pancake-matchup-row-compact-slot-width);
+    height: var(--pancake-matchup-row-slot-height);
+    border-radius: var(--pancake-radius-sm);
+    /* Wide FP columns still align with the original header spacer. */
+    margin-inline: calc((var(--pancake-matchup-row-slot-width) - var(--pancake-matchup-row-compact-slot-width)) / 2);
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
 }
 
-.slotChipCenterCompact { width: var(--pancake-matchup-row-compact-slot-width); height: var(--pancake-touch); border-radius: var(--pancake-radius-md); }
+.slotChipCenterCompact { margin-inline: 0; }
 
 .slotChipText {
     composes: text from './ui/base.module.css';
+    color: color-mix(in srgb, currentColor 80%, var(--pancake-text-primary));
+    white-space: nowrap;
     font-size: var(--pancake-type-caption-size);
     line-height: var(--pancake-type-caption-line);
     font-weight: var(--pancake-weight-extrabold);

@@ -58,7 +58,7 @@ Deno.test('scheduled projection batches preserve players beyond the API row limi
     return Response.json(body.p_player_ids.map((player_id: string) => ({ player_id })))
   }
   try {
-    const load = createScheduledProjectionLoader(client, [first])
+    const load = createScheduledProjectionLoader(client, [first, second])
     assert.deepEqual((await load(first, context, [ids[0], ids[1000]])).map(row => row.player_id), [ids[0], ids[1000]])
     assert.deepEqual(chunks, [1000, 1])
   } finally { globalThis.fetch = native }
@@ -79,10 +79,37 @@ Deno.test('a failed projection batch does not poison the next member or another 
   }
   try {
     const other = { ...first, league_id: 'other' }
-    const load = createScheduledProjectionLoader(client, [first, second, other])
+    const load = createScheduledProjectionLoader(client, [first, second, other, { ...other, member_id: 'second' }])
     await assert.rejects(() => load(first, context, ['a']))
     assert.equal((await load(second, context, ['a'])).length, 1)
     assert.equal((await load(other, context, ['a'])).length, 1)
     assert.deepEqual(leagues, ['eq.league', 'eq.other'])
+  } finally { globalThis.fetch = native }
+})
+
+Deno.test('a player without a projection and a lone member cost no extra read', async () => {
+  const native = globalThis.fetch
+  const asked: string[][] = []
+  let rosterReads = 0
+  globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init), url = new URL(request.url)
+    if (url.pathname.endsWith('/roster_players')) {
+      rosterReads++
+      return Response.json([{ player_id: 'a' }, { player_id: 'unprojected' }])
+    }
+    const body = await request.json()
+    asked.push(body.p_player_ids)
+    return Response.json(body.p_player_ids.filter((id: string) => id === 'a').map((player_id: string) => ({ player_id })))
+  }
+  try {
+    const shared = createScheduledProjectionLoader(client, [first, second])
+    assert.equal((await shared(first, context, ['a', 'unprojected'])).length, 1)
+    assert.deepEqual(await shared(second, context, ['unprojected']), [])
+    assert.deepEqual(await shared(second, context, ['new']), [])
+    assert.deepEqual(await shared(first, context, ['new']), [])
+    assert.deepEqual(asked, [['a', 'unprojected'], ['new']])
+    const alone = createScheduledProjectionLoader(client, [first])
+    await alone(first, context, ['a'])
+    assert.equal(rosterReads, 1)
   } finally { globalThis.fetch = native }
 })

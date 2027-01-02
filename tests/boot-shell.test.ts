@@ -233,7 +233,7 @@ describe('boot shell', () => {
         expect(runBootScript('/', storage).attributes).toEqual({})
     })
 
-    it('hides cached identity for malformed or foreign-project auth but permits a checked expired session', () => {
+    it('rejects malformed or foreign auth and keeps expired boot metadata anonymous until renewal', () => {
         const storage = membershipStorage()
         for (const value of [
             { ...authSession('u1'), refresh_token: '' },
@@ -243,7 +243,9 @@ describe('boot shell', () => {
             expect(runBootScript('/', storage).attributes).toEqual({})
         }
         storage['sb-auth-fixture-auth-token'] = JSON.stringify(authSession('u1', Math.floor(Date.now() / 1000) - 60))
-        expect(runBootScript('/', storage).texts.league).toBe('Sunday Dynasty')
+        const expired = runBootScript('/', storage)
+        expect(expired.attributes['data-visible']).toBe('1')
+        expect(expired.breadcrumb).toMatchObject({ league: null, team: null, initials: null })
     })
 
     it('derives initials exactly like lib/format getInitials', async () => {

@@ -45,7 +45,8 @@ function newerNba(nba: NBABoxScore, espn: NBAGame, board: NBAGame | undefined, e
 }
 
 function reuseWindow(game: PublicLiveGame, now: number): number {
-  if (game.status === 'Final') return Infinity
+  // Scorers can reassign points without changing either team total on the board.
+  if (game.status === 'Final') return 300000
   if (game.completionPending) return now - game.updatedAt >= 1800000 ? Infinity : 300000
   return 0
 }
@@ -85,6 +86,9 @@ function compactBox(box: NBABoxScore, board: NBAGame | undefined, event: EspnEve
     const players = side.players.map(player => compactPlayer(player, ids?.get(player), Boolean(ids)))
     if (!players.length || new Set(players.map(row => row[0])).size !== players.length || !Number.isFinite(side.score)
       || players.reduce((sum, row) => sum+row[1],0) !== side.score) throw new Error('Provider box is incomplete')
+    if (box.gameStatus === 3 && side.statistics?.points != null && side.statistics.points !== side.score) {
+      throw new Error('Final score disagrees with team statistics')
+    }
     return { team: side.teamTricode, score: side.score!, players }
   })
   const identities = sides.flatMap(side => side.players.map(player => player[0]))
@@ -244,7 +248,7 @@ export function createSnapshotSource(now: () => number = Date.now) {
           if (state) unchanged.set(id, { key: state.key, game: prior.game, at: now() })
           games.push(prior.game)
         } else if (prior && !reversal && !finished && prior.game.status === 'InProgress' && now() - prior.at <= 120000) {
-          games.push(prior.game)
+          games.push({ ...prior.game, observedAt: prior.at })
         } else {
           failures.push(expectedNbaId ?? `espn:${event!.id}`)
         }

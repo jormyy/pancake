@@ -378,36 +378,29 @@ async function autoSetMemberDate(
   if (pinErr) throw pinErr
   const pinMap = new Map((pins ?? []).map(pin => [pin.player_id, pin.pin]))
 
-  const projectionMap = new Map(((projections ?? []) as ProjectionRow[]).map((row) => [row.player_id, row]))
-  const players: AutoSetPlayer[] = rosterRows.map((row) => {
-    const projection = projectionMap.get(row.player_id)
-    return {
-      playerId: row.player_id,
-      lineupPin: (pinMap.get(row.player_id) as 'start' | 'bench' | undefined) ?? null,
-      eligiblePositions: eligiblePositions(row.players),
-      nbaTeam: row.players?.nba_team ?? null,
-      projected: Number(projection?.projection_fantasy_points ?? 0),
-      projectionSource: projection?.projection_source ?? null,
-      projectionSourceLabel: projection?.projection_source_label ?? null,
-      projectionView: projection?.projection_view ?? null,
-      avoidInLineup: isAvoidedInjury(row.players?.injury_status ?? null),
-      gameTime: dateContext.games.filter(game => gameAvailable(game)
-        && row.players?.nba_team != null && [game.home_team, game.away_team].includes(row.players.nba_team))
-        .flatMap(game => {
-          const time = game.game_time ?? game.started_at
-          return time ? [time] : []
-        })
-        .sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null,
-    }
-  })
-
   const playingTeams = new Set<string>()
   const startedTeams = new Set<string>()
+  const earliestGameTimeByTeam = new Map<string, { raw: string; ms: number }>()
   const now = new Date().toISOString()
-  for (const game of dateContext.games) {
+  for (let i = 0; i < dateContext.games.length; i++) {
+    const game = dateContext.games[i]
     if (gameAvailable(game)) {
-      if (game.home_team) playingTeams.add(game.home_team)
-      if (game.away_team) playingTeams.add(game.away_team)
+      const time = game.game_time ?? game.started_at
+      const timeMs = time ? Date.parse(time) : NaN
+      if (game.home_team) {
+        playingTeams.add(game.home_team)
+        if (time) {
+          const prev = earliestGameTimeByTeam.get(game.home_team)
+          if (!prev || timeMs < prev.ms) earliestGameTimeByTeam.set(game.home_team, { raw: time, ms: timeMs })
+        }
+      }
+      if (game.away_team) {
+        playingTeams.add(game.away_team)
+        if (time) {
+          const prev = earliestGameTimeByTeam.get(game.away_team)
+          if (!prev || timeMs < prev.ms) earliestGameTimeByTeam.set(game.away_team, { raw: time, ms: timeMs })
+        }
+      }
     }
     if (gameHasStarted(game, now)) {
       if (game.home_team) startedTeams.add(game.home_team)
@@ -415,7 +408,25 @@ async function autoSetMemberDate(
     }
   }
 
-  const playerTeamMap = new Map(players.map((player) => [player.playerId, player.nbaTeam]))
+  const projectionMap = new Map(((projections ?? []) as ProjectionRow[]).map((row) => [row.player_id, row]))
+  const players: AutoSetPlayer[] = rosterRows.map((row) => {
+    const projection = projectionMap.get(row.player_id)
+    const nbaTeam = row.players?.nba_team ?? null
+    return {
+      playerId: row.player_id,
+      lineupPin: (pinMap.get(row.player_id) as 'start' | 'bench' | undefined) ?? null,
+      eligiblePositions: eligiblePositions(row.players),
+      nbaTeam,
+      projected: Number(projection?.projection_fantasy_points ?? 0),
+      projectionSource: projection?.projection_source ?? null,
+      projectionSourceLabel: projection?.projection_source_label ?? null,
+      projectionView: projection?.projection_view ?? null,
+      avoidInLineup: isAvoidedInjury(row.players?.injury_status ?? null),
+      gameTime: nbaTeam ? earliestGameTimeByTeam.get(nbaTeam)?.raw ?? null : null,
+    }
+  })
+
+  const playerMap = new Map(players.map((player) => [player.playerId, player]))
   const lockedEntries: { playerId: string; slotType: string }[] = []
   const lockedPlayerIds = new Set(
     players
@@ -423,7 +434,7 @@ async function autoSetMemberDate(
       .map((player) => player.playerId),
   )
   for (const entry of (existingEntries ?? []) as WeeklyLineupRow[]) {
-    const team = entry.players?.nba_team ?? playerTeamMap.get(entry.player_id)
+    const team = entry.players?.nba_team ?? playerMap.get(entry.player_id)?.nbaTeam
     if (team && startedTeams.has(team)) {
       lockedPlayerIds.add(entry.player_id)
       const isStarter = entry.slot_type !== 'BE' && entry.slot_type !== 'IR'
@@ -446,7 +457,6 @@ async function autoSetMemberDate(
     (player) => !!(player.nbaTeam && playingTeams.has(player.nbaTeam)),
     (existingEntries ?? []).map(entry => ({ playerId: entry.player_id, slotType: entry.slot_type })),
   )
-  const playerMap = new Map(players.map((player) => [player.playerId, player]))
 
   const assignments = [
     ...lockedEntries.map((entry) => ({

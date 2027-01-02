@@ -6,12 +6,13 @@ import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { TradePickLabel } from '@/components/trades/TradePickLabel'
 import { orderTradeAssets } from '@/lib/trade-assets'
 import { TabEntryContext } from '@/contexts/kept-tab'
+import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { BeforeTradePlayer, useTradePlayerReturn } from '@/hooks/use-trade-player-return'
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh'
 import { useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
 import { SectionBand } from '@/components/ui/SectionBand'
-import { VirtualList, type ScrollMetrics, type VirtualListRef } from '@/components/ui/VirtualList'
-import { useCallback, useContext, useMemo, useRef } from 'react'
+import { VirtualList, type ScrollMetrics } from '@/components/ui/VirtualList'
+import { useCallback, useContext, useMemo } from 'react'
 import { TransactionRow, TRANSACTION_LABELS, activityEventCategory, organizeActivity } from '@/lib/transactions'
 import { alpha, colors, controlSize, spacing, TX_COLORS } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
@@ -103,23 +104,17 @@ export function ActivityFeed({
 }) {
     const statusScroll = useScreenStatusScroll()
     const entry = useContext(TabEntryContext)
-    const { remember, track, view } = useTradePlayerReturn(JSON.stringify(['league-activity', myMemberId, entry]))
-    const list = useRef<VirtualListRef>(null)
-    // WebKit initially sizes offscreen cards as single rows, clamping a mount-time scroll to zero.
-    const pendingOffset = useRef(view?.scrollTop)
-    const restore = useCallback(() => {
-        if (pendingOffset.current) list.current?.scrollToOffset({ offset: pendingOffset.current })
-    }, [])
+    const listKey = JSON.stringify(['league-activity', sessionGeneration(), sessionOwner(), myMemberId])
+    const { remember, track, restoreList, extraSpace } = useTradePlayerReturn(JSON.stringify([listKey, entry]), listKey)
     const pullRefresh = usePullToRefresh<ScrollMetrics>(onRefresh, Boolean(refreshing), event => {
-        pendingOffset.current = undefined
         statusScroll.onScroll(event)
-        track(event)
+        track(event, statusScroll.paddingBottom)
     })
     const { padX } = usePageMetrics()
     const organized = useMemo(() => organizeActivity(transactions), [transactions])
 
     const renderItem = useCallback(({ item }: { item: TransactionRow }) => (
-        <ActivityRow item={item} isMe={item.memberId === myMemberId} myMemberId={myMemberId} />
+        <div id={`player-return-${item.id}`}><ActivityRow item={item} isMe={item.memberId === myMemberId} myMemberId={myMemberId} /></div>
     ), [myMemberId])
     const footerRetryMessage = 'League activity could not load more. Select to retry.'
 
@@ -161,11 +156,12 @@ export function ActivityFeed({
                 <SectionBand label="Activity" />
                 <BeforeTradePlayer.Provider value={() => remember({})}>
                     <VirtualList
-                        ref={list}
-                        onContentResize={restore}
+                        ref={restoreList}
+                        sizesKey={listKey}
+                        contentClassName={styles.activityRows}
                         {...pullRefresh}
                         className={styles.list}
-                        contentContainerStyle={statusScroll.contentStyle()}
+                        contentContainerStyle={{ paddingBottom: Math.max(extraSpace, statusScroll.paddingBottom) }}
                         data={organized}
                         keyExtractor={(t) => t.id}
                         ItemSeparatorComponent={ItemSeparator}

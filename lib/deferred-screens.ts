@@ -20,29 +20,27 @@ export const deferredLeague = createDeferredScreen(() => import('@/components/sc
 export const deferredRoster = createDeferredScreen(() => import('@/components/screens/tabs/roster'))
 export const deferredDraft = createDeferredScreen(() => import('@/components/screens/tabs/draft'))
 export const deferredProfile = createDeferredScreen(() => import('@/components/screens/tabs/profile'))
+export const deferredNotificationSettings = createDeferredScreen(() => import('@/components/screens/modals/notification-settings'))
 
 type DeferredScreenPreloader = { preload: () => Promise<unknown> }
 
+// Fetched ahead because they show saved data or keep a change for later without a connection.
+// The rest need a connection to do anything, so they download when first opened.
 const AUTHENTICATED_SCREENS: DeferredScreenPreloader[] = [
     deferredLeague,
     deferredRoster,
     deferredTrades,
     deferredPlayers,
-    deferredProfile,
-    deferredDraft,
+    deferredPlayerDetail,
     deferredMatchup,
+    deferredLineup,
     deferredTeamRoster,
     deferredClaimPlayer,
-    deferredLineup,
     deferredProposeTrade,
-    deferredCommissionerSettings,
-    deferredDraftRoom,
-    deferredRookieDraftRoom,
-    deferredPlayerDetail,
+    deferredProfile,
+    deferredNotificationSettings,
     deferredTimeline,
-    deferredCreateLeague,
-    deferredJoinLeague,
-    deferredChangePassword,
+    deferredDraft,
 ]
 
 const DEFERRED_ROUTE_SCREENS: Record<string, DeferredScreenPreloader> = {
@@ -64,6 +62,7 @@ const DEFERRED_ROUTE_SCREENS: Record<string, DeferredScreenPreloader> = {
     '/create-league': deferredCreateLeague,
     '/join-league': deferredJoinLeague,
     '/change-password': deferredChangePassword,
+    '/notification-settings': deferredNotificationSettings,
 }
 
 const PLAYER_ROUTE = /^\/player\/[^/]+$/
@@ -78,7 +77,7 @@ const normalizePathname = (pathname: string) => {
 
 export function getDeferredScreenForPathname(pathname: string): DeferredScreenPreloader | null {
     const normalized = normalizePathname(pathname)
-    if (normalized === '/' || normalized === '/sign-in' || normalized === '/sign-up' || normalized === '/notification-settings') return null
+    if (normalized === '/' || normalized === '/sign-in' || normalized === '/sign-up') return null
     if (PLAYER_ROUTE.test(normalized)) return deferredPlayerDetail
     return DEFERRED_ROUTE_SCREENS[normalized] ?? null
 }

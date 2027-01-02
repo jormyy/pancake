@@ -1,7 +1,6 @@
 .heads { composes: view from './ui/base.module.css'; flex-direction: row; gap: var(--pancake-space-xl); margin-bottom: var(--pancake-space-lg); }
 .head { composes: view from './ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
 .headRight { composes: head; align-items: flex-end; }
-.oneLine { composes: oneLine from './ui/base.module.css'; }
 
 /* One line, clipped without an ellipsis; useFittedText shrinks the name to fit. */
 .name { composes: rowTitle from './ui/text.module.css'; composes: oneLine from './ui/base.module.css'; max-width: 100%; text-overflow: clip; }
@@ -57,7 +56,8 @@
 
 .pointsCell { composes: cell; font-weight: var(--pancake-weight-bold); color: var(--pancake-text-primary); }
 .negative { color: var(--pancake-danger-dark); }
-.labelCell { composes: view from './ui/base.module.css'; flex: 1; min-width: 0; align-items: center; }
+.labelCell { composes: view from './ui/base.module.css'; flex: 1; min-width: 0; align-items: center; padding-block: var(--pancake-space-xs); }
+.labelCell .label { max-width: 100%; text-align: center; }
 
 .label {
     composes: text from './ui/base.module.css';

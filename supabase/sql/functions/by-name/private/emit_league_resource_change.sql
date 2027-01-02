@@ -7,7 +7,7 @@ RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_rows text; v_details text; v_change record;
 BEGIN
-  IF TG_OP='DELETE' AND TG_TABLE_NAME IN ('projection_sync_runs','fantasypros_projection_rows','sleeper_projection_rows')
+  IF TG_OP='DELETE' AND TG_TABLE_NAME IN ('player_projections','projection_sync_runs','fantasypros_projection_rows','sleeper_projection_rows')
     AND current_setting('pancake.projection_cleanup',true)='on' THEN RETURN NULL; END IF;
   IF TG_OP='INSERT' THEN v_rows := 'SELECT * FROM resource_new_rows';
   ELSIF TG_OP='DELETE' THEN v_rows := 'SELECT * FROM resource_old_rows';

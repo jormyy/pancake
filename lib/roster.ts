@@ -6,6 +6,7 @@ import { getActiveSeasonId } from '@/lib/shared/season'
 import { isDTD, isIREligible } from '@pancake/core'
 import { apiPost } from '@/lib/shared/api'
 import { rpcError } from '@/lib/shared/errors'
+import { rosterLocation } from '@/lib/roster-capacity'
 import type { RosterSlotType } from '@/types/database'
 
 export { isIREligible, isDTD }
@@ -53,24 +54,31 @@ export async function getRostersForMembers(
     const uniqueMemberIds = [...new Set(memberIds)]
     const rosters = Object.fromEntries(uniqueMemberIds.map((memberId) => [memberId, [] as RosterPlayer[]]))
     if (uniqueMemberIds.length === 0) return rosters
-    const seasonId = leagueSeasonId ?? await getActiveSeasonId(leagueId)
-    if (!seasonId) return rosters
-
-    const { data, error } = await supabase
-        .from('roster_players')
-        .select(
-            `
+    const rows = async (seasonId?: string) => {
+        const query = supabase
+            .from('roster_players')
+            .select(
+                `
       id, member_id, is_on_ir, is_on_taxi, acquired_via, taxi_start_season_year,
+      season:league_seasons!inner(),
       players ( id, display_name, nba_team, position, eligible_positions, injury_status, nba_id, nba_draft_number, birthdate, years_exp, career_regular_season_games )
     `,
-        )
-        .in('member_id', uniqueMemberIds)
-        .eq('league_season_id', seasonId)
-        .order('is_on_taxi')
-        .order('is_on_ir')
-
-    if (error) throw error
-    for (const row of data ?? []) {
+            )
+            .in('member_id', uniqueMemberIds)
+        const { data, error } = await (seasonId ? query.eq('league_season_id', seasonId) : query.eq('league_id', leagueId).eq('season.is_current', true))
+            .order('is_on_taxi')
+            .order('is_on_ir')
+        if (error) throw error
+        return data ?? []
+    }
+    let found = await rows(leagueSeasonId)
+    if (!found.length && !leagueSeasonId) {
+        // No rows can also mean the league has no current season. Its latest season then holds the rosters.
+        const seasonId = await getActiveSeasonId(leagueId)
+        if (!seasonId) return rosters
+        found = await rows(seasonId)
+    }
+    for (const row of found) {
         if (!row.players) continue
         const { member_id: memberId, ...rosterPlayer } = row
         rosters[memberId]?.push(rosterPlayer as RosterPlayer)
@@ -114,13 +122,32 @@ export async function addFreeAgent(
 }
 
 export async function dropPlayer(rosterPlayerId: string, expectedLeagueSeasonId?: string, rookieDraftId?: string): Promise<void> {
+    return sendDrop({
+        p_roster_player_id: rosterPlayerId,
+        ...(expectedLeagueSeasonId ? { p_expected_league_season_id: expectedLeagueSeasonId } : {}),
+        ...(rookieDraftId ? { p_rookie_draft_id: rookieDraftId } : {}),
+    })
+}
+
+export function dropForResolution(memberId: string, leagueId: string, target: RosterPlayer, activate?: RosterPlayer) {
+    return sendDrop({
+        p_roster_player_id: target.id,
+        p_league_id: leagueId,
+        p_member_id: memberId,
+        p_player_id: target.players.id,
+        p_drop_source: rosterLocation(target),
+        ...(activate ? {
+            p_activate_roster_player_id: activate.id,
+            p_activate_player_id: activate.players.id,
+            p_activate_source: rosterLocation(activate),
+        } : {}),
+    })
+}
+
+function sendDrop<Args extends { p_roster_player_id: string }>(args: Args) {
     return withPwaMutation('dropPlayer', async () => {
         assertMutationOnline()
-        const { error } = await supabase.rpc('drop_player_atomic', {
-            p_roster_player_id: rosterPlayerId,
-            ...(expectedLeagueSeasonId ? { p_expected_league_season_id: expectedLeagueSeasonId } : {}),
-            ...(rookieDraftId ? { p_rookie_draft_id: rookieDraftId } : {}),
-        })
+        const { error } = await supabase.rpc('drop_player_atomic', args)
         if (error) {
             if (error.code === 'P0002') {
                 throw rpcError(error, 'Could not drop player — you may not have permission or they are no longer on your roster.')

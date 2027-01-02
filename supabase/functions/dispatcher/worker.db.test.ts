@@ -46,9 +46,9 @@ Deno.test({ name: 'the shared worker runtime completes a claimed item through re
     })
     assert.equal(response.status, 200)
     assert.equal(await sql(`SELECT status FROM private.work_items WHERE id=${item.id}`), 'succeeded')
-    assert.equal(await sql(`SELECT count(*) FROM public.league_events WHERE detail->>'work_id'='${item.id}' AND kind='work.succeeded'`), '1')
+    assert.equal(await sql(`SELECT count(*) FROM public.league_events WHERE detail->>'work_id'='${item.id}'`), '0')
     await assert.rejects(runEdgeInvocation('sync-players', request, async () => Response.json({ ok: true })))
-    assert.equal(await sql(`SELECT count(*) FROM public.league_events WHERE detail->>'work_id'='${item.id}'`), '1')
+    assert.equal(await sql(`SELECT count(*) FROM public.league_events WHERE detail->>'work_id'='${item.id}'`), '0')
   } finally {
     await sql(`DELETE FROM public.players WHERE id='${player}'; DELETE FROM private.work_items WHERE kind='${kind}'; DELETE FROM private.work_kinds WHERE kind='${kind}';`)
   }

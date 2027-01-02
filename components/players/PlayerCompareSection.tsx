@@ -1,22 +1,26 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { currentSeasonYear as resolveCurrentSeasonYear } from '@pancake/core'
 import { useIsFocused , useLocalSearchParams, useRouter } from '@/lib/navigation'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { EmptyState } from '@/components/EmptyState'
 import { PlayerAvatar } from '@/components/player/PlayerAvatar'
 import { matchupName } from '@/components/player/matchup-name'
 import { playerDetailRoute } from '@/components/player/navigation'
 import { Card, usePageMetrics } from '@/components/ui'
+import { ScreenStatusOverlay, ScreenStatusProvider, useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
+import { scrollMetrics } from '@/components/ui/VirtualList'
 import { breakpoints, colors, controlSize, spacing } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import { TextField } from '@/components/ui/TextField'
 import styles from './PlayerCompareSection.module.css'
 import { useLeagueContext } from '@/contexts/league-context'
+import { usePanelActivity } from '@/contexts/panel-activity'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueDay } from '@/hooks/use-league-day'
 import { usePlayerSearch } from '@/hooks/use-player-search'
 import { useScope } from '@/hooks/use-scope'
+import { useRememberedState } from '@/lib/view-memory'
 import {
     buildCompareColumn,
     buildCompareGroups,
@@ -335,21 +339,45 @@ function currentSnapshot(player: PlayerRow | null): CompareCurrent | null {
     }
 }
 
-export function PlayerCompareSection() {
-    const params = useLocalSearchParams<{
+function CompareScroll({ ref, padX, checkPicker, children }: {
+    ref: RefObject<HTMLDivElement | null>; padX: number; checkPicker: () => void; children: ReactNode
+}) {
+    const status = useScreenStatusScroll()
+    return <div ref={ref} className={styles.screen} onScroll={event => {
+        status.onScroll(scrollMetrics(event.currentTarget))
+        checkPicker()
+    }}>
+        <div className={styles.root} style={status.contentStyle({ paddingInline: padX, paddingBottom: spacing.md })}>{children}</div>
+    </div>
+}
+
+export function PlayerCompareSection({ ignoreLink = false }: { ignoreLink?: boolean }) {
+    const route = useLocalSearchParams<{
+        section?: string
         a?: string
         b?: string
         p?: string
         pa?: string
         pb?: string
     }>()
-    const { push, setParams } = useRouter()
+    const { push, setParams: updateRoute } = useRouter()
     const focused = useIsFocused()
     const { padX } = usePageMetrics()
     const compact = useWindowDimensions().width < breakpoints.phone
     const { user } = useAuth()
     const { current, currentLeague, online, membershipValidated } = useLeagueContext()
     const leagueId = currentLeague?.id ?? null
+    // A plain tab return drops the search string, and a later profile visit unmounts the tab.
+    // An explicit comparison still replaces both slots and all periods, including omitted ones.
+    const owner = JSON.stringify(['compare', user?.id, current?.id, leagueId])
+    const [remembered, remember] = useRememberedState<typeof route>(owner, 'link', {})
+    const { a, b, p, pa, pb } = route
+    const linked = !ignoreLink && (route.section === 'compare' || a !== undefined || b !== undefined)
+    useLayoutEffect(() => {
+        if (linked) remember({ a, b, p, pa, pb })
+    }, [linked, a, b, p, pa, pb, remember])
+    const params = linked ? route : remembered
+    const setParams = (next: typeof route) => updateRoute(linked ? next : { ...remembered, ...next })
     const today = useLeagueDay('America/New_York')
     const aId = paramId(params.a)
     const bId = paramId(params.b)
@@ -357,10 +385,13 @@ export function PlayerCompareSection() {
         () => [aId, bId].filter((id): id is string => Boolean(id)),
         [aId, bId],
     )
-    const [picking, setPicking] = useState<SlotKey | null>(() => (!aId ? 'a' : !bId ? 'b' : null))
-    useEffect(() => {
-        if (aId && bId) setPicking(null)
-    }, [aId, bId])
+    const emptySlot = !aId ? 'a' : !bId ? 'b' : null
+    const [picking, setPicking] = useState<SlotKey | null>(emptySlot)
+    const [selection, setSelection] = useState({ aId, bId })
+    if (selection.aId !== aId || selection.bId !== bId) {
+        setSelection({ aId, bId })
+        setPicking(emptySlot)
+    }
     const pickerInput = useRef<HTMLInputElement>(null)
     const canSearch =
         membershipValidated && Boolean(user) && Boolean(current?.id) && Boolean(leagueId)
@@ -404,16 +435,30 @@ export function PlayerCompareSection() {
         () => picker.results.players.filter((player) => player.id !== otherId),
         [picker.results.players, otherId],
     )
+    // A clean version check keeps the same verified choices. A dirty or replaced page is still loading.
+    const pickerBusy = picker.results.loading || picker.results.preview || (picker.results.isSnapshot && !picker.results.refreshing)
+    const pickerDisabled = !canSearch || !online || pickerBusy || Boolean(picker.results.error)
+
+    // Leaving for Browse cancels a saved page's deferred check. Resume it on return
+    // rather than leaving visible choices disabled for another background delay.
+    const panelActive = usePanelActivity()
+    const { refreshIfChanged } = picker.results
+    const checking = online && picker.results.loading && !picker.results.preview && pickerRows.length > 0
+    const pickerVisit = useRef({ active: panelActive, checking })
+    useEffect(() => {
+        const previous = pickerVisit.current
+        pickerVisit.current = { active: panelActive, checking: panelActive ? checking : previous.checking }
+        if (panelActive && !previous.active && previous.checking && checking) refreshIfChanged()
+    }, [panelActive, checking, refreshIfChanged])
+
     const scrollerRef = useRef<HTMLDivElement>(null)
     const pickerListRef = useRef<HTMLDivElement>(null)
     const loadMorePickerRef = useRef<() => void>(() => {})
     const loadMorePicker = () => {
         if (
             !picking ||
-            !online ||
-            picker.results.error ||
-            picker.results.isSnapshot ||
-            picker.results.loading ||
+            pickerDisabled ||
+            picker.results.refreshing ||
             picker.results.loadingMore
         )
             return
@@ -435,7 +480,8 @@ export function PlayerCompareSection() {
         if (pickerListRef.current) observer.observe(pickerListRef.current)
         return () => observer.disconnect()
     }, [picking, checkPicker])
-    useLayoutEffect(checkPicker, [checkPicker, picker.results.players.length, picker.results.loading, picker.results.loadingMore])
+    // Reactivating the panel enables its controls before the cached page's refresh starts. Page on completion, not activation.
+    useLayoutEffect(checkPicker, [checkPicker, picker.results.players.length, picker.results.loading, picker.results.refreshing, picker.results.loadingMore])
 
     const sharedPeriod = useMemo<ComparePeriod>(
         () => decodePeriod(paramId(params.p)) ?? { kind: 'current' },
@@ -461,13 +507,13 @@ export function PlayerCompareSection() {
         loading: playerLoadingA,
         error: playerErrorA,
         retry: retryPlayerA,
-    } = useComparePlayerData(aId, leagueId, canSearch && Boolean(aId))
+    } = useComparePlayerData(aId, leagueId, canSearch && Boolean(aId), panelActive)
     const {
         data: playerDataB,
         loading: playerLoadingB,
         error: playerErrorB,
         retry: retryPlayerB,
-    } = useComparePlayerData(bId, leagueId, canSearch && Boolean(bId))
+    } = useComparePlayerData(bId, leagueId, canSearch && Boolean(bId), panelActive)
 
     const seasonChoices = useMemo(
         () =>
@@ -507,13 +553,15 @@ export function PlayerCompareSection() {
     const [coverage, setCoverage] = useState<Record<number, SeasonCoverage>>({})
     const [coverageError, setCoverageError] = useState<Error | null>(null)
     const [coverageAttempt, setCoverageAttempt] = useState(0)
-    const coverageScope = useScope('compare-coverage', coverageKey, coverageAttempt)
+    const coverageScope = useScope('compare-coverage', leagueId, coverageKey, coverageAttempt)
+    const requestedCoverage = useRef<ReturnType<typeof coverageScope.latest>>(undefined)
     useEffect(() => {
         const years = coverageKey ? coverageKey.split(',').map(Number) : []
-        if (years.length === 0) return
+        if (!panelActive || !leagueId || years.length === 0 || requestedCoverage.current?.live()) return
         const ticket = coverageScope.latest()
+        requestedCoverage.current = ticket
         setCoverageError(null)
-        loadCompareCoverage(years)
+        loadCompareCoverage(leagueId, years)
             .then((next) => {
                 ticket.commit(() => setCoverage((previous) => ({ ...previous, ...next })))
             })
@@ -522,7 +570,7 @@ export function PlayerCompareSection() {
                     setCoverageError(error instanceof Error ? error : new Error(String(error)))
                 })
             })
-    }, [coverageKey, coverageScope])
+    }, [leagueId, coverageKey, coverageScope, panelActive])
     const coverageReady = coverageSeasons.every((year) => Boolean(coverage[year]))
 
     const columnA = useMemo<CompareColumn | null>(() => {
@@ -645,8 +693,8 @@ export function PlayerCompareSection() {
     }
 
     return (
-        <div ref={scrollerRef} className={styles.screen} onScroll={checkPicker}>
-            <div className={styles.root} style={{ paddingLeft: padX, paddingRight: padX }}>
+        <ScreenStatusProvider>
+        <CompareScroll ref={scrollerRef} padX={padX} checkPicker={checkPicker}>
             <div className={styles.stickySlots}>
                 <div className={styles.slotsRow}>
                     {(['a', 'b'] as const).map((slot) => (
@@ -679,10 +727,35 @@ export function PlayerCompareSection() {
                                 ref={pickerListRef}
                                 data-testid="compare-picker-list"
                                 className={styles.pickerList}
+                                aria-busy={online && pickerBusy && !picker.results.error}
                             >
-                                {picker.results.error ? (
+                                {pickerRows.map((player) => (
+                                    <button
+                                        type="button"
+                                        key={player.id}
+                                        className={styles.resultRow}
+                                        disabled={pickerDisabled}
+                                        onClick={() => choosePlayer(picking, player)}
+                                        aria-label={`Compare ${player.display_name}`}
+                                    >
+                                        <PlayerAvatar
+                                            name={player.display_name}
+                                            nbaId={player.nba_id}
+                                            size={controlSize.avatar.sm}
+                                        />
+                                        <div className={styles.resultCopy}>
+                                            <span className={styles.resultName}>
+                                                {player.display_name}
+                                            </span>
+                                            <span className={styles.resultMeta}>
+                                                {`${playerLine(player)} · ${formatStat(player.avg_fantasy_points)} FP`}
+                                            </span>
+                                        </div>
+                                    </button>
+                                ))}
+                                {picker.results.error && online ? (
                                     <EmptyState
-                                        message="Players could not load."
+                                        message={pickerRows.length ? "Players could not refresh." : "Players could not load."}
                                         description={picker.results.error.message}
                                         actionLabel="Retry"
                                         onAction={() => {
@@ -692,39 +765,13 @@ export function PlayerCompareSection() {
                                     />
                                 ) : !online ? (
                                     <EmptyState
-                                        message="Offline. No player results."
+                                        message={pickerRows.length ? "Offline. Saved results may be out of date." : "Offline. No player results."}
                                         description="Reconnect to search players."
                                         fullScreen={false}
                                     />
-                                ) : picker.results.isSnapshot || picker.results.loading ? (
-                                    <EmptyState message="Loading players…" fullScreen={false} />
                                 ) : pickerRows.length === 0 ? (
-                                    <EmptyState message="No players found." fullScreen={false} />
-                                ) : (
-                                    pickerRows.map((player) => (
-                                        <button
-                                            type="button"
-                                            key={player.id}
-                                            className={styles.resultRow}
-                                            onClick={() => choosePlayer(picking, player)}
-                                            aria-label={`Compare ${player.display_name}`}
-                                        >
-                                            <PlayerAvatar
-                                                name={player.display_name}
-                                                nbaId={player.nba_id}
-                                                size={controlSize.avatar.sm}
-                                            />
-                                            <div className={styles.resultCopy}>
-                                                <span className={styles.resultName}>
-                                                    {player.display_name}
-                                                </span>
-                                                <span className={styles.resultMeta}>
-                                                    {`${playerLine(player)} · ${formatStat(player.avg_fantasy_points)} FP`}
-                                                </span>
-                                            </div>
-                                        </button>
-                                    ))
-                                )}
+                                    <EmptyState message={pickerBusy ? 'Loading players…' : 'No players found.'} fullScreen={false} />
+                                ) : null}
                                 {picker.results.loadingMore ? (
                                     <span
                                         className={styles.pickerLoadingText}
@@ -781,9 +828,6 @@ export function PlayerCompareSection() {
                     />
                 ) : null}
 
-                {showComparison && !online ? (
-                    <span className={styles.offlineNote}>Offline. Stats may be out of date.</span>
-                ) : null}
                 {showComparison && pairError ? (
                     <EmptyState
                         message="Players could not refresh."
@@ -966,7 +1010,10 @@ export function PlayerCompareSection() {
                     </>
                 ) : null}
             </div>
-            </div>
-        </div>
+        </CompareScroll>
+        <ScreenStatusOverlay>
+            {showComparison && !online ? <span className={styles.offlineNote}>Offline. Stats may be out of date.</span> : null}
+        </ScreenStatusOverlay>
+        </ScreenStatusProvider>
     )
 }

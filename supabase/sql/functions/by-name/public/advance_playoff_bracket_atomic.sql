@@ -105,6 +105,7 @@ BEGIN
 
     SELECT max(COALESCE(end_week_number, week_number)) + 1 INTO v_next_start
       FROM public.matchups WHERE league_season_id = v_season_id AND matchup_type = 'playoff_quarterfinal';
+    v_next_start := private.playoff_round_start(v_season_id, 2, v_next_start);
     v_next_end := v_next_start + COALESCE(v_rounds[2], 1) - 1;
     PERFORM private.assert_playoff_window(v_season_year, v_next_start, ARRAY[COALESCE(v_rounds[2], 1), COALESCE(v_rounds[3], 1)]);
 
@@ -154,6 +155,7 @@ BEGIN
   END IF;
   SELECT max(COALESCE(end_week_number, week_number)) + 1 INTO v_next_start
     FROM public.matchups WHERE league_season_id = v_season_id AND matchup_type = 'playoff_semifinal';
+  v_next_start := private.playoff_round_start(v_season_id, cardinality(v_rounds), v_next_start);
   v_next_end := v_next_start + COALESCE(v_rounds[cardinality(v_rounds)], 1) - 1;
   PERFORM private.assert_playoff_window(v_season_year, v_next_start, ARRAY[COALESCE(v_rounds[cardinality(v_rounds)], 1)]);
 

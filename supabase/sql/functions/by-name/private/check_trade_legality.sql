@@ -3,23 +3,25 @@
 -- npm run check:db-function-sources verifies every latest migration function has exact source parity.
 
 CREATE OR REPLACE FUNCTION private.check_trade_legality(
-  p_league_id uuid,p_season_id uuid,p_member_ids uuid[],p_items jsonb,p_plans jsonb,p_trade_id uuid DEFAULT NULL
+  p_league_id uuid,p_season_id uuid,p_member_ids uuid[],p_items jsonb,p_plans jsonb,p_trade_id uuid DEFAULT NULL,
+  p_viewer_user_id uuid DEFAULT NULL
 )
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE
   v_league leagues%ROWTYPE; v_team record; v_row record; v_item record; v_move jsonb;
   v_plan jsonb; v_roster jsonb; v_drops jsonb; v_reasons jsonb; v_suggestions jsonb; v_teams jsonb:='[]';
-  v_unavailable jsonb; v_destinations jsonb; v_ir_error text; v_taxi_error text; v_error text;
+  v_unavailable jsonb; v_shown_unavailable jsonb; v_destinations jsonb; v_ir_error text; v_taxi_error text; v_error text;
   v_active int; v_ir int; v_taxi int; v_total int; v_limit int; v_count int; v_excess int;
   v_year int; v_available int; v_cost int; v_location text; v_rule text; v_name text; v_ir_out text; v_fix text;
   v_reserved_ids uuid[];
   v_claim_reserved_ids uuid[];
+  v_public_ids uuid[];
 BEGIN
   SELECT * INTO STRICT v_league FROM leagues WHERE id=p_league_id;
   SELECT season_year INTO STRICT v_year FROM league_seasons WHERE id=p_season_id AND league_id=p_league_id;
-  FOR v_team IN SELECT id,team_name FROM league_members WHERE league_id=p_league_id AND id=ANY(p_member_ids) ORDER BY array_position(p_member_ids,id)
+  FOR v_team IN SELECT id,team_name,p_viewer_user_id IS NULL OR user_id=p_viewer_user_id AS shows_all FROM league_members WHERE league_id=p_league_id AND id=ANY(p_member_ids) ORDER BY array_position(p_member_ids,id)
   LOOP
-    v_plan:=COALESCE(p_plans->v_team.id::text,'{}'); v_reasons:='[]'; v_unavailable:='{}'; v_destinations:='{}';
+    v_plan:=COALESCE(p_plans->v_team.id::text,'{}'); v_reasons:='[]'; v_unavailable:='{}'; v_shown_unavailable:='{}'; v_destinations:='{}';
     WITH items AS (SELECT * FROM jsonb_to_recordset(p_items) AS i("playerId" uuid,"fromMemberId" uuid,"toMemberId" uuid,"toIR" boolean,"toTaxi" boolean)),
     retained AS (
       SELECT r.player_id,COALESCE(m.value->>'destination',CASE WHEN r.is_on_taxi THEN 'taxi' WHEN r.is_on_ir THEN 'ir' ELSE 'active' END) location,false incoming
@@ -37,8 +39,9 @@ BEGIN
     SELECT COALESCE(jsonb_agg(jsonb_build_object('playerId',p.id,'name',p.display_name)),'[]') INTO v_drops
       FROM players p WHERE COALESCE(v_plan->'dropPlayerIds','[]') ? p.id::text;
     SELECT COALESCE(array_agg(block.asset_id) FILTER (WHERE block.hold<>'claim_reserved'),'{}'::uuid[]),
-        COALESCE(array_agg(block.asset_id) FILTER (WHERE block.hold='claim_reserved'),'{}'::uuid[])
-      INTO v_reserved_ids, v_claim_reserved_ids
+        COALESCE(array_agg(block.asset_id) FILTER (WHERE block.hold='claim_reserved'),'{}'::uuid[]),
+        COALESCE(array_agg(block.asset_id) FILTER (WHERE block.hold='trade_reserved'),'{}'::uuid[])
+      INTO v_reserved_ids, v_claim_reserved_ids, v_public_ids
       FROM private.roster_action_blocks('trade_plan',p_league_id,p_season_id,v_team.id,ARRAY[p_trade_id]) block
       WHERE block.asset_kind='player';
     FOR v_row IN
@@ -49,7 +52,11 @@ BEGIN
       v_error:=NULL;
       IF v_row.id=ANY(v_reserved_ids) THEN v_error:='Reserved by another trade.';
       ELSIF v_row.id=ANY(v_claim_reserved_ids) THEN v_error:='Reserved as a pending waiver drop.'; END IF;
-      IF v_error IS NOT NULL THEN v_unavailable:=v_unavailable||jsonb_build_object(v_row.id,v_error); END IF;
+      IF v_error IS NOT NULL THEN
+        v_unavailable:=v_unavailable||jsonb_build_object(v_row.id,v_error);
+        -- Another team's pending offers and claims are private. Leaving its player out of the suggestions would name them too.
+        IF v_team.shows_all OR v_row.id=ANY(v_public_ids) THEN v_shown_unavailable:=v_shown_unavailable||jsonb_build_object(v_row.id,v_error); END IF;
+      END IF;
       v_ir_error:=CASE WHEN v_league.ir_slots=0 THEN 'This league has no IR slots.' WHEN NOT private.is_ir_designation(v_row.injury_status) THEN 'IR requires an Out or IR designation.' END;
       v_taxi_error:=CASE WHEN NOT EXISTS(SELECT 1 FROM jsonb_to_recordset(p_items) AS i("playerId" uuid,"toMemberId" uuid)
           WHERE i."playerId"=v_row.id AND i."toMemberId"=v_team.id)
@@ -119,12 +126,12 @@ BEGIN
       v_suggestions:='[]';
       SELECT COALESCE(jsonb_agg(jsonb_build_object('action','drop','playerId',value->>'playerId','playerName',value->>'name','count',v_excess,
         'message',format('Drop %s.',value->>'name'))),'[]') INTO v_suggestions FROM jsonb_array_elements(v_roster)
-        WHERE NOT (value->>'incoming')::boolean AND NOT v_unavailable ? (value->>'playerId') AND (v_location='total' OR value->>'location'=v_location);
+        WHERE NOT (value->>'incoming')::boolean AND NOT v_shown_unavailable ? (value->>'playerId') AND (v_location='total' OR value->>'location'=v_location);
       IF v_location<>'total' THEN
         SELECT COALESCE(jsonb_agg(jsonb_build_object('action','move','playerId',r.value->>'playerId','playerName',r.value->>'name','destination',d.location,
           'message',format('Move %s to %s.',r.value->>'name',CASE WHEN d.location='active' THEN 'Regular' ELSE upper(d.location) END))),'[]')||v_suggestions INTO v_suggestions
         FROM jsonb_array_elements(v_roster) r CROSS JOIN (VALUES('active',v_league.roster_size-v_active),('ir',v_league.ir_slots-v_ir),('taxi',v_league.taxi_slots-v_taxi)) d(location,free)
-        WHERE r.value->>'location'=v_location AND d.location<>v_location AND d.free>0 AND NOT v_unavailable ? (r.value->>'playerId')
+        WHERE r.value->>'location'=v_location AND d.location<>v_location AND d.free>0 AND NOT v_shown_unavailable ? (r.value->>'playerId')
           AND NOT COALESCE(v_destinations->(r.value->>'playerId'),'{}') ? d.location
           AND NOT (d.location<>'taxi' AND EXISTS(SELECT 1 FROM roster_players WHERE league_season_id=p_season_id AND player_id=(r.value->>'playerId')::uuid AND is_on_taxi) AND (r.value->>'incoming')::boolean);
       END IF;
@@ -173,7 +180,7 @@ BEGIN
     SELECT string_agg(value->>'message',' ') INTO v_error FROM jsonb_array_elements(v_reasons);
     v_teams:=v_teams||jsonb_build_array(jsonb_build_object('memberId',v_team.id,'teamName',v_team.team_name,'roster',v_roster,'drops',v_drops,'moves',COALESCE(v_plan->'rosterMoves','[]'),
       'plan',v_plan,'limits',jsonb_build_object('active',v_league.roster_size,'ir',v_league.ir_slots,'taxi',v_league.taxi_slots),'reasons',v_reasons,'legal',jsonb_array_length(v_reasons)=0,
-      'error',v_error,'unavailableMoves',v_unavailable,'unavailableDestinations',v_destinations));
+      'error',v_error,'unavailableMoves',v_shown_unavailable,'unavailableDestinations',v_destinations));
   END LOOP;
   RETURN v_teams;
 END;

@@ -93,7 +93,7 @@ describe('originating screen lifetime', () => {
         await act(async () => { latest.updateField('rosterSize', '22') })
         let pending!: Promise<void>
         await act(async () => { pending = latest.save() })
-        expect(mocks.updateLeagueConfiguration).toHaveBeenCalledWith('league-a', { roster_size: 22 }, null)
+        expect(mocks.updateLeagueConfiguration).toHaveBeenCalledWith('league-a', { roster_size: 22 }, null, 2027)
         if (phase === 'refresh') {
             await act(async () => { update.resolve(); await refreshEntered.promise })
             expect(refresh).toHaveBeenCalledOnce()
@@ -123,7 +123,7 @@ describe('originating screen lifetime', () => {
         expect(latest.authorityReady).toBe(true)
         await act(async () => { latest.updateField('rosterSize', '22') })
         await act(async () => { await latest.save() })
-        expect(mocks.updateLeagueConfiguration).toHaveBeenCalledWith('league-a', { roster_size: 22 }, null)
+        expect(mocks.updateLeagueConfiguration).toHaveBeenCalledWith('league-a', { roster_size: 22 }, null, 2027)
         expect(refresh).toHaveBeenCalledOnce()
         expect(onSaved).toHaveBeenCalledOnce()
         expect(mocks.fetchUserLeagues).toHaveBeenCalledTimes(2)
@@ -169,7 +169,7 @@ describe('originating screen lifetime', () => {
         await act(async () => { renderer.unmount() })
     })
 
-    it('does not show a save error after unmount', async () => {
+    it('says a save failed after unmount', async () => {
         const response = deferred()
         mocks.updateLeagueConfiguration.mockReturnValue(response.promise)
         const refresh = vi.fn(async () => undefined)
@@ -190,10 +190,10 @@ describe('originating screen lifetime', () => {
         await act(async () => { response.reject(new Error('Synthetic failure')); await pending })
         expect(refresh).not.toHaveBeenCalled()
         expect(onSaved).not.toHaveBeenCalled()
-        expect(mocks.showAlert).not.toHaveBeenCalled()
+        expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Could not save league settings', 'Synthetic failure')
     })
 
-    it.each(['success', 'error'] as const)('ignores admin %s feedback after unmount', async (outcome) => {
+    it.each(['success', 'error'] as const)('reports only an admin error after unmount: %s', async (outcome) => {
         const response = deferred()
         mocks.apiPost.mockReturnValue(response.promise)
         let latest!: ReturnType<typeof useCommissionerAdminActions>
@@ -216,10 +216,58 @@ describe('originating screen lifetime', () => {
             await pending
         })
         expect(mocks.showSuccess).not.toHaveBeenCalled()
-        expect(mocks.showAlert).not.toHaveBeenCalled()
+        if (outcome === 'success') expect(mocks.showAlert).not.toHaveBeenCalled()
+        else expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Could not generate the schedule', 'Synthetic failure')
     })
 
-    it.each(['success', 'error'] as const)('ignores override %s feedback after unmount', async (outcome) => {
+    it('sends a commissioner change once after a double tap, and checks access once for a question', async () => {
+        let latest!: ReturnType<typeof useCommissionerOverrides>
+        let admin!: ReturnType<typeof useCommissionerAdminActions>
+        let settings!: ReturnType<typeof useCommissionerSettingsResource>
+        const members = [{ id: 'member-a' }]
+        const Probe = () => {
+            settings = useCommissionerSettingsResource({ league: fixture, ownerId: 'user-a', isCommissioner: true, refresh: vi.fn(async () => undefined), onSaved: vi.fn() })
+            latest = useCommissionerOverrides('user-a', 'league-a', members, settings.revalidateAuthority)
+            admin = useCommissionerAdminActions({ league: fixture, ownerId: 'user-a', refresh: vi.fn(async () => undefined), onDeleted: vi.fn(), authorize: settings.revalidateAuthority })
+            return null
+        }
+        const renderer = await act(async () => renderDetached(React.createElement(Probe)))
+        try {
+            await act(async () => latest.setOverrideFaab('12'))
+            const { handleFaabOverride } = latest
+            await act(async () => { await Promise.all([handleFaabOverride(), handleFaabOverride()]) })
+            expect(mocks.adjustFaabBalance).toHaveBeenCalledOnce()
+            const generate = admin.lifecycle.actions.find(item => item.id === 'generate-schedule')!.onClick
+            await act(async () => { await Promise.all([generate(), generate()]) })
+            expect(mocks.apiPost).toHaveBeenCalledOnce()
+            const answers = await act(async () => Promise.all([settings.revalidateAuthority(), settings.revalidateAuthority()]))
+            expect(answers).toEqual([true, false])
+        } finally { renderer.unmount() }
+    })
+
+    it('keeps the next team’s draft when a previous balance write finishes', async () => {
+        const response = deferred()
+        mocks.adjustFaabBalance.mockReturnValue(response.promise)
+        const members = [{ id: 'member-a' }, { id: 'member-b' }]
+        let latest!: ReturnType<typeof useCommissionerOverrides>
+        const Probe = () => { latest = useCommissionerOverrides('user-a', 'league-a', members); return null }
+        const renderer = renderDetached(React.createElement(Probe))
+        try {
+            await act(async () => latest.setOverrideFaab('12'))
+            let pending!: Promise<void>
+            await act(async () => { pending = latest.handleFaabOverride() })
+            expect(mocks.adjustFaabBalance).toHaveBeenCalledExactlyOnceWith('league-a', 'member-a', 12)
+            await act(async () => { latest.setOverrideMemberId('member-b'); latest.setOverrideFaab('12') })
+            await act(async () => { response.resolve(); await pending })
+            expect(latest.overrideFaab).toBe('12')
+            expect(latest.overrideFaabSaving).toBe(false)
+            await act(async () => latest.handleFaabOverride())
+            expect(mocks.adjustFaabBalance).toHaveBeenLastCalledWith('league-a', 'member-b', 12)
+            expect(latest.overrideFaab).toBe('')
+        } finally { renderer.unmount() }
+    })
+
+    it.each(['success', 'error'] as const)('reports only an override error after unmount: %s', async (outcome) => {
         const response = deferred()
         mocks.adjustFaabBalance.mockReturnValue(response.promise)
         let latest!: ReturnType<typeof useCommissionerOverrides>
@@ -241,7 +289,8 @@ describe('originating screen lifetime', () => {
             await pending
         })
         expect(mocks.showSuccess).not.toHaveBeenCalled()
-        expect(mocks.showAlert).not.toHaveBeenCalled()
+        if (outcome === 'success') expect(mocks.showAlert).not.toHaveBeenCalled()
+        else expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Could not save the override', 'Synthetic failure')
     })
 })
 

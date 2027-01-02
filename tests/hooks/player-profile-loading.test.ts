@@ -14,12 +14,14 @@ beforeEach(() => { boundary.read.mockImplementation(async scope => {
     return overview()
 }) })
 
-it('loads the overview, then the game preview it lacks, and shares its pickup data with the profile actions', async () => {
+it('asks for the overview and the game log together, and shares its pickup data with the profile actions', async () => {
+    const first = held<ReturnType<typeof overview>>()
+    boundary.read.mockReturnValueOnce(first.promise)
     await h.render()
+    expect(boundary.read.mock.calls.map(([scope]) => scope.params.section)).toEqual(['overview', 'games'])
+    await act(async () => first.resolve(overview()))
     await expect(loadPickupState('player', 'member', 'league')).resolves.toMatchObject({ status: { status: 'free_agent' } })
     expect(boundary.read).toHaveBeenCalledTimes(2)
-    expect(boundary.read.mock.calls[0][0].params.section).toBe('overview')
-    expect(boundary.read.mock.calls[1][0].params.section).toBe('games')
     expect(h.latest.player).toMatchObject({ injury_status: 'Out' })
     expect(h.latest.seasonAverages?.avgPoints).toBe(24)
     expect(h.latest.nextProjection).not.toBeNull()

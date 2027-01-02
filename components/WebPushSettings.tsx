@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Button } from '@/components/ui'
 import styles from './WebPushSettings.module.css'
 import { showAlert } from '@/lib/alert'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
-import { sessionGeneration } from '@/lib/session-cache-registry'
+import { useScope } from '@/hooks/use-scope'
 import { getErrorMessage } from '@/lib/shared/errors'
+import { decide } from '@/lib/decision'
 import {
     disableWebPush,
     enableWebPush,
@@ -25,79 +26,74 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
     const [status, setStatus] = useState<WebPushStatus | null>(null)
     const [error, setError] = useState<string | null>(null)
     const [busy, setBusy] = useState(false)
-    const lifetime = useRef(0)
-    const action = useRef(0)
+    const scope = useScope('web-push-settings')
     const { active, revision, isCurrent } = useBrowserReadActivity()
+    const actionPending = useEffectEvent(() => busy)
 
     useEffect(() => {
-        if (!active) return
-        const mounted = ++lifetime.current
-        const generation = sessionGeneration()
-        const startedAt = action.current
-        const current = () => lifetime.current === mounted && sessionGeneration() === generation
-            && isCurrent(revision) && action.current === startedAt
+        // Visibility changes retire reads, not a permission prompt or device action.
+        if (!active || actionPending()) return
+        const read = scope.latest(() => isCurrent(revision))
         getWebPushStatus()
-            .then((next) => { if (current()) setStatus(next) })
-            .catch(() => { if (current()) setStatus('unavailable') })
-        return () => { lifetime.current += 1 }
-    }, [active, revision, isCurrent])
+            .then(next => read.commit(() => setStatus(next)))
+            .catch(() => read.commit(() => setStatus('unavailable')))
+    }, [active, revision, isCurrent, scope])
 
     useEffect(() => {
         if (status) onStatusChange?.(status)
     }, [status, onStatusChange])
 
-    function captureAction() {
-        const mounted = lifetime.current
-        const generation = sessionGeneration()
-        return () => lifetime.current === mounted && sessionGeneration() === generation
-    }
-
-    function applyFailure(failure: unknown) {
-        setStatus('off')
-        setError(getErrorMessage(failure))
-    }
-
-    function handleEnable() {
-        const current = captureAction()
-
-        action.current += 1
+    async function handleEnable() {
+        const action = scope.latest()
+        const decision = decide('turn on notifications')
         setBusy(true)
         setError(null)
-        enableWebPush()
-            .then((next) => { if (current()) setStatus(next) })
-            .catch((failure) => { if (current()) applyFailure(failure) })
-            .finally(() => { if (current()) setBusy(false) })
+        try {
+            const next = await enableWebPush()
+            action.commit(() => setStatus(next))
+        } catch (failure) {
+            const shown = action.commit(() => {
+                setStatus('off')
+                setError(getErrorMessage(failure))
+            })
+            if (!shown) decision.fail(failure)
+        } finally {
+            action.commit(() => setBusy(false))
+        }
     }
 
     async function handleDisable() {
-        const current = captureAction()
-        action.current += 1
+        const action = scope.latest()
+        const decision = decide('turn off notifications')
         setBusy(true)
         try {
             await disableWebPush()
-            if (current()) setStatus('off')
+            action.commit(() => setStatus('off'))
         } catch (failure) {
-            if (current()) showAlert('Error', getErrorMessage(failure))
+            decision.fail(failure, action.live())
         } finally {
-            if (current()) setBusy(false)
+            action.commit(() => setBusy(false))
         }
     }
 
     async function handleTest() {
-        const current = captureAction()
-        action.current += 1
+        const action = scope.latest()
         setBusy(true)
         try {
             const result = await sendTestWebPush()
-            if (current() && result.sent === 0) {
-                showAlert('No notification sent', 'This device is not registered anymore. Turn notifications off and on again.')
+            if (action.live() && result.sent === 0) {
                 const next = await getWebPushStatus()
-                if (current()) setStatus(next)
+                action.commit(() => {
+                    setStatus(next)
+                    showAlert('No notification sent', result.failed === 0 && next === 'off'
+                        ? 'This device is not registered. Turn notifications on again.'
+                        : 'Try again in a moment.')
+                })
             }
         } catch (failure) {
-            if (current()) showAlert('Error', getErrorMessage(failure))
+            action.commit(() => showAlert('Error', getErrorMessage(failure)))
         } finally {
-            if (current()) setBusy(false)
+            action.commit(() => setBusy(false))
         }
     }
 

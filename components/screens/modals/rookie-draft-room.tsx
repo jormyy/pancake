@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { RookiePickRow, rookiePickRowStyles } from '@/components/league/draft-room/RookiePickRow'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
@@ -16,12 +17,17 @@ import { draftYearForSeason, leagueSeasonYear } from '@/lib/picks'
 import { breakpoints, colors, spacing } from '@/constants/tokens'
 import { PressButton } from '@/components/Motion'
 import { Sheet } from '@/components/ui/Sheet'
+import sheetList from '@/components/ui/sheetList.module.css'
 import { Button } from '@/components/ui/Button'
+import { useFacts } from '@/hooks/use-facts'
+import { useRosterConfirmation } from '@/hooks/use-roster-confirmation'
+import { usePressGuard } from '@/hooks/use-press-guard'
 import { showSuccess } from '@/lib/alert'
 import { countLabel, formatCountdown } from '@/lib/format'
 
 import { RookieTargets, prospectDraftLabel, rookieClassNotice } from '@/components/league/draft-room/RookieTargets'
 import { isOnline } from '@/lib/lifecycle'
+import { RookieAvailabilityNotice } from '@/components/league/draft-room/RookieAvailabilityNotice'
 import { DraftAdminBar } from '@/components/league/draft-room/DraftAdminBar'
 import { DraftScreenHeader } from '@/components/league/draft-room/DraftScreenHeader'
 import { DraftNotFoundState } from '@/components/league/draft-room/DraftNotFoundState'
@@ -36,7 +42,7 @@ import type { RosterPlayer } from '@/lib/roster'
 
 export default function RookieDraftRoomScreen() {
     const { draftId } = useLocalSearchParams<{ draftId: string }>()
-    const { current, currentLeague, isCommissioner } = useLeagueContext()
+    const { current, currentLeague, isCommissioner, online } = useLeagueContext()
     const limits = rosterLimits(currentLeague)
     const router = useRouter()
     const { width, height } = useWindowDimensions()
@@ -44,6 +50,7 @@ export default function RookieDraftRoomScreen() {
 
     const isDesktop = width >= breakpoints.desktop && !compactLandscape
     const myMemberId = current?.id
+    const pressGuard = usePressGuard()
 
     const {
         state,
@@ -109,6 +116,29 @@ export default function RookieDraftRoomScreen() {
             },
         })
 
+    // Escape during an automatic handoff must not turn a cancelled pick into a room exit.
+    const [trimAfterPick, setTrimAfterPick] = useState<'open' | 'dismissed' | null>(null)
+    const needsTrim = !!trimOverflow || trimAwaitingLimits
+    useEffect(() => {
+        if (!needsTrim) {
+            if (trimAfterPick) setTrimAfterPick(null)
+        } else if (selection && !picking) {
+            cancelSelection()
+            setTrimAfterPick('open')
+        }
+    }, [needsTrim, selection, picking, cancelSelection, trimAfterPick])
+
+    // The room itself checks the draft and reads the roster again before it drops anyone.
+    const confirmDrop = useRosterConfirmation(useFacts({ league: currentLeague?.id, member: myMemberId, limits: limits?.rosterSize }))
+    function requestDrop(player: RosterPlayer, submit: (id: string) => Promise<void>) {
+        if (!canAct() || !player.players?.display_name) return
+        void confirmDrop(player, {
+            title: `Drop ${player.players.display_name}?`,
+            message: 'They’ll go on waivers, where another team can claim them. You can’t undo the drop.',
+            confirmText: 'Drop',
+        }, confirmed => { void submit(confirmed.id) }, ['limits'])
+    }
+
     function navigateBackToDraftList() {
         router.dismissTo('/league?tab=draft')
     }
@@ -149,6 +179,15 @@ export default function RookieDraftRoomScreen() {
         draft.status === 'in_progress' && !!nextPick?.timerExpiresAt && secondsLeft === 0
     const draftTitle = `${draft.seasonYear == null ? '' : `${draftYearForSeason(leagueSeasonYear(draft.seasonYear))} `}${draft.isMock ? 'Mock Rookie Draft' : 'Rookie Draft'}`
 
+    // On short screens the footer would consume the last visible result, sometimes even Search.
+    const shortRoom = height < 640
+    const checking = shortRoom ? 'Checking. Last known availability.' : 'Checking the draft. Showing last known availability.'
+    const availability = shortlist && !actionsReady && !loadError && !prospectsLoadError ? (
+        <span role={shortRoom ? 'status' : undefined} data-draft-offline={!online || undefined}
+            className={shortRoom ? cx(styles.headerNotice, width < breakpoints.phone && styles.phoneNotice) : styles.stale}>
+            {online ? checking : 'Offline. Showing last known availability.'}
+        </span>
+    ) : null
     const isPending = draft.status === 'pending'
     const totalPicks = picks.length
     const madePicks = picks.filter((p) => p.player || p.skippedAt).length
@@ -173,20 +212,22 @@ export default function RookieDraftRoomScreen() {
                     <Button variant="secondary" title="Back to League" aria-label="Back to League"
                         disabled={resolvingOverflow} onClick={() => navigateBackToDraftList()} />
                     {rosterForDrop.length > 0 && (
-                        <>
-                            <span className={styles.overflowDropLabel}>Drop a player:</span>
-                            <div className={styles.list}>
-                                {rosterForDrop.map((rp) => (
-                                    <DropChoice key={rp.id} player={rp} disabled={resolvingOverflow || !actionsReady} onClick={() => resolveByDrop(rp.id)} />
-                                ))}
-                            </div>
-                        </>
+                        <div className={styles.list}>
+                            {rosterForDrop.map((rp) => (
+                                <DropChoice key={rp.id} player={rp} disabled={resolvingOverflow || !actionsReady}
+                                    onClick={() => requestDrop(rp, resolveByDrop)} />
+                            ))}
+                        </div>
                     )}
                 </div>
             </Sheet>
 
-            <Sheet visible={!!trimOverflow || trimAwaitingLimits} title="Trim Your Roster"
-                onClose={() => { if (!trimmingId) navigateBackToDraftList() }}>
+            <Sheet visible={needsTrim && trimAfterPick !== 'dismissed'} title="Trim Your Roster"
+                onClose={() => {
+                    if (trimmingId) return
+                    if (trimAfterPick === 'open') setTrimAfterPick('dismissed')
+                    else navigateBackToDraftList()
+                }}>
                 <div className={styles.overflowCard}>
                     {trimOverflow ? (
                         <span className={styles.overflowBody}>
@@ -201,17 +242,17 @@ export default function RookieDraftRoomScreen() {
                     )}
                     <Button variant="secondary" title="Back to League" aria-label="Back to League"
                         disabled={!!trimmingId} onClick={() => navigateBackToDraftList()} />
-                    {trimOverflow ? <span className={styles.overflowDropLabel}>Select a player to drop:</span> : null}
                     <div className={styles.list}>
                         {trimOverflow?.dropList.map((rp) => (
-                            <DropChoice key={rp.id} player={rp} disabled={!!trimmingId || !actionsReady} onClick={() => handleTrimDrop(rp.id)} />
+                            <DropChoice key={rp.id} player={rp} disabled={!!trimmingId || !actionsReady}
+                                onClick={() => requestDrop(rp, handleTrimDrop)} />
                         ))}
                     </div>
                 </div>
             </Sheet>
 
             <RookieSelectionSheet
-                selection={selection}
+                selection={needsTrim ? null : selection}
                 limits={limits}
                 nextPick={nextPick}
                 memberId={memberId}
@@ -226,7 +267,10 @@ export default function RookieDraftRoomScreen() {
 
             <ScreenFrame className={styles.container}>
                 <DraftScreenHeader title={draftTitle} onBack={() => navigateBackToDraftList()}>
-                    {isCommissioner && !isDone && isDesktop ? (
+                    {shortRoom && availability}
+                    {needsTrim && trimAfterPick === 'dismissed' ? (
+                        <Button title="Trim" aria-label="Trim Your Roster" size="sm" onClick={() => setTrimAfterPick(null)} />
+                    ) : isCommissioner && !isDone && isDesktop ? (
                         <DraftAdminBar
                             disabled={adminBusy || !actionsReady}
                             inline
@@ -241,8 +285,7 @@ export default function RookieDraftRoomScreen() {
                     ) : null}
                 </DraftScreenHeader>
                 {loadError || (shortlist && prospectsLoadError) ? <ErrorBanner message="Draft updates unavailable. Showing last known availability. Retry." onRetry={() => { void refresh() }} />
-                    : shortlist && !actionsReady ? <span role="status" className={styles.stale}>{isOnline()
-                        ? 'Checking the draft. Showing last known availability.' : 'Offline. Showing last known availability.'}</span> : null}
+                    : availability && !shortRoom ? <RookieAvailabilityNotice>{availability}</RookieAvailabilityNotice> : null}
                 {!draft.isMock && !isDone && canCommissionerPick ? (
                     <SettingsRow
                         label="Draft to taxi"
@@ -255,7 +298,7 @@ export default function RookieDraftRoomScreen() {
                         accessory={<SettingsToggle on={draftToTaxi} />}
                     />
                 ) : null}
-                <div className={cx(styles.body, isDesktop && styles.bodyDesktop)}>
+                <div className={cx(styles.body, isDesktop && styles.bodyDesktop)} {...pressGuard}>
                     <div className={cx(styles.topDraftPanel, compactLandscape && styles.topDraftPanelCompact)}>
                         <div className={cx(styles.banner, compactLandscape && styles.bannerCompact, isDone && styles.bannerDone, isPaused && styles.bannerPaused)}>
                             {isDone ? (
@@ -437,16 +480,14 @@ export default function RookieDraftRoomScreen() {
 function DropChoice({ player, disabled, onClick }: { player: RosterPlayer; disabled: boolean; onClick: () => void }) {
     const info = player.players
     return (
-        <PressButton
-            aria-label={`Drop ${info?.display_name ?? 'Player'}`}
-            className={styles.overflowDropRow}
-            onClick={onClick}
-            disabled={disabled}
-        >
+        <div className={sheetList.rowTight}>
+            {/* Keep the opener opposite the confirmation’s Drop button so a second tap cannot approve it. */}
+            <Button title="Drop" size="sm" variant="outline" aria-label={`Drop ${info?.display_name ?? 'Player'}`}
+                onClick={onClick} disabled={disabled || !info?.display_name} />
             <PlayerRowContent name={info?.display_name ?? 'Player'} nbaId={info?.nba_id} team={info?.nba_team}
                 positions={info?.position ? [info.position] : []}
                 birthdate={info?.birthdate} yearsExp={info?.years_exp} careerGames={info?.career_regular_season_games} injuryStatus={info?.injury_status} />
-        </PressButton>
+        </div>
     )
 }
 
@@ -524,6 +565,7 @@ function RookieSelectionSheet({
     ]
     const dropList: RosterPlayer[] = plan?.dropChoices && roster ? partitionRoster(roster)[plan.dropChoices] : []
     const droppedNames = roster?.filter(row => selection?.dropIds.includes(row.id)).map(row => row.players?.display_name ?? 'Player') ?? []
+    const checkingTurn = !stale && !selection?.invalid && !retry && !actionsReady && !picking
     const disabled = !!selection?.invalid || !!selection?.recheckRoster || stale || !actionsReady || picking
     const canConfirm = !!plan?.valid && !disabled && (selection?.destination !== 'taxi' || taxiOpen)
         && !!selection?.dropIds.every(id => dropList.some(row => row.id === id))
@@ -531,15 +573,14 @@ function RookieSelectionSheet({
         <Sheet visible={!!selection} title={player ? `Draft ${player.display_name}` : 'Draft'} onClose={() => { if (!picking) onCancel() }}>
             {selection && player ? (
                 <div className={styles.overflowCard}>
-                    <span className={styles.overflowBody}>
-                        Pick {selection.expectedOverallPick}{prospectDraftLabel(player) ? ` · ${prospectDraftLabel(player)}` : ''}
+                    <span className={cx(styles.overflowBody, styles.pickStatus)} role="status">
+                        Pick {selection.expectedOverallPick}{checkingTurn
+                            ? isOnline() ? ' · Checking this turn…' : ' · Reconnect to check this pick.'
+                            : prospectDraftLabel(player) ? ` · ${prospectDraftLabel(player)}` : ''}
                     </span>
                     {stale || selection.invalid ? <span role="alert" className={styles.pickErrorText}>
                         {selection.invalid ?? 'This pick is no longer yours to make.'} Cancel and select again.
-                    </span> : retry ? <ErrorBanner message="Could not verify this turn. Retry." onRetry={retry} />
-                        : !actionsReady && !picking && <span role="status" className={styles.overflowBody}>
-                            {isOnline() ? 'Checking this turn…' : 'Reconnect to check this pick.'}
-                        </span>}
+                    </span> : retry ? <ErrorBanner message="Could not verify this turn. Retry." onRetry={retry} /> : null}
                     <fieldset disabled={disabled} className={styles.destinations}>
                     <SegmentedControl
                         options={options}

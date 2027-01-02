@@ -4,15 +4,19 @@ import { act, render as mount, type RenderResult, fireEvent } from '@testing-lib
 import { elements, labelOf, textHosts, pressables, press } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { PlayerCompareSection } from '@/components/players/PlayerCompareSection'
-import type { PlayerRow } from '@/lib/players'
+import { getPlayerCompareGames, getPlayerCompareCoverage, type PlayerRow } from '@/lib/players'
+import { clearSessionCaches } from '@/lib/session-cache-registry'
+import { notifyLeagueChange, setLeagueChangesConnected } from '@/lib/league-changes'
+import { applyLeagueVersion } from '@/lib/league-version'
 import { playerRow } from '../helpers/fixtures'
 
 const state = vi.hoisted(() => ({
-    params: {} as { a?: string; b?: string },
+    params: {} as { a?: string; b?: string; p?: string },
     players: [] as PlayerRow[],
     shown: 20,
     query: 'pl',
     loadingMore: false,
+    snapshot: false, error: null as Error | null,
     setParams: vi.fn(),
     setQuery: vi.fn(),
     loadMore: vi.fn(),
@@ -52,8 +56,9 @@ vi.mock('@/components/player/navigation', () => ({
     playerDetailRoute: (player: PlayerRow) => `/player/${player.id}`,
 }))
 
-function searchState(picker: boolean) {
-    const chosen = [state.params.a, state.params.b].filter((id): id is string => Boolean(id))
+function searchState(include?: string[]) {
+    const picker = !include
+    const chosen = include ?? []
     return {
         results: {
             players: picker
@@ -62,12 +67,12 @@ function searchState(picker: boolean) {
             loading: false,
             refreshing: false,
             loadingMore: picker && state.loadingMore,
-            error: null,
+            error: picker ? state.error : null,
             loadMore: state.loadMore,
             retry: state.retry,
             refreshIfChanged: vi.fn(),
             listRef: { current: null },
-            isSnapshot: false,
+            isSnapshot: picker && state.snapshot,
         },
         search: { query: picker ? state.query : '', setQuery: state.setQuery },
         statsWindow: { days: null, setDays: state.setDays, range: null },
@@ -82,7 +87,7 @@ vi.mock('@/hooks/use-player-search', () => ({
         _waivers: unknown,
         _member: string | undefined,
         options: { includePlayerIds?: string[] },
-    ) => searchState(!('includePlayerIds' in options)),
+    ) => searchState(options.includePlayerIds),
     useVisiblePlayerRows: (rows: PlayerRow[]) => ({ rows }),
     SORT_OPTIONS: [],
 }))
@@ -132,10 +137,12 @@ const scrollTo = async (root: HTMLElement, offset: number) => {
 }
 
 beforeEach(() => {
+    clearSessionCaches()
     vi.clearAllMocks()
     state.params = {}
     state.query = 'pl'
     state.loadingMore = false
+    state.snapshot = false; state.error = null
     state.shown = 20
     Object.assign(geometry, { contentY: 260, cardY: 0, listY: 120, listHeight: 0, offset: 0, viewport: 844 })
     state.players = Array.from({ length: 26 }, (_, index) =>
@@ -300,4 +307,71 @@ it('shows short names at phone width, keeps full labels and cancels back to the 
     })
     expect(pickerInput(root)!.getAttribute('aria-label')).toBe('Search players to compare as player 2')
     expect(byLabel('Change E2E Player001').length).toBeGreaterThan(0)
+})
+
+it('keeps the picker buttons mounted but inert through pending, failed and retried reads', async () => {
+    const root = await render()
+    const first = pickerRows(root)[0]
+    state.snapshot = true
+    await render()
+    expect(pickerRows(root)[0]).toBe(first)
+    expect(first.hasAttribute('disabled')).toBe(true)
+    await act(async () => { fireEvent.click(first) })
+    expect(state.setParams).not.toHaveBeenCalled()
+    state.error = new Error('Unavailable')
+    await render()
+    expect(pickerRows(root)[0]).toBe(first)
+    expect(first.hasAttribute('disabled')).toBe(true)
+    state.error = null
+    state.snapshot = false
+    await render()
+    expect(pickerRows(root)[0]).toBe(first)
+    expect(first.hasAttribute('disabled')).toBe(false)
+})
+
+it.each(['game', 'version', 'disconnected'])('reloads games and coverage after a final during a profile visit (%s)', async signal => {
+    setLeagueChangesConnected('league-1', signal !== 'disconnected')
+    vi.mocked(getPlayerCompareGames).mockReset()
+    vi.mocked(getPlayerCompareCoverage).mockReset()
+    state.params = { a: 'player-1', b: 'player-2', p: 'all' }
+    state.players = state.players.map(player => ({ ...player, stats_season_year: 2027 }))
+    const root = await render()
+    expect(root.textContent).toContain('No records')
+    screen!.unmount()
+    screen = undefined
+    if (signal === 'game') notifyLeagueChange('league-1', { topic: 'game', scopes: null })
+    if (signal === 'version') applyLeagueVersion('league-1', { version: '1', changes: [] })
+    const date = '2026-11-01'
+    vi.mocked(getPlayerCompareCoverage).mockResolvedValueOnce([{
+        seasonYear: 2027, firstRecorded: date, lastRecorded: date, recordedGames: 1, scheduledGames: 1,
+    }])
+    for (const points of [23, 17]) vi.mocked(getPlayerCompareGames).mockResolvedValueOnce([{
+        id: 'game', gameDate: date, statsDate: date, seasonYear: 2027, gameFinal: true,
+        didNotPlay: false, started: false, isHome: true, homeTeam: 'LAL', awayTeam: 'BOS',
+        minutesPlayed: 30, points, rebounds: 4, offensiveRebounds: 1, defensiveRebounds: 3,
+        assists: 2, steals: 1, blocks: 0, turnovers: 1, personalFouls: 2, fieldGoalsMade: 7,
+        fieldGoalsAttempted: 12, threePointersMade: 1, threePointersAttempted: 3, freeThrowsMade: points - 15,
+        freeThrowsAttempted: points - 15, plusMinus: 0, doubleDouble: false, tripleDouble: false,
+    }])
+    const returned = await render()
+    expect.soft(getPlayerCompareGames).toHaveBeenCalledTimes(4)
+    expect.soft(getPlayerCompareCoverage).toHaveBeenCalledTimes(2)
+    expect(returned.querySelector('[aria-label^="Points:"]')?.getAttribute('aria-label')).toMatch(/23\.0.*17\.0/)
+})
+
+it('retains both slots on plain tab return and honors the next explicit one-player link', async () => {
+    state.params = { a: 'player-1', b: 'player-2' }
+    const root = await render()
+    const slot = (name: string) => elements(root).find(n => labelOf(n) === `Open E2E Player0${name}`)
+    const original = [slot('01'), slot('02')]
+    expect(original.every(Boolean)).toBe(true)
+    state.params = {}
+    await render()
+    expect(slot('01')).toBe(original[0])
+    expect(slot('02')).toBe(original[1])
+    state.params = { a: 'player-3' }
+    await render()
+    expect(slot('03')).toBeTruthy()
+    expect(slot('02')).toBeUndefined()
+    expect(pickerInput(root)!.getAttribute('aria-label')).toBe('Search players to compare as player 2')
 })

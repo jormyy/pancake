@@ -1,3 +1,4 @@
+import type { Confirmed } from '@/lib/confirmed-action'
 import { enumerableStorage } from '../../helpers/enumerable-storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -18,6 +19,7 @@ vi.mock('@/lib/supabase', () => ({
 vi.mock('@/lib/cache/screen-cache', () => ({
     refreshScreenVersions: supabaseState.refreshScreenVersions,
     invalidateScreenViews: supabaseState.invalidateScreenViews,
+    invalidateScreenView: vi.fn(),
 }))
 
 const values = new Map<string, string>()
@@ -160,13 +162,13 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         ])
     })
 
-    it.each([400, 403, 404, 409, 422])('classifies HTTP %i as permanent while keeping 401/408/429/503 retryable', async status => {
+    it.each<{ status: number; code?: string }>([{ status: 400 }, { status: 403 }, { status: 404 }, { status: 409 }, { status: 422 }, { status: 500, code: 'P0002' }])('classifies %j as permanent while keeping 401/408/429/503 retryable', async ({ status, code }) => {
         const session = await import('@/lib/session-cache-registry')
         session.setSessionOwner('user-1')
         const queue = await import('@/lib/cache/mutation-queue')
         const { RequestError } = await import('@/lib/shared/errors')
 
-        queue.configureMutationReplay(async () => { throw new RequestError(`HTTP ${status}`, { status }) })
+        queue.configureMutationReplay(async () => { throw new RequestError(`HTTP ${status}`, { status, code }) })
         const req = queue.queueMutation({ accountId: 'user-1', leagueId: 'league-A', rowIds: [], path: `/status-${status}`, body: '{}' })
         const rejection = expect(req).rejects.toThrow(`HTTP ${status}`)
         online = true
@@ -228,7 +230,7 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
             if (failing && path.endsWith('/cancel')) return Response.json({ error: 'Unavailable' }, { status: 503 })
             return Response.json({ ok: true, claimOrder: 2 })
         })
-        const cancellation = cancelWaiverClaim('claim', 'member-A', 'A')
+        const cancellation = cancelWaiverClaim('claim' as Confirmed<'cancel'>, 'member-A', 'A')
         const rejection = expect(cancellation).rejects.toMatchObject({ status: 503 })
         const originalId = queue.pendingMutations()[0].id
         online = true
@@ -251,7 +253,6 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         await queue.replayMutations()
         await edit
         await expect(reorder).resolves.toBe(2)
-        console.log(JSON.stringify({ originalId, calls }))
         expect(calls.map(call => call.path)).toEqual([
             '/waivers/claims/claim/cancel', '/waivers/claims/claim/cancel', '/draft/draft-B/bid',
             '/waivers/claims/claim/cancel', '/waivers/claims/other/edit', '/waivers/claims/other/reorder',
@@ -262,6 +263,34 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
             if (call.path.endsWith('/cancel')) expect(call.body).toEqual({ memberId: 'member-A', requestId: originalId })
         }
         expect(queue.pendingMutations()).toEqual([])
+    })
+
+    it('replays a full edit then retries only the bid with the queued request ID', async () => {
+        const session = await import('@/lib/session-cache-registry')
+        session.setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const { editWaiverClaim, editWaiverBid } = await import('@/lib/waivers')
+        const send = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ ok: true }))
+            .mockRejectedValueOnce(new TypeError('Lost response')).mockResolvedValueOnce(Response.json({ ok: true }))
+        vi.stubGlobal('fetch', send)
+        const selection = { dropPlayerId: 'new-drop', bidAmount: 3, toIr: false, toTaxi: false }
+        const edit = editWaiverClaim('claim', 'member', selection, 'league')
+        const bid = editWaiverBid('claim', 'member', 7, 'league')
+        const jobs = queue.pendingMutations('user-1')
+        expect(jobs.map(job => [job.leagueId, job.memberId, job.path])).toEqual([
+            ['league', 'member', '/waivers/claims/claim/edit'], ['league', 'member', '/waivers/claims/claim/bid'],
+        ])
+        expect(send).not.toHaveBeenCalled()
+        online = true
+        await queue.replayMutations()
+        await Promise.all([edit, bid])
+        const amount = { memberId: 'member', bidAmount: 7, requestId: jobs[1].id }
+        expect(send.mock.calls.map(([url, init]) => [new URL(String(url)).pathname.split('/').at(-1),
+            new Headers(init?.headers).get('x-request-id'), JSON.parse(String(init?.body))])).toEqual([
+            ['edit', jobs[0].id, { memberId: 'member', ...selection, requestId: jobs[0].id }],
+            ['bid', jobs[1].id, amount], ['bid', jobs[1].id, amount],
+        ])
+        expect(queue.pendingMutations('user-1')).toEqual([])
     })
 
     it('keeps same-member writes behind an unscoped cancellation saved before upgrade', async () => {
@@ -329,6 +358,231 @@ describe('offline queue permanent 4xx classification and cross-league isolation'
         expect(send).not.toHaveBeenCalled()
         expect(queue.hasBlockingMutations()).toBe(false)
     })
+
+    it('requires a new online action to delete a mock room after a disconnect', async () => {
+        const { setSessionOwner } = await import('@/lib/session-cache-registry')
+        setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const { deleteMockDraftRoom } = await import('@/lib/mockDraftRooms')
+        const send = vi.fn<typeof fetch>(async () => Response.json({ ok: true }))
+        vi.stubGlobal('fetch', send)
+
+        const offline = deleteMockDraftRoom('room', 'member')
+        expect(queue.pendingMutations()).toEqual([])
+        await expect(offline).rejects.toThrow('Connect to the internet')
+        online = true
+        await queue.replayMutations()
+        expect(send).not.toHaveBeenCalled()
+
+        await deleteMockDraftRoom('room', 'member')
+        expect(send).toHaveBeenCalledOnce()
+        const [url, init] = send.mock.calls[0]
+        expect(url).toMatch(/\/draft\/room\/delete-mock-room$/)
+        expect(JSON.parse(String(init?.body))).toEqual({
+            memberId: 'member', requestId: new Headers(init?.headers).get('x-request-id'),
+        })
+    })
+
+    it.each(['pending', 'failed'])('retires a %s mock delete from an older client without blocking the next join', async status => {
+        const { setSessionOwner } = await import('@/lib/session-cache-registry')
+        setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const { joinMockDraftRoom } = await import('@/lib/mockDraftRooms')
+        const send = vi.fn<typeof fetch>(async () => Response.json({ ok: true }))
+        vi.stubGlobal('fetch', send)
+        const id = crypto.randomUUID()
+        values.set('pancake:offline-mutations:v1', JSON.stringify([{
+            id, accountId: 'user-1', leagueId: null, rowIds: ['member-A', 'old'], status,
+            path: '/draft/old/delete-mock-room', body: JSON.stringify({ memberId: 'member-A', requestId: id }),
+            createdAt: Date.now() - 60_000, error: status === 'failed' ? 'Unavailable' : null,
+        }]))
+        const joined = joinMockDraftRoom('other', 'member-B')
+        online = true
+        if (status === 'failed') queue.retryMutation(id)
+        await queue.replayMutations()
+        await joined
+        expect(queue.pendingMutations()).toEqual([
+            expect.objectContaining({ id, status: 'failed', permanent: true, error: expect.stringMatching(/mock room/i) }),
+        ])
+        expect(queue.hasBlockingMutations()).toBe(false)
+        queue.retryMutation(id)
+        await queue.replayMutations()
+        expect(send).toHaveBeenCalledOnce()
+        expect(send.mock.calls[0][0]).toMatch(/\/draft\/other\/join-mock-room$/)
+        queue.discardMutation(id)
+        expect(queue.pendingMutations()).toEqual([])
+    })
+
+    // A delayed start can run an unattended clock. A delayed vote can become a veto after promotion.
+    const liveCommands = [
+        { action: 'reset', path: '/draft/auction/reset', notice: 'To reset the draft, confirm again in the draft room.' },
+        { action: 'stop', path: '/draft/rookie/stop', notice: 'To stop the draft, confirm again in the draft room.' },
+        { action: 'pause', path: '/draft/auction/pause', notice: /pause.*draft/i },
+        { action: 'resume', path: '/draft/rookie/resume', notice: /resume.*draft/i },
+        { action: 'auction start', path: '/draft/start', notice: /start.*draft/i, body: { leagueId: 'A', nominationOrderMode: 'user_nominated', isMock: false } },
+        { action: 'rookie start', path: '/draft/start-rookie', notice: /start.*draft/i, body: { leagueId: 'A', isMock: false } },
+        { action: 'mock start', path: '/draft/mock/start-mock-room', notice: /start.*draft/i, body: { memberId: 'member' } },
+        { action: 'commissioner pick', path: '/draft/rookie/commissioner-pick', notice: /board/i, body: { memberId: 'other', playerId: 'prospect', toTaxi: false } },
+        { action: 'nomination', path: '/draft/auction/nominate', notice: /nominat/i, body: { memberId: 'member', playerId: 'player' } },
+        { action: 'veto', path: '/trades/offer/veto', notice: /veto.*trade/i, body: { memberId: 'member' } },
+    ] as const
+    type LiveCommand = typeof liveCommands[number]
+    const leagueOf = (row: LiveCommand) => 'body' in row && 'leagueId' in row.body ? row.body.leagueId : null
+
+    async function command(row: LiveCommand) {
+        const draft = await import('@/lib/draft')
+        switch (row.action) {
+            case 'reset': return () => draft.resetDraft('auction' as Confirmed<'reset'>)
+            case 'stop': return () => draft.stopDraft('rookie' as Confirmed<'stop'>)
+            case 'pause': return () => draft.pauseDraft('auction')
+            case 'resume': return () => draft.resumeDraft('rookie')
+            case 'auction start': return () => draft.startDraft(row.body.leagueId)
+            case 'rookie start': {
+                const { startRookieDraft } = await import('@/lib/rookieDraft')
+                return () => startRookieDraft(row.body.leagueId)
+            }
+            case 'mock start': {
+                const { startMockDraftRoom } = await import('@/lib/mockDraftRooms')
+                return () => startMockDraftRoom('mock', row.body.memberId)
+            }
+            case 'commissioner pick': {
+                const { commissionerSnakePick } = await import('@/lib/rookieDraft')
+                return () => commissionerSnakePick('rookie', row.body.memberId, row.body.playerId)
+            }
+            case 'nomination': return () => draft.nominatePlayer('auction', row.body.memberId, row.body.playerId)
+            case 'veto': {
+                const { vetoTrade } = await import('@/lib/trades')
+                return () => vetoTrade('offer' as Confirmed<'veto'>, row.body.memberId)
+            }
+        }
+    }
+
+    async function queuePredecessor(league: string | null) {
+        if (!league) {
+            const { joinMockDraftRoom } = await import('@/lib/mockDraftRooms')
+            return () => joinMockDraftRoom('mock', 'member')
+        }
+        const { cancelWaiverClaim } = await import('@/lib/waivers')
+        return () => cancelWaiverClaim('claim' as Confirmed<'cancel'>, 'member', league)
+    }
+
+    it.each(liveCommands)('does not queue $action behind a failed action', async (row) => {
+        const { setSessionOwner } = await import('@/lib/session-cache-registry')
+        setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const queueFirst = await queuePredecessor(leagueOf(row))
+        const run = await command(row)
+        const send = vi.fn<typeof fetch>(async () => Response.json({ error: 'Unavailable' }, { status: 503 }))
+        vi.stubGlobal('fetch', send)
+        const rejected = expect(queueFirst()).rejects.toMatchObject({
+            status: 503,
+        })
+        online = true
+        await queue.replayMutations()
+        await rejected
+        const [first] = queue.pendingMutations()
+        expect(first.status).toBe('failed')
+        expect(first.permanent).toBeFalsy()
+
+        send.mockClear()
+        const attempt = run()
+        expect(queue.pendingMutations()).toEqual([first])
+        await expect(attempt).rejects.toThrow(/pending action/i)
+        queue.discardMutation(first.id)
+        await queue.replayMutations()
+        expect(send).not.toHaveBeenCalled()
+        expect(queue.pendingMutations()).toEqual([])
+    })
+
+    it.each(liveCommands)('requires a fresh $action after a disconnect', async (row) => {
+        const { setSessionOwner } = await import('@/lib/session-cache-registry')
+        setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const run = await command(row)
+        const send = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Connection lost'))
+        vi.stubGlobal('fetch', send)
+        const offline = run()
+        expect(queue.pendingMutations()).toEqual([])
+        await expect(offline).rejects.toThrow('Connect to the internet')
+        online = true
+        await queue.replayMutations()
+        expect(send).not.toHaveBeenCalled()
+
+        await expect(run()).rejects.toMatchObject({ code: 'unanswered' })
+        // An idempotent transport retry with the same request ID is not a later queue replay.
+        expect(new Set(send.mock.calls.map(([, init]) => new Headers(init?.headers).get('x-request-id'))).size).toBe(1)
+        send.mockClear()
+        send.mockResolvedValueOnce(Response.json({ ok: true, draft: {
+            id: 'new', league_id: 'A', draft_type: row.action === 'rookie start' ? 'snake' : 'auction', status: 'in_progress',
+        } }))
+        await queue.replayMutations()
+        expect(send).not.toHaveBeenCalled()
+        await run()
+        expect(send).toHaveBeenCalledOnce()
+        expect(send).toHaveBeenLastCalledWith(
+            expect.stringMatching(new RegExp(`${row.path}$`)),
+            expect.objectContaining({ method: 'POST' }),
+        )
+        expect(queue.pendingMutations()).toEqual([])
+    })
+
+    const savedCommands = liveCommands.flatMap((command) =>
+        ['pending', 'failed'].map((status) => ({ ...command, status })),
+    )
+    it.each(savedCommands)(
+        'refuses a previously saved $status $action without losing the next mock join',
+        async row => {
+            const { status, path, notice } = row
+            const { setSessionOwner } = await import('@/lib/session-cache-registry')
+            setSessionOwner('user-1')
+            const queue = await import('@/lib/cache/mutation-queue')
+            const { joinMockDraftRoom } = await import('@/lib/mockDraftRooms')
+            const send = vi.fn<typeof fetch>(async () => Response.json({ ok: true }))
+            vi.stubGlobal('fetch', send)
+            const id = crypto.randomUUID()
+            values.set(
+                'pancake:offline-mutations:v1',
+                JSON.stringify([
+                    {
+                        id,
+                        accountId: 'user-1',
+                        leagueId: leagueOf(row),
+                        rowIds: [],
+                        path,
+                        status,
+                        body: JSON.stringify({ ...('body' in row ? row.body : {}), requestId: id }),
+                        error: status === 'failed' ? 'Unavailable' : null,
+                        createdAt: Date.now() - 86_400_000,
+                    },
+                ]),
+            )
+            const joined = joinMockDraftRoom('mock', 'member')
+            online = true
+            if (status === 'failed') queue.retryMutation(id)
+            await queue.replayMutations()
+            await joined
+            expect(send).toHaveBeenCalledOnce()
+            expect(send).toHaveBeenCalledWith(
+                expect.stringMatching(/\/draft\/mock\/join-mock-room$/),
+                expect.anything(),
+            )
+            expect(queue.pendingMutations()).toEqual([
+                expect.objectContaining({
+                    id,
+                    permanent: true,
+                    status: 'failed',
+                    error: typeof notice === 'string' ? notice : expect.stringMatching(notice),
+                }),
+            ])
+            expect(queue.hasBlockingMutations()).toBe(false)
+            queue.retryMutation(id)
+            await queue.replayMutations()
+            queue.discardMutation(id)
+            await queue.replayMutations()
+            expect(send).toHaveBeenCalledOnce()
+            expect(queue.pendingMutations()).toEqual([])
+        },
+    )
 
     it('rejects a bid if the active account changes during session lookup', async () => {
         const session = await import('@/lib/session-cache-registry')

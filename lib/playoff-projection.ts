@@ -16,6 +16,11 @@ function tiedStandings(a: StandingRow, b: StandingRow) {
     return compareStandingsRows({ ...a, memberId: '', teamName: '' }, { ...b, memberId: '', teamName: '' }) === 0
 }
 
+export function defaultPlayoffEntrants(teamCount: number) {
+    if (teamCount === 2 || teamCount === 3) return teamCount
+    return teamCount >= 10 ? 6 : 4
+}
+
 export function projectPlayoffs(
     standings: readonly StandingRow[] | null | undefined,
     settings: { playoffEntrants: number | null } | null | undefined,
@@ -28,7 +33,7 @@ export function projectPlayoffs(
     ].filter(round => round.matchups.length > 0) : []
     if (actualRounds.some(round => round.matchups.length > 0)) return { kind: 'actual', rounds: actualRounds, champion: actual?.champion ?? null }
     if (!standings?.length || !settings) return { kind: 'unavailable', reason: 'Current standings and playoff settings are needed to project the bracket.' }
-    const entrants = settings.playoffEntrants ?? (standings.length >= 10 ? 6 : 4)
+    const entrants = settings.playoffEntrants ?? defaultPlayoffEntrants(standings.length)
     if (!Number.isInteger(entrants) || entrants < 2) return { kind: 'unavailable', reason: 'The league playoff team count is unavailable.' }
     if (standings.length < entrants) return { kind: 'unavailable', reason: `The bracket needs ${entrants} teams. Current standings contain ${standings.length}.` }
     const ordered = [...standings].sort(compareStandingsRows)

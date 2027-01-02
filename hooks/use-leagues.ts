@@ -1,4 +1,5 @@
 import { fetchUserLeagues } from '@/lib/league'
+import { rememberLeagueTimezone } from '@/lib/league-timezones'
 import { useAuth } from '@/hooks/use-auth'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import type { LeagueMembership } from '@/types/app'
@@ -32,17 +33,19 @@ type LeagueResource = {
     validated: boolean
 }
 
-export function useLeagues() {
+export function useLeagues(selectedMembershipId: string | null = null) {
     const { user } = useAuth()
     const userId = user?.id ?? null
     const online = useOnlineStatus()
     const onlineRef = useRef(online)
     onlineRef.current = online
     const wasOnlineRef = useRef(online)
-    const cachedMemberships = useMemo(
-        () => userId ? readPersistentCache<LeagueMembership[]>(cacheKeyForUser(userId)) ?? [] : [],
-        [userId],
-    )
+    const cachedMemberships = useMemo(() => {
+        const saved = userId ? readPersistentCache<LeagueMembership[]>(cacheKeyForUser(userId)) ?? [] : []
+        // The first offline render must use the league day even for locks and forms without a display fallback.
+        for (const { leagues } of saved) rememberLeagueTimezone(leagues.id, leagues.timezone)
+        return saved
+    }, [userId])
     const [resource, setResource] = useState<LeagueResource>({
         userId,
         memberships: cachedMemberships,
@@ -56,7 +59,7 @@ export function useLeagues() {
     activeUserIdRef.current = userId
     const ownsUser = resource.userId === userId
     const memberships = ownsUser ? resource.memberships : cachedMemberships
-    const loading = ownsUser ? resource.loading : Boolean(userId && cachedMemberships.length === 0)
+    const loading = online && (ownsUser ? resource.loading : Boolean(userId && cachedMemberships.length === 0))
     const error = ownsUser ? resource.error : null
     const membershipValidated = ownsUser && resource.validated
     const membershipsRef = useRef({ userId, memberships })
@@ -214,22 +217,30 @@ export function useLeagues() {
         })
     }, [refreshQueue, userId])
 
-    const leagueRealtimeKey = useMemo(
-        () => memberships.map((membership) => membership.leagues.id).sort().join(':'),
-        [memberships],
-    )
+    // Only the league on screen is watched. The user's own channel still reports joining and leaving any league.
+    const watchedLeagueId = (memberships.find((membership) => membership.id === selectedMembershipId) ?? memberships[0])?.leagues.id ?? null
+    const previousWatchRef = useRef<{ userId: string; leagueId: string } | null>(null)
 
     useEffect(() => {
         const userId = user?.id
         if (!userId) return
 
-        const leagueIds = leagueRealtimeKey ? leagueRealtimeKey.split(':') : []
+        // A league that was not being watched may have changed since it was last read.
+        const previous = previousWatchRef.current
+        if (watchedLeagueId) {
+            // Leaving a removed league follows a read, so only a switch between current leagues needs another.
+            if (previous?.userId === userId && previous.leagueId !== watchedLeagueId
+                && membershipsRef.current.memberships.some((membership) => membership.leagues.id === previous.leagueId)) refreshQueue.trigger()
+            previousWatchRef.current = { userId, leagueId: watchedLeagueId }
+        }
+
+        const watchedLeagueIds = watchedLeagueId ? [watchedLeagueId] : []
         let disposed = false
         const channel = subscribeToTableChanges(
-            `league-context:${userId}:${leagueRealtimeKey || 'none'}`,
+            `league-context:${userId}:${watchedLeagueId ?? 'none'}`,
             { mode: 'fallback', watches: [
                 { table: 'league_members', filter: `user_id=eq.${userId}` },
-                ...leagueIds.flatMap((leagueId) => [
+                ...watchedLeagueIds.flatMap((leagueId) => [
                     { table: 'leagues', filter: `id=eq.${leagueId}` },
                     { table: 'league_members', filter: `league_id=eq.${leagueId}` },
                 ]),
@@ -240,12 +251,12 @@ export function useLeagues() {
             disposed = true
             reportRealtimeCleanup('league context', unsubscribeFromTableChanges(channel))
         }
-    }, [leagueRealtimeKey, refreshQueue, user?.id])
+    }, [watchedLeagueId, refreshQueue, user?.id])
 
     const membershipStatus = !userId ? 'signed-out'
         : memberships.length > 0 ? 'available'
             : loading ? 'loading'
-                : error ? 'unavailable' : 'empty'
+                : error || !membershipValidated ? 'unavailable' : 'empty'
 
     return { memberships, loading, error, refresh, membershipStatus, membershipValidated, online }
 }

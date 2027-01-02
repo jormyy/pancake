@@ -20,7 +20,7 @@ export function LockedAssetNotice({ locks }: { locks: readonly AssetLock[] }) {
     const held = useRef(false)
     if (!reason) return null
     const cancel = () => { if (timer.current) clearTimeout(timer.current); timer.current = null }
-    return <button type="button" className={noticeStyles.icon}
+    return <button type="button" className={noticeStyles.icon} data-asset-lock
         aria-label={reason} aria-disabled={false}
         onPointerDown={event => {
             event.stopPropagation()
@@ -43,6 +43,7 @@ type AssetSelectionRowProps = {
     label: string
     children: ReactNode
     onClick?: () => void
+    onLongPress?: () => void
     disabled?: boolean
     /** PressButton rows dim when disabled; a plain row keeps its look. */
     component?: typeof PressButton
@@ -57,27 +58,24 @@ type AssetSelectionRowProps = {
     id?: string
 }
 
-/** A pressable asset row. A locked, disabled row keeps its lock icon pressable above an inert, labelled target. */
-export function AssetSelectionRow({ locks, label, children, onClick, disabled, component, disabledOpacity, className, style, 'aria-description': ariaDescription,
-    'aria-disabled': ariaDisabled, 'aria-selected': ariaSelected, 'aria-pressed': ariaPressed, 'data-testid': testId, id }: AssetSelectionRowProps) {
-    const a11y = {
+/** A reservation can block a drop or a trade but still allow profile navigation. */
+export function AssetSelectionRow({ locks, label, children, onClick, onLongPress, disabled, component: Row,
+    disabledOpacity, className, style, ...attributes }: AssetSelectionRowProps) {
+    const target = {
+        ...attributes,
         'aria-label': label,
-        'aria-description': ariaDescription,
-        'aria-selected': ariaSelected,
-        'aria-disabled': ariaDisabled ?? disabled,
-        'aria-pressed': ariaPressed,
+        'aria-disabled': attributes['aria-disabled'] ?? disabled,
+        onClick,
+        disabled,
     }
-    if (!disabled || !locks.length) {
-        if (component) {
-            const Row = component
-            return <Row className={className} style={style} onClick={onClick} disabled={disabled} disabledOpacity={disabledOpacity}
-                aria-label={label} aria-description={ariaDescription} aria-disabled={ariaDisabled} aria-selected={ariaSelected} data-testid={testId} id={id}>{children}</Row>
-        }
-        return <button type="button" {...a11y} className={cx(noticeStyles.row, className)} style={style} onClick={onClick} disabled={disabled}
-            data-testid={testId} id={id}>{children}</button>
+    if (!locks.length) {
+        return Row ? <Row {...target} className={className} style={style} disabledOpacity={disabledOpacity}
+            onLongPress={onLongPress}>{children}</Row>
+            : <button type="button" {...target} className={cx(noticeStyles.row, className)} style={style}>{children}</button>
     }
-    return <div className={cx(noticeStyles.lockedRow, className)} style={{ ...style, ...component ? { opacity: disabledOpacity ?? 0.58 } : null }}>
-        <button type="button" {...a11y} className={noticeStyles.target} disabled data-testid={testId} id={id} />
+    // The labelled target and the content containing the lock must never be nested buttons.
+    return <div className={cx(noticeStyles.selection, className)} style={Row && disabled ? { ...style, opacity: disabledOpacity ?? 0.58 } : style}>
+        <button type="button" {...target} className={noticeStyles.target} />
         {children}
     </div>
 }

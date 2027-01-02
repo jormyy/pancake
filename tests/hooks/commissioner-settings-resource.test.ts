@@ -1,13 +1,18 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, render, renderHook, type RenderResult, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LeagueInfo } from '@/types/app'
 import { useCommissionerAdminActions } from '@/hooks/use-commissioner-admin-actions'
 import { useCommissionerSettingsResource } from '@/hooks/use-commissioner-settings-resource'
+import { useCommissionerSettingsController } from '@/hooks/use-commissioner-settings-controller'
 import { useCommissionerOverrides } from '@/hooks/use-commissioner-overrides'
 
 const mocks = vi.hoisted(() => ({
+    advanceSeason: vi.fn(),
+    confirmAction: vi.fn(),
+    context: vi.fn(),
+    back: vi.fn(),
     apiPost: vi.fn(),
     apiReadPost: vi.fn(),
     fetchUserLeagues: vi.fn(),
@@ -21,7 +26,9 @@ const mocks = vi.hoisted(() => ({
     showSuccess: vi.fn(),
 }))
 
-vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ back: mocks.back, canGoBack: () => true }) }))
+vi.mock('@/contexts/league-context', () => ({ useLeagueContext: mocks.context }))
+vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/lib/league', () => ({
     adjustFaabBalance: mocks.adjustFaabBalance,
     deleteLeague: vi.fn(),
@@ -33,12 +40,12 @@ vi.mock('@/lib/league', () => ({
     updateLeagueConfiguration: mocks.updateLeagueConfiguration,
 }))
 vi.mock('@/lib/shared/api', () => ({ apiPost: mocks.apiPost, apiReadPost: mocks.apiReadPost }))
-vi.mock('@/lib/rookieDraft', () => ({ advanceSeason: vi.fn() }))
+vi.mock('@/lib/rookieDraft', () => ({ advanceSeason: mocks.advanceSeason }))
 vi.mock('@/lib/shared/season', () => ({ invalidateSeasonCache: vi.fn() }))
 vi.mock('@/lib/shared/week', () => ({ invalidateWeekNumberCache: vi.fn() }))
 vi.mock('@/constants/tokens', () => ({ colors: { danger: '#f00', primaryDark: '#000' } }))
 vi.mock('@/lib/alert', () => ({
-    confirmAction: vi.fn(),
+    confirmAction: mocks.confirmAction,
     getErrorMessage: (error: unknown) => error instanceof Error ? error.message : String(error),
     showAlert: mocks.showAlert,
     showSuccess: mocks.showSuccess,
@@ -86,6 +93,107 @@ beforeEach(() => {
 })
 
 describe('commissioner settings resource', () => {
+    it('retires the old calendar on Advance even before the membership refresh returns', async () => {
+        const value = league('annual')
+        value.status = 'playoffs'
+        const membership = deferred<void>()
+        const refresh = vi.fn(() => membership.promise)
+        mocks.context.mockReturnValue({ currentLeague: value, isCommissioner: true, refresh })
+        mocks.getLineupSlots.mockResolvedValue([])
+        mocks.getLeaguePlayoffCalendar.mockResolvedValue({ seasonYear: 9463, weeks: [1, 2, 3], skippedWeeks: [1] })
+        mocks.advanceSeason.mockResolvedValue({ newYear: 9464 })
+        let latest!: ReturnType<typeof useCommissionerSettingsController>
+        const Probe = () => { latest = useCommissionerSettingsController(); return null }
+        let view!: RenderResult
+        await act(async () => { view = render(React.createElement(Probe)) })
+        try {
+            expect(latest.draft.skippedWeeks).toEqual([1])
+            const next = deferred<{ seasonYear: number; weeks: number[]; skippedWeeks: number[] }>()
+            mocks.getLeaguePlayoffCalendar.mockReturnValue(next.promise)
+            await act(async () => { await latest.lowerPriorityActions.find(action => action.id === 'advance-season')!.onClick() })
+            let advanced!: Promise<void>
+            await act(async () => { advanced = mocks.confirmAction.mock.calls[0][2]() })
+            expect(mocks.advanceSeason).toHaveBeenCalledWith('annual')
+            expect(latest.playoffCalendar).toBeNull()
+            expect(latest.authorityReady).toBe(false)
+            await act(async () => {
+                value.status = 'offseason'
+                membership.resolve()
+                await advanced
+                view.rerender(React.createElement(Probe))
+                next.resolve({ seasonYear: 9464, weeks: [1, 2, 3], skippedWeeks: [] })
+            })
+            expect(latest.playoffCalendar?.seasonYear).toBe(9464)
+            expect(latest.draft.skippedWeeks).toEqual([])
+            await act(async () => latest.updateField('skippedWeeks', [...latest.draft.skippedWeeks ?? [], 2]))
+            await act(async () => latest.save())
+            expect(mocks.updateLeagueConfiguration).toHaveBeenCalledExactlyOnceWith('annual', { skipped_weeks: [2] }, null, 9464)
+            expect(mocks.back).toHaveBeenCalledOnce()
+        } finally {
+            await act(async () => view.unmount())
+        }
+    })
+
+    it('does not carry a dirty break or a pending completion through an external season change', async () => {
+        const value = league('external')
+        const old = deferred<void>()
+        const onSaved = vi.fn()
+        mocks.getLineupSlots.mockResolvedValue([])
+        mocks.updateLeagueConfiguration.mockReturnValueOnce(old.promise)
+        let latest!: ReturnType<typeof useCommissionerSettingsResource>
+        const Probe = () => {
+            latest = useCommissionerSettingsResource({ league: value, ownerId: 'user', isCommissioner: true, refresh: vi.fn(), onSaved })
+            return null
+        }
+        let view!: RenderResult
+        await act(async () => { view = render(React.createElement(Probe)) })
+        try {
+            await act(async () => latest.updateField('skippedWeeks', [3]))
+            let pending!: Promise<void>
+            await act(async () => { pending = latest.save() })
+            expect(latest.saving).toBe(true)
+            mocks.getLeaguePlayoffCalendar.mockResolvedValue({ seasonYear: 2028, weeks: [1, 2, 3], skippedWeeks: [] })
+            activity.epoch++
+            await act(async () => view.rerender(React.createElement(Probe)))
+            expect(latest.playoffCalendar?.seasonYear).toBe(2028)
+            expect(latest.draft.skippedWeeks).toEqual([])
+            expect(latest.saving).toBe(false)
+            await act(async () => { old.resolve(); await pending })
+            expect(onSaved).not.toHaveBeenCalled()
+            await act(async () => latest.save())
+            expect(mocks.updateLeagueConfiguration).toHaveBeenCalledOnce()
+            expect(onSaved).toHaveBeenCalledOnce()
+        } finally {
+            await act(async () => view.unmount())
+        }
+    })
+
+    it('reloads the calendar instead of retrying a save rejected after rollover', async () => {
+        const value = league('delayed')
+        const onSaved = vi.fn()
+        mocks.getLineupSlots.mockResolvedValue([])
+        mocks.updateLeagueConfiguration.mockRejectedValueOnce({ code: 'PA014', message: 'The season changed.' })
+        let latest!: ReturnType<typeof useCommissionerSettingsResource>
+        const Probe = () => {
+            latest = useCommissionerSettingsResource({ league: value, ownerId: 'user', isCommissioner: true, refresh: vi.fn(), onSaved })
+            return null
+        }
+        let view!: RenderResult
+        await act(async () => { view = render(React.createElement(Probe)) })
+        try {
+            await act(async () => latest.updateField('skippedWeeks', [2]))
+            mocks.getLeaguePlayoffCalendar.mockResolvedValue({ seasonYear: 2028, weeks: [1, 2, 3], skippedWeeks: [3] })
+            await act(async () => latest.save())
+            expect(latest.playoffCalendar?.seasonYear).toBe(2028)
+            expect(latest.draft.skippedWeeks).toEqual([3])
+            expect(mocks.updateLeagueConfiguration).toHaveBeenCalledExactlyOnceWith('delayed', { skipped_weeks: [2] }, null, 2027)
+            expect(mocks.showAlert).toHaveBeenCalledWith('Error', 'The season changed.')
+            expect(onSaved).not.toHaveBeenCalled()
+        } finally {
+            await act(async () => view.unmount())
+        }
+    })
+
     it('shows fit limits before save and rechecks the server before writing', async () => {
         mocks.getLineupSlots.mockResolvedValue([])
         mocks.getLeaguePlayoffCalendar.mockResolvedValue({ seasonYear: 2027, weeks: Array.from({ length: 24 }, (_, index) => index + 1) })
@@ -115,6 +223,83 @@ describe('commissioner settings resource', () => {
         await act(async () => { await latest.save() })
         expect(mocks.apiPost).not.toHaveBeenCalled()
         expect(mocks.updateLeagueConfiguration).toHaveBeenCalledOnce()
+        await act(async () => { renderer.unmount() })
+    })
+
+    it.each([
+        { teams: 4, start: 15, rounds: [1, 1] },
+        { teams: 2, start: 16, rounds: [1] },
+    ])('keeps a saved break out of the $teams-team playoffs after reopening settings', async ({ teams, start, rounds }) => {
+        const value = league('break')
+        value.playoff_start_week = 17
+        value.playoff_entrants = teams
+        value.playoff_round_lengths = rounds
+        const calendar = { seasonYear: 2027, weeks: Array.from({ length: 24 }, (_, i) => i + 1) }
+        mocks.getLeaguePlayoffCalendar.mockResolvedValue({ ...calendar, skippedWeeks: [] })
+        mocks.getLeagueMembers.mockResolvedValue(Array.from({ length: teams }, (_, i) => ({ id: String(i), team_name: `Team ${i}` })))
+        mocks.getLineupSlots.mockResolvedValue([])
+        mocks.apiReadPost.mockResolvedValue({ status: 'fit' })
+        const refresh = vi.fn(async () => undefined)
+        const onSaved = vi.fn()
+        let latest!: ReturnType<typeof useCommissionerSettingsResource>
+        const Probe = () => {
+            latest = useCommissionerSettingsResource({ league: value, ownerId: 'user', isCommissioner: true, refresh, onSaved })
+            return null
+        }
+        let view!: RenderResult
+        await act(async () => { view = render(React.createElement(Probe)) })
+        await act(async () => latest.updateField('skippedWeeks', [16]))
+        expect(latest.playoffFitStatus).toBe('fit')
+        await act(async () => latest.save())
+        expect(mocks.updateLeagueConfiguration).toHaveBeenCalledWith('break', { skipped_weeks: [16] }, null, 2027)
+        await act(async () => view.unmount())
+
+        mocks.getLeaguePlayoffCalendar.mockResolvedValue({ ...calendar, skippedWeeks: [16] })
+        await act(async () => { view = render(React.createElement(Probe)) })
+        try {
+            await act(async () => {
+                latest.updateField('auctionBudget', '225')
+                latest.updateField('playoffWeek', String(start))
+            })
+            expect.soft(latest.playoffFitStatus).toBe('does-not-fit')
+            expect.soft(latest.playoffFitMessage).toMatch(/start after skipped week 16/i)
+            await act(async () => latest.save())
+            expect(mocks.updateLeagueConfiguration).toHaveBeenCalledOnce()
+            expect(mocks.apiReadPost).not.toHaveBeenCalled()
+            expect(mocks.showAlert).toHaveBeenCalledWith('Invalid', latest.playoffFitMessage)
+            expect(refresh).toHaveBeenCalledOnce()
+            expect(onSaved).toHaveBeenCalledOnce()
+            expect(latest.draft).toMatchObject({ auctionBudget: '225', playoffWeek: String(start), skippedWeeks: [16] })
+
+            await act(async () => latest.updateField('playoffWeek', '18'))
+            expect(latest.playoffFitStatus).toBe('fit')
+            await act(async () => latest.save())
+            expect(mocks.apiReadPost).toHaveBeenCalledWith('/league/playoff-fit', { leagueId: 'break', start: 18, rounds })
+            expect(mocks.updateLeagueConfiguration).toHaveBeenLastCalledWith('break', {
+                auction_budget: 225, playoff_start_week: 18, playoff_entrants: teams, playoff_round_lengths: rounds,
+            }, null, 2027)
+            expect(onSaved).toHaveBeenCalledTimes(2)
+        } finally {
+            await act(async () => view.unmount())
+        }
+    })
+
+    it.each([
+        { teams: 2, weeks: ['2'] },
+        { teams: 3, weeks: ['1', '1'] },
+    ])('shows the default playoff field and full window for $teams teams', async ({ teams, weeks }) => {
+        mocks.getLineupSlots.mockResolvedValue([])
+        mocks.getLeagueMembers.mockResolvedValue(Array.from({ length: teams }, (_, id) => ({ id: String(id), team_name: `Team ${id}` })))
+        const value = league('small')
+        let latest!: ReturnType<typeof useCommissionerSettingsResource>
+        const Probe = () => {
+            latest = useCommissionerSettingsResource({ league: value, ownerId: 'user', isCommissioner: true, refresh: vi.fn(), onSaved: vi.fn() })
+            return null
+        }
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
+        expect(latest.draft).toMatchObject({ playoffEntrants: String(teams), playoffRoundCount: String(weeks.length), playoffRoundWeeks: weeks })
+        expect(mocks.updateLeagueConfiguration).not.toHaveBeenCalled()
         await act(async () => { renderer.unmount() })
     })
 
@@ -210,10 +395,80 @@ describe('commissioner settings resource', () => {
             'league',
             { roster_size: 22 },
             null,
+            2027,
         )
         expect(refresh).toHaveBeenCalledOnce()
         expect(onSaved).toHaveBeenCalledOnce()
         await act(async () => { renderer.unmount() })
+    })
+
+    it('keeps a later IR edit open and saves just that edit after the roster save settles', async () => {
+        const value = league('pending')
+        const update = deferred<void>()
+        mocks.getLineupSlots.mockResolvedValue([])
+        mocks.updateLeagueConfiguration.mockReturnValueOnce(update.promise)
+        const refresh = vi.fn(async () => undefined)
+        const onSaved = vi.fn()
+        let latest!: ReturnType<typeof useCommissionerSettingsResource>
+        const Probe = () => {
+            latest = useCommissionerSettingsResource({ league: value, ownerId: 'user', isCommissioner: true, refresh, onSaved })
+            return null
+        }
+        let view!: RenderResult
+        await act(async () => { view = render(React.createElement(Probe)) })
+        try {
+            await act(async () => latest.updateField('rosterSize', '22'))
+            let pending!: Promise<void>
+            await act(async () => { pending = latest.save() })
+            expect(latest.saving).toBe(true)
+            expect(mocks.updateLeagueConfiguration.mock.calls[0][1]).toEqual({ roster_size: 22 })
+            await act(async () => latest.updateField('irSlots', '4'))
+            await act(async () => { update.resolve(); await pending })
+            expect(refresh).toHaveBeenCalledOnce()
+            expect(onSaved).not.toHaveBeenCalled()
+            expect(latest.saving).toBe(false)
+            expect(latest.draft).toMatchObject({ rosterSize: '22', irSlots: '4' })
+            await act(async () => latest.save())
+            expect(mocks.updateLeagueConfiguration.mock.calls[1][1]).toEqual({ ir_slots: 4 })
+            expect(onSaved).toHaveBeenCalledOnce()
+        } finally {
+            await act(async () => view.unmount())
+        }
+    })
+
+    // Restoring the original limit during refresh is still an edit against the just-saved limit.
+    it('keeps the editor open when the weekly add limit changes during refresh', async () => {
+        const value = league('weekly')
+        value.weekly_add_limit = 9
+        const refreshed = deferred<void>()
+        const refresh = vi.fn(() => refreshed.promise)
+        mocks.context.mockReturnValue({ currentLeague: value, isCommissioner: true, refresh })
+        mocks.getLineupSlots.mockResolvedValue([])
+        const writes = mocks.updateLeagueConfiguration.mock.calls
+        const submittedLimits = () => writes.map(([, settings]) => settings.weekly_add_limit)
+        const { result, unmount } = renderHook(useCommissionerSettingsController)
+        try {
+            await waitFor(() => expect(result.current.authorityReady).toBe(true))
+            await act(async () => result.current.updateField('weeklyAddLimit', '7'))
+            let pending!: Promise<void>
+            await act(async () => {
+                pending = result.current.save()
+            })
+            expect(refresh).toHaveBeenCalledOnce()
+            await act(async () => result.current.updateField('weeklyAddLimit', '9'))
+            await act(async () => {
+                refreshed.resolve()
+                await pending
+            })
+            expect(mocks.back).not.toHaveBeenCalled()
+            expect(result.current.draft.weeklyAddLimit).toBe('9')
+            expect(submittedLimits()).toEqual([7])
+            await act(async () => result.current.save())
+            expect(submittedLimits()).toEqual([7, 9])
+            expect(mocks.back).toHaveBeenCalledOnce()
+        } finally {
+            unmount()
+        }
     })
 
     it('synchronously serializes saves and ignores completion after owner identity changes', async () => {
@@ -318,10 +573,10 @@ describe('commissioner admin actions', () => {
         expect(generateSchedule).toBeDefined()
         let pending: void | Promise<void> = undefined
         await act(async () => { pending = generateSchedule?.onClick(); await Promise.resolve() })
-        expect(latest.busyAction).toBe('generate-schedule')
+        expect(latest.seasonChanging).toBe(true)
         expect(mocks.apiPost).toHaveBeenCalledWith('/sync/matchups', { force: false, leagueId: 'league' })
         await act(async () => { request.resolve(); await pending })
-        expect(latest.busyAction).toBeNull()
+        expect(latest.seasonChanging).toBe(false)
         await act(async () => { renderer.unmount() })
     })
 
@@ -367,14 +622,14 @@ describe('commissioner admin actions', () => {
         await act(async () => {
             renderer.rerender(React.createElement(Probe, { ownerId: 'user-b', leagueId: 'b' }))
         })
-        expect(latest.busyAction).toBeNull()
+        expect(latest.seasonChanging).toBe(false)
         const newAction = latest.lifecycle.actions.find((action) => action.id === 'generate-schedule')
         await act(async () => { await newAction?.onClick() })
         expect(mocks.showSuccess).toHaveBeenCalledTimes(1)
 
         await act(async () => { first.resolve(); await oldRequest })
         expect(mocks.showSuccess).toHaveBeenCalledTimes(1)
-        expect(latest.busyAction).toBeNull()
+        expect(latest.seasonChanging).toBe(false)
         await act(async () => { renderer.unmount() })
     })
 })
@@ -437,7 +692,7 @@ describe('commissioner overrides', () => {
         await act(async () => { oldUpdate.resolve(); await pending })
 
         expect(latest.overrideFaab).toBe('9')
-        expect(latest.overrideSaving).toBe(false)
+        expect(latest.overrideFaabSaving).toBe(false)
         expect(mocks.showSuccess).not.toHaveBeenCalled()
         await act(async () => { renderer.unmount() })
     })

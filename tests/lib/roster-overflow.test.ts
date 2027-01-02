@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { activeRosterOverflow, createRosterRecoveryRunner } from '@/lib/roster-overflow'
+import { activeRosterOverflow } from '@/lib/roster-overflow'
+import { sendOne } from '@/lib/sending'
 
 describe('active roster overflow', () => {
     it.each([
@@ -16,19 +17,19 @@ describe('active roster overflow', () => {
     })
 
     it('serializes same-turn recovery mutations and releases ownership afterward', async () => {
-        const runRecovery = createRosterRecoveryRunner()
+        const runRecovery = (recovery: () => Promise<void>) => sendOne('roster:member', { target: 'player', action: 'drop' }, recovery)
         let finishFirst!: () => void
         const firstRecovery = new Promise<void>((resolve) => { finishFirst = resolve })
         const calls: string[] = []
 
         const first = runRecovery(async () => { calls.push('first'); await firstRecovery })
         const blocked = await runRecovery(async () => { calls.push('second') })
-        expect(blocked).toBe(false)
+        expect(blocked).toBe('blocked')
         expect(calls).toEqual(['first'])
 
         finishFirst()
-        await expect(first).resolves.toBe(true)
-        await expect(runRecovery(async () => { calls.push('third') })).resolves.toBe(true)
+        await expect(first).resolves.toBe('ended')
+        await expect(runRecovery(async () => { calls.push('third') })).resolves.toBe('ended')
         expect(calls).toEqual(['first', 'third'])
     })
 })

@@ -56,11 +56,14 @@
 
 .routeChip {
     composes: button from '../ui/base.module.css';
+    --route-indent: calc(
+        var(--pancake-player-row-compact-avatar-size) + var(--pancake-player-row-compact-gap)
+    );
     align-self: flex-start;
-    max-width: 100%;
+    margin-left: var(--route-indent);
+    max-width: calc(100% - var(--route-indent));
     min-height: var(--pancake-touch);
     justify-content: center;
-    margin-left: calc(var(--pancake-player-row-compact-avatar-size) + var(--pancake-player-row-compact-gap));
 }
 
 .routePill {
@@ -176,5 +179,9 @@
     border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
 }
 
-.sheetOptionText { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex: 1; min-width: 0; }
+.sheetOptionText {
+    composes: rowTitle from '../ui/text.module.css';
+    flex: 1;
+    min-width: 0;
+}
 .sheetOptionTextActive { color: var(--pancake-primary-dark); }

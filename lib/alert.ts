@@ -29,16 +29,18 @@ export function confirmAction(
     onConfirm: () => void,
     confirmText = 'Confirm',
     destructive = true,
+    onClosed?: () => void,
 ) {
     const releaseUpdate = holdPwaUpdate('confirmation')
+    const closed = () => { releaseUpdate(); onClosed?.() }
     const api = feedbackBridge.api
     if (api) {
         void api.confirm({ title, message, confirmText, destructive }).then((ok) => {
             if (ok) return onConfirm()
-        }).finally(releaseUpdate)
+        }).finally(closed)
         return
     }
     try {
         if (window.confirm(`${title}\n\n${message}`)) onConfirm()
-    } finally { releaseUpdate() }
+    } finally { closed() }
 }

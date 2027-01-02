@@ -9,6 +9,7 @@ import {
   MAX_TRADE_PARTICIPANTS,
 } from '../_shared/tradeLimits.ts'
 import {
+  integerField,
   json,
   NotFoundError,
   optionalIntegerField,
@@ -313,15 +314,18 @@ async function acceptTrade(userId: string, tradeId: string, body: Record<string,
   const memberId = uuidField(body, 'memberId')
   await requireOwnMember(userId, memberId)
 
+  const decision = 'version' in body ? { p_expected_version: integerField(body, 'version', { min: 1, max: 2147483647 }) } : {}
   const encodedPlan = rosterPlanPayload(body).rosterPlan
   const { data, error } = encodedPlan && typeof encodedPlan === 'object' && !Array.isArray(encodedPlan)
     ? await supabase.rpc('accept_trade_with_plan_atomic', {
+      ...decision,
       p_trade_id: tradeId, p_member_id: memberId, p_user_id: userId,
       p_taxi_player_ids: optionalUuidArrayField(body.rosterPlan as Record<string, unknown>, 'taxiPlayerIds'),
       p_ir_player_ids: optionalUuidArrayField(body.rosterPlan as Record<string, unknown>, 'irPlayerIds'),
       p_drop_player_ids: optionalUuidArrayField(body.rosterPlan as Record<string, unknown>, 'dropPlayerIds'),
       p_roster_moves: rosterMovesField(body.rosterPlan as Record<string, unknown>),
     }) : await supabase.rpc('accept_trade_atomic', {
+    ...decision,
     p_trade_id: tradeId,
     p_accepting_member_id: memberId,
   })

@@ -35,7 +35,7 @@ BEGIN
   PERFORM pg_temp.check_rules(claim.claim_token IS NOT NULL,'matchup end wakes final odds');
   forecast:='{"modelVersion":"quality","teams":[{"winProbability":1},{"winProbability":0}]}';
   PERFORM pg_temp.check_rules(public.complete_matchup_forecast(matchup,claim.revision,claim.claim_token,forecast,now()+interval '1 hour'),'final win odds publish');
-  PERFORM pg_temp.check_rules((SELECT (stored.forecast#>>'{teams,0,winProbability}')::numeric=1 AND valid_until>now()+interval '1 year' FROM public.matchup_forecasts stored WHERE matchup_id=matchup),'final odds stay available without further game polling');
+  PERFORM pg_temp.check_rules((SELECT (stored.forecast#>>'{teams,0,winProbability}')::numeric=1 AND valid_until>now() AND valid_until<now()+interval '30 days' FROM public.matchup_forecasts stored WHERE matchup_id=matchup),'final odds stay available without further game polling');
 END;
 $$;
 SELECT count(*) passed_checks FROM rules_checks;

@@ -26,14 +26,14 @@ type Props = {
     loadingMore: boolean
 }
 
-function Results({ padX, visit, renderItem, rows, loadMore, loadingMore }: Props) {
+function Results({ padX, visit, renderItem, rows, loadMore, loadingMore, filters }: Props) {
     const scroll = useRef<HTMLDivElement>(null)
     const end = useRef<HTMLDivElement>(null)
     // Mount the first screen immediately. Never mistake the shorter initial layout for the end of a page.
     const complete = useDeferredValue(true, visit.offset > 0)
     useLayoutEffect(() => {
-        if (scroll.current && visit.offset) scroll.current.scrollTop = visit.offset
-    }, [visit])
+        if (scroll.current) scroll.current.scrollTop = visit.offset
+    }, [visit, filters])
     useEffect(() => {
         if (!complete || !loadMore || loadingMore || !end.current || typeof IntersectionObserver === 'undefined') return
         const observer = new IntersectionObserver(entries => {
@@ -54,7 +54,7 @@ function Results({ padX, visit, renderItem, rows, loadMore, loadingMore }: Props
 }
 
 export function TradeHistory(props: Props) {
-    const { filters, onChange, count, padX, loading, failed, offline, rows } = props
+    const { filters, onChange, count, padX, loading, failed, offline } = props
     const [text, setText] = useState(filters.search)
     const [draft, setDraft] = useState<HistoryFilters['statuses'] | null>(null)
     const input = useRef<HTMLInputElement>(null)
@@ -80,7 +80,15 @@ export function TradeHistory(props: Props) {
     }
     const summary = statuses.length === historyStatuses.length ? 'All statuses'
         : statuses.length <= 2 ? statuses.map(title).join(' + ') : `${statuses.length} statuses`
-    const empty = !rows.some(item => item._type === 'trade')
+    // The parent keys History by visit and membership. During a lookup the previous results are visible,
+    // but not actionable or available as a cursor for the new filters.
+    const previous = useRef<Props | null>(null)
+    const searching = typing || loading
+    useLayoutEffect(() => {
+        if (!searching) previous.current = failed ? null : props
+    }, [searching, failed, props])
+    const shown = searching ? previous.current : props
+    const empty = !shown?.rows.some(item => item._type === 'trade')
     return <div className={styles.section} onKeyDown={event => { if (event.key === 'Escape' && draft) close() }}>
         <div className={styles.toolbar} style={{ paddingInline: padX }}>
             <div className={styles.search}>
@@ -101,7 +109,7 @@ export function TradeHistory(props: Props) {
                     onClick={() => { setDraft(null); onChange({ search, statuses, mine: !filters.mine }) }}>
                     {filters.mine ? <MaterialIcons name="check" size={controlSize.icon.sm} aria-hidden /> : null}Mine
                 </button>
-                <span className={styles.count} aria-live="polite">{!draft && !typing && !failed && !offline && count != null
+                <span className={styles.count} aria-live="polite">{searching && !empty ? 'Searching trades…' : !draft && !failed && !offline && count != null
                     ? `${count} ${count === 1 ? 'trade' : 'trades'}` : null}</span>
             </div>
         </div>
@@ -123,10 +131,12 @@ export function TradeHistory(props: Props) {
                 </div>
                 <Button title="Done" onClick={close} />
             </div>
-        </ScrollView> : typing || loading ? <span role="status" className={styles.notice}>Searching trades…</span>
+        </ScrollView> : searching && empty ? <span role="status" className={styles.notice}>Searching trades…</span>
             : empty ? failed || offline ? null : <div className={styles.blank}>
                 <span role="status" className={styles.notice}>No matching trades</span>
                 <Button title="Reset filters" variant="outline" onClick={reset} />
-            </div> : <Results key={JSON.stringify(filters)} {...props} />}
+            </div> : shown && <div className={styles.section} inert={searching} aria-busy={searching}>
+                <Results {...shown} loadMore={searching ? undefined : shown.loadMore} />
+            </div>}
     </div>
 }

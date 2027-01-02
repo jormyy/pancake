@@ -1,6 +1,6 @@
-import { AssetSelectionRow } from '@/components/roster/LockedAssetNotice'
+import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { readAssetLocks, type AssetLock } from '@/lib/locked-assets'
-import { cachedScreenView, readScreenView, subscribeScreenView } from '@/lib/cache/screen-cache'
+import { cachedScreenView, readScreenView, revalidateScreenVersion, subscribeScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
 import type { LineupView, RosterView } from '@/lib/cache/view-types'
 import { LineupPinControl } from '@/components/LineupPinControl'
@@ -36,7 +36,7 @@ import { readStoredAuthState } from '@/lib/supabase'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { useScope, type ScopeTicket } from '@/hooks/use-scope'
 import { readLineupSnapshot, saveLineupSnapshot, discardLineupSnapshot, type LineupSnapshot } from '@/lib/lineup/snapshot'
-import { showAlert } from '@/lib/alert'
+import { decide } from '@/lib/decision'
 import { rosterLimits } from '@/lib/roster-capacity'
 import { useLocalSearchParams } from '@/lib/navigation'
 import { type ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -101,28 +101,29 @@ const StarterRow = memo(function StarterRow({
             isSelected && styles.selectedRow,
             targetState === 'valid' && styles.validTargetRow,
             targetState === 'invalid' && styles.invalidTargetRow,
-        )}><AssetSelectionRow locks={locks} component={PressButton}
+        )}><PressButton
             className={styles.slotRow}
             onClick={onClick}
             disabled={disabled || isLocked || targetState === 'invalid'}
             disabledOpacity={readOnly ? 1 : undefined}
-            label={p ? `${slot.slotType} ${p.displayName}` : `Empty ${slot.slotType} slot`}
+            aria-label={p ? `${slot.slotType} ${p.displayName}` : `Empty ${slot.slotType} slot`}
             aria-description={targetState === 'valid' ? `Move here to use the ${slot.slotType} slot` : undefined}
             aria-selected={isSelected} aria-disabled={disabled || isLocked || targetState === 'invalid'}
         >
             <span className={cx(styles.slotLabel, styles.oneLine)}>{slot.slotType}</span>
             {p ? (
                 <>
-<PlayerRowContent locks={locks} name={p.displayName} nbaId={p.nbaId} team={p.nbaTeam} positions={p.eligiblePositions}
+                    <PlayerRowContent name={p.displayName} nbaId={p.nbaId} team={p.nbaTeam} positions={p.eligiblePositions}
                         playerId={p.playerId} yearsExp={p.yearsExp} careerGames={p.careerGames} injuryStatus={p.injuryStatus} stats={starterMatchupLabel ?? undefined} />
                     {pinCompact ? null : <span className={isLocked ? styles.lockedStatus : styles.moveStatus}>{status}</span>}
                 </>
             ) : (
                 <span className={styles.emptySlot}>Empty</span>
             )}
-        </AssetSelectionRow>
+        </PressButton>
+            <LockedAssetNotice locks={locks} />
             {p && pinCompact && status ? <span className={isLocked ? styles.lockedStatus : styles.moveStatus}>{status}</span>
-                : p ? <LineupPinControl compact={pinCompact} name={p.displayName} pin={pin} disabled={pinDisabled || isLocked}
+                : p ? <LineupPinControl key={p.playerId} compact={pinCompact} name={p.displayName} pin={pin} disabled={pinDisabled || isLocked}
                 onChange={pin => onPinChange(p, pin)} /> : null}
         </div>
     )
@@ -164,19 +165,20 @@ const BenchRow = memo(function BenchRow({
             isSelected && styles.selectedRow,
             targetState === 'valid' && styles.validTargetRow,
             targetState === 'invalid' && styles.invalidTargetRow,
-        )}><div className={styles.rowLine}><AssetSelectionRow locks={locks} component={PressButton}
+        )}><div className={styles.rowLine}><PressButton
             className={styles.benchRow}
             onClick={onClick}
             disabled={disabled || isLocked || targetState === 'invalid'}
             disabledOpacity={readOnly ? 1 : undefined}
-            label={`Bench ${player.displayName}`}
+            aria-label={`Bench ${player.displayName}`}
             aria-description={targetState === 'valid' ? 'Move here to place the selected player on the bench' : undefined}
             aria-selected={isSelected} aria-disabled={disabled || isLocked || targetState === 'invalid'}
         >
-<PlayerRowContent locks={locks} name={player.displayName} nbaId={player.nbaId} team={player.nbaTeam} positions={player.eligiblePositions}
-                        playerId={player.playerId} yearsExp={player.yearsExp} careerGames={player.careerGames} injuryStatus={player.injuryStatus} stats={benchMatchupLabel ?? undefined} />
-                    {pinCompact ? null : <span className={isLocked ? styles.lockedStatus : styles.moveStatus}>{status}</span>}
-        </AssetSelectionRow>
+            <PlayerRowContent name={player.displayName} nbaId={player.nbaId} team={player.nbaTeam} positions={player.eligiblePositions}
+                playerId={player.playerId} yearsExp={player.yearsExp} careerGames={player.careerGames} injuryStatus={player.injuryStatus} stats={benchMatchupLabel ?? undefined} />
+            {pinCompact ? null : <span className={isLocked ? styles.lockedStatus : styles.moveStatus}>{status}</span>}
+        </PressButton>
+            <LockedAssetNotice locks={locks} />
             {pinCompact && status ? <span className={isLocked ? styles.lockedStatus : styles.moveStatus}>{status}</span>
                 : <LineupPinControl compact={pinCompact} name={player.displayName} pin={pin} disabled={pinDisabled || isLocked}
                 onChange={pin => onPinChange(player, pin)} />}
@@ -455,15 +457,25 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
         () => visibleCtx ? { starters: visibleStarters, bench: visibleBench } : null,
         [visibleBench, visibleCtx, visibleStarters],
     )
+    // Home still holds the lineup from before a saved change. Reading it now lets the way back open on the new one.
+    const refreshHome = useCallback(async (date: string) => {
+        if (!snapshotScope || !readsAllowed()) return
+        const home = screenScope('home', snapshotScope.leagueId, snapshotScope.memberId, { date }, snapshotScope.ownerId)
+        // This joins the check that the save itself started. If either step fails, Home reads again when it opens.
+        await revalidateScreenVersion(home)
+        if (readsAllowed() && cachedScreenView(home)?.dirty) await readScreenView(home, { checkVersion: false })
+    }, [snapshotScope])
     const reloadLineupForActions = useCallback(async (date: string) => {
+        void refreshHome(date).catch(() => undefined)
         await load(date)
-    }, [load])
+    }, [load, refreshHome])
 
     const {
         canRecover,
         selected,
         setSelected,
         saving,
+        sendSlots,
         handleTap,
     } = useLineupActions({
         actionContext,
@@ -477,28 +489,23 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
     recoverLineup.current = canRecover
 
     const preselectedKey = requestedPlayerId ? `${ownerKey}:${selectedDate}:${requestedPlayerId}` : null
+    const requestedSelection = useMemo(() => {
+        if (!requestedPlayerId || !lineupForActions) return null
+        const matches = (player: LineupPlayer | null) => player?.playerId === requestedPlayerId
+            && (!player.nbaTeam || !startedTeams.has(player.nbaTeam))
+        const starter = lineupForActions.starters.findIndex(slot => matches(slot.player))
+        if (starter >= 0) return { kind: 'starter' as const, index: starter }
+        const bench = lineupForActions.bench.findIndex(matches)
+        return bench >= 0 ? { kind: 'bench' as const, index: bench } : null
+    }, [requestedPlayerId, lineupForActions, startedTeams])
     const preselectionPending = Boolean(preselectedKey && preselectedKeyRef.current !== preselectedKey && !readOnly && lineupForActions)
-    const requestedStarterIndex = preselectionPending ? visibleStarters.findIndex((slot) => slot.player?.playerId === requestedPlayerId) : -1
-    const requestedBenchIndex = preselectionPending ? visibleBench.findIndex((player) => player.playerId === requestedPlayerId) : -1
-    const displayedSelection = requestedStarterIndex >= 0
-        ? { kind: 'starter' as const, index: requestedStarterIndex }
-        : requestedBenchIndex >= 0
-            ? { kind: 'bench' as const, index: requestedBenchIndex }
-            : selected
+    const displayedSelection = preselectionPending && requestedSelection ? requestedSelection : selected
 
     useEffect(() => {
-        if (!requestedPlayerId || readOnly || lineupLoading || lineupRefreshing || !lineupForActions) return
-        const preselectedKey = `${ownerKey}:${selectedDate}:${requestedPlayerId}`
-        if (preselectedKeyRef.current === preselectedKey) return
+        if (!preselectionPending || lineupLoading || lineupRefreshing) return
         preselectedKeyRef.current = preselectedKey
-        const starterIndex = visibleStarters.findIndex((slot) => slot.player?.playerId === requestedPlayerId)
-        if (starterIndex >= 0) {
-            setSelected({ kind: 'starter', index: starterIndex })
-            return
-        }
-        const benchIndex = visibleBench.findIndex((player) => player.playerId === requestedPlayerId)
-        if (benchIndex >= 0) setSelected({ kind: 'bench', index: benchIndex })
-    }, [lineupForActions, lineupLoading, lineupRefreshing, ownerKey, readOnly, requestedPlayerId, selectedDate, setSelected, visibleBench, visibleStarters])
+        if (requestedSelection) setSelected(requestedSelection)
+    }, [preselectedKey, preselectionPending, lineupLoading, lineupRefreshing, requestedSelection, setSelected])
 
     const targetState = (to: { kind: 'starter' | 'bench'; index: number }) =>
         !readOnly && lineupForActions && currentLeague
@@ -536,21 +543,27 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
             key: pinKey ?? '',
             pins: { ...(previous.key === pinKey ? previous.pins : {}), [player.playerId]: pin },
         }))
+        const decision = decide(`save the setting for ${player.displayName}`)
         const release = holdPwaUpdate('lineup pin')
         let pinSaved = false
+        const notApplied = () => decision.say('Setting saved', `${player.displayName}’s setting is saved, but your lineup did not update. Open your lineup to check it.`)
         try {
-            await setLineupPlayerPin(actionContext.leagueId, player.playerId, date, pin)
-            pinSaved = true
-            if (!isCurrent()) return
-            await optimizeLineupDate(actionContext.memberId, actionContext.leagueId, actionContext.seasonId, date)
-            if (!isCurrent()) return
-            void refreshIrNotices()
-            if (selectedDateRef.current === date) await load(date, true)
-        } catch (error) {
-            if (isCurrent()) {
-                showAlert('Error', getErrorMessage(error))
-                if (pinSaved && selectedDateRef.current === date) await load(date, true)
-            }
+            await sendSlots(decision, `${date}+${player.playerId}:${pin}`, async write => {
+                try {
+                    await write(() => setLineupPlayerPin(actionContext.leagueId, player.playerId, date, pin))
+                    pinSaved = true
+                    if (!decision.holds()) { notApplied(); return }
+                    await write(() => optimizeLineupDate(actionContext.memberId, actionContext.leagueId, actionContext.seasonId, date))
+                    if (!isCurrent()) return
+                    void refreshHome(date).catch(() => undefined)
+                    void refreshIrNotices()
+                    if (selectedDateRef.current === date) await load(date, true)
+                } catch (error) {
+                    if (!isCurrent() && pinSaved) notApplied()
+                    else decision.fail(error, isCurrent())
+                    if (isCurrent() && pinSaved && selectedDateRef.current === date) await load(date, true)
+                }
+            })
         } finally {
             ticket.commit(() => {
                 setOptimisticPins(previous => {

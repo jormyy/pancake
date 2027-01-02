@@ -22,3 +22,20 @@ export async function runBounded(jobs: AsyncJob[], concurrency: number): Promise
     throw new AggregateError(failures, `${failures.length} bounded job${failures.length === 1 ? '' : 's'} failed`)
   }
 }
+
+/** Shares `limit` places between every call given to it; a call past the limit waits for a free place. */
+export function limitCalls(limit: number): <T>(call: () => PromiseLike<T>) => Promise<T> {
+  let running = 0
+  const waiting: (() => void)[] = []
+  return async call => {
+    if (running < limit) running++
+    else await new Promise<void>(resolve => waiting.push(resolve))
+    try {
+      return await call()
+    } finally {
+      const next = waiting.shift()
+      if (next) next()
+      else running--
+    }
+  }
+}

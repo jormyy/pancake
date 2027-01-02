@@ -9,7 +9,7 @@ DECLARE v_history boolean:=false; v_projection boolean:=false; v_source boolean:
   live_players uuid[];
 BEGIN
   IF TG_TABLE_NAME='search_cache_refresh_state' THEN RETURN NULL; END IF;
-  IF TG_OP='DELETE' AND TG_TABLE_NAME IN('projection_sync_runs','fantasypros_projection_rows','sleeper_projection_rows')
+  IF TG_OP='DELETE' AND TG_TABLE_NAME IN('player_projections','projection_sync_runs','fantasypros_projection_rows','sleeper_projection_rows')
     AND current_setting('pancake.projection_cleanup',true)='on' THEN RETURN NULL; END IF;
   IF TG_TABLE_NAME IN('player_projections','fantasypros_projection_rows','sleeper_projection_rows','projection_sync_runs') THEN
     IF TG_OP='TRUNCATE' THEN v_source:=true;
@@ -125,11 +125,18 @@ BEGIN
   ELSIF live_players IS NOT NULL THEN
     INSERT INTO private.forecast_refresh_requests AS request(scope,league_id,matchup_id,available_at)
     SELECT DISTINCT 'matchup:'||m.id,m.league_id,m.id,now()
-    FROM public.roster_players r JOIN public.league_seasons s ON s.id=r.league_season_id AND s.is_current
+    FROM (
+      SELECT league_season_id,member_id,NULL::integer AS week_number FROM public.roster_players WHERE player_id=ANY(live_players)
+      UNION ALL
+      -- A transfer or drop can separate the owner of a live line from both current rosters.
+      SELECT league_season_id,member_id,week_number FROM public.weekly_lineups WHERE player_id=ANY(live_players)
+        AND game_date BETWEEN v_today-1 AND v_today AND slot_type NOT IN('BE','IR')
+    ) r JOIN public.league_seasons s ON s.id=r.league_season_id AND s.is_current
     JOIN public.matchups m ON m.league_season_id=s.id AND r.member_id IN(m.home_member_id,m.away_member_id)
     JOIN public.season_weeks w ON w.season_year=s.season_year AND w.week_number=m.week_number
     JOIN public.season_weeks e ON e.season_year=s.season_year AND e.week_number=COALESCE(m.end_week_number,m.week_number)
-    WHERE r.player_id=ANY(live_players) AND NOT m.is_finalized AND NOT m.is_voided
+    WHERE (r.week_number IS NULL OR r.week_number BETWEEN m.week_number AND COALESCE(m.end_week_number,m.week_number))
+      AND NOT m.is_finalized AND NOT m.is_voided
       AND w.week_start<=v_today AND e.week_end>=v_today-1
     ORDER BY m.id
     ON CONFLICT(scope) DO UPDATE SET revision=request.revision+1,available_at=now()

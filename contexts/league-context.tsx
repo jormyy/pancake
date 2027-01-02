@@ -1,6 +1,6 @@
 import { clearScreenViews } from '@/lib/cache/screen-cache'
 import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
-import { createContext, useContext, useState, useEffect, useCallback, useMemo, type PropsWithChildren } from 'react'
+import { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback, useMemo, type PropsWithChildren } from 'react'
 import { useLeagues, LeagueMembership } from '@/hooks/use-leagues'
 import { useAuth } from '@/hooks/use-auth'
 import { useMemberClaimsStream } from '@/hooks/use-member-claims-stream'
@@ -9,6 +9,8 @@ import { readPersistentCache, removePersistentCache, writePersistentCache } from
 import type { LeagueInfo } from '@/types/app'
 import { rosterLimits } from '@/lib/roster-capacity'
 import { clearTradeComposerDraft } from '@/lib/trade-composer-draft'
+import { feedbackBridge } from '@/components/ui/feedback'
+import { setTeamInView } from '@/lib/decision'
 
 type LeagueContextType = {
     memberships: LeagueMembership[]
@@ -39,16 +41,17 @@ function readSelectedMembershipId(userId: string | null): string | null {
     return typeof value === 'string' ? value : null
 }
 
-export function LeagueProvider({ children }: PropsWithChildren) {
+export function LeagueProvider({ children, returningMemberId }: PropsWithChildren<{ returningMemberId?: string }>) {
     const { user } = useAuth()
-    const { memberships, loading, error: membershipError, membershipStatus, membershipValidated, online, refresh } = useLeagues()
     const userId = user?.id ?? null
-    const persistedMembershipId = useMemo(() => readSelectedMembershipId(userId), [userId])
+    // Expiry clears the saved selection. Prefer the interrupted visit over the first league, never over a newer selection.
+    const persistedMembershipId = useMemo(() => readSelectedMembershipId(userId), [userId]) ?? returningMemberId ?? null
     const [selection, setSelection] = useState<LeagueSelection>(() => ({
         userId,
         membershipId: persistedMembershipId,
     }))
     const currentId = selection.userId === userId ? selection.membershipId : persistedMembershipId
+    const { memberships, loading, error: membershipError, membershipStatus, membershipValidated, online, refresh } = useLeagues(currentId)
 
     const current = useMemo(
         () => userId ? memberships.find((m) => m.id === currentId)
@@ -57,6 +60,7 @@ export function LeagueProvider({ children }: PropsWithChildren) {
     )
 
     const currentLeague = useMemo(() => current?.leagues ?? null, [current])
+    useLayoutEffect(() => setTeamInView(current?.id), [current?.id])
     useLeagueChangeStream(currentLeague?.id, userId, membershipValidated && !membershipError)
     useMemberClaimsStream(current?.id, userId, membershipValidated && !membershipError)
 
@@ -67,7 +71,8 @@ export function LeagueProvider({ children }: PropsWithChildren) {
 
     const setCurrent = useCallback((m: LeagueMembership) => {
         if (!userId || !memberships.some((membership) => membership.id === m.id)) return
-        if (m.id !== current?.id) { clearScreenViews(); clearTradeComposerDraft() }
+        // A message about one league says nothing true in another.
+        if (m.id !== current?.id) { clearScreenViews(); clearTradeComposerDraft(); feedbackBridge.api?.clear() }
         setSelection({ userId, membershipId: m.id })
         writePersistentCache(selectedLeagueCacheKey(userId), m.id)
     }, [memberships, userId, current?.id])
@@ -83,6 +88,7 @@ export function LeagueProvider({ children }: PropsWithChildren) {
         const validatedId = memberships.some((membership) => membership.id === currentId)
             ? currentId
             : memberships[0]?.id ?? null
+        if (currentId && validatedId !== currentId) feedbackBridge.api?.clear()
         setSelection((previous) => (
             previous.userId === userId && previous.membershipId === validatedId
                 ? previous

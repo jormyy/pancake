@@ -5,10 +5,11 @@ import { DeferredContent } from '@/components/ui/DeferredContent'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { useDraftActivity as useModalActivity } from '@/components/league/draft-room/useDraftActivity'
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
 import { countLabel } from '@/lib/format'
 import { useScope } from '@/hooks/use-scope'
+import { useTradePlayerReturn } from '@/hooks/use-trade-player-return'
 import { useTradeWindow } from '@/hooks/use-trade-window'
 import { leaguePickSlotsChanged, leagueResourceAffects, listenForLeagueChanges } from '@/lib/league-changes'
 import { pickSlotNumber } from '@/lib/picks'
@@ -95,6 +96,16 @@ export default function TeamRosterScreen() {
     const viewedTeamName = teamName ?? (memberId === current?.id ? current?.team_name : undefined) ?? ''
 
     const account = sessionOwner()
+    const scroll = useRef<HTMLDivElement>(null)
+    const returned = useRef(false)
+    const { view, remember, restore } = useTradePlayerReturn(JSON.stringify(['team-roster', account, scope, window.history?.state?.key]))
+    useLayoutEffect(() => {
+        if (!view || !ownsRoster || !scroll.current || returned.current) return
+        returned.current = true
+        restore(scroll.current)
+        const focus = view.profileFocus
+        if (focus) document.getElementById(focus.rowId)?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
+    }, [ownsRoster, restore, view])
     const viewer = current?.id
     const season = ownsRoster ? resource.season : undefined
     const eligible = canProposeTrade && membershipValidated && !membershipError && online && canRead() && !loading && !loadError
@@ -243,12 +254,20 @@ export default function TeamRosterScreen() {
             <div className={styles.card}>
                 <RosterSectionBand label={label} tone={tone} />
                 {items.map((item, index) => (
-                    <div key={item.id} className={index < size - 1 ? styles.rowDivider : styles.view}>
+                    <div key={item.id} id={`team-roster-${item.id}`} className={index < size - 1 ? styles.rowDivider : styles.view}>
                         <ReadOnlyRosterPlayerItem
                             item={item}
                             avgFpts={avgMap.get(item.players.id)}
                             avgMinutes={avgStatsMap.get(item.players.id)?.avg_minutes_played}
-                            onClick={() => push({ pathname: '/player/[id]', params: { id: item.players.id } })}
+                            onClick={() => {
+                                const list = scroll.current
+                                const focused = list?.querySelector('button:focus-visible')
+                                remember({
+                                    scrollTop: list?.scrollTop,
+                                    profileFocus: focused ? { rowId: `team-roster-${item.id}`, label: `Open ${item.players.display_name}` } : undefined,
+                                })
+                                push({ pathname: '/player/[id]', params: { id: item.players.id } })
+                            }}
                         />
                     </div>
                 ))}
@@ -296,6 +315,7 @@ export default function TeamRosterScreen() {
         <Page title={teamName ?? 'Team roster'}>
             <PageHeader
                 title={teamName ?? 'Team roster'}
+                showTitle
                 reserveMeta
                 meta={roster.length > 0
                     ? `${active.length} active${ir.length > 0 ? ` · ${ir.length} IR` : ''}${taxi.length > 0 ? ` · ${taxi.length} taxi` : ''}`
@@ -312,7 +332,7 @@ export default function TeamRosterScreen() {
                 ) : null}
             />
 
-            <ScrollArea style={FILL} busy={loading} contentClassName={styles.listContent} contentStyle={{ paddingInline: padX }}>
+            <ScrollArea ref={scroll} style={FILL} busy={loading} contentClassName={styles.listContent} contentStyle={{ paddingInline: padX }}>
                 {loadError ? <ErrorBanner message={loadError} onRetry={() => setAttempt((value) => value + 1)} /> : null}
                 <DeferredContent className={styles.sections} ready={ownsRoster || Boolean(loadError) || !memberId || !scope}>
                 {!memberId ? (

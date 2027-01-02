@@ -1,13 +1,16 @@
-import { requestId } from '@/lib/api-client'
+import { createRequestId, requestId } from '@/lib/api-client'
 import { sessionOwner, onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
 import { onLifecycle } from '@/lib/lifecycle'
+import { errorCode, isRefusal } from '@/lib/shared/errors'
 
-export type QueuedMutation = { transport?: 'api' | 'rpc'; id: string; accountId: string; leagueId: string | null; memberId?: string; rowIds: string[]; path: string; body: string; status: 'pending' | 'failed'; error: string | null; permanent?: boolean; createdAt: number; order?: number }
+/** What a waiting action changes, in the words of `lib/sending`, so that no screen offers the same change again. */
+export type WaitingChange = { lock: string; target: string; action: string; place?: boolean }
+export type QueuedMutation = { change?: WaitingChange; transport?: 'api' | 'rpc'; id: string; accountId: string; leagueId: string | null; memberId?: string; rowIds: string[]; path: string; body: string; status: 'pending' | 'failed'; error: string | null; permanent?: boolean; createdAt: number; order?: number }
 export type MutationInput = Pick<QueuedMutation, 'accountId' | 'leagueId' | 'memberId' | 'rowIds' | 'path' | 'body' | 'transport'>
 type FailureFact = { error: string; permanent?: boolean }
 type LegacySnapshot = { kind: 'available'; jobs: QueuedMutation[] } | { kind: 'unavailable' }
 type DiskSnapshot = { kind: 'available' | 'unavailable'; legacy: LegacySnapshot; entries: Map<string, QueuedMutation>; missing: Set<string> }
-type Sender = (mutation: QueuedMutation) => Promise<unknown>
+type Sender = (mutation: QueuedMutation, beforeDispatch: () => void) => Promise<unknown>
 const key = 'pancake:offline-mutations:v1'
 const mutationKeyPrefix = 'pancake:offline-mutation'
 const completionPrefix = 'pancake:offline-mutation-done:v1:'
@@ -39,7 +42,31 @@ const sending = new Map<string, Promise<void>>()
 const unsaved = new Map<string, QueuedMutation | null>()
 const jobKey = (job: Pick<QueuedMutation, 'id' | 'accountId'>) => `${job.accountId}:${job.id}`
 const rememberCompleted = (id: string) => { if (!completedJobs.has(id)) completedJobs.set(id, Date.now()) }
-let replay: { generation: number; promise: Promise<void> } | undefined
+type Lane = 'alerts' | 'actions'
+const replays = new Map<Lane, { generation: number; promise: Promise<void> }>()
+export class SessionReadUnavailable extends Error {}
+
+let held = false
+let authorization = 0
+
+export function isMutationReplayHeld(): boolean { return held }
+
+// Losing a read is not a change of account. Only an unfinished authorization needs to start over.
+export function holdMutationReplay(next: boolean): void {
+    if (held === next) return
+    held = next
+    if (held) authorization++
+    else void replayMutations()
+}
+
+const expected = new Map<string, { change: WaitingChange; queued: () => void }>()
+
+/** Files `change` with the request `id` if that has to wait in the queue, and says when it does. */
+export function expectRequest(id: string, change: WaitingChange, queued: () => void): () => void {
+    expected.set(id, { change, queued })
+    return () => { expected.delete(id) }
+}
+
 const listeners = new Set<() => void>()
 const waiters = new Map<string, { promise: Promise<unknown>; resolve: (value: unknown) => void; reject: (error: Error) => void }>()
 
@@ -93,11 +120,26 @@ function rejectionStatus(cause: unknown): number | undefined {
 
 function isPermanentRejection(cause: unknown): boolean {
     const status = rejectionStatus(cause)
-    return status !== undefined && status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429
+    // A new sign-in can turn a 401 into a yes.
+    return status !== undefined && status !== 401 && isRefusal(status, errorCode(cause))
 }
 
 function partitionKey(leagueId: string | null | undefined): string {
     return leagueId ?? ''
+}
+
+// Alert choices change no league, roster or draft, so they keep their own order and never hold back another action.
+// Read from the request itself, so choices saved before a reload or by an earlier version count too.
+export function isAlertSave({ path, body }: Pick<QueuedMutation, 'path' | 'body'>): boolean {
+    return path === '/rest/v1/rpc/save_client_settings_atomic' && body.includes('"p_kind":"notification')
+}
+
+function jobLane(job: QueuedMutation): Lane {
+    return isAlertSave(job) ? 'alerts' : 'actions'
+}
+
+function jobPartition(job: QueuedMutation): string {
+    return isAlertSave(job) ? 'alerts' : partitionKey(job.leagueId)
 }
 
 function isBlockingMutation(job: Pick<QueuedMutation, 'status' | 'permanent'>): boolean {
@@ -106,6 +148,7 @@ function isBlockingMutation(job: Pick<QueuedMutation, 'status' | 'permanent'>): 
 
 function nextRunnableMutation(
     allJobs: readonly QueuedMutation[],
+    lane: Lane,
     owner = sessionOwner(),
     availableSenders?: ReadonlyMap<string, Sender>,
 ): QueuedMutation | undefined {
@@ -113,8 +156,8 @@ function nextRunnableMutation(
     // Older waiver writes lack a league ID but include the league-specific membership ID in their rows.
     const unscopedRows = new Set<string>()
     for (const job of allJobs) {
-        if (job.accountId !== owner || !isBlockingMutation(job)) continue
-        const partition = partitionKey(job.leagueId)
+        if (job.accountId !== owner || jobLane(job) !== lane || !isBlockingMutation(job)) continue
+        const partition = jobPartition(job)
         if (job.status === 'pending' && !blockedPartitions.has(partition)
             && !(job.memberId && unscopedRows.has(job.memberId))
             && (!availableSenders || availableSenders.has(job.transport ?? 'api'))) return job
@@ -131,7 +174,7 @@ function withOrder(job: QueuedMutation, fallback: number): QueuedMutation {
 }
 
 function factId(): string {
-    try { return requestId() }
+    try { return createRequestId() }
     catch { return `${Date.now()}:${++fallbackFactSequence}:${Math.random()}` }
 }
 
@@ -159,6 +202,32 @@ function legacySnapshot(): LegacySnapshot {
         }) : []
         return { kind: 'available', jobs: legacy }
     } catch { return { kind: 'available', jobs: [] } }
+}
+
+// The legacy list can re-create individual entries. Filter both before replay can see a new owner.
+export function retainOwnedMutations(account: string | null): void {
+    const matches = (owner: string) => Boolean(owner) && (account === null || owner === account)
+    for (const id of unsaved.keys()) if (!matches(id.split(':')[0])) unsaved.delete(id)
+    try {
+        const storage = window.localStorage
+        forEachMutationKey(storage, name => {
+            const raw = storage.getItem(name)
+            if (raw === null) return
+            if (name === key || name.startsWith(entryPrefix)) {
+                let value: unknown
+                try { value = JSON.parse(raw) } catch {}
+                if (name === key && Array.isArray(value)) {
+                    const retained = value.filter(job => isQueuedMutation(job) && matches(job.accountId))
+                    if (retained.length === value.length) return
+                    if (retained.length) return storage.setItem(key, JSON.stringify(retained))
+                } else if (isQueuedMutation(value) && matches(value.accountId) && name === entryPrefix + jobKey(value)) return
+            } else {
+                const prefix = [completionPrefix, failurePrefix, retryPrefix].find(value => name.startsWith(value))
+                if (prefix && matches(name.slice(prefix.length).split(':')[0])) return
+            }
+            storage.removeItem(name)
+        })
+    } catch {}
 }
 
 function diskSnapshot(): DiskSnapshot {
@@ -281,7 +350,7 @@ function beforeSend(job: QueuedMutation): QueuedMutation | 'completed' | 'unavai
             const currentJob = currentJobs.find(item => jobKey(item) === id)
             if (currentJob?.status === 'failed') return currentJob
             if (snapshot.kind === 'unavailable') return 'unavailable'
-            const selected = nextRunnableMutation(currentJobs, sessionOwner(), senders)
+            const selected = nextRunnableMutation(currentJobs, jobLane(job), sessionOwner(), senders)
             if (selected?.id !== job.id) return 'restart'
             if (selected.status === 'pending' && storage && !snapshot.entries.has(id)) return 'unavailable'
             return selected
@@ -544,10 +613,22 @@ export function pendingMutations(accountId = sessionOwner()): QueuedMutation[] {
     return mutationSnapshot().filter(job => job.accountId === accountId)
 }
 
-export function hasBlockingMutations(accountId = sessionOwner(), leagueId?: string | null, memberId?: string): boolean {
+/** The changes of this account that are still in the queue. Only a press may read the disk. */
+export function waitingChanges(readDisk = false): WaitingChange[] {
+    return (readDisk ? pendingMutations() : mutationBadgeSnapshot()).flatMap(({ accountId, change, ...job }) =>
+        accountId === sessionOwner() && isBlockingMutation(job) && typeof change?.lock === 'string' && typeof change.target === 'string' ? [change] : [])
+}
+
+/** An action on its way can no longer be taken back. */
+export function isSendingMutation(accountId = sessionOwner()): boolean {
+    return pendingMutations(accountId).some(job => sending.has(job.id))
+}
+
+export function hasBlockingMutations(accountId = sessionOwner(), leagueId?: string | null, memberId?: string, checkAdmission = false): boolean {
+    if (checkAdmission && held) return true
     const partition = leagueId === undefined ? undefined : partitionKey(leagueId)
     return pendingMutations(accountId).some(job =>
-        isBlockingMutation(job) && (partition === undefined || partitionKey(job.leagueId) === partition
+        isBlockingMutation(job) && (partition === undefined || jobPartition(job) === partition
             || (!job.leagueId && memberId && job.rowIds.includes(memberId))),
     )
 }
@@ -588,7 +669,8 @@ export function queueMutation<T>(input: MutationInput, id?: string): Promise<T> 
     cleanStorage()
     const previous = read()
     const job: QueuedMutation = previous.find(item => item.id === selectedId && item.accountId === input.accountId)
-        ?? withOrder({ ...input, id: selectedId, status: 'pending', error: null, createdAt: Date.now(), order: Math.max(Date.now(), highestOrder + 1) }, 0)
+        ?? withOrder({ ...input, id: selectedId, status: 'pending', error: null, createdAt: Date.now(), order: Math.max(Date.now(), highestOrder + 1),
+            ...(expected.has(selectedId) ? { change: expected.get(selectedId)!.change } : {}) }, 0)
     if (!previous.includes(job)) jobs = [...previous, job]
     const previousUnsaved = unsaved.get(jobKey(job))
     unsaved.set(jobKey(job), job)
@@ -601,6 +683,7 @@ export function queueMutation<T>(input: MutationInput, id?: string): Promise<T> 
         return promise as Promise<T>
     }
     read()
+    expected.get(selectedId)?.queued()
     void replayMutations()
     return promise as Promise<T>
 }
@@ -650,19 +733,25 @@ export function discardMutation(id: string): void {
     void replayMutations()
 }
 
-export function replayMutations(): Promise<void> {
-    if (!sessionOwner() || !saveCompletions()) return Promise.resolve()
+// Each lane waits only for its own replies, so a slow alert save cannot hold back a roster change or the reverse.
+export async function replayMutations(): Promise<void> {
+    await Promise.all([replayLane('actions'), replayLane('alerts')])
+}
+
+function replayLane(lane: Lane): Promise<void> {
+    if (held || !sessionOwner() || !saveCompletions()) return Promise.resolve()
     const generation = sessionGeneration()
     const version = discardVersion
     const valid = () => generation === sessionGeneration() && version === discardVersion
-    if (replay?.generation === generation) return replay.promise
+    const running = replays.get(lane)
+    if (running?.generation === generation) return running.promise
     if (!senders.size || typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve()
     cleanStorage()
     const task = (async () => {
         while (typeof navigator === 'undefined' || navigator.onLine !== false) {
-            if (!valid()) return
+            if (held || !valid()) return
             if (!saveCompletions()) return
-            const candidate = nextRunnableMutation(pendingMutations(), sessionOwner(), senders)
+            const candidate = nextRunnableMutation(pendingMutations(), lane, sessionOwner(), senders)
             if (!candidate) { if ([...unsaved.values()].includes(null)) publish(); return }
             const active = sending.get(candidate.id)
             if (active) { await active; continue }
@@ -672,7 +761,7 @@ export function replayMutations(): Promise<void> {
                 if (!valid() || typeof navigator !== 'undefined' && navigator.onLine === false) return
                 state = beforeSend(candidate)
             }
-            if (!valid()) return
+            if (held || !valid()) return
             if (state === 'unavailable') {
                 failMutation(candidate, 'Could not read your pending actions. Refresh and retry.', generation)
                 return
@@ -697,10 +786,19 @@ export function replayMutations(): Promise<void> {
             const sender = senders.get(job.transport ?? 'api')
             if (!sender) return
             const current = () => valid() && job.accountId === sessionOwner()
+            const started = authorization
+            let dispatched = false
+            const beforeDispatch = () => {
+                dispatched = false
+                if (!current() || started !== authorization) throw new Error('Authorization interrupted.')
+                // Another tab may finish or discard this job during the SDK lookup.
+                if (completionState(jobKey(job)) !== 'unproven') throw new Error('Could not confirm this action is pending.')
+                dispatched = true
+            }
             let finish!: () => void
             sending.set(job.id, new Promise<void>(resolve => { finish = resolve }))
             try {
-                const value = await sender(job)
+                const value = await sender(job, beforeDispatch)
                 if (version !== discardVersion) return
                 if (current() && isCompleted(jobKey(job))) rejectCompleted(job)
                 complete(job)
@@ -713,9 +811,12 @@ export function replayMutations(): Promise<void> {
                     notify()
                     return
                 }
-                if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+                if (!dispatched && cause instanceof SessionReadUnavailable && current() && started === authorization) holdMutationReplay(true)
+                if (!dispatched && started !== authorization) return
+                const permanent = isPermanentRejection(cause)
+                if (!permanent && typeof navigator !== 'undefined' && navigator.onLine === false) return
                 const error = cause instanceof Error ? cause.message : 'Could not send this action.'
-                failMutation(job, error, generation, isPermanentRejection(cause), cause)
+                failMutation(job, error, generation, permanent, cause)
             } finally {
                 sending.delete(job.id)
                 if (current() && isCompleted(jobKey(job))) rejectCompleted(job)
@@ -724,15 +825,15 @@ export function replayMutations(): Promise<void> {
             }
         }
     })()
-    replay = { generation, promise: task }
+    replays.set(lane, { generation, promise: task })
     void task.finally(() => {
-        if (replay?.promise !== task) return
-        replay = undefined
-        if (!valid()) return
-        const next = nextRunnableMutation(pendingMutations(), sessionOwner(), senders)
+        if (replays.get(lane)?.promise !== task) return
+        replays.delete(lane)
+        if (held || !valid()) return
+        const next = nextRunnableMutation(pendingMutations(), lane, sessionOwner(), senders)
         notify()
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return
-        if (next && !sending.has(next.id)) void replayMutations()
+        if (next && !sending.has(next.id)) void replayLane(lane)
     })
     return task
 }
@@ -745,7 +846,7 @@ onSessionCachesCleared(discardPending => {
     notifiedJobs = undefined
     if (discardPending) {
         discardVersion++
-        replay = undefined
+        replays.clear()
         unsaved.clear()
         unsavedCompletions.clear()
         failures.clear()

@@ -12,6 +12,8 @@ type ActiveDraftProps = {
     leagueStatus?: LeagueStatus
     isCommissioner: boolean
     draftLoading: boolean
+    /** The draft itself is being started or changed. Joining it does not wait for that. */
+    draftChanging: boolean
     filterType?: 'auction' | 'snake'
     onJoinDraft: () => void
     onReseedRookiePicks: () => void
@@ -46,6 +48,7 @@ export function ActiveDraftEntry({
     leagueStatus,
     isCommissioner,
     draftLoading,
+    draftChanging,
     filterType,
     onJoinDraft,
     onReseedRookiePicks,
@@ -78,7 +81,7 @@ export function ActiveDraftEntry({
             type="button"
             className={compactActiveDraft ? panelStyles.secondaryDraftButtonCompact : panelStyles.secondaryDraftButton}
             onClick={onReseedRookiePicks}
-            disabled={draftLoading}
+            disabled={draftLoading || draftChanging}
             aria-label="Sync traded picks"
         >
             <span className={styles.oneLineSecondaryText}>Sync Traded Picks</span>

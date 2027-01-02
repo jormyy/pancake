@@ -2,9 +2,12 @@
 import React from 'react'
 import { act, render as mount, type RenderResult } from '@testing-library/react'
 import { findByTestId, testIdOf } from '@/tests/helpers/dom-tree'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupForecastSummary } from '@/components/MatchupForecastSummary'
-import type { MatchupForecast } from '@/types/matchup-forecast'
+import { ScoreCard } from '@/components/ScoreCard'
+import type { MatchupForecast, MatchupForecastDisplay } from '@/types/matchup-forecast'
+
+vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 
 let screen: RenderResult
 const text = () => [...screen.baseElement.querySelectorAll<HTMLElement>('span')].map(node => node.textContent).flat().join(' ')
@@ -52,6 +55,57 @@ it('shows a missing cache without fabricated values', async () => {
     await render(null)
     expect(text()).toContain('pending')
     expect(text()).not.toContain('% win')
+})
+
+it.each(['mine', 'other'])('withholds invalidated odds after a 26–25 correction with %s on the left', async left => {
+    const { estimateMatchup } = await import('@pancake/core')
+    const final = (points: number, stale: boolean) => ({
+        ...estimateMatchup([{ memberId: 'mine', currentPoints: points }, { memberId: 'other', currentPoints: 25 }], []),
+        stale, games: [],
+    })
+    const won = left === 'mine'
+    const matchup = {
+        id: 'matchup', seasonId: 'season', seasonYear: 2026, weekNumber: 4, isFinalized: true, iWon: won,
+        myMemberId: left, opponentMemberId: won ? 'other' : 'mine', myPoints: won ? 26 : 25, opponentPoints: won ? 25 : 26,
+        myTeamName: won ? 'Kites' : 'Suns', opponentTeamName: won ? 'Suns' : 'Kites', myUsername: 'A', opponentUsername: 'B',
+        myWins: 3, myLosses: 1, opponentWins: 1, opponentLosses: 3,
+    }
+    const card = (value: MatchupForecastDisplay, stale: boolean, pending = false) =>
+        React.createElement(ScoreCard, { matchup }, React.createElement(MatchupForecastSummary, {
+            forecast: value, stale, pending, error: false, myMemberId: matchup.myMemberId, opponentMemberId: matchup.opponentMemberId,
+        }))
+    const odds = () => {
+        const bar = screen.getByRole('img')
+        return {
+            left: screen.getByTestId('matchup-odds-left').textContent,
+            right: screen.getByTestId('matchup-odds-right').textContent,
+            label: bar.getAttribute('aria-label'),
+            leading: [...bar.children].map(child => child.classList.contains('leading')),
+        }
+    }
+
+    const invalidated = final(24, true)
+    screen = mount(card(invalidated, true))
+    expect(screen.getByText(won ? 'Win' : 'Loss')).toBeTruthy()
+    expect(screen.getByText('26')).toBeTruthy()
+    expect(screen.getByText('25')).toBeTruthy()
+    const waiting = { left: 'pending', right: 'pending', label: 'Win probability pending', leading: [] }
+    expect.soft(odds()).toEqual(waiting)
+    screen.rerender(card(invalidated, true, true))
+    expect.soft(odds()).toEqual(waiting)
+
+    const published = final(26, false)
+    screen.rerender(card(published, false))
+    const [leftOdds, rightOdds] = won ? ['100% win', '0% win'] : ['0% win', '100% win']
+    const current = {
+        left: leftOdds, right: rightOdds, label: `Win probability: ${leftOdds} to ${rightOdds}`,
+        leading: [won, !won],
+    }
+    expect(odds()).toEqual(current)
+    screen.rerender(card(published, true))
+    expect(odds()).toEqual(current)
+    screen.rerender(card(published, true, true))
+    expect(odds()).toEqual(current)
 })
 
 it('shows saved odds even when a final projection is missing', async () => {

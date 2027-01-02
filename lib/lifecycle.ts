@@ -10,7 +10,7 @@ export function isOnline(): boolean {
     return typeof navigator === 'undefined' || navigator.onLine !== false
 }
 
-function isVisible(): boolean {
+export function isVisible(): boolean {
     return typeof document === 'undefined' || document.visibilityState !== 'hidden'
 }
 

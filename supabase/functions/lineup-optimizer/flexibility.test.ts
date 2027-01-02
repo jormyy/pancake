@@ -258,3 +258,27 @@ Deno.test('the solver matches exact quantized primary and future-option objectiv
     assert.deepEqual(solve(slots, roster, result), result)
   }
 })
+
+Deno.test('packed and unpacked solvers agree and non-digit ISO game times fall back safely', () => {
+  const slots = ['PG', 'SG', 'G', 'SF', 'PF', 'F', 'C', 'UTIL']
+  const baseRoster = [
+    player('a', ['PG', 'SG'], 30, '2026-12-17T00:00:00Z'),
+    player('b', ['PG'], 28, '2026-12-17T01:00:00Z'),
+    player('c', ['SG', 'SF'], 26, '2026-12-17T02:00:00Z'),
+    player('d', ['SF', 'PF'], 25, '2026-12-17T03:00:00Z'),
+    player('e', ['PF', 'C'], 24, '2026-12-17T00:30:00.500Z'),
+    player('f', ['C'], 22, '2026-12-17T/::00:00Z'),
+    player('g', ['PG', 'SF'], 20, '2026-02-30T00:00:00Z'),
+    player('h', ['SG', 'PF'], 19, null),
+    player('i', ['PG', 'SG', 'SF'], 18, '2026-12-17T04:00:00Z'),
+  ]
+  const paddedRoster = [
+    ...baseRoster,
+    ...Array.from({ length: 122 }, (_, k) => ({ ...player(`pad-${k}`, ['PG'], 1, null), hasGame: false })),
+  ]
+  assert.deepEqual(solve(slots, paddedRoster), solve(slots, baseRoster))
+  // Non-digit ASCII pair "/:" (-1*10 + 10 = 0) must not parse as 00:00:00Z; Date.parse returns NaN (unknown/late tipoff).
+  const malformed = [player('bad-iso', ['PG'], 30, '2026-12-17T/::00:00Z'), player('early-p', ['PG'], 40, '2026-12-17T00:00:00Z')]
+  const stored = [assignment('bad-iso', 'PG'), assignment('early-p', 'UTIL')]
+  assert.deepEqual(solve(['PG', 'UTIL'], malformed, stored), [assignment('bad-iso', 'UTIL'), assignment('early-p', 'PG')])
+})

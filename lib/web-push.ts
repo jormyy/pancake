@@ -424,5 +424,27 @@ export async function syncWebPushSubscription(): Promise<void> {
 }
 
 export async function sendTestWebPush(): Promise<{ sent: number; pruned: number; failed: number }> {
-    return apiPost('/profile/web-push/test', {})
+    const captured = identity()
+    const intent = await captureWebPushIntent()
+    const operation = { ...captured, intent }
+    await assertOperation(operation)
+    const worker = await registration()
+    const subscription = await worker?.pushManager.getSubscription()
+    await assertOperation(operation)
+    if (!worker || !subscription || !intent.allowed || intent.ownerId !== captured.ownerId
+        || subscription.endpoint === intent.retiredEndpoint || subscription.endpoint === intent.retiringEndpoint) {
+        return { sent: 0, pruned: 0, failed: 0 }
+    }
+    const keys = subscription.toJSON().keys
+    // A test is for this browser now. Never queue subscription keys for offline replay.
+    return apiReadPost('/profile/web-push/test', {
+        endpoint: subscription.endpoint, p256dh: keys?.p256dh ?? '', auth: keys?.auth ?? '',
+    }, {
+        expectedUserId: captured.ownerId,
+        beforeSend: async () => {
+            const latest = await worker.pushManager.getSubscription()
+            await assertOperation(operation)
+            if (!latest || !sameSubscription(latest, subscription)) throw new Error('Notification registration changed. Try again.')
+        },
+    })
 }

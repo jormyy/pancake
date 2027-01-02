@@ -143,6 +143,7 @@ Deno.test('teams sharing one tipoff claim do not submit competing apply transact
   globalThis.fetch = async (input, init) => {
     const req = new Request(input, init)
     const name = new URL(req.url).pathname.split('/').at(-1)
+    if (name === 'roster_players') return Response.json([])
     if (name === 'claim_lineup_tipoff_dispatch') return Response.json(context().date)
     if (name === 'get_pending_tipoff_members') return Response.json(batches++ === 0 ? Array.from({ length: 3 }, (_, i) => ({ league_id: 'league', league_season_id: 'season', member_id: `member-${i}` })) : [])
     if (name === 'get_pending_auto_ir_members') return Response.json([])
@@ -332,6 +333,7 @@ Deno.test('tipoff retries stop before another write when the work lease is lost'
   let applies = 0
   globalThis.fetch = async (input, init) => {
     const name = new URL(new Request(input, init).url).pathname.split('/').at(-1)
+    if (name === 'roster_players') return Response.json([])
     if (name === 'claim_lineup_tipoff_dispatch') return Response.json(context().date)
     if (name === 'get_pending_tipoff_members') return Response.json(batches++ === 0 ? ['first', 'second'].map(member_id => ({ league_id: 'league', league_season_id: 'season', member_id })) : [])
     if (name === 'get_pending_auto_ir_members') return Response.json([])
@@ -362,6 +364,7 @@ for (const recordFails of [false, true]) {
     globalThis.fetch = async (input, init) => {
       const req = new Request(input, init)
       const name = new URL(req.url).pathname.split('/').at(-1)
+      if (name === 'roster_players') return Response.json([])
       const body = await req.json()
       if (name === 'claim_lineup_tipoff_dispatch') return Response.json(context().date)
       if (name === 'get_pending_tipoff_members') {

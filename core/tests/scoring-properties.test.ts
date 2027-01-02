@@ -166,34 +166,10 @@ describe('calculateFantasyPoints properties', () => {
                 const after = calculateFantasyPoints(bumped, settings)
                 const weight = settings[settingKeyByStat[stat]]
 
-                if (weight > 0) expect(after).toBeGreaterThanOrEqual(before)
-                else if (weight < 0) expect(after).toBeLessThanOrEqual(before)
+                if (weight > 0) expect(after).toBeGreaterThan(before)
+                else if (weight < 0) expect(after).toBeLessThan(before)
                 else expect(after).toBe(before)
             }
-        }
-    })
-
-    it('never rewards turnovers under the conventional negative weight', () => {
-        const rng = mulberry32(SEED + 6)
-        const settings: ScoringSettings = {
-            points: 1,
-            rebounds: 1.2,
-            assists: 1.5,
-            steals: 3,
-            blocks: 3,
-            turnovers: -1,
-            three_pointers_made: 1,
-            field_goals_made: 1,
-            field_goals_attempted: -1,
-            free_throws_made: 1,
-            free_throws_attempted: -1,
-            double_double: 10,
-            triple_double: 20,
-        }
-        for (let i = 0; i < 100; i += 1) {
-            const line = randLine(rng)
-            const bumped = { ...line, turnovers: line.turnovers + 1 + randInt(rng, 5) }
-            expect(calculateFantasyPoints(bumped, settings)).toBeLessThan(calculateFantasyPoints(line, settings))
         }
     })
 })

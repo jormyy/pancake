@@ -20,6 +20,9 @@
 
 .list { flex: 1; min-height: 0; }
 
+/* Variable trade cards and announcements must contribute their full height before Back sets the offset. */
+.activityRows > div { content-visibility: visible; }
+
 .txRow {
     composes: view from '../ui/base.module.css';
     min-height: var(--pancake-table-row-height);

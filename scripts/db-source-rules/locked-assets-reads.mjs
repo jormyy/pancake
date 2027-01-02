@@ -2,7 +2,7 @@ const LOCKED_ASSETS_READERS = new Set([
   'private.locked_assets',
   'private.roster_action_blocks',
   'private.pre_tipoff_policy_input_fingerprint',
-  'public.view_claims',
+  'private.view_claim_rows',
   'public.view_roster',
 ])
 

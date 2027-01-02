@@ -75,7 +75,7 @@ BEGIN
   work_id:=private.work_enqueue('player-stats-hints','event-version',now(),'{}',f.league_id);
   SELECT lease_token INTO token FROM private.work_claim(1);
   PERFORM private.work_finish(work_id,token);
-  PERFORM pg_temp.check_rules((SELECT version=before_version+1 FROM public.league_versions WHERE league_id=f.league_id),'worker completion alone advances its league version');
+  PERFORM pg_temp.check_rules((SELECT version=before_version FROM public.league_versions WHERE league_id=f.league_id),'a routine worker success leaves the league version alone');
 END;
 $$;
 SELECT count(*) AS passed_checks FROM rules_checks;

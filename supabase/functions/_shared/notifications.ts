@@ -3,6 +3,7 @@ import { normalizeNotificationPreferences } from './notificationsPreferences.ts'
 import { createNotifyMembers } from './notificationDelivery.ts'
 import type { VapidKeys } from './webPush.ts'
 import { createWebPushFanout, type WebPushSnapshot } from './webPushDelivery.ts'
+import { coalesceLookup } from './coalesce.ts'
 
 export type { NotificationMessage, NotifyMembers } from './notificationDelivery.ts'
 
@@ -43,15 +44,15 @@ export async function pruneWebPushSubscriptions(subscriptions: WebPushSnapshot[]
   return { error: null, count }
 }
 
+// The outbox delivers its claimed rows one at a time, side by side; their lookups go out together.
+const subscriptionsByUser = coalesceLookup(
+  (userIds) => supabase.from('web_push_subscriptions').select('user_id, endpoint, p256dh, auth, updated_at').in('user_id', userIds),
+  row => row.user_id,
+)
+
 export const webPushFanout = createWebPushFanout({
   vapid: webPushVapidKeys,
-  subscriptions: async (userIds) => {
-    const { data, error } = await supabase
-      .from('web_push_subscriptions')
-      .select('user_id, endpoint, p256dh, auth, updated_at')
-      .in('user_id', userIds)
-    return { data, error }
-  },
+  subscriptions: subscriptionsByUser,
   prune: pruneWebPushSubscriptions,
 })
 
@@ -65,31 +66,14 @@ export const notifyMembers = createNotifyMembers({
     if (!data) throw new Error('Notification Expo ticket lease lost')
   },
   admitDelivery: (message) => admitNotification(message.delivery!.id, message.delivery!.claimToken),
-  members: async (memberIds) => {
-    const { data, error } = await supabase
-      .from('league_members')
-      .select('id, user_id')
-      .in('id', memberIds)
-    return { data, error }
-  },
-  preferences: async (userIds) => {
-    const { data, error } = await supabase
-      .from('notification_preferences')
-      .select('*')
-      .in('user_id', userIds)
+  members: coalesceLookup((memberIds) => supabase.from('league_members').select('id, user_id').in('id', memberIds), row => row.id),
+  preferences: coalesceLookup(async (userIds) => {
+    const { data, error } = await supabase.from('notification_preferences').select('*').in('user_id', userIds)
     return { data: data?.map(row => ({ user_id: row.user_id, ...normalizeNotificationPreferences(row) })) ?? null, error }
-  },
-  profiles: async (userIds) => {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, push_token')
-      .in('id', userIds)
-    return { data, error }
-  },
-  beginWebDelivery: async (message, userId) => {
-    const subscriptions = await supabase.from('web_push_subscriptions').select('endpoint').eq('user_id', userId).limit(1)
-    if (subscriptions.error) throw subscriptions.error
-    if (!subscriptions.data?.length) return 'no_device'
+  }, row => row.user_id),
+  profiles: coalesceLookup((userIds) => supabase.from('profiles').select('id, push_token').in('id', userIds), row => row.id),
+  webSubscriptions: subscriptionsByUser,
+  beginWebDelivery: async (message) => {
     if (!webPushVapidKeys()) throw new Error('Web push is not configured')
     const { data, error } = await supabase.rpc('notif_begin_web_atomic', {
       p_id: message.delivery!.id, p_claim_token: message.delivery!.claimToken,

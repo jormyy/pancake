@@ -28,13 +28,31 @@ export function clearEditorDraft(kind: string, owner: string): void {
     } catch {}
 }
 
-onSessionCachesCleared(() => {
+function draftAccount(kind: string, raw: string | null): string | undefined {
+    try {
+        const { owner } = JSON.parse(raw ?? 'null')
+        if (typeof owner !== 'string') return
+        if (kind.startsWith('lineup:')) return owner.split(':')[0]
+        if (kind === 'claim') {
+            const scope = JSON.parse(owner)
+            if (Array.isArray(scope) && typeof scope[0] === 'string') return scope[0]
+        }
+    } catch {}
+}
+
+export function retainEditorDrafts(account?: string | null) {
     try {
         const storage = globalThis.sessionStorage
         if (!storage) return
         for (let index = storage.length - 1; index >= 0; index--) {
             const key = storage.key(index)
-            if (key?.startsWith(PREFIX)) storage.removeItem(key)
+            if (!key?.startsWith(PREFIX)) continue
+            const owner = account === undefined ? undefined : draftAccount(key.slice(PREFIX.length), storage.getItem(key))
+            if (!owner || (account !== null && owner !== account)) storage.removeItem(key)
         }
     } catch {}
+}
+
+onSessionCachesCleared((_, transition) => {
+    if (transition !== 'renewal') retainEditorDrafts()
 })

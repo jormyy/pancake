@@ -142,6 +142,15 @@ BEGIN
   IF v_before <> v_after + 1 THEN RAISE EXCEPTION 'Recent closed week does not recover corrections'; END IF;
   UPDATE edge_invocations SET queued_at = now() - interval '31 minutes'
     WHERE function_name = 'sync-scores' AND id > v_invocation_floor AND xmin::text = pg_current_xact_id()::text AND queued_at >= now();
+  INSERT INTO private.score_week_certificates(league_season_id, week_number, input_token)
+    VALUES(v_season, 1, capture_score_inputs(v_season, 1));
+  PERFORM pg_temp.live_dispatch();
+  IF (SELECT count(*) FROM edge_invocations WHERE function_name = 'sync-scores' AND id > v_invocation_floor AND xmin::text = pg_current_xact_id()::text) <> v_before THEN
+    RAISE EXCEPTION 'Certified final from the last four days keeps scoring awake';
+  END IF;
+  DELETE FROM private.score_week_certificates WHERE league_season_id = v_season;
+  UPDATE edge_invocations SET queued_at = now() - interval '31 minutes'
+    WHERE function_name = 'sync-scores' AND id > v_invocation_floor AND xmin::text = pg_current_xact_id()::text AND queued_at >= now();
   UPDATE season_weeks SET week_start = v_today - 14, week_end = v_today - 8 WHERE season_year = v_year;
   INSERT INTO private.score_week_certificates(league_season_id, week_number, input_token)
     VALUES(v_season, 1, capture_score_inputs(v_season, 1));

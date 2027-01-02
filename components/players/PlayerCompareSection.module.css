@@ -1,10 +1,9 @@
 /* The screen's vertical scroller. */
 .screen {
-    composes: view from '../ui/base.module.css';
+    composes: view noticeScroll from '../ui/base.module.css';
     flex: 1;
     flex-shrink: 1;
     overflow-x: hidden;
-    overflow-y: auto;
     transform: translateZ(0);
     background-color: var(--pancake-bg-screen);
 }

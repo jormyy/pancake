@@ -58,7 +58,7 @@ export function keepScrollOnFocusReturn(opener: HTMLElement, windowMs = 1500, se
     }
     const timer = window.setTimeout(() => stop(), windowMs)
     const stop = () => {
-        window.clearTimeout(timer)
+        clearTimeout(timer)
         opener.removeEventListener('focus', onFocus)
     }
     opener.addEventListener('focus', onFocus)

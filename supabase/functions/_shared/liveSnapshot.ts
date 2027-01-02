@@ -35,10 +35,15 @@ type PublicLiveStats = StatLine & {
 type IndexedGame = {
     game: PublicLiveGame
     gameDate: string
+    validUpdatedAt: boolean
+    current: boolean
+    canBeOnCourt: boolean
     homePlayers: Map<string, LiveLine | null> | null
     awayPlayers: Map<string, LiveLine | null> | null
     onCourtSet: Set<string> | null
 }
+
+const ZERO_CLOCK_RE = /^PT(?:0+M)?0+(?:\.0+)?S$/
 
 function indexPlayers(players: LiveLine[]): Map<string, LiveLine | null> {
     const map = new Map<string, LiveLine | null>()

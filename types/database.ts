@@ -1905,6 +1905,7 @@ export type Database = {
           regular_season_start: string | null
           rookie_draft_scheduled_at: string | null
           season_year: number
+          setup_preview: boolean
           skipped_weeks: number[]
         }
         ComputedFields: never
@@ -1923,6 +1924,7 @@ export type Database = {
           regular_season_start?: string | null
           rookie_draft_scheduled_at?: string | null
           season_year: number
+          setup_preview?: boolean
           skipped_weeks?: number[]
         }
         Update: {
@@ -1940,6 +1942,7 @@ export type Database = {
           regular_season_start?: string | null
           rookie_draft_scheduled_at?: string | null
           season_year?: number
+          setup_preview?: boolean
           skipped_weeks?: number[]
         }
         Relationships: [
@@ -5824,12 +5827,17 @@ export type Database = {
     }
     Functions: {
       accept_trade_atomic: {
-        Args: { p_accepting_member_id: string; p_trade_id: string }
+        Args: {
+          p_accepting_member_id: string
+          p_expected_version?: number
+          p_trade_id: string
+        }
         Returns: Json
       }
       accept_trade_with_plan_atomic: {
         Args: {
           p_drop_player_ids: string[]
+          p_expected_version?: number
           p_ir_player_ids: string[]
           p_member_id: string
           p_roster_moves?: Json
@@ -6386,6 +6394,30 @@ export type Database = {
             }
             Returns: undefined
           }
+        | {
+            Args: {
+              p_activate_player_id?: string
+              p_activate_roster_player_id?: string
+              p_activate_source?: string
+              p_drop_source: string
+              p_league_id: string
+              p_member_id: string
+              p_player_id: string
+              p_roster_player_id: string
+            }
+            Returns: undefined
+          }
+      edit_waiver_bid_atomic: {
+        Args: {
+          p_bid_amount: number
+          p_claim_id: string
+          p_legacy_drop_player_id?: string
+          p_legacy_edit?: boolean
+          p_member_id: string
+          p_user_id: string
+        }
+        Returns: undefined
+      }
       edit_waiver_claim_atomic: {
         Args: {
           p_bid_amount?: number
@@ -6562,6 +6594,7 @@ export type Database = {
           avg_steals: number
           avg_three_pointers_made: number
           avg_turnovers: number
+          career_regular_season_games: number
           display_name: string
           dynasty_ranking_id: string
           eligible_positions: string[]
@@ -6808,6 +6841,16 @@ export type Database = {
         Args: { p_include_history?: boolean; p_league_id: string }
         Returns: Json
       }
+      get_player_compare_coverage: {
+        Args: { p_season_years: number[] }
+        Returns: {
+          first_recorded: string
+          last_recorded: string
+          recorded_games: number
+          scheduled_games: number
+          season_year: number
+        }[]
+      }
       get_pre_tipoff_lineup_context: {
         Args: {
           p_league_id: string
@@ -7042,7 +7085,7 @@ export type Database = {
         }[]
       }
       pick_refresh_dashboard: {
-        Args: Record<PropertyKey, never>
+        Args: { p_open_only?: boolean }
         Returns: {
           alert: string
           bytes: number
@@ -7173,6 +7216,19 @@ export type Database = {
       process_roster_floor_service: {
         Args: { p_league_id?: string; p_league_season_id?: string }
         Returns: Json
+      }
+      process_waiver_batch: {
+        Args: {
+          p_limit: number
+          p_prepared: Json
+          p_process_date: string
+          p_timezone?: string
+        }
+        Returns: {
+          prepare_day: string
+          prepare_timezone: string
+          processed: boolean
+        }[]
       }
       projection_stat_fantasy_points: {
         Args: {
@@ -7562,6 +7618,14 @@ export type Database = {
         }
         Returns: Json
       }
+      save_profile_names_atomic: {
+        Args: {
+          p_display_name: string
+          p_member_id?: string
+          p_team_name?: string
+        }
+        Returns: undefined
+      }
       save_trade_estimate_quote: {
         Args: {
           p_analysis: Json
@@ -7580,6 +7644,14 @@ export type Database = {
           p_trade_id: string
         }
         Returns: string
+      }
+      screen_pick_rows: {
+        Args: { p_context: Json; p_league_id: string; p_target: string }
+        Returns: Json
+      }
+      screen_transaction_state: {
+        Args: { p_league_id: string; p_member_id: string }
+        Returns: Json
       }
       search_players: {
         Args: {

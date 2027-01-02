@@ -1,7 +1,9 @@
-import { fetchAllPages } from '@pancake/core'
+import { currentSeasonYear, fetchAllPages } from '@pancake/core'
 import { rememberLeagueTimezone } from '@/lib/league-timezones'
 import { sessionGeneration } from '@/lib/session-cache-registry'
+import { assertAccount } from '@/lib/session-fetch'
 import { notifyLeagueChange } from '@/lib/league-changes'
+import { rpcError } from '@/lib/shared/errors'
 import { withPwaMutation } from '@/lib/shared/pwa-mutation'
 import { supabase } from '@/lib/supabase'
 import { todayLeague } from '@/lib/timezone'
@@ -54,8 +56,9 @@ function numericRecordPayload(values: Record<string, number>): JsonObject {
     return payload
 }
 
-function leagueSettingsPayload(updates: LeagueSettingsUpdate): Json {
+function leagueSettingsPayload(updates: LeagueSettingsUpdate, expectedSeasonYear?: number | null): Json {
     const payload: JsonObject = {}
+    if (expectedSeasonYear !== undefined) payload.expected_season_year = expectedSeasonYear
     if (updates.timezone !== undefined) payload.timezone = updates.timezone
     for (const key of ['future_pick_years','team_limit','taxi_max_seasons','allow_inactive_trades','playoff_entrants','playoff_round_lengths','skipped_weeks'] as const) {
         if (updates[key] !== undefined) payload[key] = updates[key]
@@ -106,12 +109,13 @@ function joinedLeagueFromJson(value: Json | null): JoinedLeague {
 }
 
 export async function createLeague(
-    _userId: string,
+    userId: string,
     name: string,
     teamName: string,
     auctionBudget: number = 200,
 ) {
     return withPwaMutation('createLeague', async () => {
+        assertAccount(userId)
         const { data: league, error } = await supabase.rpc('create_league', {
             p_name: name,
             p_team_name: teamName,
@@ -123,14 +127,15 @@ export async function createLeague(
     })
 }
 
-export async function joinLeague(inviteCode: string, _userId: string, teamName: string) {
+export async function joinLeague(inviteCode: string, userId: string, teamName: string) {
     return withPwaMutation('joinLeague', async () => {
+        assertAccount(userId)
         const { data, error } = await supabase.rpc('join_league_by_invite_code', {
             p_invite_code: inviteCode,
             p_team_name: teamName,
         })
 
-        if (error) throw new Error(error.message)
+        if (error) throw rpcError(error)
         return joinedLeagueFromJson(data)
     })
 }
@@ -259,12 +264,13 @@ export async function updateLeagueConfiguration(
     leagueId: string,
     updates: LeagueSettingsUpdate,
     slots: LineupSlotUpdate[] | null,
+    expectedSeasonYear?: number | null,
 ) {
     return withPwaMutation('updateLeagueConfiguration', async () => {
         const generation = sessionGeneration()
         const { error } = await supabase.rpc('update_league_configuration_atomic', {
             p_league_id: leagueId,
-            p_settings: leagueSettingsPayload(updates),
+            p_settings: leagueSettingsPayload(updates, expectedSeasonYear),
             p_slots: slots ? lineupSlotsPayload(slots) : undefined,
         })
         if (error) throw error
@@ -338,12 +344,17 @@ export async function overrideWeeklyAddCount(
 }
 
 export async function getLeaguePlayoffCalendar(leagueId: string) {
-    const { data: season, error: seasonError } = await supabase.from('league_seasons')
-        .select('season_year, skipped_weeks').eq('league_id', leagueId).eq('is_current', true).maybeSingle()
+    const readWeeks = (seasonYear: number) => supabase.from('season_weeks')
+        .select('week_number, week_start, week_end').eq('season_year', seasonYear).order('week_number')
+    // A league is normally in the season the calendar says, so its weeks need not wait for the league's own answer.
+    const likelyYear = currentSeasonYear()
+    const [{ data: season, error: seasonError }, likelyWeeks] = await Promise.all([
+        supabase.from('league_seasons').select('season_year, skipped_weeks').eq('league_id', leagueId).eq('is_current', true).maybeSingle(),
+        readWeeks(likelyYear),
+    ])
     if (seasonError) throw seasonError
     if (!season) return null
-    const { data: weeks, error } = await supabase.from('season_weeks')
-        .select('week_number, week_start, week_end').eq('season_year', season.season_year).order('week_number')
+    const { data: weeks, error } = season.season_year === likelyYear ? likelyWeeks : await readWeeks(season.season_year)
     if (error) throw error
     return { seasonYear: season.season_year, skippedWeeks: season.skipped_weeks, ranges: weeks ?? [], weeks: (weeks ?? []).map((week) => week.week_number) }
 }

@@ -28,7 +28,7 @@ vi.mock('@/components/EmptyState', async () => { const { mockHost } = await impo
 vi.mock('@/lib/league', () => ({ getLeagueMembers: async () => [{ id: 'member', user_id: 'user' }] }))
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.read }))
 vi.mock('@/lib/players', async () => { return ({ getPlayer: async () => ({ id: 'target', display_name: 'IR target', injury_status: mocks.injury }) }) })
-vi.mock('@/lib/waivers', () => ({ claimProcessDateLabel: () => 'Tomorrow', claimProcessTimeLabel: () => 'tomorrow', getMyWaiverPriority: async () => 1, scheduledClaimLabel: () => 'Tomorrow', getWaiverClearsAt: async () => null, submitWaiverClaim: mocks.claim }))
+vi.mock('@/lib/waivers', () => ({ claimProcessDateLabel: () => 'Tomorrow', claimProcessTimeLabel: () => 'tomorrow', getMyWaiverPriority: async () => 1, scheduledClaimLabel: () => 'Tomorrow', getWaiverClearsAt: async () => null, checkRosterHold: async () => [], submitWaiverClaim: mocks.claim }))
 vi.mock('@/lib/roster-add-flow', () => ({ loadAddLimitState: async () => null }))
 vi.mock('@/lib/format', () => ({ isIneligibleIR: () => false, playerHeadshotUrl: () => null }))
 vi.mock('@/lib/alert', () => ({ showAlert: mocks.alert, showSuccess: vi.fn(), confirmAction: vi.fn() }))
@@ -95,8 +95,9 @@ it.each(['trade', 'claim'] as const)('shows one %s lock icon in the claim drop p
 it('offers full IR after selecting its own IR drop and keeps the selection visible', async () => {
     const injured = rosterPlayer({ id: 'ir-row', is_on_ir: true })
     injured.players = { ...injured.players, id: 'ir-player', display_name: 'IR Drop', injury_status: 'Out' }
-    mocks.read.mockResolvedValue([rosterPlayer(), injured]); mocks.epoch += 1
-    await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
+    mocks.read.mockResolvedValue([rosterPlayer(), injured])
+    await act(async () => screen.unmount())
+    await act(async () => { screen = render(React.createElement(ClaimPlayerScreen)) })
     expect(findAllByLabel(screen.baseElement, 'Place on IR')).toHaveLength(0)
     const drop = findByLabel(screen.baseElement, 'Select IR Drop to drop')
     expect(drop).toBeDefined()

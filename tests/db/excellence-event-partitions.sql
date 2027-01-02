@@ -8,7 +8,7 @@ SELECT member.id AS member_id,member.league_id,member.user_id,gen_random_uuid() 
   gen_random_uuid()::text AS function_name
 FROM public.league_members member ORDER BY member.id LIMIT 1;
 DO $$
-DECLARE fixture record; parent regclass; old_partition regclass; held_partition regclass;
+DECLARE fixture record; parent regclass; old_partition regclass; carried_partition regclass;
   invocation_id bigint; expired_event bigint; current_event bigint; result jsonb;
 BEGIN
   SELECT member_id,league_id,user_id,invocation_key,function_name INTO STRICT fixture FROM event_partition_fixture;
@@ -22,7 +22,7 @@ BEGIN
     END IF;
   END LOOP;
   old_partition:=private.ensure_log_partition('public.edge_invocations','2001-01-01');
-  held_partition:=private.ensure_log_partition('public.edge_invocations','2001-02-01');
+  carried_partition:=private.ensure_log_partition('public.edge_invocations','2001-02-01');
   INSERT INTO public.edge_invocations(function_name,invocation_key,queued_at,reconciled_at,status_code,worker_status)
   VALUES(fixture.function_name,fixture.invocation_key,'2001-01-02','2001-01-02',200,'succeeded') RETURNING id INTO invocation_id;
   BEGIN
@@ -39,12 +39,12 @@ BEGIN
   END;
   INSERT INTO public.edge_invocations(function_name,queued_at,reconciled_at,status_code,worker_status)
   VALUES(fixture.function_name,now(),now(),200,'succeeded'),
-    (fixture.function_name||'-held','2001-02-02','2001-02-02',500,'failed');
+    (fixture.function_name||'-carried','2001-02-02','2001-02-02',500,'failed');
   result:=private.retain_edge_invocations(now());
   IF EXISTS(SELECT FROM pg_class WHERE oid=old_partition)
     OR EXISTS(SELECT FROM public.edge_invocations WHERE id=invocation_id)
-    OR NOT EXISTS(SELECT FROM pg_class WHERE oid=held_partition)
-    OR NOT EXISTS(SELECT FROM public.edge_invocations WHERE function_name=fixture.function_name||'-held') THEN
+    OR EXISTS(SELECT FROM pg_class WHERE oid=carried_partition)
+    OR NOT EXISTS(SELECT FROM public.edge_invocations WHERE function_name=fixture.function_name||'-carried') THEN
     RAISE EXCEPTION 'Invocation retention loses newest outcomes or keeps an eligible partition: %',result;
   END IF;
   old_partition:=private.ensure_log_partition('public.league_events','2001-01-01');

@@ -18,6 +18,7 @@ See [docs/verification.md](docs/verification.md) for local stack rules, document
 
 ## Test Repetition Policy
 
+- **Guard the bug family.** Every bug fix must add or extend one short, lasting check for its root cause. Prefer a type, then a lint rule, then a focused test with a fixed clock when time matters.
 - **Run deterministic suites once.** Unit, Deno, Node, Python, typecheck, lint, and static gate suites (`npm test`, `npm run check:quality`, `npm run test:pick-workers`, `npm run test:bench:profile`, `npm run test:bench:oracle`, `npm run check:gate`) are deterministic—run them **once** per candidate commit. Do not run 10-iteration local loops.
 - **Reserve 3–5x repetition for concurrency, race, or timing tests.** Repeat a test 3–5 times only when adding, editing, or diagnosing concurrency, lock-order, contention, race, or timing-sensitive tests (such as `test:db:*-concurrency`, `*-race`, `*-contention`, `*-lock-order`, or `*-clock` recipes).
 - **Red-then-green check for new or edited tests.** Confirm once that a new or edited test fails without the fix (or with the guarded behavior broken), restore the fix, and run it once (or 3–5x if concurrency/timing-sensitive).
@@ -26,6 +27,7 @@ See [docs/verification.md](docs/verification.md) for local stack rules, document
 
 Offload Linux-compatible Node, Deno, Python, typecheck, lint, and full-gate suites (`npm run check:gate`, `npm run check:quality`, `npm test`, `npm run test:pick-workers`, `npm run test:bench:profile`, `npm run test:bench:oracle`, and focused Vitest/Deno/Node runs) to **Fly Sprites** via the `sprite` CLI when available instead of saturating local Macs.
 
+- Before running Pancake’s merge checks on a Fly Sprite, use the Deno version in the edge job of `.github/workflows/ci.yml`. Verify it with `deno --version`. Keep the separate edge-runtime check on its own pinned version.
 - Pass `--skip-console` on `sprite create` and `--force` on `sprite destroy`.
 - Use a unique per-task Sprite name prefix, check org capacity before creating Sprites, and destroy only—and every—Sprite your task created before finishing (including on errors).
 - Keep local Docker/Supabase stack verification (`npm run verify:launch`, `npm run test:db`), browser journeys (`.claude/skills/verify-pancake/SKILL.md`), and macOS/iOS-only checks on isolated local environments.

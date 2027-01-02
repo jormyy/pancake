@@ -4265,7 +4265,7 @@
         ],
         "week": [
           "weekNumber",
-          "weekNumber"
+          "endWeekNumber"
         ],
         "season": []
       },

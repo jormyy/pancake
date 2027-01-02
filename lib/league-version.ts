@@ -1,5 +1,5 @@
 import { listenForLeagueChanges } from '@/lib/league-changes'
-import { onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
+import { onSessionCachesCleared, sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { API_URL } from '@/lib/shared/api-url'
 
 export type LeagueVersionChange = { version: string; topic: string; scope: Record<string, unknown>; created_at: string }
@@ -102,13 +102,24 @@ export function applyLeagueVersion(leagueId: string, value: unknown): LeagueVers
     return commit(leagueId, snapshot)
 }
 
+// This close to its end, the sign-in client renews a session before it answers.
+const RENEWAL_MARGIN = 90_000
+
+/** The saved sign-in, while the client would answer with that same one. The client waits for a lock first, which a browser can hold back until a finger lifts. */
+async function currentSignIn() {
+    const { readStoredAuthState, supabase } = await import('@/lib/supabase')
+    const saved = readStoredAuthState().session
+    if (saved?.expires_at && saved.expires_at * 1000 - Date.now() > RENEWAL_MARGIN && saved.user.id === sessionOwner()) return saved
+    return (await supabase.auth.getSession()).data.session
+}
+
 export async function readLeagueVersion(leagueId: string, since = leagueVersionSnapshot(leagueId).version): Promise<LeagueVersionSnapshot> {
     const generation = sessionGeneration()
     const floor = normalizeLeagueVersion(since)
     const startAuthoritative = authoritative.get(leagueId) ?? '0'
-    const { supabase } = await import('@/lib/supabase')
-    const { data: { session } } = await supabase.auth.getSession()
-    if (!session || generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
+    const session = await currentSignIn()
+    const owner = sessionOwner()
+    if (!session || generation !== sessionGeneration() || (owner && session.user.id !== owner)) throw new Error('Your account changed. Please retry.')
     const response = await fetch(`${API_URL}/version?league=${encodeURIComponent(leagueId)}&since=${floor}`, {
         headers: { Authorization: `Bearer ${session.access_token}` },
         cache: 'no-store',

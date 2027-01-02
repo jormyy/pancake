@@ -30,12 +30,13 @@ beforeEach(() => {
 afterEach(async () => { if (renderer) await act(async () => renderer?.unmount()); renderer = undefined; vi.unstubAllGlobals() })
 
 it('renders the entire saved player view on the first render while the current read remains pending', async () => {
-    saveScreenView(screenScope('player', 'league', 'member', { playerId: 'player', seasonYear: currentSeasonYear(), section: 'overview' }), payload(), '1')
+    const { lines, ...overview } = payload(), part = { playerId: 'player', seasonYear: currentSeasonYear() }
+    saveScreenView(screenScope('player', 'league', 'member', { ...part, section: 'overview' }), overview, '1')
+    saveScreenView(screenScope('player', 'league', 'member', { ...part, section: 'games', gameLimit: 15 }), { context: overview.context, lines }, '1')
     state.read.mockReturnValue(new Promise(() => {}))
     await act(async () => { renderer = render(React.createElement(Probe)) })
     expect(renders[0]).toEqual({ player: 'First paint', points: 24, games: 1 })
     expect(latest.seasonLoading).toBe(false)
-    expect(latest.gameLogLoading).toBe(false)
     expect(latest.avgFantasyPoints).toBe(35)
     expect(latest.projectionSettled).toBe(true)
     expect(latest.transactionsSettled).toBe(false)

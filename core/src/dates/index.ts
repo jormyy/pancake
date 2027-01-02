@@ -1,6 +1,7 @@
-const etDateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' })
+let etDateFormatter: Intl.DateTimeFormat | null = null
 
 export function toETDate(date: Date): string {
+    etDateFormatter ??= new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' })
     return etDateFormatter.format(date)
 }
 
@@ -8,12 +9,13 @@ export function todayET(): string {
     return toETDate(new Date())
 }
 
-const nyOffsetFormatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York',
-    timeZoneName: 'longOffset',
-})
+let nyOffsetFormatter: Intl.DateTimeFormat | null = null
 
 function newYorkOffsetMinutes(utcDate: Date): number {
+    nyOffsetFormatter ??= new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/New_York',
+        timeZoneName: 'longOffset',
+    })
     const offsetPart = nyOffsetFormatter.formatToParts(utcDate).find((part) => part.type === 'timeZoneName')?.value
     const match = offsetPart?.match(/^GMT([+-])(\d{2}):?(\d{2})?$/)
     if (!match) return -300

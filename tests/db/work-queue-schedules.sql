@@ -60,6 +60,14 @@ BEGIN
   PERFORM private.enqueue_season_boundary('2026-01-15 10:00 America/New_York');
   PERFORM pg_temp.check_rules(pg_temp.queued('season-boundary')=2,'drafting leagues retain the rookie backstop');
   DELETE FROM private.work_items;
+  UPDATE public.leagues SET status='active' WHERE status='setup';
+  PERFORM private.enqueue_season_boundary('2026-01-16 10:00 America/New_York');
+  PERFORM pg_temp.check_rules(pg_temp.queued('setup-season-rollover')=0,'no setup league leaves the setup rollover idle');
+  UPDATE public.leagues SET status='setup' WHERE id=fixture.league_id;
+  PERFORM private.enqueue_season_boundary('2026-01-16 10:15 America/New_York');
+  PERFORM pg_temp.check_rules(pg_temp.queued('setup-season-rollover')=1,'a setup league keeps its quarter-hour rollover');
+  UPDATE public.leagues SET status='drafting' WHERE id=fixture.league_id;
+  DELETE FROM private.work_items;
   INSERT INTO public.nba_games(nba_game_id,season_year,week_number,game_date,home_team,away_team,status,game_time)
   VALUES('002injuryqueue',9541,1,v_day,'QX','QY','Scheduled',(v_day+time '22:00') AT TIME ZONE 'America/New_York');
   FOREACH v_ref IN ARRAY ARRAY[(v_day+time '19:59') AT TIME ZONE 'America/New_York',(v_day+time '20:00') AT TIME ZONE 'America/New_York',(v_day+time '20:01') AT TIME ZONE 'America/New_York',(v_day+time '20:15') AT TIME ZONE 'America/New_York'] LOOP

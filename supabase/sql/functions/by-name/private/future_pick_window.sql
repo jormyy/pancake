@@ -11,6 +11,7 @@ AS $$
     CASE WHEN EXISTS (
       SELECT 1 FROM public.league_seasons earlier
       WHERE earlier.league_id=season.league_id AND earlier.season_year<season.season_year
+        AND NOT earlier.setup_preview
     ) THEN private.draft_year_for_season(season.season_year) ELSE season.season_year END,
     season.season_year+league.future_pick_years-1
   FROM public.leagues league

@@ -15,6 +15,12 @@
     border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
 }
 
+.playerRow:has(> [data-asset-lock]) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+.playerRow:has(> [data-asset-lock]) > button:first-child { flex-basis: calc(4 * var(--pancake-touch)); }
+
 .playerRowSelected { background-color: var(--pancake-primary-light); }
 .pickRowFrame { composes: view from '../ui/base.module.css'; }
 

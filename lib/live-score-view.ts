@@ -8,9 +8,15 @@ type LiveHome = HomeView & { todaysGames: NBAGameRow[]; liveStats: Record<string
 export function liveScoreView(saved: LiveHome, snapshot: LiveSnapshot | readonly (LiveSnapshot | null)[] | null, settings: ScoringSettings, now: number) {
     const sources = Array.isArray(snapshot) ? snapshot.map(source => readLiveSnapshot(source, source?.date ?? saved.selectedDate, now)).filter((source): source is LiveSnapshot => source !== null)
         : [readLiveSnapshot(snapshot, saved.selectedDate, now)].filter((source): source is LiveSnapshot => source !== null)
+    const recent = (at: number | null | undefined): at is number => at != null && at <= now + 5000 && now - at <= 120000
     const current: LiveSnapshot | null = sources.length ? { version: 1, date: saved.selectedDate,
         mode: sources.some(source => source.mode === 'database') ? 'database' : 'public',
-        capturedAt: Math.min(...sources.map(source => source.capturedAt)), games: sources.flatMap(source => source.games.map(game => ({ ...game, gameDate: source.date, observedAt: game.observedAt ?? source.capturedAt }))) } : null
+        capturedAt: Math.min(...sources.map(source => source.capturedAt)),
+        games: sources.flatMap(source => source.games
+            // The poller retains missing games; an expired, unavailable box must not replace saved points.
+            .filter(game => game.status !== 'InProgress' || !source.unavailable?.includes(game.id) || recent(game.observedAt ?? source.capturedAt))
+            .map(game => ({ ...game, gameDate: source.date, observedAt: game.observedAt ?? source.capturedAt }))),
+    } : null
     const games = [...(saved.liveGames ?? []), ...(saved.todaysGames ?? [])]
     const byNbaId = new Map<string, (typeof games)[number]>()
     const unavailable = new Set<string>()
@@ -31,7 +37,6 @@ export function liveScoreView(saved: LiveHome, snapshot: LiveSnapshot | readonly
         myPoints: saved.matchup.myMemberId === displayed.homeMemberId ? displayed.homePoints : displayed.awayPoints,
         opponentPoints: saved.matchup.opponentMemberId === displayed.homeMemberId ? displayed.homePoints : displayed.awayPoints,
     } : saved.matchup
-    const recent = (at: number | null | undefined) => at != null && at <= now + 5000 && now - at <= 120000
     const liveStats = { ...saved.liveStats }
     const onCourt = new Set(overlay.onCourt)
     for (const [id, value] of Object.entries(overlay.stats)) liveStats[id] = {
@@ -53,7 +58,7 @@ export function liveScoreView(saved: LiveHome, snapshot: LiveSnapshot | readonly
             ? candidate : undefined
         const feed = game.liveFeed
         if (feed?.source && game.status === 'InProgress') {
-            const useCourt = recent(feed.statsAt) && (!fresh || fresh.updatedAt < feed.statsAt!) && !fresh?.completionPending && fresh?.status !== 'Final'
+            const useCourt = recent(feed.statsAt) && (!fresh || fresh.updatedAt < feed.statsAt) && !fresh?.completionPending && fresh?.status !== 'Final'
                 && !isPausedClockStatusText(game.game_status_text)
             for (const id of feed.players) {
                 if (!liveStats[id] || overlay.stats[id]) continue
@@ -61,9 +66,11 @@ export function liveScoreView(saved: LiveHome, snapshot: LiveSnapshot | readonly
                 if (useCourt && feed.onCourt.includes(id)) onCourt.add(id)
             }
         }
-        const clockFresh = fresh && recent(fresh.observedAt)
-        if (game.status === 'InProgress' && recent(feed?.clockAt) && (!clockFresh || !fresh?.clock && !fresh?.statusText && !fresh?.period)
-            && fresh?.status !== 'Final' && !fresh?.completionPending) {
+        const observedAt = fresh?.observedAt
+        const clockFresh = recent(observedAt)
+        const storedAt = feed?.clockAt
+        if (game.status === 'InProgress' && recent(storedAt) && fresh?.status !== 'Final' && !fresh?.completionPending
+            && (!fresh || !clockFresh || Math.min(observedAt, fresh.updatedAt) < storedAt || !fresh.clock && !fresh.statusText && !fresh.period)) {
             verifiedClocks.add(game.id)
             return { ...game, liveVerified: true }
         }

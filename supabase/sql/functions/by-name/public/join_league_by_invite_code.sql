@@ -25,6 +25,7 @@ DECLARE
   v_member_count     int;
   v_league_season_id uuid;
   v_priority         int;
+  v_has_schedule     boolean;
 BEGIN
   IF v_user_id IS NULL THEN
     RAISE EXCEPTION 'Not authenticated';
@@ -75,19 +76,49 @@ BEGIN
       USING ERRCODE = 'P0001';
   END IF;
 
+  PERFORM private.roll_setup_league_season(v_league.id, private.setup_season_year_et());
   SELECT id
   INTO   v_league_season_id
   FROM   public.league_seasons
   WHERE  league_id = v_league.id
-    AND  is_current = true;
+    AND  is_current = true
+  FOR UPDATE;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'League has no active season.';
   END IF;
 
+  PERFORM pg_advisory_xact_lock(hashtext('regular-season-matchups'), hashtext(v_league_season_id::text));
+  PERFORM 1 FROM public.matchups WHERE league_season_id = v_league_season_id FOR UPDATE;
+  v_has_schedule := FOUND;
+  IF v_has_schedule THEN
+    BEGIN
+      PERFORM private.assert_schedule_not_started(v_league_season_id);
+    EXCEPTION WHEN SQLSTATE 'P0001' THEN
+      RAISE EXCEPTION 'This league’s schedule is locked. You can’t join this season.';
+    END;
+    IF EXISTS (SELECT FROM public.matchups WHERE league_season_id = v_league_season_id AND matchup_type <> 'regular_season') THEN
+      RAISE EXCEPTION 'This league’s playoff bracket is set. You can’t join this season.';
+    END IF;
+
+    -- A tenth team can require another playoff round. Retire only the
+    -- unlocked preview if the new field no longer fits; the commissioner
+    -- must still repair the plan before generating games or drafting.
+    BEGIN
+      PERFORM private.league_playoff_round_plan(v_league.id, v_member_count + 1);
+    EXCEPTION WHEN invalid_parameter_value THEN
+      DELETE FROM public.matchups WHERE league_season_id = v_league_season_id AND matchup_type = 'regular_season';
+      v_has_schedule := false;
+    END;
+  END IF;
+
   INSERT INTO public.league_members (league_id, user_id, role, team_name)
   VALUES (v_league.id, v_user_id, 'manager', v_team_name)
   RETURNING id INTO v_member_id;
+
+  IF v_has_schedule THEN
+    PERFORM public.replace_regular_season_matchups_atomic(v_league.id, v_league_season_id, true);
+  END IF;
 
   SELECT COALESCE(max(wp.priority), 0) + 1
   INTO   v_priority

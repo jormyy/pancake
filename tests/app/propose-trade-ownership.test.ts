@@ -3,12 +3,14 @@ import React from 'react'
 import { act, render, type RenderResult, fireEvent } from '@testing-library/react'
 import { a11yState, findAllByLabel, findAllByTestId, findByTestId, press, textHosts, reactPropsOf, findByLabel } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMock, findMockByProps } from '@/tests/helpers/mock-host'
+import { signInWithQueue } from '@/tests/helpers/queued-change'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { RosterPlayer } from '@/lib/roster'
 import ProposeTradeScreen from '@/components/screens/modals/propose-trade'
-import { RequestError } from '@/lib/shared/errors'
+import { RequestError, UNANSWERED } from '@/lib/shared/errors'
 import { readTradeComposerDraft, saveTradeComposerDraft } from '@/lib/trade-composer-draft'
 import { clearSessionCaches } from '@/lib/session-cache-registry'
+import { notifyLeagueChange } from '@/lib/league-changes'
 import { MAX_TRADE_FAAB_AMOUNT, MAX_TRADE_PARTICIPANTS } from '@pancake/core'
 
 type MockTradeItem =
@@ -47,6 +49,8 @@ const mocks = vi.hoisted(() => ({
     selectAsset: vi.fn(), tradable: vi.fn(),
     getLeagueMembers: vi.fn(),
     getTradeById: vi.fn(),
+    getOfferState: vi.fn(),
+    push: vi.fn(),
     params: {} as Record<string, string | undefined>,
     participantIds: ['member-a', 'member-b'],
     prefillFromTrade: vi.fn(),
@@ -69,7 +73,7 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: mocks.userId 
 vi.mock('react-router', () => ({ useLocation: () => mocks.location }))
 vi.mock('@/lib/navigation', () => ({
     useLocalSearchParams: () => mocks.params,
-    useRouter: () => ({ back: mocks.back }),
+    useRouter: () => ({ back: mocks.back, push: mocks.push }),
 }))
 vi.mock('@/contexts/league-context', () => ({
     useLeagueContext: () => mocks.context,
@@ -162,6 +166,7 @@ vi.mock('@/lib/trades', () => ({
     editTrade: mocks.write,
     getCurrentSeasonId: mocks.getCurrentSeasonId,
     getTradeById: mocks.getTradeById,
+    getOfferState: mocks.getOfferState,
     proposeMultiTeamTrade: mocks.write,
     proposeTrade: mocks.write,
 }))
@@ -222,6 +227,7 @@ beforeEach(async () => {
     }
     mocks.getLeagueMembers.mockImplementation(async () => [{ id: mocks.context.current.id, user_id: mocks.userId, team_name: 'My team' }, { id: 'member-b', team_name: 'Team B' }])
     mocks.getTradeById.mockResolvedValue(null)
+    mocks.getOfferState.mockResolvedValue({ status: 'pending', replacedByTradeId: null })
     mocks.participantIds = ['member-a', 'member-b']
     const composer = await vi.importActual<typeof import('@/lib/trade-composer')>('@/lib/trade-composer')
     mocks.submitMultiTeamTradeComposer.mockImplementation(composer.submitMultiTeamTradeComposer)
@@ -245,6 +251,54 @@ const afterLegalityCheck = async () => {
     const retry = document.body.querySelector<HTMLElement>('[data-testid="error-banner"]')
     if (send?.disabled && retry) { await act(async () => { fireEvent.click(retry) }); await wait() }
 }
+
+// A counter read its offer once. When the sender edited or withdrew it, the old terms stayed up with Review and Send enabled.
+it.each([
+    ['edited', { status: 'edited', replacedByTradeId: 'new-offer' }, 'This offer changed.'],
+    ['withdrawn', { status: 'withdrawn', replacedByTradeId: null }, 'This offer is no longer open.'],
+])('stops a counter under review when its offer is %s', async (_change, offer, message) => {
+    mocks.params = { counterTradeId: 'source' }
+    mocks.getTradeById.mockResolvedValue({ id: 'source', isMultiTeam: false })
+    const view = await act(async () => render(React.createElement(ProposeTradeScreen)))
+    const button = (id: string) => findByTestId(view.baseElement, id) as HTMLButtonElement
+    await act(async () => { await press(button('trade-submit')) })
+    await afterLegalityCheck()
+    expect(button('trade-confirm-submit').disabled).toBe(false)
+    mocks.getOfferState.mockResolvedValue(offer)
+    // An edit writes both trades and the activity log in one transaction, so its version names the topics in its scope.
+    await act(async () => { notifyLeagueChange('league-a', { topic: 'version', scopes: null, version: '2',
+        changes: [{ version: '2', topic: 'batch', scope: { topics: ['activity', 'trade'] }, created_at: '2026-10-27T10:00:00Z' }] }) })
+    await wait()
+    expect(button('trade-confirm-submit').disabled).toBe(true)
+    expect(findByTestId(view.baseElement, 'trade-roster-status').textContent).toContain(message)
+    await act(async () => { await press(findByLabel(view.baseElement, 'Close trade review')) })
+    expect(button('trade-submit').disabled).toBe(true)
+    // The editor scrolls past anything that appears inside it, so the reason belongs outside.
+    expect(button('trade-editor').contains(view.getByText(new RegExp(`^${message}`)))).toBe(false)
+    const reopen = view.queryByRole('button', { name: 'Reopen offer' })
+    if (!offer.replacedByTradeId) expect(reopen).toBeNull()
+    else {
+        await act(async () => { fireEvent.click(reopen!) })
+        expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/trades?tab=offers&tradeId=new-offer')
+    }
+    expect(mocks.write).not.toHaveBeenCalled()
+    view.unmount()
+})
+
+// Offer on a listed pick of the league's live draft opened an empty trade with nothing said about the pick.
+it.each([['requestPickId', 'pick'], ['requestPlayerId', 'player']])('says when a listed %s cannot be requested', async (param, kind) => {
+    mocks.params = { recipientMemberId: 'member-b', [param]: 'no-longer-tradeable' }
+    mocks.tradeItems = []
+    const view = await act(async () => render(React.createElement(ProposeTradeScreen)))
+    const reason = view.getByRole('alert')
+    expect(reason.textContent).toBe(`That ${kind} isn’t available from member-b.`)
+    expect(findByTestId(view.baseElement, 'trade-editor').contains(reason)).toBe(false)
+    expect(mocks.selectAsset).not.toHaveBeenCalled()
+    mocks.tradeItems = [{ kind: 'player', fromMemberId: 'member-b', toMemberId: 'member-a', playerId: 'player-b' }]
+    await act(async () => view.rerender(React.createElement(ProposeTradeScreen)))
+    expect(view.queryByRole('alert')).toBeNull()
+    view.unmount()
+})
 
 describe('propose trade async ownership', () => {
     it.each([['two', 'P0001'], ['multi', 'P0001'], ['two', 'PT001'], ['multi', 'PT001'], ['two', 'PA010'], ['multi', 'PA010']])('recovers %s-team proposal after a definite %s rejection', async (form, code) => {
@@ -588,24 +642,116 @@ describe('propose trade async ownership', () => {
         expect(mocks.showAlert).not.toHaveBeenCalled()
     })
 
-    it('does not show success or navigate after submission outlives the modal', async () => {
-        const submission = deferred<void>()
-        mocks.write.mockReturnValue(submission.promise)
-        let renderer!: RenderResult
-        await act(async () => { renderer = render(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
-        const submit = findByTestId(renderer.baseElement, 'trade-submit')
-        let pending!: Promise<void>
-        await act(async () => { await press(submit); await Promise.resolve() })
+    const openSend = async (params: Record<string, string>) => {
+        mocks.params = { recipientMemberId: 'member-b', ...params }
+        const reply = deferred<string>()
+        mocks.write.mockReturnValueOnce(reply.promise)
+        const view = await act(async () => render(React.createElement(ProposeTradeScreen)))
+        await act(async () => { await press(findByTestId(view.baseElement, 'trade-submit')) })
         await afterLegalityCheck()
-        await act(async () => { pending = press(findByTestId(renderer.baseElement, 'trade-confirm-submit')); await Promise.resolve() })
-        await act(async () => { renderer.unmount() })
-        await act(async () => { submission.resolve(); await pending })
+        const button = (label: string) => act(async () => { fireEvent.click(findByLabel(view.baseElement, label)) })
+        return { view, reply, button, send: () => act(async () => { fireEvent.click(findByTestId(view.baseElement, 'trade-confirm-submit')) }) }
+    }
 
-        expect(mocks.showSuccess).not.toHaveBeenCalled()
-        expect(mocks.back).not.toHaveBeenCalled()
+    it.each([['new offer', {}], ['edit', { editTradeId: 'sent' }], ['counter', { counterTradeId: 'received' }]] as [string, Record<string, string>][])(
+        'leaves without asking to discard a %s being sent, then tells its result once', async (_kind, params) => {
+            for (const sent of [true, false]) {
+                vi.mocked(mocks.confirmAction).mockClear(); mocks.back.mockClear(); mocks.write.mockClear()
+                const { view, reply, button, send } = await openSend(params)
+                await send()
+                expect(mocks.write).toHaveBeenCalledOnce()
+                await button('Close trade review')
+                await button('Cancel trade proposal')
+                expect(mocks.confirmAction).not.toHaveBeenCalled()
+                expect(mocks.back).toHaveBeenCalledOnce()
+                view.unmount()
+                await act(async () => { if (sent) reply.resolve('offer'); else reply.reject(new RequestError('Trading is closed.', { code: 'P0001' })) })
+                expect(mocks.showSuccess.mock.calls).toEqual([['Sent', 'Trade sent.']])
+                expect(mocks.showAlert.mock.calls.map(call => call[1])).toEqual(sent ? [] : ['Trading is closed.'])
+                expect(mocks.write).toHaveBeenCalledOnce()
+                expect(mocks.back).toHaveBeenCalledOnce()
+            }
+        })
+
+    it('sends an offer once when the person returns to the form before it was sent', async () => {
+        const first = await openSend({})
+        const members = deferred<unknown[]>()
+        mocks.getLeagueMembers.mockReturnValueOnce(members.promise)
+        await first.send()
+        first.view.unmount()
+        expect(mocks.write).not.toHaveBeenCalled()
+        const again = await act(async () => render(React.createElement(ProposeTradeScreen)))
+        const send = findByTestId(again.baseElement, 'trade-submit') as HTMLButtonElement
+        expect(send.textContent).toBe('Sending…')
+        await act(async () => { await press(send) })
+        await afterLegalityCheck()
+        await act(async () => { members.resolve([{ id: 'member-a', user_id: 'user-a' }]); first.reply.resolve('offer'); await wait() })
+        expect(mocks.write).toHaveBeenCalledOnce()
+        expect(mocks.showSuccess).toHaveBeenCalledExactlyOnceWith('Sent', 'Trade sent.')
+        expect(mocks.showAlert).not.toHaveBeenCalled()
+        expect(mocks.back).toHaveBeenCalledOnce()
+        again.unmount()
     })
 
-    it('does not complete a prior owner submission after league identity changes', async () => {
+    it('keeps the request of an offer whose server gave up, and sends the same one again', async () => {
+        const { view, reply, send } = await openSend({})
+        await send()
+        await act(async () => { reply.reject(new RequestError('Function failed due to not having enough compute resources', { code: UNANSWERED, status: 503 })) })
+        await send()
+        const [first, second] = mocks.submitTradeComposer.mock.calls.map(call => call[0].requestId)
+        expect([mocks.write.mock.calls.length, second]).toEqual([2, first])
+        view.unmount()
+    })
+
+    it('never sends an offer whose try has ended through the try that came after it', async () => {
+        vi.useFakeTimers()
+        onTestFinished(() => { vi.useRealTimers() })
+        const season = deferred<string>()
+        mocks.getCurrentSeasonId.mockResolvedValueOnce('season-a').mockReturnValueOnce(season.promise)
+        const { view, send } = await openSend({})
+        mocks.write.mockReset().mockResolvedValue('offer')
+        await send()
+        await act(async () => { await vi.advanceTimersByTimeAsync(7 * 60_000) })
+        expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Could not send the trade', 'The check before it took too long, so nothing was sent. Try again.')
+        const confirm = findByTestId(view.baseElement, 'trade-confirm-submit') as HTMLButtonElement
+        expect(confirm.disabled).toBe(false)
+        const again = deferred<string>()
+        mocks.write.mockReturnValueOnce(again.promise)
+        await send()
+        await act(async () => { season.resolve('season-a') })
+        expect(mocks.write).toHaveBeenCalledOnce()
+        await act(async () => { again.resolve('offer') })
+        expect(mocks.write).toHaveBeenCalledOnce()
+        expect(mocks.showAlert).toHaveBeenCalledOnce()
+        expect(mocks.showSuccess).toHaveBeenCalledOnce()
+        view.unmount()
+    })
+
+    it('sends nothing while it asks to discard, and sends again once that is declined', async () => {
+        const { view, button } = await openSend({})
+        const confirm = reactPropsOf(findByTestId(view.baseElement, 'trade-confirm-submit')).onClick
+        await button('Close trade review')
+        await button('Cancel trade proposal')
+        expect(mocks.confirmAction.mock.calls.map(call => call[0])).toEqual(['Discard this trade?'])
+        await act(async () => { void confirm() })
+        expect(mocks.write).not.toHaveBeenCalled()
+        mocks.confirmAction.mock.calls[0][5]()
+        await act(async () => { void confirm() })
+        expect(mocks.write).toHaveBeenCalledOnce()
+        view.unmount()
+    })
+
+    it('does not offer to discard a trade that may already have been sent', async () => {
+        const { view, reply, button, send } = await openSend({})
+        await send()
+        await act(async () => { reply.reject(new Error('Reply lost')) })
+        await button('Close trade review')
+        await button('Cancel trade proposal')
+        expect(mocks.confirmAction.mock.calls.map(call => [call[0], call[3]])).toEqual([['Leave this trade?', 'Leave']])
+        view.unmount()
+    })
+
+    it('tells a sent trade without leaving the league opened meanwhile', async () => {
         const submission = deferred<void>()
         mocks.write.mockReturnValue(submission.promise)
         let renderer!: RenderResult
@@ -632,7 +778,7 @@ describe('propose trade async ownership', () => {
         await act(async () => { renderer.rerender(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
         await act(async () => { submission.resolve(); await pending })
 
-        expect(mocks.showSuccess).not.toHaveBeenCalled()
+        expect(mocks.showSuccess).toHaveBeenCalledOnce()
         expect(mocks.back).not.toHaveBeenCalled()
         await act(async () => { renderer.unmount() })
     })
@@ -1044,6 +1190,30 @@ it('does not read or send from a confirmation retained while the route is inacti
     await act(async () => view.unmount())
 })
 
+it.each([
+    ['background', 'sent'], ['closed', 'sent'], ['closed', 'refused'], ['closed', 'unanswered'], ['closed', 'over a limit'], ['closed', 'no longer a member'],
+])('finishes a confirmed Send once after the form is left for %s: %s', async (left, outcome) => {
+    let view!: RenderResult
+    await act(async () => { view = render(React.createElement(ProposeTradeScreen)) })
+    await act(async () => await press(findByTestId(view.baseElement, 'trade-submit')))
+    await afterLegalityCheck()
+    const members = deferred<unknown[]>()
+    mocks.getLeagueMembers.mockReturnValueOnce(members.promise)
+    if (outcome === 'refused') mocks.write.mockRejectedValueOnce(new RequestError('Server refused', { code: 'PA005' }))
+    if (outcome === 'unanswered') mocks.write.mockRejectedValueOnce(new Error('Connection lost'))
+    if (outcome === 'over a limit') mocks.preview.mockResolvedValue([{ memberId: 'member-a', legal: false, reasons: [], error: null }])
+    await act(async () => { void press(findByTestId(view.baseElement, 'trade-confirm-submit')) })
+    activity.active = false; activity.epoch += 1
+    await act(async () => left === 'closed' ? view.unmount() : view.rerender(React.createElement(ProposeTradeScreen)))
+    await act(async () => { members.resolve(outcome === 'no longer a member' ? [] : [{ id: 'member-a', user_id: 'user-a' }]); await wait() })
+    expect(mocks.write).toHaveBeenCalledTimes(['sent', 'refused', 'unanswered'].includes(outcome) ? 1 : 0)
+    const told = { sent: [], refused: [['Could not send the trade', 'Server refused']],
+        unanswered: [['Check your offers', 'The trade may already have been sent. Check your offers before you send it again.']],
+        'over a limit': [['Could not send the trade', 'It would leave your roster over a limit. Check the offer and try again.']],
+        'no longer a member': [['Could not send the trade', 'You no longer belong to this league.']] }[outcome]
+    expect(mocks.showAlert.mock.calls).toEqual(told)
+})
+
 it('clears the former actor notes when the mounted composer changes owners', async () => {
     let view!: RenderResult
     await act(async () => { view = render(React.createElement(ProposeTradeScreen)) })
@@ -1158,6 +1328,18 @@ it('names an unavailable selection on the open Review instead of checking the ro
     expect((review.send() as HTMLButtonElement).disabled).toBe(true)
     await act(async () => { await press(review.send()) })
     expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
+})
+
+it('says on the open Review that the person no longer belongs to the league, and checks again on Retry', async () => {
+    const review = await openReview()
+    mocks.getLeagueMembers.mockResolvedValueOnce([])
+    await act(async () => { await press(review.send()) })
+    const banner = findByLabel(review.screen.baseElement, 'You no longer belong to this league.')
+    expect(mocks.write).not.toHaveBeenCalled()
+    await act(async () => { await press(banner) })
+    await wait()
+    expect(review.screen.queryByLabelText('You no longer belong to this league.')).toBeNull()
+    expect((review.send() as HTMLButtonElement).disabled).toBe(false)
 })
 
 it('offers the trade assets retry on the open Review when a pick read fails', async () => {
@@ -1388,4 +1570,14 @@ describe('trade partners', () => {
         expect(mocks.setParticipantIds).toHaveBeenLastCalledWith(['member-a', 'member-b'])
         await act(async () => { renderer.unmount() })
     })
+})
+
+// Last, since signing out again clears what the tests before it share.
+it('closes the form when its offer waits in the queue', async () => {
+    const waitInQueue = signInWithQueue('user-a')
+    const review = await openReview()
+    mocks.write.mockImplementationOnce(waitInQueue)
+    await act(async () => { await press(review.send()) })
+    expect(mocks.back).toHaveBeenCalledOnce()
+    expect(mocks.showAlert).not.toHaveBeenCalled()
 })

@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
+import { useSending } from '@/hooks/use-sending'
 import { pauseDraft, resetDraft, resumeDraft, stopDraft } from '@/lib/draft'
-import { confirmAction, showAlert } from '@/lib/alert'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { decide, OFFLINE, type Decision } from '@/lib/decision'
+import { confirmTarget } from '@/lib/confirmed-action'
+import { isOnline } from '@/lib/lifecycle'
 
 type DraftAdminConfirmCopy = {
     stop: string
@@ -29,8 +31,7 @@ export function useDraftAdminControls({
 }) {
     const activeDraftIdRef = useRef(draftId)
     const generationRef = useRef(0)
-    const pendingDraftsRef = useRef(new Set<string>())
-    const [busyDrafts, setBusyDrafts] = useState(new Set<string>())
+    const { target: changing, free, run: send } = useSending(draftId ? `draft:${draftId}:admin` : null, refresh)
     if (activeDraftIdRef.current !== draftId) {
         activeDraftIdRef.current = draftId
         generationRef.current += 1
@@ -48,42 +49,42 @@ export function useDraftAdminControls({
     const ownsDraft = (capturedDraftId: string, generation: number) =>
         isCurrentVisit() && activeDraftIdRef.current === capturedDraftId && generationRef.current === generation
 
-    async function runAction(
-        capturedDraftId: string,
+    async function runAction<Id extends string>(
+        capturedDraftId: Id,
         generation: number,
-        mutate: (id: string) => Promise<unknown>,
-        failureTitle: string,
+        mutate: (id: Id) => Promise<unknown>,
+        decision: Decision,
         after: () => void | Promise<void>,
     ) {
-        if (!ownsDraft(capturedDraftId, generation) || pendingDraftsRef.current.has(capturedDraftId)) return
-        pendingDraftsRef.current.add(capturedDraftId)
-        setBusyDrafts(new Set(pendingDraftsRef.current))
-        try {
-            await mutate(capturedDraftId)
-            if (ownsDraft(capturedDraftId, generation)) await after()
-        } catch (error) {
-            if (ownsDraft(capturedDraftId, generation)) showAlert(failureTitle, getErrorMessage(error))
-        } finally {
-            pendingDraftsRef.current.delete(capturedDraftId)
-            setBusyDrafts(new Set(pendingDraftsRef.current))
-        }
+        if (!decision.stands()) return
+        if (!isOnline()) { decision.stop(OFFLINE); return }
+        await send(decision, capturedDraftId, async write => {
+            try {
+                await write(() => mutate(capturedDraftId))
+                if (ownsDraft(capturedDraftId, generation)) await after()
+            } catch (error) {
+                decision.fail(error)
+            }
+        })
     }
 
     function handleStopDraft() {
-        if (!canAct() || !draftId || pendingDraftsRef.current.has(draftId)) return
-        const capturedDraftId = draftId
+        if (!canAct() || !draftId) return
         const generation = generationRef.current
-        confirmAction('Stop draft?', confirmCopy.stop, () => {
-            void runAction(capturedDraftId, generation, stopDraft, 'Could not stop draft', onStopped)
+        const decision = decide('stop draft')
+        if (!free(decision, draftId)) return
+        confirmTarget('stop', draftId, 'Stop draft?', confirmCopy.stop, capturedDraftId => {
+            void runAction(capturedDraftId, generation, stopDraft, decision, onStopped)
         }, 'Stop Draft')
     }
 
     function handleResetDraft() {
-        if (!canAct() || !draftId || pendingDraftsRef.current.has(draftId)) return
-        const capturedDraftId = draftId
+        if (!canAct() || !draftId) return
         const generation = generationRef.current
-        confirmAction('Reset draft?', confirmCopy.reset, () => {
-            void runAction(capturedDraftId, generation, resetDraft, 'Could not reset draft', async () => {
+        const decision = decide('reset draft')
+        if (!free(decision, draftId)) return
+        confirmTarget('reset', draftId, 'Reset draft?', confirmCopy.reset, capturedDraftId => {
+            void runAction(capturedDraftId, generation, resetDraft, decision, async () => {
                 await refresh()
                 if (ownsDraft(capturedDraftId, generation)) onReset?.()
             })
@@ -91,14 +92,14 @@ export function useDraftAdminControls({
     }
 
     function handlePauseDraft() {
-        if (!canAct() || !draftId || pendingDraftsRef.current.has(draftId)) return
-        void runAction(draftId, generationRef.current, pauseDraft, 'Could not pause draft', refresh)
+        if (!canAct() || !draftId) return
+        void runAction(draftId, generationRef.current, pauseDraft, decide('pause draft'), refresh)
     }
 
     function handleResumeDraft() {
-        if (!canAct() || !draftId || pendingDraftsRef.current.has(draftId)) return
-        void runAction(draftId, generationRef.current, resumeDraft, 'Could not resume draft', refresh)
+        if (!canAct() || !draftId) return
+        void runAction(draftId, generationRef.current, resumeDraft, decide('resume draft'), refresh)
     }
 
-    return { handleStopDraft, handleResetDraft, handlePauseDraft, handleResumeDraft, adminBusy: Boolean(draftId && busyDrafts.has(draftId)) }
+    return { handleStopDraft, handleResetDraft, handlePauseDraft, handleResumeDraft, adminBusy: changing !== null }
 }

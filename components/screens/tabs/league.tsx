@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { breakpoints } from '@/constants/tokens'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { useStandingsVisit } from '@/hooks/use-standings-visit'
-import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
+import { useSessionGeneration } from '@/hooks/use-session-generation'
+import { sessionOwner } from '@/lib/session-cache-registry'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { screenScope } from '@/lib/cache/screen-scope'
 import type { RosterView } from '@/lib/cache/view-types'
@@ -42,12 +43,13 @@ function isPrimarySection(tab: LeagueSection) {
 
 function LeagueScreen() {
     const screen = useLeagueScreenState()
+    const session = useSessionGeneration()
     const lockView = useScreenView<RosterView>(screen.tab === 'picks' && screen.current && screen.currentLeague && sessionOwner()
         ? screenScope('roster', screen.currentLeague.id, screen.current.id, {}, sessionOwner()!) : null)
     const leagueId = screen.currentLeague?.id
     const memberId = screen.current?.id
     useEffect(() => {
-        if (leagueId && memberId) prefetchLeagueViews(leagueId, memberId)
+        if (leagueId && memberId) return prefetchLeagueViews(leagueId, memberId)
     }, [leagueId, memberId])
     if (!screen.current) {
         if (screen.leagueLoading) {
@@ -56,7 +58,7 @@ function LeagueScreen() {
         return <NoLeagueState />
     }
 
-    const owner = JSON.stringify([sessionGeneration(), sessionOwner(), leagueId, memberId])
+    const owner = JSON.stringify([session, sessionOwner(), leagueId, memberId])
     return <LeaguePage key={owner} owner={owner} screen={screen} locks={lockView.data?.lockedAssets} />
 }
 
@@ -74,6 +76,12 @@ function LeaguePage({ owner, screen, locks }: {
     const activePanelId = `league-panel-${screen.tab}`
     const activeTabId = `league-tab-${screen.tab}`
     const activeTabLabel = LEAGUE_TAB_LABELS[screen.tab]
+    const offline = screen.isTabLoaded && !screen.isOnline
+    const offlineLabel = `Offline. Showing saved ${activeTabLabel} data.`
+    // From 560 px up PageHeader has room beside the tabs; on phones Schedule shows its notice inside its card header.
+    const headerOffline = offline && ((phone && screen.tab === 'draft') || (!phone && screen.tab === 'schedule'))
+    const scheduleInlineOffline = offline && phone && screen.tab === 'schedule'
+    const inlineOffline = headerOffline || scheduleInlineOffline
     // Back can interrupt the live announcement. Orca also suppresses descriptions too similar to “League sections”.
     const announcementId = phone ? 'league-section-announcement' : undefined
 
@@ -102,13 +110,11 @@ function LeaguePage({ owner, screen, locks }: {
                     myMemberId={screen.current?.id}
                     onSelectTeam={screen.openTeamRoster}
                     onOpenBracket={screen.openBracket}
-                    visit={phone ? visit : undefined}
+                    visit={visit}
                     footer={phone ? null : <LeagueMoreCard activeTab={screen.tab} onSelect={screen.handleTabChange} />}
                 />
             )
         }
-
-        if (screen.tab === 'bracket') return <LeaguePlayoffs key={screen.currentLeague?.id} standings={screen.standings} playoffEntrants={screen.currentLeague?.playoff_entrants} />
 
         if (screen.tab === 'seasons') {
             return <LeagueHistory key={screen.currentLeague?.id} seasons={screen.seasons} trades={screen.trades} tradeCounts={screen.tradeCounts} tradeSeasons={screen.tradeSeasons} />
@@ -122,6 +128,7 @@ function LeaguePage({ owner, screen, locks }: {
                     currentLeagueStatus={screen.currentLeague?.status}
                     isCommissioner={screen.isCommissioner}
                     draftLoading={screen.draftLoading}
+                    draftChanging={screen.draftChanging}
                     activeDraftError={screen.activeDraftError}
                     onRetryActiveDraft={screen.retryActiveDraft}
                     nominationMode={screen.nominationMode}
@@ -147,6 +154,7 @@ function LeaguePage({ owner, screen, locks }: {
                         onRoomScheduledAtChange={screen.setRoomScheduledAt}
                         roomSubmitting={screen.roomSubmitting}
                         draftLoading={screen.draftLoading}
+                        sendingRooms={screen.sendingRooms}
                         rooms={screen.mockRooms}
                         nominationMode={screen.mockNominationMode}
                         onNominationModeChange={screen.setMockNominationMode}
@@ -178,7 +186,16 @@ function LeaguePage({ owner, screen, locks }: {
             )
         }
 
-        if (screen.tab === 'schedule') return <LeagueSchedule rows={screen.schedule} onOpenMatchup={screen.openMatchup} />
+        if (screen.tab === 'schedule') {
+            return (
+                <LeagueSchedule
+                    rows={screen.schedule}
+                    onOpenMatchup={screen.openMatchup}
+                    visit={visit}
+                    offlineNotice={scheduleInlineOffline ? offlineLabel : undefined}
+                />
+            )
+        }
 
         if (screen.tab === 'settings') {
             return (
@@ -210,6 +227,42 @@ function LeaguePage({ owner, screen, locks }: {
         )
     }
 
+    function renderPanel(children: ReactNode) {
+        return (
+            <DeferredContent
+                key={screen.tab}
+                ready={screen.isTabLoaded && (screen.tab !== 'draft' || screen.activeDraftLoaded)}
+                busy={screen.isTabRefreshing || screen.isTabLoading}
+                fallback={<LeagueTabSkeleton label={activeTabLabel} />}
+            >
+                {children}
+            </DeferredContent>
+        )
+    }
+
+    function renderBracketPanel(children: ReactNode, bracketStatus: 'loading' | 'ready' | 'error') {
+        const showOffline = bracketStatus === 'ready' && !screen.isOnline
+        return (
+            <>
+                <DeferredContent
+                    key={bracketStatus === 'loading' && !screen.isTabLoaded ? 'bracket-pending' : 'bracket'}
+                    ready={bracketStatus !== 'loading' || screen.isTabLoaded}
+                    busy={bracketStatus === 'loading' || screen.isTabRefreshing || screen.isTabLoading}
+                    fallback={<LeagueTabSkeleton label={activeTabLabel} />}
+                >
+                    {children}
+                </DeferredContent>
+                <ScreenStatusOverlay>
+                    {showOffline ? (
+                        <span className={styles.freshness} aria-live="polite">
+                            {offlineLabel}
+                        </span>
+                    ) : null}
+                </ScreenStatusOverlay>
+            </>
+        )
+    }
+
     return (
         <Page title="League">
             <PageHeader
@@ -219,6 +272,8 @@ function LeaguePage({ owner, screen, locks }: {
                 backRef={back}
                 backDescribedBy={announcementId}
                 backLabel="League sections"
+                actions={headerOffline
+                    ? <span className={phone ? styles.draftStatus : styles.headerStatus} role="status">{offlineLabel}</span> : null}
                 tabs={primary ? (
                     <SegmentedControl
                         variant="tabs"
@@ -242,22 +297,34 @@ function LeaguePage({ owner, screen, locks }: {
                 aria-labelledby={primary ? activeTabId : undefined}
             >
                 {phone && screen.tab === 'results' ? <LeagueMoreCard phone onSelect={screen.handleTabChange} /> : null}
-                <DeferredContent key={screen.tab} ready={screen.isTabLoaded && (screen.tab !== 'draft' || screen.activeDraftLoaded)} busy={screen.isTabRefreshing || screen.isTabLoading} fallback={<LeagueTabSkeleton label={activeTabLabel} />}>{renderTabContent()}</DeferredContent>
-            </div>
-            <ScreenStatusOverlay>
-                {(phone || screen.tab !== 'draft') && screen.isTabLoaded && !screen.isOnline ? (
-                    <span className={styles.freshness} aria-live="polite">
-                        {`Offline. Showing saved ${activeTabLabel} data.`}
-                    </span>
-                ) : screen.tabErr && !screen.isTabLoading ? (
-                    <ErrorBanner
-                        message={screen.isTabLoaded
-                            ? `${activeTabLabel} refresh failed. Showing saved data. Select to retry.`
-                            : `${activeTabLabel} could not load. Select to retry.`}
-                        onRetry={screen.retryCurrentTab}
+                {primary || screen.tab === 'settings' ? (
+                    <LeaguePlayoffs
+                        standings={screen.tab === 'bracket' ? screen.standings : []}
+                        playoffEntrants={screen.currentLeague?.playoff_entrants}
+                        renderPanel={screen.tab === 'bracket' ? renderBracketPanel : null}
+                        retryStandings={screen.tab === 'bracket' || screen.tab === 'results' ? screen.retryCurrentTab : undefined}
+                        online={screen.isOnline}
+                        standingsError={screen.tab === 'bracket' ? Boolean(screen.tabErr && !screen.isTabLoading) : false}
                     />
                 ) : null}
-            </ScreenStatusOverlay>
+                {screen.tab === 'bracket' ? null : renderPanel(renderTabContent())}
+            </div>
+            {screen.tab === 'bracket' ? null : (
+                <ScreenStatusOverlay>
+                    {inlineOffline ? null : screen.tab !== 'draft' && offline ? (
+                        <span className={styles.freshness} aria-live="polite">
+                            {offlineLabel}
+                        </span>
+                    ) : screen.tabErr && !screen.isTabLoading ? (
+                        <ErrorBanner
+                            message={screen.isTabLoaded
+                                ? `${activeTabLabel} refresh failed. Showing saved data. Select to retry.`
+                                : `${activeTabLabel} could not load. Select to retry.`}
+                            onRetry={screen.retryCurrentTab}
+                        />
+                    ) : null}
+                </ScreenStatusOverlay>
+            )}
         </Page>
     )
 }

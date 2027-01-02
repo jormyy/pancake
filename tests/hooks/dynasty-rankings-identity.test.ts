@@ -1,8 +1,12 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, render, renderHook, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDynastyRankings } from '@/hooks/use-dynasty-rankings'
+import { valueDynastyRankingAsset } from '@/lib/dynasty-ranking-values'
+import { clearScreenViews, saveScreenView } from '@/lib/cache/screen-cache'
+
+vi.mock('@/lib/dynasty-ranking-values', { spy: true })
 
 const mocks = vi.hoisted(() => ({
     getCurrentSeason: vi.fn(),
@@ -64,6 +68,46 @@ beforeEach(() => {
 })
 
 describe('dynasty rankings identity', () => {
+    it('restores the rankings view and query on a mounted membership switch', () => {
+        const { result, rerender, unmount } = renderHook((memberId: string) => useDynastyRankings({
+            userId: 'user', memberId, leagueId: 'league', scoringSettings, teamCount: 12, enabled: false,
+        }), { initialProps: 'first' })
+        const selection = () => [result.current.view, result.current.query]
+        act(() => { result.current.setView('three-year'); result.current.setQuery('Alpha') })
+        rerender('second')
+        const initial = selection()
+        act(() => { result.current.setView('rookies-picks'); result.current.setQuery('Beta') })
+        rerender('first')
+        const first = selection()
+        rerender('second')
+        const second = selection()
+        unmount()
+        expect([initial, first, second]).toEqual([['five-year', ''], ['three-year', 'Alpha'], ['rookies-picks', 'Beta']])
+    })
+
+    it('filters picks and rookies without revaluing the pool or changing fallback ranks', async () => {
+        mocks.getCurrentSeason.mockResolvedValue({ seasonYear: 2027 })
+        mocks.getDynastyDecisionInputs.mockResolvedValue([
+            decisionRow('published', { rookie_rank: 1 }), decisionRow('rookie', { years_exp: 0 }),
+        ])
+        const { result, unmount } = renderHook(() => useDynastyRankings({
+            userId: 'user', memberId: 'rookie-search', leagueId: 'league', scoringSettings, teamCount: 12,
+        }))
+        await act(async () => result.current.setView('rookies-picks'))
+        const full = result.current.players
+        expect(full).toHaveLength(14)
+        expect(valueDynastyRankingAsset).toHaveBeenCalled()
+        vi.mocked(valueDynastyRankingAsset).mockClear()
+        for (const name of ['2029 Round 4', 'Player rookie']) {
+            const index = full.findIndex(row => row.displayName === name)
+            expect(index).toBeGreaterThan(0)
+            act(() => result.current.setQuery(name))
+            expect.soft(result.current.players.map(row => row.dynastyRank)).toEqual([index + 1])
+        }
+        expect(valueDynastyRankingAsset).not.toHaveBeenCalled()
+        unmount()
+    })
+
     it('values current-year rookie picks with the original curve without stored trade bands', async () => {
         mocks.getCurrentSeason.mockResolvedValue({ seasonYear: 2026 })
         mocks.getDynastyDecisionInputs.mockResolvedValue([])
@@ -118,6 +162,24 @@ describe('dynasty rankings identity', () => {
             'Michael Ajayi', 'Nick Boyd', 'Aaron Nkrumah',
         ])
         await act(async () => { renderer.unmount() })
+    })
+
+    it.each([2026, 2027])('reads the last known season beside its check, and shows only the checked season (%i)', async checkedYear => {
+        const memberId = `early-${checkedYear}`
+        clearScreenViews()
+        saveScreenView({ screen: 'players', accountId: 'user', leagueId: 'league', memberId, seasonId: null }, { context: { leagueId: 'league', memberId, seasonYear: 2026 }, players: [] }, '1')
+        const season = deferred<{ seasonYear: number }>()
+        mocks.getCurrentSeason.mockReturnValue(season.promise)
+        mocks.getDynastyDecisionInputs.mockImplementation(async ({ seasonYear }: { seasonYear: number }) => [decisionRow(String(seasonYear))])
+        const { result, unmount } = renderHook(() => useDynastyRankings({ userId: 'user', memberId, leagueId: 'league', scoringSettings, teamCount: 12 }))
+        await act(flush)
+        expect(mocks.getDynastyDecisionInputs.mock.calls.map(([args]) => args.seasonYear)).toEqual([2026])
+        expect(result.current).toMatchObject({ players: [], loading: true })
+        await act(async () => { season.resolve({ seasonYear: checkedYear }); await flush() })
+        expect(result.current.players.map(row => row.displayName)).toEqual([`Player ${checkedYear}`])
+        expect(mocks.getDynastyDecisionInputs.mock.calls.map(([args]) => args.seasonYear)).toEqual([...new Set([2026, checkedYear])])
+        unmount()
+        clearScreenViews()
     })
 
     it('hides prior-league rows before the next season lookup settles', async () => {

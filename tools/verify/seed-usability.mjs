@@ -137,10 +137,10 @@ for (const item of news) {
     VALUES (${q(item.title)}, 'Verify usability summary.', 'Verify Usability', NULL, ${q(item.publishedAt)}::timestamptz, ${item.playerId ? `${q(item.playerId)}::uuid` : 'NULL'})`)
 }
 
-sql(`INSERT INTO public.waiver_claims(league_id, league_season_id, member_id, player_id, priority_at_submission, status, submitted_at, process_date, processed_at, bid_amount, claim_order, failure_reason)
+sql(`INSERT INTO public.waiver_claims(league_id, league_season_id, member_id, player_id, priority_at_submission, status, submitted_at, process_date, processed_at, bid_amount, claim_order, failure_reason, drop_player_id)
   VALUES
-    (${q(ctx.leagueId)}, ${q(ctx.seasonId)}, ${q(ctx.memberId)}, ${q(succeededPlayer.playerId)}, 4, 'succeeded', ${q(`${dates.submittedSucceeded}T12:00:00Z`)}::timestamptz, ${q(dates.succeededProcessDate)}::date, ${q(processedAt)}::timestamptz, 4, 1, NULL),
-    (${q(ctx.leagueId)}, ${q(ctx.seasonId)}, ${q(ctx.memberId)}, ${q(failedPlayer.playerId)}, 3, 'failed_priority', ${q(`${dates.submittedFailed}T12:00:00Z`)}::timestamptz, ${q(dates.failedProcessDate)}::date, ${q(failedProcessedAt)}::timestamptz, 2, 2, 'Outbid by a higher priority claim.')`)
+    (${q(ctx.leagueId)}, ${q(ctx.seasonId)}, ${q(ctx.memberId)}, ${q(succeededPlayer.playerId)}, 4, 'succeeded', ${q(`${dates.submittedSucceeded}T12:00:00Z`)}::timestamptz, ${q(dates.succeededProcessDate)}::date, ${q(processedAt)}::timestamptz, 4, 1, NULL, ${q(otherPlayer.playerId)}),
+    (${q(ctx.leagueId)}, ${q(ctx.seasonId)}, ${q(ctx.memberId)}, ${q(failedPlayer.playerId)}, 3, 'failed_priority', ${q(`${dates.submittedFailed}T12:00:00Z`)}::timestamptz, ${q(dates.failedProcessDate)}::date, ${q(failedProcessedAt)}::timestamptz, 2, 2, 'Outbid by a higher priority claim.', NULL)`)
 
 const claims = json(`SELECT coalesce(json_agg(json_build_object(
     'id', claim.id,
@@ -158,6 +158,7 @@ const result = {
   birthday: { playerId: rostered.playerId, playerName: rostered.playerName, nbaId: rostered.nbaId, birthdate: birthday.birthdate, today: birthday.today, monthDay: birthday.monthDay, expectedSummary: `Turns ${birthday.age} today` },
   rank: { playerId: rostered.playerId, playerName: rostered.playerName, dynastyRank: 12, source: 'hashtagbasketball.com', fetchedAt: rankFetchedAt },
   news: news.map((item, index) => ({ ...item, expectedDate: dates.expectedNewsDates[index] })),
+  droppedPlayer: otherPlayer,
   claims: claims.map(claim => ({ ...claim, expectedResultDate: claim.status === 'succeeded' ? dates.expectedSucceededDate : dates.expectedFailedDate })),
 }
 await writeFile(path.join(dir, 'usability-fixture.json'), JSON.stringify(result, null, 2) + '\n')

@@ -18,6 +18,24 @@ const root = process.cwd()
 const db = async (operation) => { const result = await operation; if (result.error) throw new Error(result.error.message ?? String(result.error)); return result.data }
 const wait = async (probe) => { for (let i = 0; i < 100; i += 1) { if (await probe()) return; await new Promise((resolve) => setTimeout(resolve, 200)) } throw new Error('Saved state did not match the browser action') }
 
+export async function submitWebClaim(button, press, drops, index) {
+  await wait(() => button('Submit waiver claim').isEnabled())
+  if (index === 1) assert.equal(await button(`Select ${drops[0].display_name} to drop`).isDisabled(), true, 'A player promised to the first claim is locked')
+  await press(button(`Select ${drops[index].display_name} to drop`))
+  await press(button('Submit waiver claim'))
+}
+
+async function checkRefusedReserveDrop(page, reserve, incoming) {
+  const row = page.getByRole('button', { name: `Select ${reserve} to drop`, exact: true })
+  await row.scrollIntoViewIfNeeded()
+  const position = () => row.evaluate(node => node.getBoundingClientRect().top)
+  const before = await position()
+  await row.tap()
+  assert.equal(await position(), before, 'Refusing an IR drop moved the claim list')
+  await page.getByText(`Dropping ${reserve} does not make room for ${incoming}.`, { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Dismiss', exact: true }).tap()
+}
+
 export async function runWebActionTargets({ artifactDir, season = 0 }) {
   const frontend = process.env.E2E_FRONTEND_URL ?? 'http://127.0.0.1:8082'
   assert.equal(new URL(frontend).hostname, '127.0.0.1')
@@ -63,6 +81,10 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
         await inspect()
       }
       const button = (name) => page.getByRole('button', { name, exact: true })
+      const cancelClaim = async (control) => {
+        await press(control)
+        await press(button('Cancel claim'))
+      }
       const open = async (route) => { await navigateWebTarget(page, new URL(route, frontend).href); await page.getByRole('navigation', { name: 'Primary', exact: true }).waitFor() }
       const signIn = async (next, index = 0) => {
         if (!calendarYears.has(next.currentSeason.season_year)) {
@@ -92,7 +114,98 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
         await writeFile(path.join(artifactDir, 'actions.json'), `${JSON.stringify(results, null, 2)}\n`)
         console.log(JSON.stringify(result))
       }
+      const showHeldUpdate = async () => {
+        await page.evaluate(() => window.dispatchEvent(new Event('pancake-pwa-reload', { cancelable: true })))
+        const notice = page.locator('#pancake-update-notice')
+        // DOM insertion precedes the first ResizeObserver delivery that extends the scroll range.
+        await notice.evaluate(node => new Promise(resolve => {
+          const observer = new ResizeObserver(() => { observer.disconnect(); resolve(true) })
+          observer.observe(node)
+        }))
+        return notice
+      }
+      const tradeScroller = (field) => {
+        let node = field.parentElement
+        while (node && getComputedStyle(node).overflowY !== 'auto') node = node.parentElement
+        if (!node) throw new Error('Missing trade editor scroller')
+        return node
+      }
       try {
+        await check('trade-terms-during-update', async () => {
+          await open(`/propose-trade?recipientMemberId=${fixture.recipient.id}`)
+          const note = page.getByTestId('trade-notes-input')
+          const expiration = page.getByLabel('Trade offer expiration in days', { exact: true })
+          const message = 'Could you include a second-round pick?'
+          await note.fill(message)
+          await note.blur()
+          await waitForWebTargetReads(page)
+          const editor = await expiration.evaluateHandle(tradeScroller)
+          const atEnd = async () => {
+            await editor.evaluate(node => { node.scrollTop = node.scrollHeight })
+            return expiration.evaluate(field => field.getBoundingClientRect().bottom)
+          }
+          // The held notice used to intercept the last field even at the editor's scroll limit.
+          const before = await atEnd()
+          const notice = await showHeldUpdate()
+          assert.equal(await notice.getByRole('button').isDisabled(), true)
+          assert.equal(await expiration.evaluate(field => field.getBoundingClientRect().bottom), before, 'Showing the notice moved the draft')
+          const bottom = await atEnd()
+          const banner = await notice.boundingBox()
+          assert.ok(banner && bottom <= banner.y, 'The whole expiration field must scroll above the update notice')
+          const box = await expiration.boundingBox()
+          assert.ok(box && box.y >= 0)
+          const x = box.x + box.width / 2, y = box.y + box.height / 2
+          if (target.mobile) await page.touchscreen.tap(x, y)
+          else await page.mouse.click(x, y)
+          assert.ok(await expiration.evaluate(field => document.activeElement === field))
+          assert.equal(await note.inputValue(), message)
+        })
+        await check('league-retry-during-update', async () => {
+          await open(`/propose-trade?recipientMemberId=${fixture.recipient.id}`)
+          const note = page.getByTestId('trade-notes-input')
+          const message = 'Is your 2028 pick available?'
+          await note.fill(message)
+          await note.blur()
+          const memberships = '**/rest/v1/league_members?**'
+          const warning = page.getByRole('status').filter({ hasText: 'League access could not be checked' })
+          const retry = warning.getByRole('button')
+          const expiration = page.getByLabel('Trade offer expiration in days', { exact: true })
+          const editor = await expiration.evaluateHandle(tradeScroller)
+          try {
+            await page.route(memberships, route => {
+              const request = route.request()
+              const query = new URL(request.url()).searchParams
+              if (request.method() !== 'GET' || !query.get('select')?.includes('league_members_league_id_fkey')) return route.continue()
+              return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' }, json: { message: 'League service unavailable' } })
+            })
+            await context.setOffline(true)
+            await page.getByText('Offline · showing saved data').waitFor()
+            await context.setOffline(false)
+            await retry.waitFor()
+            assert.equal(await page.locator('#pancake-update-notice').count(), 0)
+            await editor.evaluate(node => { node.scrollTop = node.scrollHeight })
+            const bottom = await expiration.evaluate(field => field.getBoundingClientRect().bottom)
+            const outage = await warning.boundingBox()
+            assert.ok(outage && bottom <= outage.y, 'League Retry alone must not cover the last field')
+            const notice = await showHeldUpdate()
+            const [access, update] = await Promise.all([retry.boundingBox(), notice.boundingBox()])
+            assert.ok(access && update && update.y + update.height <= access.y, 'Reload must not intercept league Retry')
+          } finally {
+            await context.setOffline(false)
+            await page.unroute(memberships)
+          }
+          const limit = await editor.evaluate((node) => { node.scrollTop = node.scrollHeight; return node.scrollTop })
+          const position = () => expiration.evaluate(field => field.getBoundingClientRect().top)
+          const before = await position()
+          await pressWebControl(target, retry)
+          await retry.waitFor({ state: 'hidden' })
+          assert.equal(await position(), before, 'Clearing Retry must not move the field under the next tap')
+          assert.equal(await note.inputValue(), message)
+          if (limit > 0) {
+            await editor.evaluate(node => { node.scrollTop = 0 })
+            await page.waitForFunction(({ node, limit }) => node.scrollHeight - node.clientHeight < limit, { node: editor, limit })
+          }
+        })
         await check('avatar-upload', async () => {
           await open('/profile')
           await wait(async () => await button('Edit').isEnabled())
@@ -153,8 +266,14 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
           const balances = await db(fixture.admin.from('faab_balances').select('id').eq('member_id', fixture.proposer.id).eq('league_season_id', fixture.currentSeason.id))
           if (balances.length) await db(fixture.admin.from('faab_balances').update({ balance: 100 }).eq('id', balances[0].id))
           else await db(fixture.admin.from('faab_balances').insert({ league_id: fixture.league.id, league_season_id: fixture.currentSeason.id, member_id: fixture.proposer.id, balance: 100 }))
-          const [spare, ...players] = await findAvailablePlayers(fixture.admin, fixture.league.id, fixture.currentSeason.id, 3, fixture.registerCreatedPlayer, { createOnly: true })
-          await db(fixture.admin.from('roster_players').insert({ league_id: fixture.league.id, league_season_id: fixture.currentSeason.id, member_id: fixture.proposer.id, player_id: spare.id, acquired_via: 'draft' }))
+          const [spare, first, second, reserve] = await findAvailablePlayers(fixture.admin, fixture.league.id, fixture.currentSeason.id, target.mobile ? 4 : 3, fixture.registerCreatedPlayer, { createOnly: true })
+          const players = [first, second]
+          const slot = { league_id: fixture.league.id, league_season_id: fixture.currentSeason.id, member_id: fixture.proposer.id, acquired_via: 'draft' }
+          await db(fixture.admin.from('roster_players').insert({ ...slot, player_id: spare.id }))
+          if (target.mobile) {
+            await db(fixture.admin.from('players').update({ injury_status: 'Out' }).eq('id', reserve.id))
+            await db(fixture.admin.from('roster_players').insert({ ...slot, player_id: reserve.id, is_on_ir: true }))
+          }
           const drops = [fixture.proposerPlayer, spare]
           await db(fixture.admin.from('waiver_wire_log').insert(players.map((player) => ({ league_id: fixture.league.id, league_season_id: fixture.currentSeason.id, player_id: player.id, clears_at: new Date(Date.now() + 172800000).toISOString() }))))
           const claims = () => db(fixture.admin.from('waiver_claims').select('id,player_id,status,bid_amount,claim_order,drop_player_id,process_date').eq('league_id', fixture.league.id).eq('member_id', fixture.proposer.id).order('claim_order').order('submitted_at').order('id'))
@@ -168,12 +287,10 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
           const balance = async () => (await db(fixture.admin.from('faab_balances').select('balance').eq('member_id', fixture.proposer.id).eq('league_season_id', fixture.currentSeason.id).single())).balance
           for (const [index, player] of players.entries()) {
             await open(`/claim-player?playerId=${player.id}`)
-            await page.getByRole('textbox', { name: 'FAAB bid amount', exact: true }).fill(String(index + 2))
             await page.getByText('Your active roster is full. Without a drop, this claim goes through only if a spot opens before it processes.', { exact: true }).waitFor()
-            await wait(() => button('Submit waiver claim').isEnabled())
-            if (index === 1) assert.equal(await button(`Select ${drops[0].display_name} to drop`).isDisabled(), true, 'A player promised to the first claim is locked')
-            await press(button(`Select ${drops[index].display_name} to drop`))
-            await press(button('Submit waiver claim'))
+            if (target.mobile && index === 0) await checkRefusedReserveDrop(page, reserve.display_name, player.display_name)
+            await page.getByRole('textbox', { name: 'FAAB bid amount', exact: true }).fill(String(index + 2))
+            await submitWebClaim(button, press, drops, index)
             await wait(async () => (await claims()).filter((row) => row.status === 'pending').length === index + 1)
           }
           assert.deepEqual(await roster(), beforeRoster, 'Submitting a claim cannot transfer or drop a player')
@@ -208,8 +325,11 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
           const afterMove = claimOrder(await claims())
           assert.deepEqual(afterMove, [{ player: 2, drop: 2, order: 1, bid: 9 }, { player: 1, drop: 1, order: 2, bid: 9 }])
           await page.screenshot({ path: path.join(dir, 'waiver-after-move.png') })
-          for (const player of players) { await press(button(`Cancel claim for ${player.display_name}`)); await wait(async () => (await claims()).find((row) => row.player_id === player.id)?.status === 'cancelled') }
-          await page.getByText('Pending claims (0)', { exact: true }).waitFor()
+          for (const player of players) {
+            await cancelClaim(button(`Cancel claim for ${player.display_name}`))
+            await wait(async () => (await claims()).find((row) => row.player_id === player.id)?.status === 'cancelled')
+          }
+          await page.getByText('No pending claims or recent results.', { exact: true }).waitFor()
           assert.deepEqual(await roster(), beforeRoster, 'Edits and cancellations cannot transfer or drop a player')
           assert.equal(await balance(), 100, 'Cancelled claims cannot spend FAAB')
           return { entry: 'Players → Waivers', submitted: submitted.length, editedThroughClaimForm: true, invalidBidRejected: true, inlineBidSaved: true, equalBidsReordered: true, beforeMove, afterMove, cancelled: 2, rosterUnchanged: true, balance: 100 }
@@ -251,13 +371,13 @@ export async function runWebActionTargets({ artifactDir, season = 0 }) {
             } finally { complete() }
           })
           try {
-            await press(button(`Cancel claim for ${players[0].display_name}`))
+            await cancelClaim(button(`Cancel claim for ${players[0].display_name}`))
             await wait(async () => committed)
             assert.equal((await claims()).find(row => row.id === first.id)?.status, 'cancelled')
             assert.equal(await secondCancel.isDisabled(), true, 'Every claim cancel control must show the pending cancellation guard')
             release()
             await wait(async () => await secondCancel.isEnabled())
-            await press(secondCancel)
+            await cancelClaim(secondCancel)
             await wait(async () => (await claims()).find(row => row.player_id === players[1].id)?.status === 'cancelled')
             assert.equal(requests, 1)
             return { firstCommittedWhileResponsePending: true, otherCancelDisabled: true, secondCancelSucceeded: true, firstRequests: requests }

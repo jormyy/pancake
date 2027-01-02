@@ -208,7 +208,12 @@ export function DraftTimerControl({
     useUnsentFormUpdate(customText !== (customSelected ? String(selectedValue / unit) : '') || unit !== initialUnit, 'draft timer input')
 
     useEffect(() => {
-        setCustomText(customSelected ? String(selectedValue / unitRef.current) : '')
+        const currentUnit = unitRef.current
+        setCustomText((text) => {
+            // A preset can be a prefix of the edit (30 in 305), not a preset click.
+            if (Number(text) * currentUnit === selectedValue) return text
+            return customSelected ? String(selectedValue / currentUnit) : ''
+        })
         const valid = Number.isInteger(selectedValue) && selectedValue >= minimum && selectedValue <= maximum
         setError(valid ? null : invalidMessage)
         onValidityChange?.(valid)

@@ -446,24 +446,22 @@ BEGIN
         WHERE dedupe_key='waiver_claim_won:' || v_claim.id::text || ':' || v_claim.member_id::text;
       END IF;
 
-      INSERT INTO roster_transactions (
-        league_id,
-        league_season_id,
-        member_id,
-        player_id,
-        transaction_type,
-        related_claim_id,
-        acquired_to_taxi
+      -- Scoring breaks timestamp ties by ID. Order the add before its designation
+      -- without leaving an active interval for a game tipping at the award instant.
+      WITH event_ids AS MATERIALIZED (
+        SELECT gen_random_uuid() AS first_id, CASE WHEN v_to_ir THEN gen_random_uuid() END AS second_id
       )
-      VALUES (
-        v_claim.league_id,
-        v_claim.league_season_id,
-        v_claim.member_id,
-        v_claim.player_id,
-        'waiver_add',
-        v_claim.id,
-        v_to_taxi
-      );
+      INSERT INTO roster_transactions (
+        id, league_id, league_season_id, member_id, player_id,
+        transaction_type, related_claim_id, acquired_to_taxi
+      )
+      SELECT least(first_id, second_id), v_claim.league_id, v_claim.league_season_id, v_claim.member_id, v_claim.player_id,
+        'waiver_add', v_claim.id, v_to_taxi
+      FROM event_ids
+      UNION ALL
+      SELECT greatest(first_id, second_id), v_claim.league_id, v_claim.league_season_id, v_claim.member_id, v_claim.player_id,
+        'ir_designate', v_claim.id, false
+      FROM event_ids WHERE v_to_ir;
 
       UPDATE waiver_wire_log
          SET cleared_at = now(),

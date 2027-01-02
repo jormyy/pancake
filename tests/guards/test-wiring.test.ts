@@ -2,151 +2,11 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, it } from 'vitest'
+import { edgeTestPlan, edgeTests } from '../../scripts/check-edge-functions.mjs'
 
 const ROOT = path.resolve(__dirname, '../..')
 
 const TEST_FILE = /(?:^|\/)(?:[^/]*\.test\.(?:mjs|js|ts|tsx)|[^/]*\.spec\.(?:ts|mjs)|test_[^/]*\.py)$/
-
-const EXCLUSIONS: Record<string, string> = {
-    'supabase/functions/_shared/apiRuntime.errors.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/apiRuntime.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/backfillJobs.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/bbref.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/cdnBatch.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/cdnGameFetch.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/compression.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/databaseRetry.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/finalizationWrite.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/gameProgress.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/leaseHeartbeat.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/liveGameTeamHistory.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/liveScoreFinalization.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/nbaCdnDegraded.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/nbaLiveTimestamp.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/notificationDelivery.notif.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/notificationDraft.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/notificationDraftRequest.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/notificationWebPush.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/notifications-no-device.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/notifications.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/octoberGap.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/playerResolver.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/playerSource.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/responses.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/retry.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/scoreLineupsBatch.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/scoringCalendar.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/seasonBoundary.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/seasonBoundaryCalendar.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/seasonBoundaryCorrectionWindow.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/seasonBoundaryFailures.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/seasonBoundaryRookieDeadline.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/seasonBoundaryRoundTiming.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/seasonBoundaryStaleScores.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/statsSyncJob.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/syncScoresFanout.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/syncStats.certification.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/syncStats.concurrency.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/syncStats.contention.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/syncStats.finalScore.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/syncStats.inactive.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/syncStats.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/tradeEstimate.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/webPush.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/workContext.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/_shared/workLease.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/api/beacons/beacons.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/api/draft-timer.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/api/draft.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/api/matchups.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/api/profile.test.ts': 'Deno route test; run with deno test supabase/functions/api/profile.test.ts. No Deno test runs on the CI gate.',
-    'supabase/functions/api/public/handler.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/api/public/reader.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/api/router.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/api/tradeActivation.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/api/tradeEstimateWork.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/api/version/index.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/api/version/realtime.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/api/views.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/api/waivers.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/dispatcher/context.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/dispatcher/postgres.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/dispatcher/worker.db.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/lineup-optimizer/assignments.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/lineup-optimizer/daily.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/lineup-optimizer/dateAssignments.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/lineup-optimizer/flexibility.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/lineup-optimizer/ir.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/lineup-optimizer/irHttpRetry.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/lineup-optimizer/keepStarters.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/lineup-optimizer/lineupPins.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/lineup-optimizer/manual.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/lineup-optimizer/preTipoff.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/lineup-optimizer/preTipoffTransient.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/lineup-optimizer/projections.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/lineup-optimizer/refill.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/live-poll/cadence.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/live-poll/checkpoint.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/live-poll/checkpoint-work-context.test.ts': 'split from checkpoint.test.ts; like it, runs in the CI edge-runtime job, not on check:gate.',
-    'supabase/functions/live-poll/contention.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/live-poll/espn.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/live-poll/fallback.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/live-poll/lease-recovery-runtime.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/live-poll/lease-renewal.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/live-poll/lease.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/live-poll/policy.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/live-poll/runner.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/live-poll/scoreSync.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/live-poll/scoreboard.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/matchup-forecast/compute.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/matchup-forecast/context.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/matchup-forecast/work.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/process-trades/outbox.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/process-trades/receipts.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/process-trades/results.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/process-waivers/drain.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/process-waivers/index.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/refresh-views/scheduled.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/refresh-views/trades.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/refresh-views/work.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-draft-order/degraded.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-player-injuries/index.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/ambiguousImports.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/backup.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/birthdates.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/career.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/concurrentStats.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/imports.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/index.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/listedDetails.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/nba-resume.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/nbaCareer.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/nbaIds.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/player-details.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/players.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/release.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/rosterIdentity.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-players/sleeperDeferral.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-projections/match.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-projections/parser.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-rankings/form.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-rankings/match.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-rankings/parser.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-rankings/views.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-schedule/index.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-sleeper-projections/match.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-sleeper-projections/parser.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-sleeper-projections/sync.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/sync-sleeper-projections/week.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/verify/database.test.ts': 'not run on base d635efe5; outside this change.',
-    'supabase/functions/process-trades/activation.test.ts': 'database test; run by npm run test:db:server-trade-activation against the local stack',
-    'supabase/functions/sync-players/coverage.db.test.ts': 'database test; run by npm run test:db:player-data against the local stack',
-    'supabase/functions/sync-players/database.db.test.ts': 'database test; run by npm run test:db:player-data against the local stack',
-    'supabase/functions/sync-players/listedDetails.db.test.ts': 'database test; run by npm run test:db:player-data against the local stack',
-    'supabase/functions/sync-sleeper-projections/dbFixture.test.ts': 'database test; run by npm run test:db:sleeper-fixture against the local stack',
-    'supabase/functions/sync-sleeper-projections/retentionConcurrency.test.ts': 'database test; run by npm run test:db:retention-concurrency against the local stack',
-    'supabase/functions/sync-sleeper-projections/retentionIndexes.test.ts': 'database test; run by npm run test:db:retention-indexes against the local stack',
-}
 
 type TestWiring = {
     nodes: string[]
@@ -241,7 +101,7 @@ const expandPython = (command: string, files: string[]) => {
 export const unwiredTests = (files: string[], wiring: TestWiring) => {
     const candidates = files.filter(file => TEST_FILE.test(file))
     const covered = new Set([
-        ...(wiring.vitest ?? []).flatMap(glob => files.filter(file => globPattern(glob).test(file))),
+        ...(wiring.vitest ?? []),
         ...(wiring.deno ?? []).flatMap(command => expandNode(command, files)),
         ...wiring.nodes.flatMap(command => expandNode(command, files)),
         ...wiring.pythons.flatMap(command => expandPython(command, files)),
@@ -272,28 +132,43 @@ export const reachableScriptNames = (scripts: Record<string, string>, roots: str
     }
     return reachable
 }
-const readVitestIncludes = () => {
-    const source = readFileSync(path.join(ROOT, 'vitest.config.ts'), 'utf8')
-    const include = /include:\s*\[([^\]]*)\]/.exec(source)?.[1] ?? ''
-    return [...include.matchAll(/['"`]([^'"`]+)['"`]/g)].map(match => match[1])
+function discoverVitestFiles() {
+    // A glob in the config is not proof of discovery: both projects can exclude the same file.
+    const specs: { file: string; projectName: string }[] = JSON.parse(execFileSync(process.execPath,
+        ['node_modules/vitest/vitest.mjs', 'list', '--filesOnly', '--json'], { cwd: ROOT, encoding: 'utf8' }))
+    const files = specs.map(spec => path.relative(ROOT, spec.file).split(path.sep).join('/'))
+    expect(files.length, 'a test must not run in both lanes').toBe(new Set(files).size)
+    const sharedClocks = specs.filter(spec => spec.projectName === 'fast'
+        && /\bvi\.(?:useFakeTimers|setSystemTime)\s*\(/.test(readFileSync(spec.file, 'utf8')))
+    expect(sharedClocks, 'fake timers cannot leak into a later file').toEqual([])
+    return files
 }
 const readGateRoots = () => {
     const workflow = readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')
     return [...workflow.matchAll(/\bnpm run\s+([A-Za-z0-9:_.-]+)/g)].map(match => match[1])
 }
 
-it('runs every tracked offline test on the check path', () => {
+it('discovers every tracked offline test and type-checks database-only Edge tests even without a database', () => {
     const files = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean)
     const scripts = readScripts()
     const reachable = reachableScriptNames(scripts, readGateRoots())
     const commands = [...reachable].map(name => scripts[name])
+    const gate = reachableScriptNames(scripts, ['check:gate'])
+    const { unitTests, checked } = edgeTestPlan(edgeTests())
+    expect(checked).toContain('supabase/functions/process-trades/activation.test.ts')
+    const edge = reachable.has('check:edge-functions') && gate.has('check:edge-functions') ? [...unitTests, ...checked] : []
     expect(unwiredTests(files, {
         nodes: commands.filter(command => /\bnode\s+--test\b/.test(command)),
         pythons: commands.filter(command => /\bpython3\b[\s\S]*\bunittest\b/.test(command)),
-        vitest: reachable.has('test:vitest') ? readVitestIncludes() : [],
-        deno: commands.filter(command => /\bdeno\s+test\b/.test(command)),
-        exclusions: EXCLUSIONS,
+        vitest: reachable.has('test:vitest') ? discoverVitestFiles() : [],
+        deno: [...edge, ...commands.filter(command => /\bdeno\s+test\b/.test(command))],
+        exclusions: {},
     })).toEqual({ unwired: [], stale: [] })
+})
+
+it('loads the npm workspaces without updating the Edge lockfile', () => {
+    // An empty module checks the manifests without resolving or running any Edge imports.
+    execFileSync('deno', ['eval', '--cached-only', '--frozen', '--lock=deno.lock', ''], { cwd: ROOT })
 })
 
 it('ignores an offline suite named only by a manual script and covers it once reachable', () => {
@@ -341,7 +216,7 @@ it('reports a new TypeScript or spec test that no suite runs', () => {
     expect(unwiredTests(['scripts/zz.test.ts', 'tests/zz.spec.ts', 'tests/covered.test.ts'], {
         nodes: [],
         pythons: [],
-        vitest: ['tests/**/*.test.ts'],
+        vitest: ['tests/covered.test.ts'],
         exclusions: {},
     })).toEqual({ unwired: ['scripts/zz.test.ts', 'tests/zz.spec.ts'], stale: [] })
 })

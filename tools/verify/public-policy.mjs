@@ -2,7 +2,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import path from 'node:path'
 
-const root = path.resolve(import.meta.dirname, '../..')
+const projectRoot = path.resolve(import.meta.dirname, '../..')
 const policyPath = 'supabase/functions/api/public/policy.json'
 const migrationPath = 'supabase/migrations/20270112000100_public_pick_slot_fields.sql'
 const quote = value => `'${value.replaceAll("'", "''")}'`
@@ -56,17 +56,20 @@ RETURN QUERY
 ${query}
 END;
 $$;
-REVOKE ALL ON FUNCTION ${schema}.${name}(uuid,integer,date) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION ${schema}.${name}(uuid,integer,date) TO service_role;
 `
 }
 
-function sqlFor(policy, projection) {
+function publicReadSql(policy) {
   const cases = Object.entries(policy.resources).map(([name, definition]) => {
     const fields = Object.entries(definition.fields).flatMap(([key, field]) => [quote(key), boundedSql(field.sql,field.schema)]).join(',\n          ')
     const filters = Object.entries(definition.filters).filter(([, fields]) => fields.length).map(([key, fields]) => {
       if (key === 'query') return `(params->>'query' IS NULL OR ${fields.map(field => `position(lower(params->>'query') IN lower(data->>${quote(field)}))>0`).join(' OR ')})`
-      if (key === 'week') return `(params->>'week' IS NULL OR (params->>'week')::integer BETWEEN (data->>${quote(fields[0])})::integer AND (data->>${quote(fields[1])})::integer)`
+      if (key === 'week') {
+        const [start, end] = fields.map(field => `(data->>${quote(field)})::integer`)
+        // A null end denotes a legacy one-week game. Keep the null in the response and in sort keys.
+        const upper = definition.fields[fields[1]].schema.type.includes('null') ? `coalesce(${end},${start})` : end
+        return `(params->>'week' IS NULL OR (params->>'week')::integer BETWEEN ${start} AND ${upper})`
+      }
       return `(params->>${quote(key)} IS NULL OR ${fields.map(field => definition.fields[field].schema.type === 'array' ? `(data->${quote(field)}) ? (params->>${quote(key)})` : `data->>${quote(field)}=params->>${quote(key)}`).join(' OR ')})`
     })
     const visibility = definition.visibility.map(rule => {
@@ -98,12 +101,7 @@ function sqlFor(policy, projection) {
   }).join('\n    ')
   const filterSpec = Object.fromEntries(Object.entries(policy.resources).map(([name, resource]) => [name, Object.keys(resource.filters)]))
   const sortSpec = Object.fromEntries(Object.entries(policy.resources).map(([name, resource]) => [name, Object.entries(resource.fields).filter(([,field]) => !(Array.isArray(field.schema.type)?field.schema.type:[field.schema.type]).some(type=>['object','array'].includes(type))).map(([name]) => name)]))
-  return `BEGIN;
-SET LOCAL lock_timeout='3s';
-SET LOCAL statement_timeout='30s';
-
-${projection}
-CREATE OR REPLACE FUNCTION public.public_read_v2(p_league_id uuid,p_resource text,p_params jsonb DEFAULT '{}',p_client_key text DEFAULT '')
+  return `CREATE OR REPLACE FUNCTION public.public_read_v2(p_league_id uuid,p_resource text,p_params jsonb DEFAULT '{}',p_client_key text DEFAULT '')
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' SET lock_timeout='1s' SET statement_timeout='5s' AS $$
 DECLARE
   params jsonb:=coalesce(p_params,'{}');
@@ -164,32 +162,60 @@ BEGIN
 EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range OR invalid_parameter_value THEN RETURN jsonb_build_object('status',400);
 END;
 $$;
-REVOKE ALL ON FUNCTION public.public_read_v2(uuid,text,jsonb,text) FROM PUBLIC,anon,authenticated;
+`
+}
+
+function pickSlotRelease(baseline) {
+  const projectionStart = baseline.indexOf('CREATE OR REPLACE FUNCTION private.public_projection_rows(')
+  const readStart = baseline.indexOf('CREATE OR REPLACE FUNCTION public.public_read_v2(')
+  const grantsStart = baseline.indexOf('REVOKE ALL ON FUNCTION public.public_read_v2(')
+  if (projectionStart < 0 || readStart <= projectionStart || grantsStart <= readStart) {
+    throw new Error('Unexpected public read catch-up migration')
+  }
+  const projection = baseline.slice(projectionStart, readStart)
+  const oldRead = baseline.slice(readStart, grantsStart)
+  // Replay only the pick-slot release's two additions to the catch-up reader, never today's policy.
+  const sortTail = '"predictionVersion"]'
+  const fieldTail = 'pk.prediction_version) AS data'
+  if (!oldRead.includes(sortTail) || !oldRead.includes(fieldTail)) throw new Error('Unexpected catch-up pick fields')
+  const read = oldRead
+    .replace(sortTail, '"predictionVersion","projectedSlot","slotProjectionVersion","slotProjectedAt"]')
+    .replace(fieldTail, `pk.prediction_version,
+          'projectedSlot',
+          pk.projected_slot,
+          'projectedSlotOdds',
+          CASE WHEN to_jsonb(pk.projected_slot_odds) IS NULL OR to_jsonb(pk.projected_slot_odds)='null'::jsonb THEN NULL ELSE (SELECT coalesce(jsonb_agg(element.value ORDER BY element.ordinality),'[]'::jsonb) FROM jsonb_array_elements(to_jsonb(pk.projected_slot_odds)) WITH ORDINALITY element(value,ordinality) WHERE element.ordinality<=64) END,
+          'slotProjectionVersion',
+          pk.slot_projection_version,
+          'slotProjectedAt',
+          pk.slot_projected_at) AS data`)
+  const begin = `BEGIN;
+SET LOCAL lock_timeout='3s';
+SET LOCAL statement_timeout='30s';
+`
+  const end = `REVOKE ALL ON FUNCTION public.public_read_v2(uuid,text,jsonb,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.public_read_v2(uuid,text,jsonb,text) TO service_role;
 NOTIFY pgrst,'reload schema';
 COMMIT;
 `
+  return { migration: `${begin}\n${projection}${read}${end}`, rollback: `${begin}${oldRead}${end}` }
 }
 
-export async function generate(check = false) {
+export async function generate(check = false, root = projectRoot) {
   const policy = JSON.parse(await readFile(path.join(root, policyPath), 'utf8'))
   const contract = JSON.stringify(contractFor(policy), null, 2)+'\n'
   const projection = projectionSql(policy, await readFile(path.join(root, 'supabase/sql/functions/by-name', ...policy.projectionSource.function.split('.'))+'.sql', 'utf8'))
-  const sql = sqlFor(policy, projection)
-  const baseline = await readFile(path.join(root,'supabase/migrations/20270101000000_public_read_catch_up.sql'),'utf8')
-  const oldRead = baseline.slice(baseline.indexOf('CREATE OR REPLACE FUNCTION public.public_read_v2'),baseline.indexOf('\nREVOKE ALL ON FUNCTION public.public_read_v2'))
-  const rollback = `BEGIN;\nSET LOCAL lock_timeout='3s';\nSET LOCAL statement_timeout='30s';\n${oldRead}\nREVOKE ALL ON FUNCTION public.public_read_v2(uuid,text,jsonb,text) FROM PUBLIC,anon,authenticated;\nGRANT EXECUTE ON FUNCTION public.public_read_v2(uuid,text,jsonb,text) TO service_role;\nNOTIFY pgrst,'reload schema';\nCOMMIT;\n`
+  const read = publicReadSql(policy)
+  const baseline = await readFile(path.join(root, 'supabase/migrations/20270101000000_public_read_catch_up.sql'), 'utf8')
+  const { migration, rollback } = pickSlotRelease(baseline)
   const outputs = {
-    'supabase/sql/functions/by-name/private/public_projection_rows.sql': projection.slice(0,projection.indexOf('\nREVOKE ALL'))+'\n',
-    [migrationPath]: sql,
+    'supabase/sql/functions/by-name/private/public_projection_rows.sql': projection,
+    [migrationPath]: migration,
     'supabase/rollbacks/20270112000100_public_pick_slot_fields.sql': rollback,
     'supabase/functions/api/public/schema-v2.json': contract,
     'packages/pancake-cli/schemas/v2.json': contract,
     'packages/pancake-cli/schemas/options-v2.json': JSON.stringify(Object.fromEntries(Object.entries(policy.resources).map(([name, item]) => [name, { filters: Object.keys(item.filters), filterFields: item.filters, order: item.order, tieBreaker: policy.tieBreaker, direction: item.direction ?? 'asc', ...(item.requiredAny ? { requiredAny: item.requiredAny } : {}), sorts: Object.entries(item.fields).filter(([, field]) => !(Array.isArray(field.schema.type)?field.schema.type:[field.schema.type]).some(type=>['object','array'].includes(type))).map(([key]) => key) }])), null, 2)+'\n',
-  }
-  for (const name of ['public_read_v2']) {
-    const start = sql.indexOf(`CREATE OR REPLACE FUNCTION public.${name}(`)
-    outputs[`supabase/sql/functions/by-name/public/${name}.sql`] = sql.slice(start,sql.indexOf('\n$$;',start)+4)+'\n'
+    'supabase/sql/functions/by-name/public/public_read_v2.sql': read,
   }
   for (const [file, text] of Object.entries(outputs)) {
     if (check) { if (await readFile(path.join(root,file),'utf8') !== text) throw new Error(`Stale public artifact: ${file}`) }

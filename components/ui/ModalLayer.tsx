@@ -34,11 +34,8 @@ function focusLast(node: Node): boolean {
     return false
 }
 
-/**
- * A full-viewport dialog layer in a body portal: Escape requests close, focus stays inside while it is
- * shown, and focus returns to the opener when it closes.
- */
-// The slide's length.
+// Portals are siblings in the document even when the picker lives inside another sheet in React.
+const layers: HTMLDivElement[] = []
 const SLIDE_MS = 250
 
 export function ModalLayer({ visible, animationType = 'none', onRequestClose, children, ...label }: ModalLayerProps) {
@@ -68,21 +65,21 @@ function ActiveLayer({ onRequestClose, label, motion, children }: { onRequestClo
     useStartsOverOnReturn()
 
     useLayoutEffect(() => {
+        const root = trap.current!
+        const previous = layers.at(-1)
+        if (previous) previous.inert = true
+        root.inert = false
+        layers.push(root)
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key !== 'Escape' || event.repeat || event.defaultPrevented) return
+            if (root.inert || event.key !== 'Escape' || event.repeat || event.defaultPrevented) return
+            event.preventDefault()
             event.stopPropagation()
             close.current?.()
         }
-        document.addEventListener('keydown', onKeyDown)
-        return () => document.removeEventListener('keydown', onKeyDown)
-    }, [])
-
-    useLayoutEffect(() => {
         let trapping = false
         let lastFocused: Element | null = null
         const keepFocusInside = () => {
-            const root = trap.current
-            if (!root || trapping) return
+            if (root.inert || trapping) return
             trapping = true
             try {
                 if (document.activeElement instanceof Node && !root.contains(document.activeElement)) {
@@ -94,8 +91,15 @@ function ActiveLayer({ onRequestClose, label, motion, children }: { onRequestClo
             lastFocused = document.activeElement
         }
         keepFocusInside()
+        document.addEventListener('keydown', onKeyDown)
         document.addEventListener('focus', keepFocusInside, true)
-        return () => document.removeEventListener('focus', keepFocusInside, true)
+        return () => {
+            document.removeEventListener('keydown', onKeyDown)
+            document.removeEventListener('focus', keepFocusInside, true)
+            layers.splice(layers.indexOf(root), 1)
+            const top = layers.at(-1)
+            if (top) top.inert = false
+        }
     }, [])
 
     useEffect(() => () => {

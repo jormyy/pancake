@@ -7,7 +7,7 @@
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
-    gap: var(--pancake-space-lg);
+    gap: var(--pancake-space-md);
     min-height: var(--pancake-table-row-height);
     border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
 }
@@ -15,12 +15,14 @@
 .left { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
 .label { composes: rowTitle from '../ui/text.module.css'; }
 .team { composes: meta from '../ui/text.module.css'; }
-.date { composes: meta from '../ui/text.module.css'; color: var(--pancake-text-placeholder); }
+.date { max-width: 50%; text-align: right; composes: meta from '../ui/text.module.css'; color: var(--pancake-text-placeholder); }
 
 .loadMore {
     composes: button from '../ui/base.module.css';
     align-items: center;
-    padding: var(--pancake-space-lg) 0;
+    min-height: var(--pancake-touch);
+    justify-content: center;
+    padding: var(--pancake-space-sm) 0;
     border-radius: var(--pancake-radius-md);
 }
 

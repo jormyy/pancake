@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
+import { jsx } from 'react/jsx-runtime'
 import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useLeagueScreenState } from '@/hooks/use-league-screen-state'
@@ -47,4 +48,19 @@ it('opens Playoffs inside League without pushing a modal', async () => {
     expect(state.tab).toBe('bracket')
     await act(async () => state.openBracket())
     expect(boundary.push).not.toHaveBeenCalled()
+})
+
+// A kept League tab resumes the visit; an explicit section on return still takes priority.
+it('returns from Roster to the same Schedule panel unless a link names a different section', () => {
+    const panel = (mode: 'visible' | 'hidden') => jsx(React.Activity, { mode, children: jsx(Controller, {}) })
+    boundary.params = { tab: 'schedule' }
+    screen = render(panel('visible'))
+    screen.rerender(panel('hidden'))
+    boundary.params = {}
+    screen.rerender(panel('visible'))
+    expect(state.tab).toBe('schedule')
+    screen.rerender(panel('hidden'))
+    boundary.params = { tab: 'settings' }
+    screen.rerender(panel('visible'))
+    expect(state.tab).toBe('settings')
 })

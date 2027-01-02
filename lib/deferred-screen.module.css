@@ -8,6 +8,8 @@
     padding: var(--pancake-space-3xl);
 }
 
-.message { composes: text from '../components/ui/base.module.css'; font-size: var(--pancake-font-size-lg); }
-.retryButton { composes: button from '../components/ui/base.module.css'; }
-.retry { composes: message; font-weight: var(--pancake-weight-semibold); }
+.message {
+    composes: body from '../components/ui/text.module.css';
+    font-size: var(--pancake-type-title-size);
+    line-height: var(--pancake-type-title-line);
+}

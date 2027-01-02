@@ -1,4 +1,5 @@
 BEGIN;
+\ir split-lineup-day.sql
 \if :{?forecast_api_url}
 SELECT set_config('app.supabase_url',:'forecast_api_url',true);
 \else
@@ -9,8 +10,7 @@ SET LOCAL app.edge_internal_token='local-forecast-dispatch-probe';
 \ir scheduler-chunk-support.sql
 DO $$
 DECLARE f record; matchup uuid:=gen_random_uuid(); lease record; result jsonb; outsider uuid:=gen_random_uuid();
-  -- Forecast weeks turn over at midnight Eastern, hours after the database's own date.
-  today date:=(now() AT TIME ZONE 'America/New_York')::date;
+  forecast jsonb; today date:=(now() AT TIME ZONE 'America/New_York')::date;
 BEGIN
   SELECT * INTO f FROM pg_temp.rules_fixture(2,9560);
   INSERT INTO public.season_weeks(season_year,week_number,week_start,week_end)
@@ -18,6 +18,9 @@ BEGIN
 INSERT INTO public.nba_games(nba_game_id,season_year,week_number,game_date,game_time,home_team,away_team,status) VALUES('002forecast-9560',9560,1,today,now()-interval '1 hour','BOS','LAL','InProgress');
   INSERT INTO public.matchups(id,league_id,league_season_id,week_number,home_member_id,away_member_id,home_points,away_points)
     VALUES(matchup,f.league_id,f.season_id,1,f.member_ids[1],f.member_ids[2],100,90);
+  forecast:=private.compute_matchup_forecast_context(matchup);
+  PERFORM pg_temp.check_rules(forecast->'games' @> jsonb_build_array(jsonb_build_object(
+    'status','InProgress','game_date',forecast->>'today')),'the live game belongs to the forecast day across midnight');
   PERFORM pg_temp.drain_forecast_chunks();
   PERFORM pg_temp.check_rules((SELECT dirty FROM private.matchup_forecast_queue WHERE matchup_id=matchup),'new matchup queues a shared forecast');
   DELETE FROM private.matchup_forecast_queue WHERE matchup_id=matchup;

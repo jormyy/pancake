@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+    apiPost: vi.fn(),
     getRosterStatsMaps: vi.fn(),
     maybeSingle: vi.fn(),
 }))
@@ -17,7 +18,9 @@ vi.mock('@/lib/supabase', () => ({
 vi.mock('@/lib/trade-player-values', () => ({ getTradePlayerValues: async () => new Map([['player-a', 800]]) }))
 vi.mock('@/lib/roster-stats', () => ({ getRosterStatsMaps: mocks.getRosterStatsMaps }))
 
-import { getTradeById } from '@/lib/trades'
+vi.mock('@/lib/shared/api', () => ({ apiPost: mocks.apiPost }))
+
+import { acceptTrade, getTradeById } from '@/lib/trades'
 
 beforeEach(() => {
     vi.clearAllMocks()
@@ -56,6 +59,14 @@ beforeEach(() => {
 })
 
 describe('trade read enrichment', () => {
+    it('does not invent an acceptance version for an incomplete snapshot', async () => {
+        mocks.getRosterStatsMaps.mockResolvedValue({ avgMap: new Map(), avgStatsMap: new Map() })
+        const trade = await getTradeById('trade-a', 'member-a')
+        expect(trade).not.toBeNull()
+        await expect(acceptTrade(trade!.id, 'member-a', trade!.version)).rejects.toThrow(/reopen/i)
+        expect(mocks.apiPost).not.toHaveBeenCalled()
+    })
+
     it('preserves saved taxi moves when reading a trade', async () => {
         const row = (await mocks.maybeSingle()).data
         row.trade_participants = [{
@@ -69,14 +80,11 @@ describe('trade read enrichment', () => {
             .toEqual([{ playerId: 'rookie', destination: 'taxi' }])
     })
 
-    it('returns canonical trade data when optional averages fail', async () => {
-        mocks.getRosterStatsMaps.mockRejectedValue(new Error('averages offline'))
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-
+    it('returns the offer itself, without waiting for values or averages', async () => {
         const trade = await getTradeById('trade-a', 'member-a')
 
-        expect(trade?.routedItems).toEqual([expect.objectContaining({ kind: 'player', playerId: 'player-a', tradeValue: 800 })])
-        expect(warn).toHaveBeenCalledWith('Could not load optional trade player averages.', expect.any(Error))
+        expect(trade?.routedItems).toEqual([expect.objectContaining({ kind: 'player', playerId: 'player-a' })])
+        expect(mocks.getRosterStatsMaps).not.toHaveBeenCalled()
     })
 
     it('uses the sending roster in this season to identify inherited taxi tenure', async () => {

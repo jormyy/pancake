@@ -16,7 +16,7 @@ vi.mock('@/hooks/use-player-search', async () => { return ({
     usePlayerSearch: () => ({ support: state.support.data, refresh: state.refresh, results: { ...state.search, loading: state.search.loading || state.support.loading, refreshing: state.search.refreshing || state.support.refreshing, isSnapshot: state.search.isSnapshot || state.support.isSnapshot, error: state.search.error ?? state.support.error }, search: { query: '', setQuery: vi.fn() }, availabilityFilter: { value: 'free_agents', setValue: vi.fn() }, position: { value: 'ALL' }, teamPicker: { selectedTeams: [] }, playing: { value: 'all' }, health: { value: 'all' }, toggles: {}, season: { value: null }, statsWindow: { days: null, setDays: vi.fn(), range: null }, sort: { mode: 'fpts', dir: 'desc' }, activeFilterCount: 0 }),
     useVisiblePlayerRows: (rows: unknown[]) => ({ rows }), SORT_OPTIONS: [],
 }) })
-vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ dropPickerPlayer: null, irModal: null }) }))
+vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ isAdding: () => false, dropPickerPlayer: null, irModal: null }) }))
 vi.mock('@/hooks/use-roster-hold-check', () => ({ useRosterHoldCheck: () => ({ conflicts: [], checking: false, recheck: vi.fn(), withdraw: vi.fn(), withdrawingTradeId: null, withdrawNotice: null }) }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/pickup', () => ({ addLimitSummary: () => '' }))
@@ -113,4 +113,13 @@ it('shows one plain status line with saved rows during background refresh', asyn
     await render()
     const labels = textHosts(screen!.baseElement).map(node => String(node.textContent))
     expect(labels).toContain('20 players · 0/7 adds · $100 FAAB')
+})
+
+it('keeps a period preview separate from matches and disables every action on its rows', async () => {
+    state.search = { ...state.search, previousRows: [{ id: 'known', display_name: 'Known' }], isSnapshot: true, preview: true }
+    await render()
+    const rows = findAllMocks(screen!.baseElement, 'PlayerSearchItem')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].props).toMatchObject({ addDisabled: true, saveDisabled: true, preview: true })
+    expect(findAllByText(screen!.baseElement, 'Previous results')).toHaveLength(1)
 })

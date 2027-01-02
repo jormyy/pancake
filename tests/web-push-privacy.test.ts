@@ -1,5 +1,23 @@
+// @vitest-environment happy-dom
 import { readFileSync } from 'node:fs'
+import { createElement } from 'react'
+import { act, render } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
+import { authStorageKey, readStoredAuth } from '@/lib/auth-session'
+import { fixtureProject, inspectFixtureSession } from './helpers/auth-session'
+import { AuthProvider } from '@/hooks/use-auth'
+
+vi.mock('@/lib/supabase', () => ({
+    readStoredAuthState: () => readStoredAuth(localStorage, fixtureProject),
+    inspectAuthSession: inspectFixtureSession,
+    supabaseAuthStorageKey: authStorageKey(fixtureProject),
+    localAuthChangeEvent: 'pancake-local-auth-change',
+    supabase: { auth: {
+        getSession: async () => ({ data: { session: readStoredAuth(localStorage, fixtureProject).session }, error: null }),
+        onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+        startAutoRefresh() {},
+    } },
+}))
 
 type TestEvent = {
     data?: { json: () => unknown; text: () => string } | Record<string, unknown>
@@ -69,6 +87,32 @@ it('hides a push queued for another account, after logout, or before any account
         await sw.push(tradePush('a'))
         expect(sw.showNotification).toHaveBeenCalledExactlyOnceWith('Pancake', GENERIC)
         expect(JSON.stringify(sw.showNotification.mock.calls)).not.toContain('Trade offered')
+    }
+})
+
+// A damaged cold start never mounts the signed-in notification listener or its sign-out cleanup.
+it.each(['controlled', 'waiting for activation'])('hides the prior account’s trade after a damaged start: %s', async mode => {
+    const sw = worker()
+    await sw.signIn('previous')
+    const messages: Promise<void>[] = []
+    const active = { postMessage: (data: Record<string, unknown>) => messages.push(sw.dispatch('message', { data })) }
+    const ready = Promise.withResolvers<{ active: typeof active }>()
+    vi.stubGlobal('navigator', { onLine: true, serviceWorker: {
+        controller: mode === 'controlled' ? active : null, ready: ready.promise,
+    } })
+    const key = authStorageKey(fixtureProject)
+    localStorage.setItem(key, '{"user":')
+    let view: ReturnType<typeof render> | undefined
+    try {
+        await act(async () => { view = render(createElement(AuthProvider, null, null)) })
+        if (mode !== 'controlled') await act(async () => { ready.resolve({ active }) })
+        await Promise.all(messages)
+        await sw.push(tradePush('previous'))
+        expect(sw.showNotification).toHaveBeenCalledExactlyOnceWith('Pancake', GENERIC)
+    } finally {
+        view?.unmount()
+        localStorage.removeItem(key)
+        vi.unstubAllGlobals()
     }
 })
 

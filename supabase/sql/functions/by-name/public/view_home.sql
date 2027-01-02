@@ -88,7 +88,7 @@ BEGIN
   ), pins AS MATERIALIZED (
     SELECT member_id, player_id, pin FROM public.lineup_player_pins
     WHERE league_id = p_league_id AND league_season_id = v_season_id
-      AND member_id IN (subject, opponent) AND game_date = league_today
+      AND member_id = p_member_id AND game_date = league_today
   ), players AS MATERIALIZED (
     SELECT np.member_id, p.id, r.is_on_ir, r.is_on_taxi, r.id AS roster_id,
       CASE WHEN is_compact THEN
@@ -272,7 +272,8 @@ BEGIN
       'inputRevision',cached.input_revision,'validUntil',cached.valid_until,
       'stale',COALESCE(queued.dirty,false) OR cached.valid_until<=now() OR EXISTS(
         SELECT 1 FROM private.forecast_refresh_requests requested
-        WHERE requested.scope IN('all','league:'||p_league_id,'matchup:'||matchup.id) AND requested.available_at<=now()))
+        WHERE requested.scope IN('all','league:'||p_league_id,'matchup:'||matchup.id,'availability:'||matchup.id)
+          AND requested.available_at<=now()))
     FROM public.matchup_forecasts cached
     LEFT JOIN private.matchup_forecast_queue queued ON queued.matchup_id=cached.matchup_id
     WHERE cached.matchup_id=matchup.id)

@@ -5,6 +5,7 @@ import { leagueResourceAffects, leagueSnapshotRevision, listenForLeagueChanges }
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { todayLeague } from '@/lib/timezone'
 import { leagueTimezone } from '@/lib/league-timezones'
+import { latestScreenContext } from '@/lib/cache/screen-cache'
 import { usePanelActivity } from '@/contexts/panel-activity'
 import {
     dynastyDecisionCacheKey,
@@ -18,7 +19,7 @@ import {
     type UnmatchedRookieRanking,
 } from '@/lib/dynasty-decisions'
 import { getCurrentSeason, currentSeasonYear } from '@/lib/shared/season'
-import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
+import { readPersistentCache, removePersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { getErrorMessage } from '@/lib/shared/errors'
 import type { DynastyRankPlayer } from '@/lib/dynasty'
 import type { Json } from '@/types/database'
@@ -261,7 +262,6 @@ function rankedRows(
     seasonYear: number,
     scoringSettings: Json | null | undefined,
     teamCount: number,
-    query: string,
 ): DynastyRankPlayer[] {
     const context = dynastyEngineContext(leagueId, seasonYear, scoringSettings)
     const playerRows = inputRows.map((row) => {
@@ -275,9 +275,7 @@ function rankedRows(
             ...futurePickRows(leagueId, seasonYear, scoringSettings, teamCount),
         ]
         : playerRows.filter((row) => sourceRankForView(row, view) != null)
-    const normalized = query.trim().toLocaleLowerCase()
     return candidates
-        .filter((row) => !normalized || row.displayName.toLocaleLowerCase().includes(normalized))
         .sort((left, right) => {
             const leftRank = sourceRankForView(left, view)
             const rightRank = sourceRankForView(right, view)
@@ -402,17 +400,31 @@ export function useDynastyRankings({
             failedRef.current = false
             try {
                 const fallbackSeasonYear = currentSeasonYear()
+                const read = (seasonYear: number) => Promise.all([
+                    getDynastyDecisionInputs({ leagueId, memberId, seasonYear, limit: MAX_RANKINGS }),
+                    getUnmatchedRookieRankings(),
+                ])
+                // With nothing to show, read the last known season beside its check. Another season is read again below.
+                const expectedYear = hasDataRef.current ? undefined : latestScreenContext(userId, leagueId)?.seasonYear
+                const latestKey = dynastyDecisionLatestCacheKey({ userId, memberId, leagueId, scoringSignature })
+                const readSaved = (seasonYear: number) => {
+                    const saved = readPersistentCache<DynastyRankingsCache>(latestKey)
+                    return saved?.seasonYear === seasonYear ? saved : null
+                }
+                const early = expectedYear === undefined || readSaved(expectedYear)
+                    ? null : read(expectedYear)
+                early?.catch(() => {})
                 const season = await getCurrentSeason(leagueId)
                 if (requestSeqRef.current !== requestId || epoch !== networkEpochRef.current || sessionGeneration() !== generation) return
                 currentSeasonRef.current = season?.id ?? null
                 const seasonYear = season?.seasonYear ?? fallbackSeasonYear
-                const cacheScope = {
+                // Names the season being shown. One saved copy per league holds whichever season was read last.
+                const cacheKey = dynastyDecisionCacheKey({
                     userId, memberId, leagueId, seasonYear, scoringSignature,
-                }
-                const cacheKey = dynastyDecisionCacheKey(cacheScope)
+                })
                 const previousKey = activeKeyRef.current
                 activeKeyRef.current = cacheKey
-                const cached = readPersistentCache<DynastyRankingsCache>(cacheKey)
+                const cached = readSaved(seasonYear)
                 if (cached && (!force || !hasDataRef.current)) {
                     setInputs(cached.inputs)
                     setUnmatchedRookies(cached.unmatchedRookies)
@@ -435,15 +447,7 @@ export function useDynastyRankings({
                 }
                 setLoading(!hasData)
                 setRefreshing(hasData)
-                const [inputs, unmatchedRookies] = await Promise.all([
-                    getDynastyDecisionInputs({
-                        leagueId,
-                        memberId,
-                        seasonYear,
-                        limit: MAX_RANKINGS,
-                    }),
-                    getUnmatchedRookieRankings(),
-                ])
+                const [inputs, unmatchedRookies] = await (early && seasonYear === expectedYear ? early : read(seasonYear))
                 if (requestSeqRef.current !== requestId || activeKeyRef.current !== cacheKey || epoch !== networkEpochRef.current || sessionGeneration() !== generation) return
                 const savedAt = Date.now()
                 setInputs(inputs)
@@ -453,10 +457,9 @@ export function useDynastyRankings({
                 lastLoadedAtRef.current = day === todayLeague(leagueTimezone(leagueId)) && sourceRevision !== null && sourceRevision === leagueSnapshotRevision(leagueId, 'daily') ? savedAt : 0
                 lastDayRef.current = day
                 const cacheValue = { inputs, unmatchedRookies, savedAt, seasonYear, day, revision: sourceRevision }
-                writePersistentCache<DynastyRankingsCache>(cacheKey, cacheValue)
-                writePersistentCache<DynastyRankingsCache>(dynastyDecisionLatestCacheKey({
-                    userId, memberId, leagueId, scoringSignature,
-                }), cacheValue)
+                // Earlier versions saved the same rows under this key too.
+                removePersistentCache(cacheKey)
+                writePersistentCache<DynastyRankingsCache>(latestKey, cacheValue)
             } catch (cause) {
                 if (requestSeqRef.current !== requestId || epoch !== networkEpochRef.current || sessionGeneration() !== generation) return
                 failedRef.current = true
@@ -548,7 +551,7 @@ export function useDynastyRankings({
     }, [active, leagueId, load, scopeReady])
 
     const ownsScope = ownerScope === scopeIdentity
-    const players = useMemo(() => rankedRows(
+    const ranked = useMemo(() => rankedRows(
         inputs,
         unmatchedRookies,
         view,
@@ -556,8 +559,11 @@ export function useDynastyRankings({
         seasonYear,
         scoringSettings,
         teamCount,
-        query,
-    ), [inputs, leagueId, query, scoringSettings, seasonYear, teamCount, unmatchedRookies, view])
+    ), [inputs, leagueId, scoringSettings, seasonYear, teamCount, unmatchedRookies, view])
+    const players = useMemo(() => {
+        const normalized = query.trim().toLocaleLowerCase()
+        return normalized ? ranked.filter(row => row.displayName.toLocaleLowerCase().includes(normalized)) : ranked
+    }, [query, ranked])
     return useMemo(() => ({
         query,
         setQuery,

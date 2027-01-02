@@ -145,3 +145,24 @@ describe('dynasty tools UI', () => {
         await act(async () => { renderer.unmount() })
     })
 })
+
+// Refreshing a valuation should keep the previous breakdown, never under a different offer.
+it('labels the previous estimate during Revalue and releases it when the trade changes', async () => {
+    const current = trade({ id: 'incoming' })
+    const show = (prefillTrade = current) => React.createElement(TradeAnalyzer, { prefillTrade })
+    const team = { memberId: 'member', valuesSent: 10, valuesReceived: 25, rosterSlotEffect: 0 }
+    const analysis = { assets: [], teams: [team, { ...team, memberId: 'other', valuesSent: 25, valuesReceived: 10 }] }
+    mocks.useDynastyTradeAnalysis.mockReturnValue({ analysis, seasonYear: 2026, loading: false })
+    let tree!: RenderResult
+    await act(async () => { tree = render(show()) })
+    const row = tree.getByText('Received 25 · Sent 10 · Cuts 0')
+    mocks.useDynastyTradeAnalysis.mockReturnValue({ analysis: null, seasonYear: null, loading: true })
+    tree.rerender(show())
+    expect(row.isConnected).toBe(true)
+    expect(tree.getByText('Previous estimate')).toBeTruthy()
+    expect(tree.queryByText('Valued with current inputs')).toBeNull()
+    tree.rerender(show(trade({ id: 'outgoing' })))
+    expect(row.isConnected).toBe(false)
+    expect(tree.queryByText('Previous estimate')).toBeNull()
+    tree.unmount()
+})

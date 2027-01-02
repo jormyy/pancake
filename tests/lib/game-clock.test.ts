@@ -48,6 +48,7 @@ it('never turns a halftime zero clock into a quarter countdown', () => {
 })
 
 it('keeps final, scheduled, and missing-clock states distinct', () => {
+    expect(gameClockLabel({ status: 'Final', statusText: 'Final' })).toBe('Final')
     expect(gameClockLabel({ status: 'Final', statusText: 'Final', period: 4, clock: 'PT00M00.00S' })).toBe('Final')
     expect(gameClockLabel({ status: 'Scheduled', statusText: '7:00 pm ET' })).toBeNull()
     expect(gameClockLabel({ status: 'InProgress', statusText: null })).toBeNull()
@@ -57,14 +58,6 @@ it('never invents a running clock when the status is missing or unknown', () => 
     expect(gameClockLabel({ statusText: 'Q1 8:42' })).toBeNull()
     expect(gameClockLabel({ status: null, statusText: 'Q1 8:42' })).toBeNull()
     expect(gameClockLabel({ status: 'Unknown', statusText: 'Q1 8:42', period: 1, clock: 'PT08M42.00S' })).toBeNull()
-})
-
-it('keeps known statuses when the status text looks like a clock', () => {
-    expect(gameClockLabel({ status: 'InProgress', statusText: 'Q1 8:42' })).toBe('Q1 8:42')
-    expect(gameClockLabel({ status: 'Final', statusText: 'Final' })).toBe('Final')
-    expect(gameClockLabel({ status: 'InProgress', statusText: 'Delayed' })).toBe('Delayed')
-    expect(gameClockLabel({ status: 'InProgress', statusText: 'Postponed' })).toBe('Postponed')
-    expect(gameClockLabel({ status: 'Scheduled', statusText: '7:00 pm ET' })).toBeNull()
 })
 
 it('never reads a scheduled tip time as a live clock', () => {

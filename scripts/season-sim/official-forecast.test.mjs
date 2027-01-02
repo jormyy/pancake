@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { estimateMatchup } from '../../supabase/functions/_shared/matchupForecast.ts'
 import { forecastSplit, scoreForecastReceipt } from './official-forecast.mjs'
 
 test('forecast evaluation keeps reserved weeks outside development', () => {
@@ -19,4 +20,12 @@ test('forecast scores compare with constant and prior-mean baselines without tre
   assert.equal(scoreForecastReceipt({ ...receipt, forecast: null }, final).brier, null)
   assert.throws(() => scoreForecastReceipt({ ...receipt, forecast: { teams: [{ memberId: 'a', winProbability: 8 }] } }, final))
   assert.throws(() => scoreForecastReceipt(receipt, { ...final, is_finalized: false }))
+})
+
+test('season replay gives a certain tie half a win per team and no prediction error', () => {
+  const forecast = estimateMatchup([{ memberId: 'a', currentPoints: 113 }, { memberId: 'b', currentPoints: 113 }], [])
+  const final = { is_finalized: true, home_member_id: 'a', away_member_id: 'b', home_points: 113, away_points: 113 }
+  const result = scoreForecastReceipt({ forecast, baseline: [] }, final)
+  assert.equal(result.probability, 0.5)
+  assert.equal(result.brier, 0)
 })

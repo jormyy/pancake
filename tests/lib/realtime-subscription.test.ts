@@ -58,6 +58,22 @@ afterEach(async () => {
 })
 
 describe('database broadcast subscriptions', () => {
+    it.each([
+        ['a shared broadcast', 'league_id=eq.closed'],
+        ['a per-caller channel', 'season_id=eq.closed'],
+    ])('removes %s that the server closed before joining its replacement', async (_name, filter) => {
+        vi.useFakeTimers()
+        subscribeToTableChanges('closed', { mode: 'fallback', watches: [{ table: 'trades', filter }], onChange: vi.fn() })
+        realtime.removeChannel.mockImplementationOnce(async () => { realtime.emitStatus('CLOSED'); return undefined })
+        realtime.emitStatus('CLOSED')
+        await vi.advanceTimersByTimeAsync(3_000)
+        expect(realtime.removeChannel).toHaveBeenCalledExactlyOnceWith(realtime.channel)
+        expect(realtime.channelFactory).toHaveBeenCalledTimes(2)
+        expect(realtime.removeChannel.mock.invocationCallOrder[0]).toBeLessThan(realtime.channelFactory.mock.invocationCallOrder[1]!)
+        await vi.advanceTimersByTimeAsync(10_000)
+        expect(realtime.channelFactory).toHaveBeenCalledTimes(2)
+    })
+
     it('reports a permanent removal failure to every replacement listener', async () => {
         const watch = { mode: 'fallback' as const, watches: [{ table: 'trades', filter: 'league_id=eq.permanent-failure' }], onChange: vi.fn() }
         const first = subscribeToTableChanges('first', watch)

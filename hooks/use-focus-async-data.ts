@@ -52,7 +52,9 @@ export function useFocusAsyncData<T>(
         mountedRef.current = true
         return () => {
             mountedRef.current = false
-            genRef.current += 1
+            // A hidden React Activity disconnects effects, not state. Retire its requests, not the displayed rows.
+            requestEpochRef.current += 1
+            if (inFlightRef.current || forceQueuedRef.current) resumeNeededRef.current = true
             forceQueuedRef.current = false
             queuedRefreshRef.current = null
             inFlightRef.current = null
@@ -72,6 +74,7 @@ export function useFocusAsyncData<T>(
     const ownsState = stateGenerationRef.current === generation
 
     useEffect(() => {
+        if (stateGenerationRef.current === generation) return
         const hasNextInitialData = options.initialData !== undefined
         hasDataRef.current = hasNextInitialData
         lastLoadedAtRef.current = initialFetchedAt

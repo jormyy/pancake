@@ -73,6 +73,9 @@ BEGIN
       PERFORM public.hold_trade_for_legality_atomic(p_trade_id,NULL);
     ELSE
       UPDATE trades SET legality_issues='[]',completion_failure_reason=NULL WHERE id=p_trade_id;
+      -- A different problem can arise before the worker next sees this repair.
+      UPDATE private.trade_settlement_retries SET roster_held_since = NULL
+        WHERE trade_id = p_trade_id AND roster_held_since IS NOT NULL;
     END IF;
   ELSIF EXISTS (SELECT 1 FROM trade_participants WHERE trade_id=p_trade_id AND member_id=p_member_id AND accepted_at IS NOT NULL) THEN
     PERFORM private.validate_trade_rosters(p_trade_id, p_member_id);

@@ -1,10 +1,10 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { discardMutation, mutationSnapshot, replayMutations, retryMutation, subscribeMutations } from '@/lib/cache/mutation-queue'
-import { sessionGeneration } from '@/lib/session-cache-registry'
+import { useSessionGeneration } from '@/hooks/use-session-generation'
 
 export function usePendingMutations(accountId?: string | null, leagueId?: string | null) {
     const jobs = useSyncExternalStore(subscribeMutations, mutationSnapshot, mutationSnapshot)
-    const generation = sessionGeneration()
+    const generation = useSessionGeneration()
     useEffect(() => { void replayMutations() }, [generation, accountId])
     const accountJobs = jobs.filter(job => job.accountId === accountId)
     const pending = accountJobs.filter(job => !leagueId || !job.leagueId || job.leagueId === leagueId)

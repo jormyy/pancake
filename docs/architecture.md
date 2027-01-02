@@ -14,11 +14,13 @@ The service-role-only reader projects allowed fields before filtering, sorting a
 
 The server rechecks membership, locks, ownership and legality. Each logical write keeps its `x-request-id` UUID and original input across retries. `private.request_receipts` binds results to actor, function and input hash so replay cannot repeat the effect or substitute another payload or actor.
 
-The queue saves account, league, input and request ID, never a bearer token. Offline expiry hides private views but preserves saved actions for the original account. A retryable failure holds later actions in its league until retry or discard. Live bids require an online manager and never replay; old queued bids are for discard only.
+The queue saves account, league, input and request ID, never a bearer token. Offline expiry hides private views but preserves saved actions for the original account. A retryable failure holds later actions in its league until retry or discard.
+
+Live bids, commissioner picks and auction nominations require an online manager. The app never queues them and marks previously saved attempts for discard instead of sending them. Older installations and open tabs can still replay picks and nominations until updated. These requests identify the draft and team, not the turn: a request ID prevents a duplicate write but cannot stop a delayed first delivery on a later turn for the same team.
 
 ## League rules
 
-- A trade settlement that fails legality keeps the trade accepted and marks it **Needs attention**.
+- A trade that fails a legality check stays accepted and shows **Needs attention**. The first roster problem found after review starts a 48-hour clock. Once 48 hours have passed, the next settlement check expires the trade and releases its assets only if the roster still breaks a rule. A repaired roster clears the clock. A live game, a service delay or a budget shortfall alone never starts it.
 - Errors and the lock badge name the trade or claim that holds an asset.
 
 ## Interface rules

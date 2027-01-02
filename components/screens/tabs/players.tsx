@@ -1,5 +1,7 @@
 import { STATS_WINDOW_OPTIONS, statsWindowDays, statsWindowLabel } from '@/lib/stats-window'
 import { deferredPlayerDetail } from '@/lib/deferred-screens'
+import { sessionGeneration } from '@/lib/session-cache-registry'
+import { TabEntryContext } from '@/contexts/kept-tab'
 import { readScreenSection, saveScreenSection } from '@/lib/screen-section'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { useScrollRestoration } from '@/lib/scroll-restoration'
@@ -46,7 +48,7 @@ import { useQuickAdd, type PickupClaimSelection } from '@/hooks/use-quick-add'
 import { QuickAddModals } from '@/components/QuickAddModals'
 import { rosterLimits } from '@/lib/roster-capacity'
 import { PlayerRow } from '@/lib/players'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { readsAllowed } from '@/lib/lifecycle'
 import { WaiversSection } from '@/components/waivers/WaiversSection'
 import { DynastyHub } from '@/components/dynasty/DynastyHub'
@@ -138,6 +140,7 @@ function PlayerSearchSection({
 
     const search = usePlayerSearch(leagueId, EMPTY_OWNED_MAP, EMPTY_WAIVER_IDS, current?.id, {
         enabled: searchEnabled,
+        rowActions: true,
         online,
         focused,
         ownerId: user?.id,
@@ -154,13 +157,13 @@ function PlayerSearchSection({
     const playerSupportFetchLoading = search.results.loading
     const playerSupportRefreshing = search.results.refreshing
     const playerSupportError = search.results.error
-    const supportSnapshot = search.results.isSnapshot
-    const playerSupportLoading = !!leagueId && playerSupportFetchLoading && !playerSupportForLeague
     const playerSupportReady = !leagueId || Boolean(playerSupportForLeague)
     const transactionState = playerSupportForLeague?.transactionState ?? null
     const refreshPlayerSupport = useCallback(async () => { await refreshSearchView(true) }, [refreshSearchView])
-    const scrollRestoration = useScrollRestoration(JSON.stringify([mode, 'players', user?.id, current?.id, leagueId, search.search.query, search.season.value, search.statsWindow.days, search.sort.mode, search.sort.dir, search.availabilityFilter.value, search.position.value, search.teamPicker.selectedTeams, search.playing.value, search.health.value, search.toggles]), search.results.listRef)
-    const liveRows = useVisiblePlayerRows(search.results.players, leagueId, search.season.value,
+    const previousRows = search.results.previousRows
+    const preview = search.results.preview
+    const windowStats = previousRows ? search.results.previousWindow : search.statsWindow.days !== null
+    const liveRows = useVisiblePlayerRows(previousRows ?? search.results.players, leagueId, search.season.value,
         currentLeague?.scoring_settings, {
             enabled: focused && online && membershipValidated && !filtersOpen,
             ownerKey: JSON.stringify([user?.id, current?.id, leagueId]),
@@ -170,6 +173,17 @@ function PlayerSearchSection({
         () => (isSavedMode ? liveRows.rows.filter((player) => savedPlayers.savedIds.has(player.id)) : liveRows.rows),
         [isSavedMode, liveRows.rows, savedPlayers.savedIds],
     )
+    const resultsHost = useRef<HTMLDivElement>(null)
+    const firstRow = useRef<HTMLDivElement>(null)
+    const firstId = visibleRows[0]?.id
+    // VirtualList skips offscreen layout. Give its cells the measured player stride
+    // before restoring scroll, or each skipped row moves the first frame of Back.
+    useLayoutEffect(() => {
+        const height = firstRow.current?.offsetHeight
+        if (height) resultsHost.current?.style.setProperty('--player-result-height', `${height}px`)
+    }, [firstId, width, focused])
+    const scrollRestoration = useScrollRestoration(JSON.stringify([sessionGeneration(), mode, 'players', user?.id, current?.id, leagueId, search.search.query, search.season.value, search.statsWindow.days, search.sort.mode, search.sort.dir, search.availabilityFilter.value, search.position.value, search.teamPicker.selectedTeams, search.playing.value, search.health.value, search.toggles]), search.results.listRef, true)
+    const restoredPadding = Math.max(spacing.none, scrollRestoration.restoredSpace - statusScroll.paddingBottom)
     const retrySearch = search.results.retry
     const refreshSaved = savedPlayers.refresh
     const refreshPlayers = useCallback(() => {
@@ -200,15 +214,19 @@ function PlayerSearchSection({
         limits,
         onClaimInstead: openClaim,
     })
-    const availabilityUpdating = supportSnapshot || playerSupportFetchLoading || playerSupportRefreshing || Boolean(playerSupportError)
+    const { actionsPending, actionsChanged } = search.results
+    const membershipPending = !membershipValidated || !savedPlayers.verified
+    const actionsBlocked = !online || !membershipValidated || preview || actionsPending
+    const addDisabled = actionsBlocked || (isSavedMode && membershipPending)
+    const saveDisabled = actionsBlocked || membershipPending
     const addBlockedReason = quickAdd.addBlockedReason
-    const { handleAdd: quickAddHandleAdd, handleClaim: quickAddHandleClaim } = quickAdd
+    const { handleAdd: quickAddHandleAdd, handleClaim: quickAddHandleClaim, isAdding } = quickAdd
     const handleAddPlayer = useCallback((player: PlayerRow) => {
-        if (availabilityUpdating && online) return
+        if (addDisabled || actionsChanged?.()) return
         if (playerSupportForLeague?.pendingClaimIds.has(player.id)) push('/players?section=waivers')
         else if (waiverIds.has(player.id)) void quickAddHandleClaim(player)
         else void quickAddHandleAdd(player)
-    }, [online, availabilityUpdating, waiverIds, playerSupportForLeague?.pendingClaimIds, push, quickAddHandleClaim, quickAddHandleAdd])
+    }, [addDisabled, actionsChanged, waiverIds, playerSupportForLeague?.pendingClaimIds, push, quickAddHandleClaim, quickAddHandleAdd])
     const handleOpenPlayer = useCallback((player: PlayerRow) => {
         push(playerDetailRoute(player, !ownedMap.has(player.id)))
     }, [push, ownedMap])
@@ -217,22 +235,25 @@ function PlayerSearchSection({
     }, [])
     const toggleSave = savedPlayers.toggleSave
     const handleToggleSave = useCallback((player: PlayerRow) => {
-        void toggleSave(player.id)
-    }, [toggleSave])
-    const renderPlayerItem = useCallback(({ item }: { item: PlayerRow }) => (
+        if (!saveDisabled && !actionsChanged?.()) void toggleSave(player.id)
+    }, [saveDisabled, actionsChanged, toggleSave])
+    const renderPlayerItem = useCallback(({ item, index }: { item: PlayerRow; index: number }) => (
         <PlayerSearchItem
             item={item}
+            rowRef={index === 0 ? firstRow : undefined}
             currentMemberId={current?.id}
             ownedMap={ownedMap}
             waiverIds={waiverIds}
             waiverClearsAt={playerSupportForLeague?.waiverClearsAt.get(item.id) ?? null}
             claimPending={playerSupportForLeague?.pendingClaimIds.has(item.id) ?? false}
-            isAdding={quickAdd.adding === item.id}
-            addDisabled={online && availabilityUpdating}
+            isAdding={isAdding(item.id)}
+            addDisabled={addDisabled}
+            preview={preview}
+            checking={playerSupportRefreshing || preview}
             saved={savedPlayers.savedIds.has(item.id)}
-            saveDisabled={savedPlayers.pendingIds.has(item.id)}
+            saveDisabled={saveDisabled || savedPlayers.pendingIds.has(item.id)}
             onToggleSave={handleToggleSave}
-            statMode={search.statsWindow.days === null ? 'season' : 'window'}
+            statMode={windowStats ? 'window' : 'season'}
             showStats={showStatTable}
             animate={false}
             addBlockedReason={addBlockedReason}
@@ -240,11 +261,14 @@ function PlayerSearchSection({
             onClick={handleOpenPlayer}
             onPrepare={handlePreparePlayer}
         />
-    ), [search.statsWindow.days, current?.id, online, availabilityUpdating, ownedMap, waiverIds, playerSupportForLeague?.waiverClearsAt, playerSupportForLeague?.pendingClaimIds, quickAdd.adding, savedPlayers.savedIds, savedPlayers.pendingIds, handleToggleSave, showStatTable, addBlockedReason, handleAddPlayer, handleOpenPlayer, handlePreparePlayer])
+    ), [windowStats, current?.id, addDisabled, saveDisabled, preview, playerSupportRefreshing, ownedMap, waiverIds, playerSupportForLeague?.waiverClearsAt, playerSupportForLeague?.pendingClaimIds, isAdding, savedPlayers.savedIds, savedPlayers.pendingIds, handleToggleSave, showStatTable, addBlockedReason, handleAddPlayer, handleOpenPlayer, handlePreparePlayer])
     const showInitialShell = authLoading || (leagueLoading && memberships.length === 0)
     const hasNoSavedPlayers = isSavedMode && savedPlayers.savedIdList.length === 0
     const resultCount = hasNoSavedPlayers ? 0 : visibleRows.length
-    const resultCountLabel = resultCount === 0 && !hasNoSavedPlayers && (search.results.loading || search.results.isSnapshot)
+    // This counts the rows on screen, not all bookmarks. An empty snapshot cannot yet confirm zero.
+    const countPending = previousRows || (isSavedMode && (!membershipValidated || (!savedPlayers.verified && resultCount === 0)))
+        || (resultCount === 0 && !hasNoSavedPlayers && (search.results.loading || search.results.isSnapshot))
+    const resultCountLabel = countPending
         ? ''
         : `${resultCount}${search.activeFilterCount > 0 ? ' filtered' : ''} player${resultCount === 1 ? '' : 's'}`
     const waiverLine = transactionState
@@ -255,7 +279,7 @@ function PlayerSearchSection({
     const averageLabel = search.statsWindow.days === null
         ? playerAverageLabel(visibleRows[0]?.stats_season_year)
         : statsWindowLabel(search.statsWindow.range)
-    const summaryLoading = hasNoSavedPlayers
+    const summaryLoading = isSavedMode && membershipPending
         ? savedPlayers.loading
         : !playerSupportReady || (visibleRows.length === 0 && search.results.loading)
     const addsLine = transactionState && transactionState.weeklyAddCount != null
@@ -263,7 +287,7 @@ function PlayerSearchSection({
         : ''
     const summaryLine = [resultCountLabel, addsLine, waiverLine].filter(Boolean).join(' · ')
     const availabilityOptions = isSavedMode ? PLAYER_SAVED_AVAILABILITY_FILTERS : PLAYER_AVAILABILITY_FILTERS
-    const listLabel = isSavedMode
+    const listLabel = previousRows ? 'Previous results' : isSavedMode
         ? (search.availabilityFilter.value === 'free_agents' ? 'Saved free agents' : 'Saved players')
         : (PLAYER_AVAILABILITY_FILTERS.find((option) => option.key === search.availabilityFilter.value)?.label ?? 'Players')
     const filterControls = (variant: 'chip' | 'field') => (
@@ -348,9 +372,11 @@ function PlayerSearchSection({
             /> : null}
         </>
     )
+    const notice = visibleRows.length > 0 && (!online || playerSupportError)
+    const saveError = !hasNoSavedPlayers ? savedPlayers.error : null
     const listError = search.results.error ?? playerSupportError
-    const listIsInitialLoading = !listError && (playerSupportLoading || availabilityUpdating || !playerSupportReady
-        || search.results.loading || search.results.refreshing || search.results.isSnapshot)
+    const listIsInitialLoading = !listError && (!playerSupportReady || actionsPending || (visibleRows.length === 0
+        && (playerSupportFetchLoading || playerSupportRefreshing || search.results.isSnapshot)))
 
     if (showInitialShell) {
         return <div className={styles.container} />
@@ -399,9 +425,6 @@ function PlayerSearchSection({
                         </button>
                     ) : null}
                 </div>
-                {savedPlayers.error && (!hasNoSavedPlayers || !isSavedMode) ? (
-                    <span role="alert" className={styles.saveError}>{savedPlayers.error}</span>
-                ) : null}
             </div>
 
             <Sheet visible={filtersOpen} title="Filters" onClose={() => setFiltersOpen(false)}>
@@ -423,22 +446,27 @@ function PlayerSearchSection({
                         </button>
                     ) : null}
                     <button type="button" onClick={() => setFiltersOpen(false)} className={styles.sheetDone}>
-                        <span className={styles.sheetDoneText}>{`Show ${resultCountLabel}`}</span>
+                        <span className={styles.sheetDoneText}>{resultCountLabel ? `Show ${resultCountLabel}` : 'Show players'}</span>
                     </button>
                 </div>
             </Sheet>
 
-            <div className={styles.results} style={{ paddingInline: padX }} aria-busy={listIsInitialLoading || search.results.loadingMore}>
+            <div ref={resultsHost} className={styles.results} style={{ paddingInline: padX }} aria-busy={listIsInitialLoading || search.results.loadingMore}>
                 <Card padding="none" elevated="none" style={LIST_CARD}>
-                    <SectionBand label={listLabel} detail={<span className={styles.bandDetail}>{draftAgeBefore == null ? averageLabel : `Drafted before ${draftAgeBefore}`}</span>} />
+                    <SectionBand label={listLabel} detail={previousRows ? null : <span className={styles.bandDetail}>{draftAgeBefore == null ? averageLabel : `Drafted before ${draftAgeBefore}`}</span>} />
                     <VirtualList
                         {...scrollRestoration}
                         className={styles.list}
-                        onScroll={event => { statusScroll.onScroll(event); scrollRestoration.onScroll(event) }}
+                        contentClassName={styles.playerCells}
+                        onScroll={event => {
+                            statusScroll.onScroll(event)
+                            scrollRestoration.onScroll({ ...event, trailingSpace: statusScroll.paddingBottom })
+                        }}
                         ref={search.results.listRef}
                         data={hasNoSavedPlayers ? [] : visibleRows}
                         keyExtractor={(p: PlayerRow) => p.id}
-                        contentContainerStyle={statusScroll.contentStyle((hasNoSavedPlayers || visibleRows.length === 0) && !listIsInitialLoading ? EMPTY_CONTENT : undefined)}
+                        contentContainerStyle={statusScroll.contentStyle((hasNoSavedPlayers || visibleRows.length === 0) && !listIsInitialLoading
+                            ? EMPTY_CONTENT : restoredPadding > 0 ? { paddingBottom: restoredPadding } : undefined)}
                         ListHeaderComponent={showStatTable ? (
                             draftAgeBefore == null
                                 ? <PlayerTableHeader activeSort={search.sort.mode} sortDir={search.sort.dir} onColumnSort={handleColumnSort} />
@@ -447,7 +475,9 @@ function PlayerSearchSection({
                         renderItem={renderPlayerItem}
                         ListEmptyComponent={
                             hasNoSavedPlayers
-                                ? savedPlayers.loading
+                                ? !online
+                                  ? <EmptyState message="Offline. No saved player results." description="Reconnect to load saved players." fullScreen={false} />
+                                  : savedPlayers.loading || (!savedPlayers.verified && !savedPlayers.error)
                                   ? <EmptyState message="Loading saved players…" fullScreen={false} />
                                   : savedPlayers.error
                                     ? <EmptyState message="Saved players could not load." description={savedPlayers.error} actionLabel="Retry" onAction={() => { void savedPlayers.refresh() }} fullScreen={false} />
@@ -479,18 +509,28 @@ function PlayerSearchSection({
             </div>
           </div>
             <ScreenStatusOverlay>
-                {search.results.players.length > 0 && (!online || search.results.error || playerSupportError) && <button
-                    type="button"
-                    aria-label="Refresh player data"
-                    disabled={!online || search.results.refreshing}
-                    onClick={() => { void refreshPlayers() }}
-                    className={styles.freshness}
-                >
-                    <span className={styles.freshnessText} aria-live="polite">
-                        {!online ? 'Offline. Saved player results may be out of date.'
-                            : 'Player refresh failed. Saved results may be out of date. Tap to retry.'}
-                    </span>
-                </button>}
+                {saveError || notice ? <>
+                    {saveError ? (
+                        <div role="alert" className={styles.saveError}>
+                            {saveError}
+                            {online && !savedPlayers.verified ? (
+                                <button type="button" className={styles.freshness} disabled={savedPlayers.loading} onClick={() => { void refreshSaved() }}>Retry saved players</button>
+                            ) : null}
+                        </div>
+                    ) : null}
+                    {notice && <button
+                        type="button"
+                        aria-label="Refresh player data"
+                        disabled={!online || search.results.refreshing}
+                        onClick={() => { void refreshPlayers() }}
+                        className={styles.freshness}
+                    >
+                        <span className={styles.freshnessText} aria-live="polite">
+                            {!online ? 'Offline. Saved player results may be out of date.'
+                                : 'Player refresh failed. Saved results may be out of date. Tap to retry.'}
+                        </span>
+                    </button>}
+                </> : null}
             </ScreenStatusOverlay>
 
             <QuickAddModals quickAdd={quickAdd} memberId={current?.id} limits={limits} allowIR={currentLeague?.status !== 'offseason'} />
@@ -507,12 +547,25 @@ function initialSection(value: string | string[] | undefined): PlayersSection {
 
 function PlayersScreen() {
     const focused = useIsFocused()
-    const params = useLocalSearchParams<{ section?: string }>()
+    const params = useLocalSearchParams()
     const { setParams } = useRouter()
     const { user, loading: authLoading } = useAuth()
     const { memberships, current, currentLeague, loading: leagueLoading, online, membershipValidated } = useLeagueContext()
-    const [section, setSection] = useState<PlayersSection>(() => initialSection(params.section ?? readScreenSection(user?.id, current?.id, 'players')))
-    const [opened, setOpened] = useState<Set<PlayersSection>>(() => new Set([initialSection(params.section ?? readScreenSection(user?.id, current?.id, 'players'))]))
+    const owner = user && current && currentLeague ? JSON.stringify([sessionGeneration(), user.id, current.id, currentLeague.id]) : null
+    const entry = useContext(TabEntryContext)
+    const requested = params.section
+    const resolveSection = (link?: string | string[]) => initialSection(link ?? readScreenSection(user?.id, current?.id, 'players'))
+    const [route, setRoute] = useState(() => ({ owner, entry, requested, inherited: false, section: resolveSection(requested) }))
+    const { section } = route
+    const [opened, setOpened] = useState(() => new Set([section]))
+    if (owner && (owner !== route.owner || entry !== route.entry || requested !== route.requested)) {
+        // A membership switch can keep the very same history entry. Its link belongs to the previous member.
+        const inherited = route.owner !== null && owner !== route.owner && entry === route.entry && requested === route.requested
+        const next = resolveSection(inherited ? undefined : requested)
+        setRoute({ owner, entry, requested, inherited, section: next })
+        if (owner !== route.owner) setOpened(new Set([next]))
+        else if (!opened.has(next)) setOpened(new Set(opened).add(next))
+    }
     const savedPlayers = useSavedPlayers({
         accountId: user?.id,
         leagueId: currentLeague?.id,
@@ -521,20 +574,19 @@ function PlayersScreen() {
         online,
     })
 
+    const clearingLink = route.inherited && [params.section, params.a, params.b, params.p, params.pa, params.pb].some(value => value !== undefined)
     useEffect(() => {
-        const saved = params.section ?? readScreenSection(user?.id, current?.id, 'players')
-        if (!saved) return
-        const next = initialSection(saved)
-        saveScreenSection(user?.id, current?.id, 'players', next)
-        setSection(next)
-        setOpened((prev) => (prev.has(next) ? prev : new Set(prev).add(next)))
-    }, [params.section, user?.id, current?.id])
+        if (!owner) return
+        // Replace the old link too, or profile Back would treat it as a new deep link.
+        if (clearingLink) setParams({ section: undefined, a: undefined, b: undefined, p: undefined, pa: undefined, pb: undefined })
+        else if (requested) saveScreenSection(user?.id, current?.id, 'players', section)
+    }, [owner, requested, clearingLink, section, user?.id, current?.id, setParams])
 
     const [lastDynasty, setLastDynasty] = useState<'rankings' | 'news'>('rankings')
     const openSection = useCallback((next: PlayersSection) => {
         if (next === 'rankings' || next === 'news') setLastDynasty(next)
         saveScreenSection(user?.id, current?.id, 'players', next)
-        setSection(next)
+        setRoute(prev => ({ ...prev, section: next }))
         setOpened((prev) => (prev.has(next) ? prev : new Set(prev).add(next)))
         setParams({ section: next })
     }, [user?.id, current?.id, setParams])
@@ -557,6 +609,7 @@ function PlayersScreen() {
                                 label: 'Saved',
                                 value: 'saved',
                                 badge: savedPlayers.savedIds.size || undefined,
+                                reserveBadge: true,
                                 'aria-label': savedPlayers.savedIds.size > 0 ? `Show saved players, ${savedPlayers.savedIds.size}` : 'Show saved players',
                             },
                             { label: 'Compare', value: 'compare', 'aria-label': 'Compare players' },
@@ -583,7 +636,7 @@ function PlayersScreen() {
                 ) : null}
                 {opened.has('compare') ? (
                     <RetainedPanel active={focused && section === 'compare'}>
-                        <PlayerCompareSection />
+                        <PlayerCompareSection key={owner} ignoreLink={clearingLink} />
                     </RetainedPanel>
                 ) : null}
                 {opened.has('waivers') ? <RetainedPanel active={focused && section === 'waivers'}><WaiversSection active={focused && section === 'waivers'} onFindPlayer={() => openSection('players')} /></RetainedPanel> : null}

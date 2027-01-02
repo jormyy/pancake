@@ -73,6 +73,21 @@
     margin-top: var(--pancake-space-xxs);
 }
 
+/* The lock takes only its icon's room, so one arriving never moves the rows below. Its full touch target reaches up over the name, inside its own row. */
+.metadata > [data-asset-lock] {
+    z-index: 1;
+    justify-content: flex-end;
+    padding-bottom: var(--pancake-space-xxs);
+    margin: calc(var(--pancake-icon-sm) + var(--pancake-space-xxs) - var(--pancake-touch)) calc((var(--pancake-icon-sm) - var(--pancake-touch)) / 2) calc(-1 * var(--pancake-space-xxs));
+}
+
+/* A separate lock column leaves less room for the player's name, positions and age. */
+:is(button, .row):has(+ [data-asset-lock]) :is(.nameLine, .statsWithTags) { flex-wrap: wrap; }
+:is(button, .row):has(+ [data-asset-lock]) :is(.name, .metadata > span) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .stats {
     composes: view from './base.module.css';
     min-height: var(--pancake-type-small-line);

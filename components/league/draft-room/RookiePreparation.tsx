@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useScope } from '@/hooks/use-scope'
 import { useLeagueContext } from '@/contexts/league-context'
 import { latestScreenContext, readScreenView, subscribeScreenContext } from '@/lib/cache/screen-cache'
-import { sessionOwner } from '@/lib/session-cache-registry'
+import { useSessionOwner } from '@/hooks/use-session-generation'
 import { subscribeLeagueVersion } from '@/lib/league-version'
 import { isOnline, onLifecycle } from '@/lib/lifecycle'
 import { useRouter } from '@/lib/navigation'
@@ -10,6 +10,7 @@ import type { RookieProspect } from '@/lib/rookieDraft'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { Button } from '@/components/ui/Button'
 import { useDraftActivity } from './useDraftActivity'
+import { RookieAvailabilityNotice } from './RookieAvailabilityNotice'
 import { completeProspects, filterProspects, useRookieShortlist, type RookieOwner } from './useRookieShortlist'
 import { rookieClassNotice, RookieTargets, type ClassSummary, type RookieTab } from './RookieTargets'
 import styles from '../draftPanel.module.css'
@@ -27,14 +28,14 @@ type Response = {
 export function RookiePreparationEntry() {
     const { current, currentLeague, membershipValidated } = useLeagueContext()
     const router = useRouter()
-    const accountId = sessionOwner()
+    const accountId = useSessionOwner()
     const leagueId = currentLeague?.id
     const seasonId = useSyncExternalStore(subscribeScreenContext, () => accountId && leagueId
         ? latestScreenContext(accountId, leagueId)?.seasonId : null)
     const key = JSON.stringify([accountId, current?.id, leagueId, seasonId])
     const [expanded, setExpanded] = useState<string | null>(null)
     if (!accountId || !leagueId || !current || !membershipValidated) return null
-    return <div className={styles.panelCard}>
+    return <div className={styles.preparationCard}>
         <button type="button" aria-label="Rookie shortlist" className={styles.shortlist} aria-expanded={expanded === key}
             onClick={() => setExpanded(expanded === key ? null : key)}>Rookie shortlist</button>
         {expanded === key && <RookiePreparation key={key} accountId={accountId} memberId={current.id} leagueId={leagueId}
@@ -104,9 +105,12 @@ export function RookiePreparation({ accountId, leagueId, memberId, seasonId, onJ
     const initial = useRef<RookieTab | null>(null)
     if (list && !initial.current) initial.current = list.ids.length ? 'shortlist' : 'prospects'
     const room = data?.draft
+    const checking = !isOnline() ? 'Offline. Reconnect to check availability.' : 'Checking prospects…'
     return <>
         {!ready && (failed ? <ErrorBanner message="Rookie preparation unavailable. Retry." onRetry={() => retry(value => value + 1)} />
-            : <span className={styles.meta} role="status">{!isOnline() ? 'Offline. Reconnect to check availability.' : 'Checking prospects…'}{prep && ' Showing last known availability.'}</span>)}
+            : prep ? <RookieAvailabilityNotice preparing>
+                <span className={styles.preparationText}>{checking}</span>
+            </RookieAvailabilityNotice> : <span className={styles.meta} role="status">{checking}</span>)}
         {room && ready && <Button title={['completed', 'cancelled'].includes(room.status) ? 'View Rookie Draft Results' : 'Join Rookie Draft'}
             onClick={() => { if (canAct()) onJoin(room.id) }} />}
         {prep && list && <RookieTargets preparing list={list} tab={tab ?? initial.current ?? 'prospects'} onTab={setTab}

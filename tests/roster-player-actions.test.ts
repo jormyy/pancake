@@ -30,7 +30,7 @@ describe('RosterPlayerItem actions', () => {
         let renderer!: RenderResult
         await act(async () => {
             renderer = render(React.createElement(RosterPlayerItem, {
-                item, slotType: 'BE', togglingId: null, taxiingId: null, droppingId: null,
+                item, slotType: 'BE', busy: false,
                 onClick, onLongPress: vi.fn(), onToggleIR,
             }))
         })
@@ -53,7 +53,7 @@ describe('RosterPlayerItem actions', () => {
         let renderer!: RenderResult
         await act(async () => {
             renderer = render(React.createElement(TaxiPlayerItem, {
-                item: { ...item, is_on_taxi: true }, taxiingId: null, onClick, onToggleTaxi,
+                item: { ...item, is_on_taxi: true }, busy: false, onClick, onToggleTaxi,
             }))
         })
         const open = findByLabel(renderer.baseElement, 'Open Test Player')
@@ -70,7 +70,7 @@ describe('RosterPlayerItem actions', () => {
 
 it('hides Move to IR during offseason and preserves Activate from IR', async () => {
     let renderer!: RenderResult
-    const props = { item, slotType: 'BE', togglingId: null, taxiingId: null, droppingId: null,
+    const props = { item, slotType: 'BE', busy: false,
         allowIR: false, onClick: vi.fn(), onLongPress: vi.fn(), onToggleIR: vi.fn() }
     await act(async () => { renderer = render(React.createElement(RosterPlayerItem, props)) })
     expect(findAllByLabel(renderer.baseElement, 'Move Test Player to IR')).toHaveLength(0)
@@ -84,7 +84,7 @@ it('keeps player navigation and disables changes while a pending trade reserves 
     let renderer!: RenderResult
     await act(async () => {
         renderer = render(React.createElement(RosterPlayerItem, {
-            item: lockedItem, slotType: 'BE', togglingId: null, taxiingId: null, droppingId: null,
+            item: lockedItem, slotType: 'BE', busy: false,
             onClick: vi.fn(), onLongPress: vi.fn(), onToggleIR: vi.fn(),
         }))
     })

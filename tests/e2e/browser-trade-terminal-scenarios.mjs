@@ -62,14 +62,14 @@ export async function runBrowserTradeVetoScenario({
         fixture.recipient.team_name,
         fixture.proposerPlayer.display_name,
         fixture.recipientPlayer.display_name,
-        'Veto',
+        'Vote to veto',
       ],
       'trade veto before submit',
     )
     await browser(session, ['screenshot', path.join(artifactDir, 'trade-veto-before.png')], { timeout: 60_000 })
     const vetoClick = await clickTestId(session, `trade-veto-${fixture.trade.id}`, 'trade veto button')
-    await browser(session, ['wait', '300'])
-    const vetoConfirmClick = await clickLastButton(session, 'Veto', 'trade veto confirmation')
+    await assertPageText(session, ['veto threshold', 'Cast vote'], 'member veto vote confirmation')
+    const vetoConfirmClick = await clickLastButton(session, 'Cast vote', 'trade veto confirmation')
     const vetoed = await waitForTradeVetoed(fixture)
     debug = { ...debug, vetoClick, vetoConfirmClick, vetoed }
     if (vetoed.failures.length > 0) {

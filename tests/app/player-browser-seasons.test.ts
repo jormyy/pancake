@@ -19,7 +19,7 @@ type Query = {
     in: () => Query
 }
 
-it('seeds two averaged seasons and requires Season dropdown interaction', async () => {
+it.each([true, false])('checks the Full grid preview and switches two averaged seasons on mobile=%s', async mobile => {
     const year = 2027
     const games: Row[] = []
     const stats: Row[] = []
@@ -67,7 +67,7 @@ it('seeds two averaged seasons and requires Season dropdown interaction', async 
         evaluate: async () => ({ label: 'Season', font: 16 }),
         selectOption: async (value: string) => { selected.push(value); selectedYear = value; gamePage = 0 },
     }
-    const gameCount = () => selectedYear === String(year) ? [5, 15, 30, 31][gamePage + 1] : 1
+    const gameCount = () => selectedYear === String(year) ? [mobile ? 10 : 12, 15, 30, 31][gamePage + 1] : 1
     const rowReads: number[] = []
     const log = {
         getByText: (label: string) => ({ count: async () => label === 'NYK @ BOS' ? gameCount() : 0 }),
@@ -107,7 +107,7 @@ it('seeds two averaged seasons and requires Season dropdown interaction', async 
         check: async (name: string, run: () => Promise<unknown>) => {
             if (name === 'player-game-and-history-pages') await run()
         },
-        env: {}, season: 0, target: {},
+        env: {}, season: 0, target: { mobile },
         page: {
             getByRole: (role: string) => { expect(role).toBe('combobox'); return seasonSelect },
             getByTestId: (id: string) => { expect(id).toBe('recent-games-table'); return log },

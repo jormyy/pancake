@@ -7,8 +7,10 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE item private.work_items%ROWTYPE;
 BEGIN
   IF (SELECT paused FROM private.worker_controls WHERE id) THEN RETURN; END IF;
+  -- Chunks commit separately, so an alert this scan created is newer than p_now. One that was sendable from creation
+  -- is due at any clock; a postponed or retried one still waits for the scan's own time, real or simulated.
   IF NOT EXISTS(SELECT 1 FROM public.notification_outbox WHERE suppressed_at IS NULL AND delivered_at IS NULL
-    AND dead_lettered_at IS NULL AND available_at<=p_now) THEN RETURN; END IF;
+    AND dead_lettered_at IS NULL AND (available_at<=p_now OR available_at<=created_at)) THEN RETURN; END IF;
   PERFORM private.work_enqueue('process-trades','notification-scan:'||p_cycle,p_now,
     jsonb_build_object('notificationCycle',p_cycle));
   IF NOT pg_try_advisory_xact_lock(hashtextextended('private.work_claim',0)) THEN RETURN; END IF;

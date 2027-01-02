@@ -625,6 +625,9 @@ DECLARE
   items jsonb;
   stamp_one timestamptz;
   items_before jsonb;
+  accept_headers text;
+  first_accept jsonb;
+  first_undo jsonb;
 BEGIN
   SELECT * INTO f FROM pg_temp.rules_fixture(3, 9715);
   UPDATE public.leagues
@@ -660,7 +663,10 @@ BEGIN
     (SELECT version = 2 AND status = 'pending' FROM public.trades WHERE id = v2)
     AND (SELECT status = 'edited' FROM public.trades WHERE id = v1),
     'the edit creates version 2');
-  PERFORM public.accept_trade_atomic(v2, f.member_ids[2]);
+  accept_headers := jsonb_build_object('x-request-id', gen_random_uuid(), 'x-request-actor', f.user_ids[2])::text;
+  PERFORM set_config('request.headers', accept_headers, true);
+  first_accept := public.accept_trade_with_plan_atomic(v2, f.member_ids[2], f.user_ids[2], '{}', '{}', '{}', '[]', 2);
+  PERFORM set_config('request.headers', '{}', true);
   PERFORM pg_temp.check_rules(
     private.can_undo_trade_acceptance(v2, f.member_ids[2])
     AND private.can_undo_trade_acceptance(v2, f.member_ids[1])
@@ -679,23 +685,56 @@ BEGIN
   PERFORM pg_temp.check_rules(
     (SELECT count(*) = 2 FROM public.trade_participants WHERE trade_id = v2 AND accepted_at IS NOT NULL),
     'stale undos keep the version 2 acceptances');
-  PERFORM public.retract_trade_acceptance_atomic(v2, f.member_ids[2], f.user_ids[2], 2);
+  PERFORM set_config('request.headers', jsonb_build_object('x-request-id', gen_random_uuid(), 'x-request-actor', f.user_ids[2])::text, true);
+  first_undo := public.retract_trade_acceptance_atomic(v2, f.member_ids[2], f.user_ids[2], 2);
   PERFORM pg_temp.check_rules(
-    (SELECT status = 'pending' FROM public.trades WHERE id = v2)
+    public.retract_trade_acceptance_atomic(v2, f.member_ids[2], f.user_ids[2], 2) = first_undo,
+    'an undo retry returns its receipt');
+  PERFORM set_config('request.headers', accept_headers, true);
+  PERFORM pg_temp.check_rules(
+    public.accept_trade_with_plan_atomic(v2, f.member_ids[2], f.user_ids[2], '{}', '{}', '{}', '[]', 2) = first_accept,
+    'an acceptance committed before undo replays without accepting again');
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.accept_trade_with_plan_atomic(%L,%L,%L,''{}'',''{}'',''{}'',''[]'',3)', v2, f.member_ids[2], f.user_ids[2]),
+    'Request ID already belongs to another action.', 'a new version cannot borrow the old receipt');
+  PERFORM set_config('request.headers', '{}', true);
+  PERFORM pg_temp.check_rules(
+    (SELECT status = 'pending' AND version = 3 FROM public.trades WHERE id = v2)
     AND (SELECT accepted_at IS NULL FROM public.trade_participants WHERE trade_id = v2 AND member_id = f.member_ids[2])
     AND (SELECT accepted_at = stamp_one FROM public.trade_participants WHERE trade_id = v2 AND member_id = f.member_ids[1])
     AND (SELECT jsonb_agg(to_jsonb(item) ORDER BY item.id) FROM public.trade_items item WHERE item.trade_id = v2) = items_before,
     'undo clears only the caller and keeps the offer and the other acceptance');
-  PERFORM public.accept_trade_atomic(v2, f.member_ids[2]);
   PERFORM public.accept_trade_atomic(v2, f.member_ids[3]);
   PERFORM pg_temp.reject_rules(
-    format('SELECT public.retract_trade_acceptance_atomic(%L,%L,%L,2)', v2, f.member_ids[2], f.user_ids[2]),
+    format('SELECT public.accept_trade_atomic(%L,%L,2)', v2, f.member_ids[2]),
+    'This offer changed. Reopen it to see the current version.', 'a late plain acceptance cannot restore the cleared answer');
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.accept_trade_with_plan_atomic(%L,%L,%L,''{}'',''{}'',%L,''[]'',2)',
+      v2, f.member_ids[2], f.user_ids[2], ARRAY[v_players[6]]),
+    'This offer changed. Reopen it to see the current version.', 'a late planned drop cannot complete the offer');
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.accept_trade_with_plan_atomic(%L,%L,%L,''{}'',''{}'',%L,''[]'',2)',
+      v2, f.member_ids[2], f.user_ids[2], ARRAY[v_players[1]]),
+    'This offer changed. Reopen it to see the current version.', 'the revision check precedes even invalid plan choices');
+  PERFORM pg_temp.check_rules(
+    (SELECT status = 'pending' AND version = 3 FROM public.trades WHERE id = v2)
+    AND (SELECT accepted_at IS NULL AND cardinality(drop_player_ids) = 0 FROM public.trade_participants
+         WHERE trade_id = v2 AND member_id = f.member_ids[2]),
+    'late decisions leave the answer and saved drops unchanged');
+  PERFORM public.accept_trade_atomic(v2, f.member_ids[2], 3);
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.retract_trade_acceptance_atomic(%L,%L,%L,3)', v2, f.member_ids[2], f.user_ids[2]),
     '%Every team has accepted this trade, so acceptance can no longer be undone.%',
     'an undo after the final acceptance is rejected');
   PERFORM pg_temp.check_rules(
     (SELECT status = 'accepted' FROM public.trades WHERE id = v2)
     AND (SELECT count(*) = 3 FROM public.trade_participants WHERE trade_id = v2 AND accepted_at IS NOT NULL),
     'the accepted trade keeps every acceptance');
+  PERFORM public.complete_accepted_trade_atomic(v2);
+  PERFORM pg_temp.check_rules(
+    (SELECT status = 'completed' FROM public.trades WHERE id = v2)
+    AND EXISTS (SELECT FROM public.roster_players WHERE member_id = f.member_ids[2] AND player_id = v_players[6]),
+    'fresh acceptance settles without dropping the player from the stale plan');
   v3 := public.propose_multi_team_trade_atomic(
     f.league_id, f.season_id, f.member_ids[1], ARRAY[f.member_ids[2], f.member_ids[3]], jsonb_build_array(
       jsonb_build_object('fromMemberId', f.member_ids[1], 'toMemberId', f.member_ids[2], 'playerId', v_players[5]),

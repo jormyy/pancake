@@ -89,6 +89,13 @@ function allFinalized(matchups: BoundaryMatchup[]): boolean {
   return matchups.length > 0 && matchups.every((m) => m.is_finalized)
 }
 
+function needsRegularSchedule(playoffStartWeek: number, skippedWeeks: number[] = []): boolean {
+  for (let week = 1; week < playoffStartWeek; week++) {
+    if (!skippedWeeks.includes(week)) return true
+  }
+  return false
+}
+
 async function ensureSeasonMatchups(
   leagueId: string,
   leagueSeasonId: string,
@@ -271,6 +278,7 @@ async function processLeagueBoundary(
   leagueSeasonId: string,
   leagueStatus: string,
   playoffStartWeek: number,
+  skippedWeeks: number[],
   referenceDate: Date,
   allowUnavailableRefresh = true,
 ): Promise<string[]> {
@@ -283,8 +291,8 @@ async function processLeagueBoundary(
     .eq('is_voided', false)
     .order('id')
     .range(from, to))
-  if (matchups.length === 0 && playoffStartWeek > 1) {
-
+  const regularRequired = needsRegularSchedule(playoffStartWeek, skippedWeeks)
+  if (matchups.length === 0 && regularRequired) {
     return await ensureSeasonMatchups(leagueId, leagueSeasonId, playoffStartWeek)
   }
   const regular = matchups.filter((m) =>
@@ -295,21 +303,24 @@ async function processLeagueBoundary(
   const finals = matchups.filter((m) => m.matchup_type === 'playoff_final')
   const bracketExists = quarterfinals.length > 0 || semifinals.length > 0 || finals.length > 0
 
+  const regularReady = regular.length === 0 ? !regularRequired : allFinalized(regular)
   if (!bracketExists) {
-    if (!allFinalized(regular)) {
+    if (!regularReady) {
       if (!allowUnavailableRefresh) throw new Error('Regular-season scores remain incomplete after confirmed-unavailability refresh')
       if (await refreshUnavailableRegularSeason(leagueId, leagueSeasonId, regular, referenceDate)) {
-        return await processLeagueBoundary(leagueId, leagueSeasonId, leagueStatus, playoffStartWeek, referenceDate, false)
+        return await processLeagueBoundary(leagueId, leagueSeasonId, leagueStatus, playoffStartWeek, skippedWeeks, referenceDate, false)
       }
+      return actions
     }
-    if (playoffStartWeek > 1 && (!allFinalized(regular) || !(await seasonCorrectionWindow(leagueSeasonId, playoffStartWeek - 1, referenceDate)).elapsed)) return actions
+    if (playoffStartWeek > 1 && !(await seasonCorrectionWindow(leagueSeasonId, playoffStartWeek - 1, referenceDate)).elapsed) return actions
     const result = await applyBoundaryWithScoreRefresh(leagueId, leagueSeasonId, 'generate', referenceDate, regular)
     if (result.applied === true) actions.push('bracket-generated')
     return actions
   }
 
   if (leagueStatus === 'active') {
-
+    // A bracket saved before scheduling is not evidence that regular play has finished.
+    if (!regularReady) return actions
     await setLeagueStatusPlayoffs(leagueId)
     actions.push('status-playoffs')
   }
@@ -324,7 +335,7 @@ async function processLeagueBoundary(
       Math.min(...currentRound.map(matchup => matchup.week_number)))
     if (window.ended && !allFinalized(currentRound) && allowUnavailableRefresh) {
       await syncScores(leagueId, referenceDate, { recoverStats: false })
-      return await processLeagueBoundary(leagueId, leagueSeasonId, leagueStatus, playoffStartWeek, referenceDate, false)
+      return await processLeagueBoundary(leagueId, leagueSeasonId, leagueStatus, playoffStartWeek, skippedWeeks, referenceDate, false)
     }
     const roundDecided = currentRound.every((m) => m.is_finalized && m.winner_member_id != null)
     if (!roundDecided || !window.elapsed) return actions
@@ -413,6 +424,7 @@ export async function runSeasonBoundary(
   type CurrentSeason = {
     id: string
     league_id: string
+    skipped_weeks: number[]
     leagues: { status: string; playoff_start_week: number } | null
   }
   const seasons: CurrentSeason[] = []
@@ -420,7 +432,7 @@ export async function runSeasonBoundary(
   while (true) {
     let query = supabase
       .from('league_seasons')
-      .select('id, league_id, leagues!league_seasons_league_id_fkey!inner ( status, playoff_start_week )')
+      .select('id, league_id, skipped_weeks, leagues!league_seasons_league_id_fkey!inner ( status, playoff_start_week )')
       .eq('is_current', true)
       .in('leagues.status', ['active', 'playoffs', 'offseason', 'drafting'])
       .order('id')
@@ -457,6 +469,7 @@ export async function runSeasonBoundary(
             season.id,
             status,
             playoffStartWeek,
+            season.skipped_weeks,
             referenceDate,
           )
         reports.push({ leagueId: season.league_id, actions })

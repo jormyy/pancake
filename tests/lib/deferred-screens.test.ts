@@ -12,6 +12,7 @@ import {
     deferredLeague,
     deferredLineup,
     deferredMatchup,
+    deferredNotificationSettings,
     deferredPlayerDetail,
     deferredPlayers,
     deferredProfile,
@@ -30,7 +31,11 @@ const screens = [
     deferredLeague, deferredRoster, deferredTrades, deferredPlayers, deferredProfile, deferredDraft,
     deferredMatchup, deferredTeamRoster, deferredClaimPlayer, deferredLineup, deferredProposeTrade,
     deferredCommissionerSettings, deferredDraftRoom, deferredRookieDraftRoom, deferredPlayerDetail,
-    deferredTimeline, deferredCreateLeague, deferredJoinLeague, deferredChangePassword,
+    deferredTimeline, deferredCreateLeague, deferredJoinLeague, deferredChangePassword, deferredNotificationSettings,
+]
+const ahead = [
+    deferredLeague, deferredRoster, deferredTrades, deferredPlayers, deferredPlayerDetail, deferredMatchup, deferredLineup,
+    deferredTeamRoster, deferredClaimPlayer, deferredProposeTrade, deferredProfile, deferredNotificationSettings, deferredTimeline,
 ]
 
 const routes = [
@@ -52,6 +57,7 @@ const routes = [
     ['/create-league', deferredCreateLeague],
     ['/join-league', deferredJoinLeague],
     ['/change-password', deferredChangePassword],
+    ['/notification-settings', deferredNotificationSettings],
     ['/player/123', deferredPlayerDetail],
 ] as const
 
@@ -95,7 +101,7 @@ describe('getDeferredScreenForPathname', () => {
     })
 
     it('returns null for public and unknown routes', () => {
-        for (const pathname of ['/', '/sign-in', '/sign-up', '/notification-settings', '/unknown', '/player']) {
+        for (const pathname of ['/', '/sign-in', '/sign-up', '/unknown', '/player']) {
             expect(getDeferredScreenForPathname(pathname)).toBeNull()
         }
     })
@@ -138,10 +144,9 @@ describe('preloadAuthenticatedScreens', () => {
         }
 
         const called = screens.filter(screen => spies.get(screen)!.mock.calls.length > 0)
-        expect(called).toHaveLength(19)
-        expect(callOrder[0]).toBe(deferredDraft)
-        expect(new Set(callOrder).size).toBe(19)
-        for (const screen of screens) expect(spies.get(screen)!.mock.calls).toHaveLength(1)
+        // The route being opened and every screen that is of use offline; the rest are not downloaded ahead.
+        expect(called).toHaveLength(ahead.length + 1)
+        expect(callOrder).toEqual([deferredDraft, ...ahead])
     })
 
     it('uses the browser pathname as the default priority', async () => {

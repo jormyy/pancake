@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
+import { isSending } from '@/lib/sending'
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, fireEvent, render, type RenderResult } from '@testing-library/react'
+import { FeedbackProvider } from '@/components/ui/feedback'
 import { textHosts } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -9,11 +11,11 @@ import { WaiversSection } from '@/components/waivers/WaiversSection'
 import { memberTransactionState } from '@/tests/helpers/fixtures'
 import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'
 
-const mocks = vi.hoisted(() => ({ roster: vi.fn(), claims: vi.fn(), post: vi.fn() }))
+const mocks = vi.hoisted(() => ({ roster: vi.fn(), claims: vi.fn(), post: vi.fn(), push: vi.fn() }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: function useScreenView() {
     const [data, setData] = React.useState<Record<string, unknown>>()
-    const refresh = React.useCallback(async () => {
-        setData({ roster: [], picks: [], claims: await mocks.claims(), avgMap: {}, avgStatsMap: {}, waiverPriority: 6, faabBalance: 100,
+    const refresh = React.useCallback(async (force = false) => {
+        setData({ roster: [], picks: [], claims: await mocks.claims(force), avgMap: {}, avgStatsMap: {}, waiverPriority: 6, faabBalance: 100,
             slotPlan: { slots: [], assignments: {} }, transactionState: memberTransactionState({ faabBalance: 100, weeklyAddLimit: 2, weeklyAddCount: 0 }), taxiExitPlayerIds: [] })
     }, [])
     React.useEffect(() => { void refresh() }, [refresh])
@@ -21,7 +23,13 @@ vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: function useScreenVie
 } }))
 vi.mock('@/lib/navigation', async () => {
     const ReactModule = await import('react')
-    return { useRouter: () => ({ push: vi.fn(), setParams: vi.fn() }), useLocalSearchParams: () => ({}), useIsFocused: () => true, useFocusEffect: (callback: React.EffectCallback) => ReactModule.useEffect(callback, [callback]) }
+    return {
+        useRouter: () => ({ push: mocks.push, setParams: vi.fn() }),
+        useLocalSearchParams: () => ({}),
+        useIsFocused: () => true,
+        useFocusEffect: (callback: React.EffectCallback) =>
+            ReactModule.useEffect(callback, [callback]),
+    }
 })
 vi.mock('@/components/ui/MaterialIcons', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ default: mockHost('MaterialIcons') }) })
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))
@@ -47,7 +55,17 @@ vi.mock('@/lib/lineup', () => ({ getRosterSlotPlan: async () => ({ slots: [], as
 vi.mock('@/lib/shared/season', () => ({ getActiveSeasonId: async () => 'season' }))
 vi.mock('@/lib/league', () => ({ isTradingClosed: () => false, getMemberTransactionState: async () => memberTransactionState({ faabBalance: 100, weeklyAddLimit: 2, weeklyAddCount: 0 }) }))
 vi.mock('@/lib/format', () => ({ countLabel: String }))
-vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Page: mockHost('Page'), PageHeader: mockHost('PageHeader'), Button: mockHost('Button'), LoadingState: mockHost('LoadingState'), Card: (await import('@/components/ui/Card')).Card, usePageMetrics: () => ({ padX: 16, usableWidth: 358 }) }) })
+vi.mock('@/components/ui', async () => {
+    const { mockHost } = await import('@/tests/helpers/mock-host')
+    return {
+        Page: mockHost('Page'),
+        PageHeader: (await import('@/components/ui/Page')).PageHeader,
+        Button: mockHost('Button'),
+        LoadingState: mockHost('LoadingState'),
+        Card: (await import('@/components/ui/Card')).Card,
+        usePageMetrics: () => ({ padX: 16, usableWidth: 358 }),
+    }
+})
 vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
 vi.mock('@/components/NoLeagueState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ NoLeagueState: mockHost('NoLeagueState') }) })
 vi.mock('@/components/roster/RosterItems', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
@@ -73,36 +91,53 @@ beforeEach(() => {
 })
 afterEach(async () => { await act(async () => screen?.unmount()); vi.useRealTimers() })
 
-it.each(['cancel', 'edit', 'reorder'])('refreshes Waivers after claim %s without loading the roster', async operation => {
-    await act(async () => { screen = render(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
-    expect(mocks.claims).toHaveBeenCalledTimes(1)
-    const row = findMock(screen.baseElement, 'RosterClaimItem')
-    await act(async () => {
-        if (operation === 'cancel') row.props.onCancel('claim')
-        if (operation === 'edit') await row.props.onEditBid(claim, 5)
-        if (operation === 'reorder') row.props.onReorder('claim', 'up')
-    })
-    expect(mocks.post).toHaveBeenCalledTimes(1)
-    expect(mocks.claims).toHaveBeenCalledTimes(2)
+it('refreshes only Waivers after bid, reorder and confirmed cancellation, blocking repeats until refresh', async () => {
+    const section = React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })
+    await act(async () => { screen = render(React.createElement(FeedbackProvider, null, section)) })
+    const row = () => findMock(screen.baseElement, 'RosterClaimItem')
+    const queuedForLeague = { queueLeagueId: 'league' }
+    expect(mocks.claims.mock.calls).toEqual([[false]])
+    await act(async () => { await row().props.onEditBid({ ...claim, dropPlayerId: 'old-drop' }, 5) })
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/waivers/claims/claim/bid', { memberId: 'member', bidAmount: 5 }, queuedForLeague)
+    expect(mocks.claims.mock.calls).toEqual([[false], [true]])
+    await act(async () => { row().props.onReorder('claim', 'up') })
+    expect(mocks.post).toHaveBeenLastCalledWith('/waivers/claims/claim/reorder', { memberId: 'member', direction: 'up' }, queuedForLeague)
+    expect(mocks.claims.mock.calls).toEqual([[false], [true], [true]])
+
+    const pending = Promise.withResolvers<void>()
+    mocks.post.mockReturnValueOnce(pending.promise)
+    await act(async () => { row().props.onCancel('claim'); row().props.onCancel('claim') })
+    expect(mocks.post).toHaveBeenCalledTimes(2)
+    expect(screen.baseElement.textContent).toContain('Cancel claim for Player?')
+    await act(async () => { fireEvent.click(screen.getByLabelText('Cancel claim')) })
+    expect(screen.queryByLabelText('Cancel claim')).toBeNull()
+    expect(isSending(row().props.cancellingId, 'claim')).toBe(true)
+    await act(async () => { row().props.onCancel('claim') })
+    expect(screen.queryByLabelText('Cancel claim')).toBeNull()
+    expect(mocks.post).toHaveBeenCalledTimes(3)
+    expect(mocks.post).toHaveBeenLastCalledWith('/waivers/claims/claim/cancel', { memberId: 'member' }, queuedForLeague)
+    expect(mocks.claims).toHaveBeenCalledTimes(3)
+    mocks.claims.mockResolvedValue([])
+    await act(async () => { pending.resolve() })
+    expect(mocks.claims.mock.calls).toEqual([[false], [true], [true], [true]])
+    expect(findAllMocks(screen.baseElement, 'RosterClaimItem')).toHaveLength(0)
     expect(mocks.roster).not.toHaveBeenCalled()
 })
 
-it('blocks repeated cancellation until Waivers refresh removes the claim', async () => {
-    let complete!: () => void
-    mocks.post.mockReturnValueOnce(new Promise<void>(resolve => { complete = resolve }))
-    await act(async () => { screen = render(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
-    const row = () => findMock(screen.baseElement, 'RosterClaimItem')
-    await act(async () => { row().props.onCancel('claim') })
-    expect(row().props.cancellingId).toBe('claim')
-    await act(async () => { row().props.onCancel('claim') })
-    expect(mocks.post).toHaveBeenCalledTimes(1)
-    mocks.claims.mockResolvedValue([])
-    await act(async () => { complete() })
-    expect(findAllMocks(screen.baseElement, 'RosterClaimItem')).toHaveLength(0)
-})
+it('keeps the Roster shortcut inert until claims arrive, then opens Waivers', async () => {
+    const pending = Promise.withResolvers<(typeof claim)[]>()
+    mocks.claims.mockReturnValueOnce(pending.promise)
+    screen = render(React.createElement(RosterScreen))
+    const shortcut = screen.getByRole('button', { name: /waivers|pending claims/i })
+    fireEvent.click(shortcut)
+    expect(mocks.push).not.toHaveBeenCalled()
+    expect(shortcut.hasAttribute('disabled')).toBe(true)
+    expect(shortcut.textContent).toBe('Waivers')
+    expect(shortcut.getAttribute('aria-label')).toBe('Waivers')
 
-it('keeps pending claims out of the Roster screen', async () => {
-    await act(async () => { screen = render(React.createElement(RosterScreen)) })
+    await act(async () => pending.resolve([claim]))
+    fireEvent.click(screen.getByLabelText('1 pending claims, open Waivers'))
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/players?section=waivers')
     expect(mocks.claims).toHaveBeenCalledTimes(1)
     expect(findAllMocks(screen.baseElement, 'RosterClaimItem')).toHaveLength(0)
 })

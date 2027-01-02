@@ -16,6 +16,8 @@ AS $$
 DECLARE
   v_start int;
   v_year int;
+  v_skipped_weeks int[];
+  v_unseeded boolean;
   v_type matchup_type;
   v_count int;
   v_ready boolean;
@@ -33,7 +35,10 @@ BEGIN
     RAISE EXCEPTION 'Invalid automatic season boundary request.' USING ERRCODE = '22023';
   END IF;
   PERFORM 1 FROM public.leagues WHERE id = p_league_id FOR UPDATE;
-  SELECT COALESCE(season.playoff_start_week, league.playoff_start_week), season.season_year INTO v_start, v_year
+  SELECT COALESCE(season.playoff_start_week, league.playoff_start_week), season.season_year, season.skipped_weeks,
+      league.status IN ('active', 'playoffs') AND league.deleted_at IS NULL
+        AND season.playoff_seed_member_ids IS NULL AND season.playoff_bracket_seed_ids IS NULL
+    INTO v_start, v_year, v_skipped_weeks, v_unseeded
     FROM public.league_seasons season JOIN public.leagues league ON league.id = season.league_id
     WHERE season.id = p_league_season_id AND season.league_id = p_league_id AND season.is_current
     FOR UPDATE OF season;
@@ -61,7 +66,23 @@ BEGIN
     INTO v_count, v_ready, v_latest
     FROM public.matchups WHERE league_season_id = p_league_season_id AND NOT is_voided AND (CASE WHEN v_round IS NOT NULL THEN playoff_round=v_round ELSE matchup_type=v_type END)
       AND (v_type <> 'regular_season' OR week_number < v_start);
-  IF NOT (p_action = 'generate' AND v_start = 1) AND
+  IF p_action = 'generate' AND v_start > 1 AND v_count = 0 THEN
+    -- Skipping before scheduling leaves no rows. Skipping afterwards voids
+    -- rows and zeros their points, but cannot erase a prior score certificate.
+    IF NOT v_unseeded OR cardinality(v_skipped_weeks) <> v_start - 1
+       OR (SELECT count(*) FROM public.season_weeks
+            WHERE season_year = v_year AND week_number BETWEEN 1 AND v_start - 1
+              AND week_number = ANY(v_skipped_weeks)) <> v_start - 1
+       OR EXISTS (SELECT FROM private.score_week_certificates WHERE league_season_id = p_league_season_id)
+       OR EXISTS (SELECT FROM private.retired_score_inputs WHERE league_season_id = p_league_season_id)
+       OR EXISTS (SELECT FROM public.matchups WHERE league_season_id = p_league_season_id AND (
+            NOT is_voided OR week_number NOT BETWEEN 1 AND v_start - 1
+            OR is_finalized OR finalized_at IS NOT NULL OR winner_member_id IS NOT NULL OR score_read_started_at IS NOT NULL
+            OR COALESCE(home_points, 0) <> 0 OR COALESCE(away_points, 0) <> 0
+            OR home_max_possible_points IS NOT NULL OR away_max_possible_points IS NOT NULL)) THEN
+      RETURN jsonb_build_object('applied', false);
+    END IF;
+  ELSIF NOT (p_action = 'generate' AND v_start = 1) AND
       (v_count = 0 OR v_ready IS DISTINCT FROM true
         OR (p_action = 'rollover' AND v_latest > p_reference_at - interval '48 hours')) THEN
     RETURN jsonb_build_object('applied', false);

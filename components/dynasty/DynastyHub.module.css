@@ -12,6 +12,11 @@
 .searchRow { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-lg); }
 .teamFilter { composes: view from '../ui/base.module.css'; flex-shrink: 0; max-width: 45%; }
 
+/* At the width cap only the label can give up space to the fixed-size caret. */
+.teamFilter > button > span:first-child {
+    flex-shrink: 1;
+}
+
 .footer { composes: view from '../ui/base.module.css'; }
 .unlistedText { composes: meta from '../ui/text.module.css'; padding: var(--pancake-space-md); text-align: center; }
 

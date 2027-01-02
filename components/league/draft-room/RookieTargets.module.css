@@ -44,7 +44,7 @@
     font-size: var(--pancake-field-font-size);
     color: var(--pancake-text-primary);
 }
-.rows { min-height: 0; overflow-y: auto; }
+.rows { composes: noticeScroll from '../../ui/base.module.css'; min-height: 0; }
 .preparation { max-height: 45dvh; }
 .row {
     padding: var(--pancake-space-xs) var(--pancake-space-md);

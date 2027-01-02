@@ -25,7 +25,7 @@ BEGIN
   PERFORM pg_temp.check_queue('wrong completion token fails',NOT private.work_finish(v_id,gen_random_uuid()));
   PERFORM pg_temp.check_queue('success completes',private.work_finish(v_id,v_token));
   PERFORM pg_temp.check_queue('duplicate completion is ignored',NOT private.work_finish(v_id,v_token));
-  PERFORM pg_temp.check_queue('success emits one event',(SELECT count(*)=1 FROM public.league_events WHERE detail->>'work_id'=v_id::text AND kind='work.succeeded'));
+  PERFORM pg_temp.check_queue('routine success logs no event',NOT EXISTS(SELECT 1 FROM public.league_events WHERE detail->>'work_id'=v_id::text));
   v_id:=private.work_enqueue('player-stats-hints','crashed');
   SELECT lease_token INTO v_token FROM private.work_claim();
   v_old:=v_token;
@@ -89,7 +89,7 @@ BEGIN
   PERFORM public.finish_edge_invocation(v_invocation,'success');
   PERFORM pg_temp.check_queue('worker outcome completes queue work',(SELECT status='succeeded' FROM private.work_items WHERE id=v_id));
   PERFORM public.finish_edge_invocation(v_invocation,'success');
-  PERFORM pg_temp.check_queue('repeated worker outcome emits once',(SELECT count(*)=1 FROM public.league_events WHERE detail->>'work_id'=v_id::text));
+  PERFORM pg_temp.check_queue('repeated worker outcome logs no event',NOT EXISTS(SELECT 1 FROM public.league_events WHERE detail->>'work_id'=v_id::text));
   INSERT INTO private.work_kinds(kind) VALUES('synthetic-failure');
   v_id:=private.work_enqueue('synthetic-failure','isolated');
   PERFORM private.work_enqueue('player-stats-hints','after-error');

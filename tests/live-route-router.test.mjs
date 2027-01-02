@@ -8,6 +8,16 @@ import test from 'node:test'
 const root = path.resolve(import.meta.dirname, '..')
 const config = JSON.parse(readFileSync(path.join(root, 'vercel.json'), 'utf8'))
 
+test('reserves automatic deployments for main so preview branches cannot exhaust the daily quota', () => {
+  const { main, ...previews } = config.git.deploymentEnabled
+  assert.equal(main, true)
+  assert.ok(Object.values(previews).every(enabled => enabled === false))
+  // Unmatched branches deploy by default, including names containing slashes.
+  for (const branch of ['release', 'work/waivers', 'fix/league/invites']) {
+    assert.ok(Object.keys(previews).some(pattern => path.posix.matchesGlob(branch, pattern)), branch)
+  }
+})
+
 function route(pathname) {
   for (const row of config.routes) {
     if (!row.src) continue

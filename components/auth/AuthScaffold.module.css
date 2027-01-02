@@ -18,11 +18,10 @@
 
 /* The page's vertical scroller; AUTH_SCAFFOLD_CSS styles its content box. */
 .scroller {
-    composes: view from '../ui/base.module.css';
+    composes: view noticeScroll from '../ui/base.module.css';
     flex-grow: 1;
     flex-shrink: 1;
     overflow-x: hidden;
-    overflow-y: auto;
     transform: translateZ(0);
 }
 

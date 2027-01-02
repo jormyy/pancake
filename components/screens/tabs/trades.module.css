@@ -10,3 +10,6 @@
 .cardGap { composes: view from '../../ui/base.module.css'; height: var(--pancake-space-md); }
 .staticRow { composes: view from '../../ui/base.module.css'; }
 .loading { composes: view from '../../ui/base.module.css'; flex: 1; min-height: var(--pancake-layout-loading-min-height); }
+
+/* A reply can fill a viewport. A single-row estimate clamps Back and can trigger another page before layout. */
+.offers > div { content-visibility: visible; }

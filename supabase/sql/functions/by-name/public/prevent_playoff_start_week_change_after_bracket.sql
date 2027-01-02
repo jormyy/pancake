@@ -31,6 +31,10 @@ BEGIN
   SELECT count(*) INTO v_members FROM public.league_members WHERE league_id = NEW.id;
   v_rounds := private.league_playoff_round_plan(NEW.id, v_members);
   PERFORM private.assert_playoff_window(v_season.season_year, NEW.playoff_start_week, v_rounds, true);
+  -- Skipped weeks cannot be restored, so even a replacement list must retain every saved break.
+  IF NEW.playoff_start_week <= ANY (v_season.skipped_weeks) THEN
+    RAISE EXCEPTION 'Only calendar weeks before playoffs can be skipped.' USING ERRCODE = '22023';
+  END IF;
   UPDATE public.league_seasons
      SET playoff_start_week = NEW.playoff_start_week, playoff_round_weeks = NULL, playoff_seed_member_ids = NULL, playoff_bracket_seed_ids = NULL
    WHERE id = v_season.id;

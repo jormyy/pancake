@@ -2,38 +2,53 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.chooseBestAssignments = chooseBestAssignments;
 const lineupSlots_1 = require("../positions/lineupSlots");
-const POS_BIT = new Map();
-const SLOT_MASK = {};
-for (const [slot, positions] of Object.entries(lineupSlots_1.LINEUP_SLOT_ALLOWED_POSITIONS)) {
-    // G and F need distinct bits: eligibility for a flexible slot does not imply a specific position.
-    for (const position of positions) {
-        if (!POS_BIT.has(position))
-            POS_BIT.set(position, 1 << POS_BIT.size);
+let posBit = null;
+let slotMaskMap = null;
+function ensureSlotTables() {
+    if (slotMaskMap)
+        return slotMaskMap;
+    const bits = new Map();
+    const masks = {};
+    for (const [slot, positions] of Object.entries(lineupSlots_1.LINEUP_SLOT_ALLOWED_POSITIONS)) {
+        // G and F need distinct bits: eligibility for a flexible slot does not imply a specific position.
+        let mask = 0;
+        for (const position of positions) {
+            let bit = bits.get(position);
+            if (bit === undefined) {
+                bit = 1 << bits.size;
+                bits.set(position, bit);
+            }
+            mask |= bit;
+        }
+        masks[slot] = mask;
     }
-    SLOT_MASK[slot] = positionMask(positions);
+    posBit = bits;
+    slotMaskMap = masks;
+    return masks;
 }
 function positionMask(positions) {
+    const bits = posBit;
     let mask = 0;
     for (let i = 0; i < positions.length; i++)
-        mask |= POS_BIT.get(positions[i]) ?? 0;
+        mask |= bits.get(positions[i]) ?? 0;
     return mask;
 }
 let poolCols = 0;
 let poolRows = 0;
 let poolAvail = 0;
-let rowPotPool = new Float64Array(0);
-let colPotPool = new Float64Array(0);
-let distPool = new Float64Array(0);
-let hasDistPool = new Uint8Array(0);
-let visitedPool = new Uint8Array(0);
-let matchedRowPool = new Int32Array(0);
-let prevColPool = new Int32Array(0);
-let slotMaskPool = new Uint8Array(0);
-let w0Pool = new Float64Array(0);
-let w1Pool = new Float64Array(0);
-let w2Pool = new Float64Array(0);
-let w3Pool = new Float64Array(0);
-let playerMaskPool = new Uint8Array(0);
+let rowPotPool = null;
+let colPotPool = null;
+let distPool = null;
+let hasDistPool = null;
+let visitedPool = null;
+let matchedRowPool = null;
+let prevColPool = null;
+let slotMaskPool = null;
+let w0Pool = null;
+let w1Pool = null;
+let w2Pool = null;
+let w3Pool = null;
+let playerMaskPool = null;
 function ensurePool(rows, cols, avail) {
     if (rows > poolRows) {
         poolRows = rows + 8;
@@ -72,6 +87,7 @@ function chooseBestAssignments(slots, players, hasGame, objective = 'filled') {
     const availCount = available.length;
     if (availCount === 0)
         return [];
+    const slotMaskTable = ensureSlotTables();
     const columnCount = availCount + rowCount;
     ensurePool(rowCount, columnCount, availCount);
     const w0 = w0Pool;
@@ -100,7 +116,7 @@ function chooseBestAssignments(slots, players, hasGame, objective = 'filled') {
     }
     const slotMasks = slotMaskPool;
     for (let r = 0; r < rowCount; r++)
-        slotMasks[r] = SLOT_MASK[slots[r]] ?? 0;
+        slotMasks[r] = slotMaskTable[slots[r]] ?? 0;
     const rowPot = rowPotPool;
     const colPot = colPotPool;
     const dist = distPool;

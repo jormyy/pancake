@@ -1291,7 +1291,7 @@ BEGIN
         FROM public.matchups m JOIN public.league_members h ON h.id=m.home_member_id AND h.league_id=m.league_id JOIN public.league_members a ON a.id=m.away_member_id AND a.league_id=m.league_id JOIN public.league_seasons s ON s.id=m.league_season_id AND s.league_id=m.league_id
         WHERE (m.league_id=p_league_id AND m.league_season_id=selected_season AND m.matchup_type<>'regular_season' AND NOT m.is_voided)
       ), filtered AS (
-        SELECT data FROM visible WHERE (params->>'team' IS NULL OR data->>'homeTeamId'=params->>'team' OR data->>'awayTeamId'=params->>'team') AND (params->>'week' IS NULL OR (params->>'week')::integer BETWEEN (data->>'weekNumber')::integer AND (data->>'weekNumber')::integer)
+        SELECT data FROM visible WHERE (params->>'team' IS NULL OR data->>'homeTeamId'=params->>'team' OR data->>'awayTeamId'=params->>'team') AND (params->>'week' IS NULL OR (params->>'week')::integer BETWEEN (data->>'weekNumber')::integer AND coalesce((data->>'endWeekNumber')::integer,(data->>'weekNumber')::integer))
       ), page AS (
         SELECT data, row_number() OVER (ORDER BY CASE WHEN COALESCE(params->>'direction','asc')='asc' THEN nullif(data->COALESCE(params->>'sort','playoffRound'),'null'::jsonb) END ASC NULLS LAST,
         CASE WHEN COALESCE(params->>'direction','asc')='desc' THEN nullif(data->COALESCE(params->>'sort','playoffRound'),'null'::jsonb) END DESC NULLS LAST, data->'playoffPosition' ASC, data->'id' ASC) AS ordinal

@@ -1,11 +1,16 @@
-import { notifyProfileUpdated } from '@/lib/profile-updates'
-import { withPwaMutation } from '@/lib/shared/pwa-mutation'
+import { notifyProfileUpdated, startNameSave, type NameSave } from '@/lib/profile-updates'
+import { assertAccount } from '@/lib/session-fetch'
+import { updateTeamName } from '@/lib/league'
+import { assertMutationOnline, withPwaMutation } from '@/lib/shared/pwa-mutation'
 import {
-    supabase, captureLocalAuthSession, localAuthSessionMatches, invalidateLocalAuthSession, readStoredSessionTokens, revokeDetachedSession,
+    supabase, captureLocalAuthSession, localAuthSessionMatches, invalidateLocalAuthSession, readStoredAuthState, readStoredSessionTokens,
+    revokeDetachedSession, updateSessionPassword,
 } from '@/lib/supabase'
 import type { Profile } from '@/types/database'
 import { completeWebPushLogin, detachWebPushFromAccount, prepareWebPushLogin } from '@/lib/web-push'
 import { waitForAuthInitialization } from '@/lib/auth-lock'
+import { hasBlockingMutations } from '@/lib/cache/mutation-queue'
+import { isRefusal } from '@/lib/shared/errors'
 import { onSessionCachesCleared, sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 
 export async function signUp(
@@ -37,7 +42,7 @@ export async function signIn(email: string, password: string) {
     })
 }
 
-export async function signOut() {
+export async function signOut({ discardConfirmed = false }: { discardConfirmed?: boolean } = {}) {
     return withPwaMutation('signOut', async () => {
         const owner = sessionOwner()
         const generation = sessionGeneration()
@@ -48,7 +53,17 @@ export async function signOut() {
             && (!expected.session || expected.session.user.id === owner) && localAuthSessionMatches(expected)
         if (!stillCurrent()) throw new Error('Your account changed. Please retry.')
 
-        if (!await invalidateLocalAuthSession(expected, stillCurrent)) throw new Error('Your account changed. Please retry.')
+        // Another tab can save work while either lock is pending. Only ask after both are released.
+        let needsDiscardConfirmation = false
+        const canClear = () => {
+            if (!stillCurrent()) return false
+            needsDiscardConfirmation = !discardConfirmed && !!owner && hasBlockingMutations(owner)
+            return !needsDiscardConfirmation
+        }
+        if (!(await invalidateLocalAuthSession(expected, canClear))) {
+            if (needsDiscardConfirmation && stillCurrent()) return { needsDiscardConfirmation }
+            throw new Error('Your account changed. Please retry.')
+        }
         const cleanupGeneration = sessionGeneration()
         const cleanupCurrent = () => sessionOwner() === null && sessionGeneration() === cleanupGeneration
         try {
@@ -85,17 +100,30 @@ export async function signOut() {
     })
 }
 
+const PASSWORD_UNCHECKED = 'We could not check your current password. Check your connection and try again.'
+
 export async function changePassword(currentPassword: string, newPassword: string) {
     return withPwaMutation('changePassword', async () => {
+        const account = sessionOwner()
+        // Another tab can sign in as someone else before any of these requests, and the shared client would then act for them.
+        const assertCurrent = () => {
+            const { session, refreshIdentity } = readStoredAuthState()
+            if (!account || sessionOwner() !== account || (session?.user.id ?? refreshIdentity?.userId) !== account) {
+                throw new Error('Your account changed. Please retry.')
+            }
+        }
         const { data: userData, error: userErr } = await supabase.auth.getUser()
         const email = userData.user?.email
+        if (userErr && !isRefusal(userErr.status ?? 0)) throw new Error(PASSWORD_UNCHECKED)
         if (userErr || !email) throw new Error('You must be signed in to change your password.')
+        if (userData.user.id !== account) throw new Error('Your account changed. Please retry.')
+        assertCurrent()
 
-        const { error: reauthError } = await supabase.auth.signInWithPassword({ email, password: currentPassword })
-        if (reauthError) throw new Error('Your current password is incorrect.')
+        const { data: login, error: reauthError } = await supabase.auth.signInWithPassword({ email, password: currentPassword })
+        assertCurrent()
+        if (reauthError) throw new Error(isRefusal(reauthError.status ?? 0) ? 'Your current password is incorrect.' : PASSWORD_UNCHECKED)
 
-        const { error } = await supabase.auth.updateUser({ password: newPassword })
-        if (error) throw error
+        await updateSessionPassword(login.session, newPassword, assertCurrent)
     })
 }
 
@@ -150,21 +178,55 @@ export function suspendProfileRead(userId: string): void {
     }
 }
 
+function publishSavedProfile(userId: string, updates: ProfileRead['patches'], generation: number, save: NameSave): void {
+    if (sessionGeneration() !== generation) return
+    const entry = profileReads.get(userId)
+    if (entry) {
+        if (entry.pending) entry.patches = { ...entry.patches, ...updates }
+        if (entry.value) entry.value = { ...entry.value, ...updates }
+    }
+    notifyProfileUpdated(userId, updates, save)
+}
+
 export async function updateProfile(userId: string, updates: { display_name?: string; avatar_url?: string }) {
     return withPwaMutation('updateProfile', async () => {
         const generation = sessionGeneration()
+        const save = startNameSave(userId)
         const { error } = await supabase
             .from('profiles')
             .update({ ...updates, updated_at: new Date().toISOString() })
             .eq('id', userId)
         if (error) throw error
-        if (sessionGeneration() !== generation) return
-        const entry = profileReads.get(userId)
-        if (entry) {
-            if (entry.pending) entry.patches = { ...entry.patches, ...updates }
-            if (entry.value) entry.value = { ...entry.value, ...updates }
+        publishSavedProfile(userId, updates, generation, save)
+    })
+}
+
+/** Stores both names or neither, unless the database predates the shared write. */
+export async function saveProfileNames(userId: string, displayName: string, team?: { memberId: string; name: string }) {
+    return withPwaMutation('saveProfileNames', async () => {
+        assertMutationOnline()
+        // The function saves to whoever signed the request, so the account cannot come from its arguments.
+        assertAccount(userId)
+        const generation = sessionGeneration()
+        const save = startNameSave(userId)
+        const { error } = await supabase.rpc('save_profile_names_atomic', {
+            p_display_name: displayName, p_member_id: team?.memberId, p_team_name: team?.name,
+        })
+        // The app can reach a phone before the function reaches the database, or outlive its removal, when
+        // the API answers 42883 until it reloads its schema. The older writes run one at a time because
+        // together they contend for the same league rows.
+        if (error?.code === 'PGRST202' || error?.code === '42883') {
+            await updateProfile(userId, { display_name: displayName })
+            if (!team) return
+            try {
+                await updateTeamName(team.memberId, team.name)
+            } catch (cause) {
+                throw new Error('Your display name was saved. Your team name was not. Try again.', { cause })
+            }
+            return
         }
-        notifyProfileUpdated(userId, updates)
+        if (error) throw error
+        publishSavedProfile(userId, { display_name: displayName }, generation, save)
     })
 }
 

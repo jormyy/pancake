@@ -1,12 +1,14 @@
 import { replyLabel } from '@/lib/trade-offers'
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import { ComponentProps, type PropsWithChildren, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
+import { ComponentProps, type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react'
+import { useMeasuredHeightVar } from '@/hooks/use-measured-height-var'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { createPortal } from 'react-dom'
 import { Link, useGlobalSearchParams, usePathname, useRouter } from '@/lib/navigation'
 import { prepareTab } from '@/contexts/kept-tab'
 import { useLeagueContext } from '@/contexts/league-context'
 import { usePendingTradeCount } from '@/hooks/use-pending-trade-count'
+import { useTabReads } from '@/hooks/use-tab-reads'
 import { brand, breakpoints, colors, controlSize, spacing, themeVariablesCss, webBackgrounds, webOverlays } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import { ScrollArea } from '@/components/ui/ScrollArea'
@@ -113,7 +115,7 @@ function NavIcon({ name, active = false, size = controlSize.icon.md }: { name: I
 }
 
 function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
-    const { memberships, current, setCurrent, membershipStatus } = useLeagueContext()
+    const { memberships, current, setCurrent, membershipStatus, refresh } = useLeagueContext()
     const { height: viewportHeight } = useWindowDimensions()
     const [open, setOpen] = useState(false)
     const [anchor, setAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
@@ -169,6 +171,8 @@ function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
         const { left, top, width, height } = node.getBoundingClientRect()
         setAnchor({ x: left, y: top, width, height })
         setOpen(true)
+        // Only the league on screen has a live channel, so the other names are read when they are shown.
+        void refresh()
     }
     const nameClass = light ? styles.leagueNameLight : styles.leagueName
     const metaClass = light ? styles.leagueMetaLight : styles.leagueMeta
@@ -287,9 +291,13 @@ function SidebarNavButton({
     badge?: number
     'aria-label'?: string
 }) {
+    const readTab = useTabReads()
     return (
         <Link href={href} dismissTo
-            onPointerDown={() => prepareTab(href)}
+            onPointerDown={event => {
+                readTab(href, event)
+                prepareTab(href)
+            }}
             className={active ? styles.sideNavItemActive : styles.sideNavItem}
             aria-label={ariaLabel ?? label}
             aria-selected={active}
@@ -360,23 +368,6 @@ function WebSidebar() {
     )
 }
 
-function useMeasuredHeightVar(bar: RefObject<HTMLDivElement | null>, property: string) {
-    // Publishes the fixed bar's height so compact page content clears it when text wraps taller.
-    useEffect(() => {
-        const node = bar.current
-        const root = typeof document === 'undefined' ? null : document.documentElement
-        if (!node || !root?.style || typeof node.offsetHeight !== 'number') return
-        const measure = () => root.style.setProperty(property, `${node.offsetHeight}px`)
-        measure()
-        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
-        observer?.observe(node)
-        return () => {
-            observer?.disconnect()
-            root.style.removeProperty(property)
-        }
-    }, [bar, property])
-}
-
 function MobileTopBar({ onMenuPress }: { onMenuPress: () => void }) {
     const bar = useRef<HTMLDivElement>(null)
     useMeasuredHeightVar(bar, '--pancake-mobile-topbar-height')
@@ -400,6 +391,7 @@ function MobileBottomNav() {
     const params = useGlobalSearchParams<{ tradeId?: string | string[] }>()
     const router = useRouter()
     const pendingTradeCount = usePendingTradeCount()
+    const readTab = useTabReads()
 
     return (
         <div ref={bar} className={styles.mobileBottomNav} role="navigation" aria-label="Primary">
@@ -412,7 +404,11 @@ function MobileBottomNav() {
                     <button
                         key={item.href}
                         type="button"
-                        onPointerDown={() => prepareTab(item.href)}
+                        onPointerDown={event => {
+                            readTab(item.href, event)
+                            // Revealing a kept page during a touch can suppress the click in installed iOS apps.
+                            if (event.pointerType !== 'touch') prepareTab(item.href)
+                        }}
                         onClick={() => { if (!atDestination) router.dismissTo(item.href) }}
                         className={styles.bottomNavItem}
                         role="link"
@@ -441,10 +437,17 @@ function MobileBottomNav() {
 function MobileMenuSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
     const router = useRouter()
     const { currentLeague, isCommissioner } = useLeagueContext()
+    const inviteCode = currentLeague?.invite_code?.trim()
     const menuItems = [
         { key: 'settings', label: 'League settings', icon: 'settings' as IconName, onClick: () => router.push('/league?tab=settings') },
         ...(isCommissioner ? [{ key: 'commissioner', label: 'Commissioner tools', icon: 'admin-panel-settings' as IconName, onClick: () => router.push('/(modals)/commissioner-settings') }] : []),
-        { key: 'invite', label: 'Invite link', icon: 'group-add' as IconName, onClick: () => { void import('@/lib/invite-share').then(({ shareInviteMessage }) => shareInviteMessage(`Join my Pancake league! Use invite code: ${currentLeague?.invite_code}`)) } },
+        ...(inviteCode ? [{
+            key: 'invite', label: 'Invite link', icon: 'group-add' as IconName,
+            onClick: () => {
+                void import('@/lib/invite-share').then(({ shareInviteMessage }) =>
+                    shareInviteMessage(`Join my Pancake league! Use invite code: ${inviteCode}`))
+            },
+        }] : []),
         { key: 'notifications', label: 'Notification settings', icon: 'notifications-active' as IconName, onClick: () => router.push('/(modals)/notification-settings') },
         { key: 'profile', label: 'Profile', icon: 'person' as IconName, onClick: () => router.push('/profile') },
     ]

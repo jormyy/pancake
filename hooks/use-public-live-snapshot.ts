@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { createLivePoller, fetchLiveSnapshot, gamePhase, type LiveSnapshot } from '@pancake/core'
+import { createLivePoller, fetchLiveSnapshot, gamePhase, PAST_TIP_LIMIT_MS, recentlyTipped, type LiveSnapshot } from '@pancake/core'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { usePanelActivity } from '@/contexts/panel-activity'
 import type { LiveViewGame } from '@/lib/cache/view-types'
@@ -8,7 +8,7 @@ export function liveSnapshotDates(games: readonly LiveViewGame[], date: string, 
     return [...new Set(games.filter(game => {
         const phase = gamePhase(game)
         return phase === 'live' || phase === 'finalPending'
-            || phase === 'upcoming' && game.game_time != null && Date.parse(game.game_time) <= now
+            || phase === 'upcoming' && recentlyTipped(game.game_time, now)
     }).map(game => game.game_date || date))].sort().join(',')
 }
 
@@ -28,6 +28,8 @@ export function usePublicLiveSnapshot(date: string, games: readonly LiveViewGame
         const now = Date.now()
         const upcoming = games.filter(game => gamePhase(game) === 'upcoming' && game.game_time)
             .map(game => Date.parse(game.game_time!)).filter(Number.isFinite)
+            // Wake at each tip-off to start polling, and again where a game that never started stops.
+            .flatMap(tip => [tip, tip + PAST_TIP_LIMIT_MS])
         if (upcoming.some(value => value <= now && value > time)) { setTime(now); return }
         const next = upcoming.filter(value => value > now)
         if (!next.length) return

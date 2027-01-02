@@ -4,7 +4,7 @@ import { act, render, fireEvent, type RenderResult } from '@testing-library/reac
 import { findAllMocks } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ProfileScreen from '@/components/screens/tabs/profile'
-import NotificationSettingsScreen from '@/app/(modals)/notification-settings'
+import NotificationSettingsScreen from '@/components/screens/modals/notification-settings'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import { signOut } from '@/lib/auth'
 import { enableWebPush, getWebPushStatus } from '@/lib/web-push'
@@ -43,8 +43,7 @@ vi.mock('@/hooks/use-profile-resource', () => ({ useProfileResource: () => ({
     preferences: { tradeEnabled: auth.tradeEnabled, waiverEnabled: true, draftEnabled: true, activityEnabled: true },
     retryProfile: vi.fn(), setProfile: vi.fn(), setPreferences: vi.fn(),
 }) }))
-vi.mock('@/lib/auth', () => ({ updateProfile: vi.fn(), uploadAvatar: vi.fn(), signOut: vi.fn() }))
-vi.mock('@/lib/league', () => ({ updateTeamName: vi.fn() }))
+vi.mock('@/lib/auth', () => ({ saveProfileNames: vi.fn(), uploadAvatar: vi.fn(), signOut: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/notification-preferences', async importOriginal => ({
     ...await importOriginal<typeof import('@/lib/notification-preferences')>(), updateNotificationPreferences: vi.fn(),
@@ -101,7 +100,7 @@ it.each(['owner-b', 'owner-a'])('refreshes a mounted notification modal push con
     expect(getWebPushStatus).toHaveBeenCalledTimes(2)
     expect(button(renderer, 'Turn on').props.loading).toBe(false)
     await act(async () => { pending.reject(new Error('Previous session failed')) })
-    expect(showAlert).not.toHaveBeenCalled()
+    expect(vi.mocked(showAlert).mock.calls).toEqual([['Check your last change', 'Your account changed before we could confirm it.']])
     await act(async () => { fireEvent.click(button(renderer, 'Turn on')) })
     expect(button(renderer, 'Turn off')).toBeDefined()
     expect(preferencePanels(renderer)).toHaveLength(1)

@@ -61,3 +61,30 @@ it('does not treat a missing trade hold check as a free roster spot', async () =
     vi.mocked(apiReadPost).mockResolvedValueOnce({})
     await expect(checkRosterHold(props.memberId, { addPlayerId: props.playerId })).rejects.toThrow('Could not check roster holds.')
 })
+
+// The expanded game day should survive an unchanged focus check, but not a rejected check.
+it('keeps the same day mounted while rechecking an unexpired preview', async () => {
+    const next = Promise.withResolvers<Preview>()
+    const read = vi.mocked(loadClaimWeek).mockResolvedValueOnce(preview).mockReturnValueOnce(next.promise)
+    const ui = render(<ClaimWeek {...props} />)
+    await act(async () => { fireEvent.click(ui.getByRole('button', { name: 'This week' })) })
+    const day = ui.getByText('Thursday, December 31. Open at guard')
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(day.isConnected).toBe(true)
+    await act(async () => next.reject(new Error('Unavailable')))
+    expect(day.isConnected).toBe(false)
+    expect(ui.getByRole('button', { name: 'Retry preview' })).toBeTruthy()
+})
+
+it('reads once when returning fires both visible and focus', async () => {
+    const next = Promise.withResolvers<Preview>()
+    const read = vi.mocked(loadClaimWeek).mockResolvedValueOnce(preview).mockReturnValue(next.promise)
+    const ui = render(<ClaimWeek {...props} />)
+    await act(async () => { fireEvent.click(ui.getByRole('button', { name: 'This week' })) })
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    expect(read).toHaveBeenCalledTimes(2)
+    await act(async () => next.resolve(preview))
+})
+

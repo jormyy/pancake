@@ -1,7 +1,10 @@
+import type { Confirmed } from '@/lib/confirmed-action'
 import { formatLeagueTime, resolveLeagueTimezone, startOfLeagueDayUTC, todayLeague } from '@/lib/timezone'
 import { assertMutationOnline } from '@/lib/shared/pwa-mutation'
 import { apiPost, apiReadPost } from '@/lib/shared/api'
-import { sessionGeneration } from '@/lib/session-cache-registry'
+import { onSessionCachesCleared, sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
+import { invalidateScreenView, type ScreenScope } from '@/lib/cache/screen-cache'
+import { screenScope } from '@/lib/cache/screen-scope'
 import { notifyMemberClaimsChanged } from '@/lib/claim-updates'
 import { dateFormatter } from '@/lib/date-format'
 
@@ -89,13 +92,17 @@ export async function submitWaiverClaim(
         toIr: options.toIr ?? false,
         toTaxi: options.toTaxi ?? false,
     })
-    if (generation === sessionGeneration()) notifyMemberClaimsChanged(memberId)
+    if (generation === sessionGeneration()) {
+        notifyMemberClaimsChanged(memberId, { kind: 'created', playerId })
+    }
 }
 
-export async function cancelWaiverClaim(claimId: string, memberId: string, leagueId: string): Promise<void> {
+export async function cancelWaiverClaim(claimId: Confirmed<'cancel'>, memberId: string, leagueId: string, playerId?: string): Promise<void> {
     const generation = sessionGeneration()
     await apiPost(`/waivers/claims/${claimId}/cancel`, { memberId }, { queueLeagueId: leagueId })
-    if (generation === sessionGeneration()) notifyMemberClaimsChanged(memberId)
+    if (generation === sessionGeneration()) {
+        notifyMemberClaimsChanged(memberId, { kind: 'cancelled', playerId })
+    }
 }
 
 export type WaiverClaimEdit = { dropPlayerId: string | null; bidAmount?: number; claimOrder?: number | null; toIr?: boolean; toTaxi?: boolean }
@@ -106,6 +113,23 @@ export function claimEditChangesRosterCapacity(claim: Pick<WaiverClaim, 'dropPla
         || (updates.toTaxi !== undefined && updates.toTaxi !== Boolean(claim.toTaxi))
 }
 
+// The edit reply confirms the write, not a new roster. A retained list can still own
+// its pre-edit rows even if its cache entry was evicted while the editor was open.
+const editedClaims = new Map<string, ReadonlySet<string>>()
+onSessionCachesCleared(() => editedClaims.clear())
+
+function editOwner(scope: ScreenScope) {
+    return JSON.stringify([scope.accountId, scope.leagueId, scope.memberId])
+}
+
+export function unreadWaiverEdits(scope: ScreenScope) {
+    return editedClaims.get(editOwner(scope))
+}
+
+export function acknowledgeWaiverEdits(scope: ScreenScope, edits: ReadonlySet<string>) {
+    if (unreadWaiverEdits(scope) === edits) editedClaims.delete(editOwner(scope))
+}
+
 export async function editWaiverClaim(
     claimId: string,
     memberId: string,
@@ -113,15 +137,31 @@ export async function editWaiverClaim(
     leagueId: string,
 ): Promise<void> {
     const generation = sessionGeneration()
-    await apiPost(`/waivers/claims/${claimId}/edit`, {
+    const account = sessionOwner()
+    const result = await apiPost<{ ok: boolean }>(`/waivers/claims/${claimId}/edit`, {
         memberId,
         dropPlayerId: updates.dropPlayerId,
         bidAmount: updates.bidAmount ?? 0,
-        claimOrder: updates.claimOrder ?? null,
+        ...(updates.claimOrder != null ? { claimOrder: updates.claimOrder } : {}),
         ...(updates.toIr !== undefined ? { toIr: updates.toIr } : {}),
         ...(updates.toTaxi !== undefined ? { toTaxi: updates.toTaxi } : {}),
     }, { queueLeagueId: leagueId })
-    if (generation === sessionGeneration()) notifyMemberClaimsChanged(memberId)
+    if (generation !== sessionGeneration()) return
+    if (account && result?.ok === true) {
+        const scope = screenScope('roster', leagueId, memberId, { section: 'waivers' }, account)
+        editedClaims.set(editOwner(scope), new Set(unreadWaiverEdits(scope)).add(claimId))
+        // Advance the existing read revision so an older in-flight response has to retry.
+        invalidateScreenView(scope)
+    }
+    notifyMemberClaimsChanged(memberId, { kind: 'edited' })
+}
+
+export async function editWaiverBid(claimId: string, memberId: string, bidAmount: number, leagueId: string): Promise<void> {
+    const generation = sessionGeneration()
+    await apiPost(`/waivers/claims/${claimId}/bid`, { memberId, bidAmount }, { queueLeagueId: leagueId })
+    if (generation === sessionGeneration()) {
+        notifyMemberClaimsChanged(memberId, { kind: 'edited' })
+    }
 }
 
 export async function reorderWaiverClaim(
@@ -135,7 +175,9 @@ export async function reorderWaiverClaim(
         memberId,
         direction,
     }, { queueLeagueId: leagueId })
-    if (generation === sessionGeneration()) notifyMemberClaimsChanged(memberId)
+    if (generation === sessionGeneration()) {
+        notifyMemberClaimsChanged(memberId, { kind: 'edited' })
+    }
     return result.claimOrder
 }
 

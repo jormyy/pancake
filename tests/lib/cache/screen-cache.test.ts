@@ -1,4 +1,4 @@
-import { cachedScreenView, clearScreenViews, invalidateScreenViews, readScreenView, refreshScreenVersions, saveScreenView, screenCacheKey, subscribeScreenView, type ScreenScope } from '@/lib/cache/screen-cache'
+import { cachedScreenView, clearScreenViews, invalidateScreenViews, readScreenView, refreshScreenVersions, revalidateScreenVersion, saveScreenView, screenCacheKey, subscribeScreenView, type ScreenScope } from '@/lib/cache/screen-cache'
 import { notifyLeagueChange, setLeagueChangesConnected } from '@/lib/league-changes'
 import { serverClockOffset } from '@/lib/server-clock'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -69,6 +69,18 @@ describe('versioned screen cache', () => {
         await expect(task).rejects.toThrow('changed')
         expect(cachedScreenView(scope)).toBeUndefined()
         expect(mocks.fetch).not.toHaveBeenCalled()
+    })
+    it('answers a forced Players read from after it was asked for, not with the read under way', async () => {
+        const players: ScreenScope = { ...scope, screen: 'players' }
+        const before = Promise.withResolvers<Response>()
+        mocks.fetch.mockReturnValueOnce(before.promise).mockResolvedValue(Response.json({ players: ['after'] }))
+        const first = readScreenView(players)
+        await vi.waitFor(() => expect(mocks.fetch).toHaveBeenCalledOnce())
+        const forced = readScreenView(players, { force: true })
+        before.resolve(Response.json({ players: ['before'] }))
+        expect(await forced).toEqual({ players: ['after'] })
+        expect(await first).toEqual({ players: ['after'] })
+        expect(mocks.fetch).toHaveBeenCalledTimes(2)
     })
     it('expires stale connected authority and shares the resulting HTTP proof', async () => {
         const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
@@ -193,6 +205,30 @@ describe('versioned screen cache', () => {
             expect(cachedScreenView(selected)).toMatchObject({ version: '2', dirty: false, value: fresh })
         } finally { stop(); vi.stubGlobal('window', undefined) }
     })
+    // Opening Home while the read after a saved lineup was on its way checked the version, was told of that same change
+    // again, and read Home a second time.
+    it.each([
+        ['keeps the first reply when the version reported meanwhile is the one it began from', 1],
+        ['reads again when a later version is reported meanwhile', 2],
+    ])('%s', async (_name, reads) => {
+        const selected: ScreenScope = { ...scope, screen: 'home' }
+        saveScreenView(selected, { context: { version: '1' }, rows: ['before the change'] }, '1')
+        const stop = subscribeScreenView(selected, () => {})
+        try {
+            bump('lineup')
+            let finish!: (response: Response) => void
+            mocks.fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+                .mockImplementation(async () => Response.json({ context: { version: '3' }, rows: ['second reply'] }))
+            const task = readScreenView(selected, { checkVersion: false })
+            await vi.waitFor(() => expect(mocks.fetch).toHaveBeenCalledOnce())
+            if (reads === 2) bump('lineup')
+            else await revalidateScreenVersion(selected)
+            finish(Response.json({ context: { version: '2' }, rows: ['first reply'] }))
+            expect(await task).toMatchObject({ rows: [reads === 2 ? 'second reply' : 'first reply'] })
+            expect(mocks.fetch).toHaveBeenCalledTimes(reads)
+            expect(cachedScreenView(selected)?.dirty).toBe(false)
+        } finally { stop() }
+    })
     it('invalidates published Home for a newer late baseline but keeps a matching baseline clean', async () => {
         vi.stubGlobal('window', { WebSocket: class {} })
         const selected: ScreenScope = { ...scope, screen: 'home' }
@@ -313,7 +349,7 @@ it('keeps the published schedule version when the first push baseline has not ar
 
 describe('forecast-only home reads', () => {
     const selected: ScreenScope = { ...scope, screen: 'home' }
-    const saved = { context: { leagueId: 'league', seasonId: 'season', version: '1' }, matchup: { id: 'matchup', myPoints: 42 }, myLineup: { starters: ['player'] }, forecast: { stale: true } }
+    const saved = { context: { leagueId: 'league', seasonId: 'season', version: '1' }, matchup: { id: 'matchup', myPoints: 42 }, selectedDate: '2026-10-27', myLineup: { starters: ['player'] }, forecast: { stale: true } }
     function forecast() {
         mocks.version = '2'
         mocks.changes = [{ version: '2', topic: 'forecast', scope: { topics: ['forecast'], tables: ['matchup_forecasts'], forecastMatchupIds: ['matchup'] }, created_at: '' }]
@@ -334,6 +370,30 @@ describe('forecast-only home reads', () => {
         mocks.fetch.mockImplementation(async (_url: string, init: RequestInit) => Response.json((JSON.parse(String(init.body)).p_params as { section?: string }).section ? patch : full))
         expect(await readScreenView(selected)).toEqual(full)
         expect(viewCall(mocks.fetch.mock.lastCall!).args.p_params.section).toBeUndefined()
+    })
+    // A forecast or score reply from a later version went onto the lineup saved before that version's change,
+    // which Home then kept as current.
+    it.each(['forecast', 'score'])('reads the whole of Home when another day\'s reply shows the league moved on after a %s change', async topic => {
+        saveScreenView(selected, saved, '1')
+        const stop = subscribeScreenView(selected, () => {})
+        try {
+            mocks.version = '2'
+            mocks.changes = [{ version: '2', topic, scope: { topics: [topic], tables: [topic === 'score' ? 'matchups' : 'matchup_forecasts'] }, created_at: '' }]
+            for (const listener of mocks.listeners) listener({ version: mocks.version, changes: mocks.changes })
+            mocks.version = '3'
+            mocks.changes = []
+            const context = { ...saved.context, version: '3' }
+            const fields = { matchup: { id: 'matchup', myPoints: 42 }, selectedDate: '2026-10-27', weekDays: [], leagueMatchups: [], todaysGames: [], liveStats: {}, startedTeams: [], teamMatchups: {}, liveBasis: [] }
+            const full = { ...saved, context, myLineup: { starters: ['moved up'] } }
+            mocks.fetch.mockImplementation(async (_url: string, init: RequestInit) => {
+                const { section } = JSON.parse(String(init.body)).p_params as { section?: string }
+                return Response.json(section === 'forecast' ? { section, context, matchup: saved.matchup, forecast: { stale: false } }
+                    : section === 'scores' ? { section, context, ...fields, forecastStale: false } : full)
+            })
+            await readScreenView({ ...selected, params: { date: '2026-10-28' } }, { checkVersion: false })
+            expect(await readScreenView(selected, { checkVersion: false })).toEqual(full)
+            expect(cachedScreenView(selected)).toMatchObject({ version: '3', dirty: false, value: full })
+        } finally { stop() }
     })
 })
 
@@ -670,6 +730,22 @@ describe('direct PostgREST views', () => {
         mocks.fetch.mockResolvedValue(Response.json({ context: { version: '1' }, analysis: {} }))
         await readScreenView(analysis, { checkVersion: false })
         expect(viewCall().url).toBe('http://127.0.0.1:54321/rest/v1/rpc/view_trade_analysis')
+    })
+
+    // A lost connection cut a background read short; its empty view then opened blank, also after a reload.
+    it('keeps the saved screen when a reply is cut off, and reads again instead of opening it empty', async () => {
+        const cutOff = () => new Response(new ReadableStream({
+            start(body) { body.enqueue(new TextEncoder().encode('{"rows":["fre')); body.error(new TypeError('network error')) },
+        }))
+        mocks.fetch.mockImplementationOnce(async () => cutOff())
+        await expect(readScreenView(scope)).rejects.toThrow('Could not load this screen.')
+        expect(cachedScreenView(scope)).toBeUndefined()
+        saveScreenView(scope, { rows: ['saved'] }, '1'); invalidateScreenViews('league')
+        mocks.fetch.mockImplementationOnce(async () => cutOff())
+        await expect(readScreenView(scope)).rejects.toThrow('Could not load this screen.')
+        expect(cachedScreenView(scope)).toMatchObject({ value: { rows: ['saved'] }, dirty: true })
+        mocks.fetch.mockResolvedValue(Response.json({ rows: ['fresh'] }))
+        expect(await readScreenView(scope)).toEqual({ rows: ['fresh'] })
     })
 
     it('surfaces the PostgREST error message', async () => {

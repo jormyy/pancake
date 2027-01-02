@@ -8,6 +8,7 @@ import { trade } from '../../helpers/fixtures'
 import { analyzeDynastyTrade } from '@/core/src/dynasty/tradeScoring'
 import TradeAnalyzer from '@/components/trades/TradeAnalyzer'
 import { storedDraftYear } from '@/lib/picks'
+import { getLeagueMembers } from '@/lib/league'
 
 const saved = vi.hoisted(() => new Map<string, unknown>())
 const request = vi.hoisted(() => vi.fn())
@@ -82,6 +83,15 @@ it.each(['missing', 'rejected'])('offers a retry instead of live values after a 
     expect(text()).toContain('Valued with current inputs')
     expect(text()).toContain('2030 Round 2 · My team')
     expect(text()).not.toMatch(/retry|unavailable|Updating values/i)
+})
+
+it('does not report values as updating when the league teams could not load', async () => {
+    composer.assetsReady = false
+    vi.mocked(getLeagueMembers).mockRejectedValueOnce(new Error('Failed to fetch'))
+    await act(async () => { renderer = render(React.createElement(TradeAnalyzer, { prefillTrade: trade({ id: 'history' }) })) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+    expect(renderer!.getByRole('alert').textContent).toContain('Could not load league teams.')
+    expect(renderer!.baseElement.textContent).not.toContain('Updating values…')
 })
 
 it('orders metadata-free server assets from historical picks and saves the result', async () => {

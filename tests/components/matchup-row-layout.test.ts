@@ -5,7 +5,8 @@ import { elements, findAllByTestId, findByLabel, findByTestId, isOneLine, labelO
 import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupRow } from '@/components/MatchupRow'
-import { componentTokens, controlSize, layout, spacing } from '@/constants/tokens'
+import { componentTokens, controlSize, spacing } from '@/constants/tokens'
+import { compactPlayerTextWidth } from '@/lib/matchup-row-layout'
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 402, height: 874 }) }))
 vi.mock('@/components/Motion', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ LivePulse: mockHost('LivePulse'), PressButton: mockHost('PressButton'), MotionView: mockHost('MotionView') }) })
@@ -215,48 +216,37 @@ it('keeps the non-compact game line at the caption size', async () => {
     expect(names.every(name => classes(name).includes('sideName') && !classes(name).includes('sideNameCompact'))).toBe(true)
 })
 
-it('lays out compact rows with the shared compact tokens', async () => {
+// The Matchup fit spec keeps 44 px actions separate from a smaller, non-interactive label.
+it('lays out compact rows with a 32 × 22 position between the score controls', async () => {
     expect(componentTokens.matchupRow).toMatchObject({
-        compactSlotWidth: controlSize.minTouch,
+        compactSlotWidth: 32,
+        slotHeight: 22,
         compactScoreTargetWidth: controlSize.minTouch,
-        compactScoreWidth: 24,
-        compactScoreGap: spacing.xs,
-        compactScoreHitInset: spacing.lg,
-        compactScoreTextInset: spacing.none,
         compactGap: 0,
         compactAvatarGap: spacing.xxs,
         compactGameLogo: 14,
         compactGameLineGap: 2,
-        compactPaddingHorizontal: spacing.md,
     })
-    expect(componentTokens.matchupRow.compactScoreTargetWidth).toBe(44)
-    expect(componentTokens.matchupRow.compactScoreHitInset).toBe(12)
-    expect(componentTokens.matchupRow.compactScoreTextInset).toBe(0)
-    expect(componentTokens.matchupRow.compactScoreWidth + componentTokens.matchupRow.compactScoreHitInset).toBe(36)
-    expect('compactScoreInset' in componentTokens.matchupRow).toBe(false)
-    expect('compactNarrowWidth' in componentTokens.matchupRow).toBe(false)
-    expect('compactAvatar' in componentTokens.matchupRow).toBe(false)
     await act(async () => { screen = render(React.createElement(MatchupRow, rowProps())) })
     const row = findMock(screen.baseElement, 'MotionView').children[0] as HTMLElement
-    // matchupRowCompact drops the row's gap and vertical padding; the compact sides pad 8 outside and 4 beside the slot.
     expect(classes(row)).toEqual(expect.arrayContaining(['matchupRow', 'matchupRowCompact']))
     const sides = [...row.children] as HTMLElement[]
     expect(classes(sides[0])).toContain('rowSideLeftCompact')
     expect(classes(sides[2])).toContain('rowSideRightCompact')
-    expect([componentTokens.matchupRow.compactPaddingHorizontal, componentTokens.matchupRow.compactScoreGap]).toEqual([8, 4])
     const chip = findByLabel(screen.baseElement, 'PG slot, Mine')
     expect(classes(chip)).toEqual(expect.arrayContaining(['slotChipCenter', 'slotChipCenterCompact']))
-    expect(componentTokens.matchupRow.compactSlotWidth).toBe(44)
     const chipText = textHosts(chip).find(node => node.textContent === 'PG')
-    // Tapping the slot label stops there instead of opening the row behind it.
+    // A tap in the tinted padding has to stop at the same boundary as a tap on the letters.
     const escaped: string[] = []
     const record = (event: Event) => { escaped.push(event.type) }
     document.body.addEventListener('click', record)
-    try { fireEvent.click(chipText!) } finally { document.body.removeEventListener('click', record) }
+    try {
+        fireEvent.click(chipText!)
+        fireEvent.click(chip)
+    } finally { document.body.removeEventListener('click', record) }
     expect(escaped).toEqual([])
     expect(chipText!.getAttribute('role')).toBeNull()
     const scores = findAllMocks(screen.baseElement, 'PressButton').filter(node => String(node.props['aria-label']).startsWith('Score breakdown'))
-    // A 44-wide, full-height target above its neighbors whose hit area reaches 12 toward the slot without moving the score.
     expect(scores.every(node => classes(node).includes('scoreTargetCompact'))).toBe(true)
     expect(classes(scores[0])).toContain('scoreTargetCompactLeft')
     expect(classes(scores[1])).toContain('scoreTargetCompactRight')
@@ -289,79 +279,41 @@ it.each([
     expect(findAllMocks(screen.baseElement, 'Avatar').every(node => node.props.size === size)).toBe(true)
 })
 
-it('uses eight-pixel outer padding on every compact side', async () => {
+it('uses six-pixel outer padding for occupied and empty compact sides', async () => {
+    expect(componentTokens.matchupRow.compactPaddingHorizontal).toBe(6)
     await act(async () => { screen = render(React.createElement(MatchupRow, rowProps())) })
     const row = findMock(screen.baseElement, 'MotionView').children[0] as HTMLElement
     const sides = [...row.children] as HTMLElement[]
     expect([classes(sides[0]), classes(sides[2])]).toEqual([expect.arrayContaining(['rowSideLeftCompact']), expect.arrayContaining(['rowSideRightCompact'])])
-    expect([componentTokens.matchupRow.compactPaddingHorizontal, componentTokens.matchupRow.compactScoreGap]).toEqual([8, 4])
     await act(async () => screen.rerender(React.createElement(MatchupRow, { ...rowProps(), myPlayer: null, oppPlayer: null })))
     const emptySides = [...(findMock(screen.baseElement, 'MotionView').children[0] as HTMLElement).children] as HTMLElement[]
     expect([classes(emptySides[0]), classes(emptySides[2])]).toEqual([expect.arrayContaining(['rowSideLeftCompact']), expect.arrayContaining(['rowSideRightCompact'])])
 })
 
-it.each([375, 390])('keeps compact score targets clear of player text and the slot chip at %spx', async viewport => {
-    const { compactSlotWidth, compactScoreTargetWidth, compactScoreGap, compactScoreHitInset, compactScoreTextInset, compactPaddingHorizontal, compactAvatarGap, compactGameLogo, compactGameLineGap } = componentTokens.matchupRow
-    const avatarFrame = 34
-    const rowWidth = viewport - 2 * layout.pagePadX.compact
-    expect(layout.pagePadX.compact).toBe(12)
-    expect(rowWidth).toBe(viewport - 24)
-    const scoreFootprint = compactScoreTargetWidth - compactScoreHitInset - compactScoreTextInset
-    const sideWidth = (rowWidth - compactSlotWidth) / 2
-    const blockWidth = sideWidth - compactPaddingHorizontal - compactScoreGap - scoreFootprint
-    const chipLeft = rowWidth / 2 - compactSlotWidth / 2
-    const chipRight = rowWidth / 2 + compactSlotWidth / 2
-    const leftBlockLeft = compactPaddingHorizontal
-    const leftBlockRight = leftBlockLeft + blockWidth
-    const rightBlockLeft = rowWidth - compactPaddingHorizontal - blockWidth
-    const rightBlockRight = rowWidth - compactPaddingHorizontal
-    const leftScoreLeft = leftBlockRight - compactScoreTextInset
-    const leftScoreRight = leftScoreLeft + compactScoreTargetWidth
-    const rightScoreLeft = rightBlockLeft + compactScoreTextInset - compactScoreTargetWidth
-    const rightScoreRight = rightBlockLeft + compactScoreTextInset
-    const hitWidth = compactScoreTargetWidth
-    expect(scoreFootprint + compactScoreHitInset + compactScoreTextInset).toBe(hitWidth)
-    expect(leftScoreRight - leftScoreLeft).toBe(hitWidth)
-    expect(rightScoreRight - rightScoreLeft).toBe(hitWidth)
-    expect(hitWidth).toBe(44)
-    expect(controlSize.minTouch + spacing.lg).toBe(56)
-    expect(hitWidth * (controlSize.minTouch + spacing.lg)).toBeGreaterThan(controlSize.minTouch * controlSize.minTouch)
-    expect(leftScoreLeft).toBe(leftBlockRight)
-    expect(leftScoreRight).toBeGreaterThan(chipLeft)
-    expect(rightScoreLeft).toBeLessThan(chipRight)
-    expect(rightScoreRight).toBe(rightBlockLeft)
-    expect(rightBlockRight - rightBlockLeft).toBeGreaterThan(0)
-    expect(compactAvatarGap).toBe(spacing.xxs)
-    expect(avatarFrame).toBe(34)
-    expect(leftBlockRight - leftBlockLeft).toBeCloseTo(viewport === 375 ? 109.5 : 117)
-    const playerText = leftBlockRight - leftBlockLeft - avatarFrame - compactAvatarGap
-    expect(playerText).toBeCloseTo(viewport === 375 ? 73.5 : 81)
-    expect(playerText).toBeGreaterThanOrEqual(viewport === 375 ? 73.5 : 81)
-    expect(compactGameLogo).toBe(14)
-    expect(compactGameLineGap).toBe(2)
-    const nameWidth = playerText - compactAvatarGap - compactGameLogo
-    expect(nameWidth).toBeCloseTo(viewport === 375 ? 57.5 : 65)
-    expect(nameWidth).toBeGreaterThanOrEqual(viewport === 375 ? 57.5 : 65)
-    expect(layout.pagePadX.compact + compactPaddingHorizontal).toBe(20)
-    const measuredGameLines = [70.48, 70, 67.58, 70.28]
-    const widestGameLine = Math.max(...measuredGameLines)
-    expect(widestGameLine).toBeLessThanOrEqual(playerText)
-    expect(leftScoreRight - compactScoreHitInset).toBe(chipLeft - compactScoreGap)
-    expect(rightScoreLeft + compactScoreHitInset).toBe(chipRight + compactScoreGap)
-    const utilWidth = 26.88
-    const utilLeft = chipLeft + (compactSlotWidth - utilWidth) / 2
-    expect(utilWidth).toBeLessThan(compactSlotWidth)
-    expect(leftScoreRight).toBeLessThan(utilLeft)
-    expect(utilLeft - leftScoreRight).toBeGreaterThan(0)
-    expect(rightScoreLeft - (chipRight - (compactSlotWidth - utilWidth) / 2)).toBeGreaterThan(0)
-    expect(utilLeft - leftScoreRight).toBeCloseTo(0.56)
-    expect(rightScoreLeft - (chipRight - (compactSlotWidth - utilWidth) / 2)).toBeCloseTo(0.56)
-    expect(compactScoreGap + (compactSlotWidth - utilWidth) / 2).toBeGreaterThan(spacing.sm)
+it.each([320, 375, 390, 440])('leaves both score targets and the slot outside the measured player blocks at %spx', viewport => {
+    const { compactPaddingHorizontal, compactScoreTargetWidth, compactSlotWidth, compactAvatarGap } = componentTokens.matchupRow
+    const pageInset = viewport === 320 ? 6 : 12
+    const text = compactPlayerTextWidth(viewport)
+    const playerEdge = pageInset + compactPaddingHorizontal + 34 + compactAvatarGap + text
+    const slotEdge = (viewport - compactSlotWidth) / 2
+    expect(slotEdge - playerEdge).toBe(compactScoreTargetWidth)
+    expect(text).toBeGreaterThanOrEqual(52)
+})
+
+// At 320 px the seeded opposing guards both collapsed to “E.” next to their team marks.
+it('keeps the distinguishing numbers of the two guards at 320px', async () => {
+    const props = {
+        ...rowProps(), compactTextWidth: compactPlayerTextWidth(320),
+        myPlayer: rowPlayer('E2E Player001', 'ATL'), oppPlayer: rowPlayer('E2E Player022', 'GSW'),
+    }
+    await act(async () => { screen = render(React.createElement(MatchupRow, props)) })
+    const names = findAllByTestId(screen.baseElement, 'matchup-player-name').map(node => node.textContent)
+    expect(names).toEqual(['E…001', 'E…022'])
 })
 
 it('keeps compact live accents flush to the outer edge and the slot chip', async () => {
     await act(async () => { screen = render(React.createElement(MatchupRow, { ...rowProps(), liveTeams: new Set(['TOR', 'OKC']) })) })
-    // sideActiveLeftCompact and sideActiveRightCompact come last, so the accent replaces the desktop insets: 8 - 3 outside, 4 inside, no margin.
+    // The live accent must replace the outer inset, not move the portrait or score.
     const row = findMock(screen.baseElement, 'MotionView').children[0] as HTMLElement
     const sides = [...row.children] as HTMLElement[]
     expect(classes(sides[0]).filter(name => /^(?:rowSide|side|starter)/.test(name)))

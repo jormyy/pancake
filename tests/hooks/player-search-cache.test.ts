@@ -1,11 +1,44 @@
 // @vitest-environment happy-dom
 import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import { searchHarness, searchPayload } from '../helpers/search-view-fixture'
-import { act } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
+import { usePlayerSearch } from '@/hooks/use-player-search'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const h = searchHarness()
 beforeEach(() => { boundary.read.mockResolvedValue(searchPayload()) })
+it.each(['browse', 'saved'])('restores %s filters before reading a different membership, even mid-debounce', async mode => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { result, rerender, unmount } = renderHook((id: string) => usePlayerSearch(id, new Map(), new Set(), `member-${id}`, {
+        ownerId: 'account', memoryKey: `${mode}-${id}`,
+        ...(mode === 'saved' ? { includePlayerIds: [`saved-${id}`], defaultAvailability: 'all' as const } : {}),
+    }), { initialProps: 'A' })
+    const edit = (query: string, position: string) => act(() => {
+        result.current.search.setQuery(query)
+        result.current.position.setValue(position)
+    })
+    async function switchTo(id: string) {
+        boundary.read.mockClear()
+        await act(async () => rerender(id))
+        const filters = [result.current.search.query, result.current.position.value]
+        const reads = () => boundary.read.mock.calls.map(([scope]) => [scope.leagueId, scope.memberId, scope.params.query, scope.params.position, scope.params.includePlayerIds])
+        const first = reads()
+        await act(async () => { await vi.advanceTimersByTimeAsync(250) })
+        return { filters, first, settled: reads() }
+    }
+    function expected(id: string, query: string, position: string) {
+        const reads = [[id, `member-${id}`, query, position, mode === 'saved' ? [`saved-${id}`] : undefined]]
+        return { filters: [query, position], first: reads, settled: reads }
+    }
+    edit('alpha', 'C')
+    const fresh = await switchTo('B')
+    edit('beta', 'PG')
+    const a = await switchTo('A')
+    const b = await switchTo('B')
+    unmount()
+    expect([fresh, a, b]).toEqual([expected('B', '', 'ALL'), expected('A', 'alpha', 'C'), expected('B', 'beta', 'PG')])
+})
+
 it('paints a dirty cached page while revalidating it', async () => {
     await h.render(); await h.unmount()
     const next = held<ReturnType<typeof searchPayload>>()

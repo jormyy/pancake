@@ -61,13 +61,17 @@ Start the stack the way [verify-pancake](../../../.claude/skills/verify-pancake/
 | `Views`, `RosterGuard` | `private.trade_hold_conflicts`, `private.trade_hold_counts`; the old rule is `private.assert_accepted_trade_capacity` at `a3b4d277` |
 | `TeamProposes` | `private.create_trade_offer`, which sets the proposer's `accepted_at` with no hold check, at both revisions |
 | `TeamAccepts`, `PartnerFinalYes` | `private.accept_trade_participant_atomic` through `private.assert_trade_assets_acceptance_ready` and `private.assert_trade_acceptance_holds` |
-| `TeamWithdraws` | `public.retract_trade_acceptance_atomic`, which did not exist before #187; since `20261226000000` it only clears the caller's acceptance on a pending offer of three or more teams that another team has not accepted, a subset of what the model allows. A two-team proposer releases its hold through `PartnerDeclines` |
+| `TeamWithdraws` | `public.retract_trade_acceptance_atomic` clears only the caller's acceptance on a pending offer of three or more teams while another answer is outstanding. It also raises the offer version, so a delayed Accept carrying the previous version cannot recreate the hold. The model allows withdrawal more broadly. A two-team proposer releases its hold through `PartnerDeclines` |
 | `TeamEntersClaim` | `public.create_waiver_claim_atomic`; at `a3b4d277` it had no roster room check |
 | `WaiversRun` | `public.process_next_waiver_claim_atomic`; the roster insert fires `private.guard_accepted_trade_capacity` |
 | `TradeCompletes` | `public.complete_accepted_trade_atomic` |
 | `PartnerDeclines` | a partner rejects, the proposer cancels, or the offer expires |
+| `AcceptedTradeEnds` | a veto during review, or `public.expire_trade_completion_failure_atomic`, including the 48-hour limit on a roster problem in `public.process_due_accepted_trades_atomic`. The model allows it at any time after acceptance |
 
-Each action is one database transaction. Waiver processing checks holds right away through `private.assert_accepted_trade_capacity` and records `failed_roster`; other roster writes are checked by the deferred capacity trigger at commit.
+A bid edit leaves the modeled claim waiting. `public.edit_waiver_bid_atomic` reads the current drop under the season lock and delegates to `public.edit_waiver_claim_atomic`, which checks `private.assert_trade_roster_holds`. Both entry points are covered for drift; the model does not track the bid or the drop choice.
+
+Each action is atomic in the model. The batch routines can settle several trades or claims in one transaction. The model allows either order of `TradeCompletes` and `WaiversRun`; it checks room, not whether nightly Auto IR and due trades ran before awards.
+Waiver processing checks holds right away through `private.assert_accepted_trade_capacity` and records `failed_roster`; other roster writes are checked by the deferred capacity trigger at commit.
 Accepting also refuses when another held offer would not fit. The promise does not depend on that check, so removing it does not fail the model.
 
 Read a failure with the pstack `/statechart` skill; it gives each violation as its shortest path in plain words. The check script prints the same path as numbered steps.

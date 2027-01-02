@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
 import { parseLeagueTab, type LeagueSection } from '@/lib/league/tabs'
 
@@ -16,17 +16,29 @@ export function useLeagueScreenState() {
     const [tab, setTab] = useState<LeagueSection>(() => parseLeagueTab(params.tab))
     const [sharing, setSharing] = useState(false)
     const tabResources = useLeagueTabResources(currentLeague?.id, current?.id, tab, membershipValidated)
-    const draft = useLeagueDraftController(currentLeague?.id, { memberId: current?.id, authorized: membershipValidated, view: useMemo(() => ({ draft: tabResources.activeDraft, loaded: tabResources.activeDraftLoaded, error: tabResources.activeDraftError }), [tabResources.activeDraft, tabResources.activeDraftLoaded, tabResources.activeDraftError]) })
+    const draft = useLeagueDraftController(tab === 'draft' ? currentLeague?.id : undefined, {
+        memberId: current?.id,
+        authorized: membershipValidated,
+        view: useMemo(() => ({
+            draft: tabResources.activeDraft,
+            loaded: tabResources.activeDraftLoaded,
+            error: tabResources.activeDraftError,
+            retry: tabResources.refreshMockRooms,
+        }), [tabResources.activeDraft, tabResources.activeDraftLoaded, tabResources.activeDraftError, tabResources.refreshMockRooms]),
+    })
     const mockRooms = useMockRoomsController({
         leagueId: currentLeague?.id,
         memberId: current?.id,
         refreshRooms: tabResources.refreshMockRooms,
         openDraftRoom: draft.openDraftRoom,
     })
+    const suspended = useRef(false)
     useEffect(() => {
-        const next = parseLeagueTab(params.tab)
-        setTab(next)
+        // An ordinary shell link has no section. Only a kept tab resumes; a fresh entry opens Standings.
+        if (!suspended.current || params.tab !== undefined) setTab(parseLeagueTab(params.tab))
+        suspended.current = false
     }, [params.tab])
+    useEffect(() => () => { suspended.current = true }, [])
 
     const handleTabChange = (nextTab: LeagueSection) => {
         setTab(nextTab)
@@ -55,7 +67,9 @@ export function useLeagueScreenState() {
         current,
         currentLeague,
         currentLeaguePicks: tabResources.currentLeaguePicks,
-        draftLoading: draft.draftLoading || mockRooms.roomActionLoading,
+        draftLoading: draft.draftLoading,
+        draftChanging: draft.draftChanging,
+        sendingRooms: mockRooms.sendingRooms,
         draftTimerSeconds: draft.draftTimerSeconds,
         handleCreateMockRoom: mockRooms.handleCreateMockRoom,
         handleJoinDraftRoom: draft.handleJoinDraftRoom,

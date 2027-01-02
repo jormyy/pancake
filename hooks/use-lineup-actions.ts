@@ -12,11 +12,20 @@ import {
 } from '@/lib/lineup'
 import { activateRosterPlayerWithLineup, toggleIR } from '@/lib/roster'
 import { todayET } from '@/lib/shared/dates'
-import { rosterLimits, sameRosterLimits, staleRosterLimitsNotice, type LeagueRosterLimits, type RosterLimits } from '@/lib/roster-capacity'
+import { rosterLimits, type LeagueRosterLimits, type RosterLimits } from '@/lib/roster-capacity'
 
 import { showAlert } from '@/lib/alert'
+import { useFacts } from '@/hooks/use-facts'
+import { useScope } from '@/hooks/use-scope'
+import { useSending } from '@/hooks/use-sending'
+import { isSending, type Write } from '@/lib/sending'
+import { UnconfirmedError } from '@/lib/shared/errors'
+import { useLimitsStillHold } from '@/hooks/use-limits-still-hold'
+import { decide, type Decision, type FactTicket } from '@/lib/decision'
 import { confirmRosterActivation } from '@/lib/roster-activation-confirm'
-import { getErrorMessage } from '@/lib/shared/errors'
+
+const DAY_CHANGED = 'The day changed before it was sent. Check your lineup and try again.'
+const SEASON_CHANGED = 'The season changed before it was sent. Check your lineup and try again.'
 
 type PendingActivation = { rosterPlayerId: string; source: 'ir' | 'taxi'; slotType: string | null; limits: RosterLimits }
 type LineupActionContext = {
@@ -55,21 +64,23 @@ export function useLineupActions({
     reloadLineup: (date: string) => Promise<void>
 }) {
     const [selected, setSelected] = useState<LineupSelection | null>(null)
-    const [saving, setSaving] = useState(false)
     const [autoSetModalVisible, setAutoSetModalVisible] = useState(false)
     const [activationOverflowPending, setActivationOverflowPending] = useState<PendingActivation | null>(null)
-    const [activationOverflowSaving, setActivationOverflowSaving] = useState(false)
-    const limitsRef = useRef(rosterLimits(league))
-    limitsRef.current = rosterLimits(league)
-    const limitsStillHold = useCallback((expected: RosterLimits | null) => {
-        if (sameRosterLimits(expected, limitsRef.current)) return true
-        const notice = staleRosterLimitsNotice(limitsRef.current)
-        showAlert(notice.title, notice.message)
-        return false
-    }, [])
+    const limitsStillHold = useLimitsStillHold(rosterLimits(league))
     const ownerIdentity = actionOwner
         ? `${actionOwner.memberId}:${actionOwner.leagueId}:${actionOwner.seasonId}:${selectedDate}`
         : null
+    const facts = useFacts({ member: actionOwner?.memberId, league: actionOwner?.leagueId, season: actionOwner?.seasonId })
+    const reloadDay = () => selectedDate < todayET() ? undefined : reloadLineup(selectedDate)
+    const slots = useSending(actionOwner ? `lineup:${actionOwner.memberId}` : null, reloadDay)
+    const roster = useSending(actionOwner ? `roster:${actionOwner.memberId}` : null, reloadDay)
+    const { run: sendSlots } = slots
+    const { run: sendRoster } = roster
+    const saving = isSending(slots.target, selectedDate) || isSending(roster.target, selectedDate)
+    // Opening another day does not take back a change to this one.
+    const stillToCome = useCallback((decision: Decision, planned: FactTicket) => decision.stands()
+        && (planned.same() || decision.stop(SEASON_CHANGED))
+        && (selectedDate >= todayET() || decision.stop(DAY_CHANGED)), [selectedDate])
     const draftScope = sessionOwner() && ownerIdentity ? `${sessionOwner()}:${ownerIdentity}` : null
     const [draftKind] = useState(() => `lineup:${typeof window === 'undefined' ? 'native' : window.location?.pathname ?? 'native'}`)
     const [restoredScope, setRestoredScope] = useState<string | null>(null)
@@ -78,7 +89,7 @@ export function useLineupActions({
     const draftScopeRef = useRef(draftScope)
     draftScopeRef.current = draftScope
     const busy = useRef(false)
-    busy.current = saving || autoSetModalVisible || !!activationOverflowPending || activationOverflowSaving || restoredScope !== draftScope
+    busy.current = saving || autoSetModalVisible || !!activationOverflowPending || restoredScope !== draftScope
     const canRecover = useCallback(() => recoveryReady.current && !busy.current, [])
     const hasSelection = selected !== null
     useEffect(() => hasSelection ? holdPwaUpdate('lineup selection', canRecover) : undefined, [hasSelection, canRecover])
@@ -95,16 +106,15 @@ export function useLineupActions({
     const ownsActionState = stateOwnerIdentity === ownerIdentity
     const mutationIsCurrent = (generation: number, identity: string | null) =>
         mutationGenerationRef.current === generation && activeOwnerRef.current === identity
+    const scope = useScope(ownerIdentity)
 
     useEffect(() => {
         activeOwnerRef.current = ownerIdentity
         mutationGenerationRef.current += 1
         setStateOwnerIdentity(ownerIdentity)
         setSelected(null)
-        setSaving(false)
         setAutoSetModalVisible(false)
         setActivationOverflowPending(null)
-        setActivationOverflowSaving(false)
         return () => {
             activeOwnerRef.current = null
             mutationGenerationRef.current += 1
@@ -117,11 +127,12 @@ export function useLineupActions({
         previousLineup.current = myLineup
         if (!draftScope || !myLineup) { if (changed) setSelected(null); return }
         const draft = readEditorDraft(draftKind, draftScope, isLineupDraft)
+        const player = draft?.selection ? selectionPlayer(myLineup, draft.selection) : null
+        const selectable = draft && player && player.playerId === draft.playerId && (!player.nbaTeam || !startedTeams.has(player.nbaTeam))
         if (restoredScope !== draftScope) {
-            const player = draft?.selection ? selectionPlayer(myLineup, draft.selection) : null
-            setSelected(player && player.playerId === draft?.playerId && (!player.nbaTeam || !startedTeams.has(player.nbaTeam)) ? draft.selection : null)
+            setSelected(selectable ? draft.selection : null)
             setRestoredScope(draftScope)
-        } else if (draft?.selection ? selectionPlayer(myLineup, draft.selection)?.playerId !== draft.playerId : changed) setSelected(null)
+        } else if (draft?.selection ? !selectable : changed) setSelected(null)
     }, [myLineup, draftScope, draftKind, restoredScope, startedTeams])
     useEffect(() => {
         if (!draftScope || restoredScope !== draftScope || !myLineup) return
@@ -181,13 +192,14 @@ export function useLineupActions({
 
             const mutationGeneration = mutationGenerationRef.current
             const mutationOwner = ownerIdentity
-            const execute = async () => {
-                if (!mutationIsCurrent(mutationGeneration, mutationOwner)) return
+            const decision = decide('change your lineup', facts.ticket())
+            const planned = facts.ticket('season')
+            const change = async (write: Write) => {
+                if (!stillToCome(decision, planned)) return
                 if (plan.kind === 'activate' && !plan.freeRosterPlayerId && !limitsStillHold(plannedLimits)) return
-                setSaving(true)
                 try {
                     if (plan.kind === 'activate') {
-                        await activateRosterPlayerWithLineup({
+                        await write(() => activateRosterPlayerWithLineup({
                             activateRosterPlayerId: plan.activateRosterPlayerId,
                             activateSource: plan.activateSource,
                             freeRosterPlayerId: plan.freeRosterPlayerId,
@@ -198,12 +210,11 @@ export function useLineupActions({
                             gameDate: selectedDate,
                             weekNumber: actionContext.weekNumber,
                             slotType: plan.slotType,
-                        })
+                        }))
                     } else if (plan.kind === 'toggle-ir') {
-                        await toggleIR(plan.rosterPlayerId, true)
-
+                        await write(() => toggleIR(plan.rosterPlayerId, true))
                     } else {
-                        await setPlayerSlotMoves(
+                        await write(() => setPlayerSlotMoves(
                             {
                                 memberId: actionContext.memberId,
                                 leagueId: actionContext.leagueId,
@@ -212,23 +223,24 @@ export function useLineupActions({
                                 gameDate: selectedDate,
                             },
                             plan.moves,
-                        )
+                        ))
                     }
                     if (mutationIsCurrent(mutationGeneration, mutationOwner)) {
                         await reloadSavedLineup(() => reloadLineup(selectedDate), () => mutationIsCurrent(mutationGeneration, mutationOwner))
                     }
                 } catch (e) {
-                    if (mutationIsCurrent(mutationGeneration, mutationOwner)) showAlert('Error', getErrorMessage(e))
-                } finally {
-                    if (mutationIsCurrent(mutationGeneration, mutationOwner)) setSaving(false)
+                    decision.fail(e, mutationIsCurrent(mutationGeneration, mutationOwner))
                 }
             }
+            const players = plan.kind === 'activate' ? [plan.activateRosterPlayerId, plan.freeRosterPlayerId] : plan.kind === 'toggle-ir' ? [plan.rosterPlayerId] : []
+            const target = [selectedDate, ...players, JSON.stringify([selected, newSel])].filter(Boolean).join('+')
+            const execute = () => (players.length ? sendRoster : sendSlots)(decision, target, change, { place: plan.kind === 'toggle-ir' && plan.makesRoom })
             if (plan.kind === 'activate' && plan.activateSource === 'taxi') {
                 const reserve = myLineup.taxi?.find(player => player.rosterPlayerId === plan.activateRosterPlayerId)
                 if (reserve) confirmRosterActivation({ source: 'taxi', reserveName: reserve.displayName }, execute)
             } else await execute()
         } finally { releaseUpdate() }
-    }, [selectedDate, selected, actionContext, myLineup, league, startedTeams, reloadLineup, ownerIdentity, saving, limitsStillHold])
+    }, [selectedDate, selected, actionContext, myLineup, league, startedTeams, reloadLineup, ownerIdentity, saving, limitsStillHold, facts, stillToCome, sendRoster, sendSlots])
 
     async function resolveOverflow(freeAction: 'drop' | 'ir', rosterPlayerId: string) {
         if (!activationOverflowPending || !actionContext) return
@@ -261,38 +273,42 @@ export function useLineupActions({
         if (!reserve || !chosen) return
         const mutationGeneration = mutationGenerationRef.current
         const mutationOwner = ownerIdentity
+        const decision = decide(`${freeAction === 'drop' ? `drop ${chosen.displayName}` : `move ${chosen.displayName} to IR`} and activate ${reserve.displayName}`, facts.ticket())
+        const planned = facts.ticket('season')
         confirmRosterActivation({
             source: activationOverflowPending.source,
             reserveName: reserve.displayName,
             freeing: { name: chosen.displayName, action: freeAction },
         }, async () => {
-            if (!mutationIsCurrent(mutationGeneration, mutationOwner)) return
-            if (!limitsStillHold(expectedLimits)) {
-                setActivationOverflowPending(null)
-                return
-            }
-            setActivationOverflowSaving(true)
-            try {
-                await activateRosterPlayerWithLineup({
-                    activateRosterPlayerId: activationOverflowPending.rosterPlayerId,
-                    activateSource: activationOverflowPending.source,
-                    freeRosterPlayerId: rosterPlayerId,
-                    freeAction,
-                    memberId: actionContext.memberId,
-                    leagueId: actionContext.leagueId,
-                    seasonId: actionContext.seasonId,
-                    gameDate: selectedDate,
-                    weekNumber: actionContext.weekNumber,
-                    slotType: activationOverflowPending.slotType,
-                })
-                if (!mutationIsCurrent(mutationGeneration, mutationOwner)) return
-                setActivationOverflowPending(null)
-                await reloadSavedLineup(() => reloadLineup(selectedDate), () => mutationIsCurrent(mutationGeneration, mutationOwner))
-            } catch (e) {
-                if (mutationIsCurrent(mutationGeneration, mutationOwner)) showAlert('Error', getErrorMessage(e))
-            } finally {
-                if (mutationIsCurrent(mutationGeneration, mutationOwner)) setActivationOverflowSaving(false)
-            }
+            const opened = scope.ticket(() => mutationIsCurrent(mutationGeneration, mutationOwner))
+            const waiting = await sendRoster(decision, `${selectedDate}+${reserve.rosterPlayerId}+${rosterPlayerId}`, async write => {
+                if (!stillToCome(decision, planned)) return
+                if (!limitsStillHold(expectedLimits)) {
+                    setActivationOverflowPending(null)
+                    return
+                }
+                try {
+                    await write(() => activateRosterPlayerWithLineup({
+                        activateRosterPlayerId: activationOverflowPending.rosterPlayerId,
+                        activateSource: activationOverflowPending.source,
+                        freeRosterPlayerId: rosterPlayerId,
+                        freeAction,
+                        memberId: actionContext.memberId,
+                        leagueId: actionContext.leagueId,
+                        seasonId: actionContext.seasonId,
+                        gameDate: selectedDate,
+                        weekNumber: actionContext.weekNumber,
+                        slotType: activationOverflowPending.slotType,
+                    }))
+                    if (!mutationIsCurrent(mutationGeneration, mutationOwner)) return
+                    setActivationOverflowPending(null)
+                    await reloadSavedLineup(() => reloadLineup(selectedDate), () => mutationIsCurrent(mutationGeneration, mutationOwner))
+                } catch (e) {
+                    decision.fail(e, opened.live())
+                    if (e instanceof UnconfirmedError) opened.commit(() => setActivationOverflowPending(null))
+                }
+            }, { place: true })
+            if (waiting) opened.commit(() => setActivationOverflowPending(null))
         })
     }
 
@@ -307,12 +323,14 @@ export function useLineupActions({
         canRecover,
         selected: ownsActionState ? selected : null,
         setSelected,
-        saving: ownsActionState ? saving : false,
+        saving,
+        /** For the page's own lineup changes. */
+        sendSlots,
         autoSetModalVisible: ownsActionState ? autoSetModalVisible : false,
         setAutoSetModalVisible,
         activationOverflowPending: ownsActionState ? activationOverflowPending : null,
         setActivationOverflowPending,
-        activationOverflowSaving: ownsActionState ? activationOverflowSaving : false,
+        activationOverflowSaving: activationOverflowPending !== null && isSending(roster.target, activationOverflowPending.rosterPlayerId),
         handleTap,
         handleOverflowDrop,
         handleOverflowMoveToIR,

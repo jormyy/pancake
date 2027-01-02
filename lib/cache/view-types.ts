@@ -14,11 +14,12 @@ import type { PlayerSeasonLine, PlayerGame } from '@/components/player/season-da
 import type { LeagueProjectionRow } from '@/lib/projections'
 import type { SavedLiveMatchup } from '@pancake/core'
 
-export type RosterView = { lockedAssets?: AssetLock[]; context: ViewContext; roster: RosterPlayer[]; picks: TradePickItem[]; claims: WaiverClaim[]; avgMap: Record<string, number>; avgStatsMap: Record<string, RosterAverage>; waiverPriority: number | null; faabBalance: number | null; slotPlan: { slots: RosterSlotPlan['slots']; assignments: Record<string, string> }; transactionState: MemberTransactionState; taxiExitPlayerIds: string[] }
+type RosterViewPlayer = RosterPlayer & { players: RosterPlayer['players'] & Pick<RosterPlayer, 'lineupPin'> }
+export type RosterView = { lockedAssets?: AssetLock[]; context: ViewContext; roster: RosterViewPlayer[]; picks: TradePickItem[]; claims: WaiverClaim[]; avgMap: Record<string, number>; avgStatsMap: Record<string, RosterAverage>; waiverPriority: number | null; faabBalance: number | null; slotPlan: { slots: RosterSlotPlan['slots']; assignments: Record<string, string> }; transactionState: MemberTransactionState; taxiExitPlayerIds: string[] }
 export function rosterViewData(view: RosterView | TradeBlockView) {
     const avgMap = new Map(Object.entries(view.avgMap))
     const avgStatsMap = new Map(Object.entries(view.avgStatsMap))
-    if ('block' in view) {
+    if ('items' in view) {
         for (const { asset } of view.items) {
             if (asset.kind !== 'player') continue
             if (asset.avgFantasyPoints != null) avgMap.set(asset.playerId, asset.avgFantasyPoints)
@@ -48,7 +49,7 @@ export type TradesView = {
     historyCount?: number
     historyManagers?: Record<string, string>
 }
-export type TradeBlockView = RosterView & { items: TradeBlockItem[]; block: TradeBlockItem[] }
+export type TradeBlockView = RosterView & { items: TradeBlockItem[] }
 export type ClaimEditorView = { context: ViewContext; player: PlayerDetailRow; roster: RosterPlayer[]; claims: WaiverClaim[]; priority: number | null; clearsAt: string | null; transactionState: MemberTransactionState; members: { id: string; user_id: string }[]; taxiExitIds: string[] }
 export type PlayerView = { pickup?: PlayerPickup; context: ViewContext; player: PlayerDetailRow; availableSeasons: number[]; selectedSeason: number; averages: PlayerSeasonAverages | null; avgFantasyPoints: number | null; lines: PlayerSeasonLine[]; gameLog: PlayerGame[]; hasMoreGames: boolean; includesLive: boolean; liveGame: PlayerGame | null; fantasyPointsMap: Record<string, number>; nextProjection: LeagueProjectionRow | null; transactions: TransactionHistoryEntry[]; scoringSettings: unknown; roster: RosterView }
 

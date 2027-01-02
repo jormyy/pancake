@@ -18,6 +18,7 @@ Set `EVIDENCE` to that exact directory; an optional argument chooses a new direc
 ```sh
 EVIDENCE='/absolute/path/from/launch'
 tools/verify/doctor.sh "$EVIDENCE"
+node tools/verify/cached-return.mjs "$EVIDENCE"
 tools/verify/browser.sh "$EVIDENCE" login
 tools/verify/browser.sh "$EVIDENCE" snapshot -i
 tools/verify/browser.sh "$EVIDENCE" screenshot "$EVIDENCE/home-390.png"

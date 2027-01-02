@@ -1,10 +1,9 @@
 /* The list's vertical scroller. */
 .scroller {
-    composes: view from './base.module.css';
+    composes: view noticeScroll from './base.module.css';
     flex-grow: 1;
     flex-shrink: 1;
     overflow-x: hidden;
-    overflow-y: auto;
     transform: translateZ(0);
 }
 
@@ -16,6 +15,10 @@
     content-visibility: auto;
     contain-intrinsic-size: auto var(--pancake-table-row-height);
 }
+
+/* A windowed list mounts few rows, so each is laid out and measured. */
+.cell { composes: view from './base.module.css'; }
+.spacer { flex: none; }
 
 /* numColumns: equal columns, each row as tall as its tallest cell, cells not stretched. */
 .grid { display: grid; align-items: start; }

@@ -9,6 +9,24 @@ function offSwitch() {
   return (runtime.Deno?.env.get('LIVE_SCORES_OFF') ?? runtime.process?.env.LIVE_SCORES_OFF) === '1'
 }
 
+// FNV-1a over the body, synchronous so a reply needs no extra turn. It only has to tell one snapshot from the next.
+function entityTag(body: string) {
+  let low = 0x811c9dc5, high = 0x050c5d1f
+  for (let index = 0; index < body.length; index++) {
+    low = Math.imul(low ^ body.charCodeAt(index), 0x01000193)
+    high = Math.imul(high ^ body.charCodeAt(index), 0x01000193)
+  }
+  return `"${body.length.toString(16)}-${(low >>> 0).toString(16)}-${(high >>> 0).toString(16)}"`
+}
+
+function reply(request: Request, body: string, headers: Record<string,string>) {
+  const etag = entityTag(body)
+  if (request.headers.get('if-none-match')?.split(',').some(tag => tag.trim().replace(/^W\//, '') === etag)) {
+    return new Response(null, { status: 304, headers: { ...headers, etag } })
+  }
+  return new Response(request.method === 'HEAD' ? null : body, { headers: { ...headers, etag } })
+}
+
 export function createLiveHandler(options: { now?: () => number; disabled?: () => boolean; source?: (date: string) => Promise<LiveSnapshot> } = {}) {
   const now = options.now ?? Date.now
   const disabled = options.disabled ?? offSwitch
@@ -44,8 +62,8 @@ export function createLiveHandler(options: { now?: () => number; disabled?: () =
           if (now() < (refreshAt.get(date) ?? 0)) {
             const saved = lastGood.get(date)
             if (!saved || now()-saved.capturedAt > 120000) throw new Error('Live refresh is backing off')
-            return new Response(request.method === 'HEAD' ? null : saved.body,{headers:{...headers,
-              'cache-control':`public, max-age=0, s-maxage=${Math.max(1,Math.ceil(Math.min(refreshAt.get(date)!-now(),120000-(now()-saved.capturedAt))/1000))}`}})
+            return reply(request,saved.body,{...headers,
+              'cache-control':`public, max-age=0, s-maxage=${Math.max(1,Math.ceil(Math.min(refreshAt.get(date)!-now(),120000-(now()-saved.capturedAt))/1000))}`})
           }
           refreshAt.set(date,now()+REFRESH_MS)
           pending = source(date).finally(() => { inFlight.delete(date) })
@@ -56,13 +74,12 @@ export function createLiveHandler(options: { now?: () => number; disabled?: () =
       const body = JSON.stringify(snapshot)
       if (new TextEncoder().encode(body).length > 1000000) throw new Error('Live snapshot exceeds the payload budget')
       if (snapshot.mode === 'public') lastGood.set(date,{ body, capturedAt: snapshot.capturedAt })
-      return new Response(request.method === 'HEAD' ? null : body,{headers:{...headers,'cache-control':cachePolicy}})
+      return reply(request,body,{...headers,'cache-control':cachePolicy})
     } catch {
       const saved = lastGood.get(date)
       const remaining = saved ? 120000 - (now() - saved.capturedAt) : 0
-      if (saved && remaining > 0 && remaining <= 120000) return new Response(request.method === 'HEAD' ? null : saved.body, {
-        headers: { ...headers, 'cache-control': `public, max-age=0, s-maxage=${Math.min(REFRESH_MS/1000,Math.ceil(remaining/1000))}`, 'x-live-snapshot-fallback': '1' },
-      })
+      if (saved && remaining > 0 && remaining <= 120000) return reply(request, saved.body,
+        { ...headers, 'cache-control': `public, max-age=0, s-maxage=${Math.min(REFRESH_MS/1000,Math.ceil(remaining/1000))}`, 'x-live-snapshot-fallback': '1' })
       return Response.json({error:'Live scores are temporarily unavailable'},{status:503,headers:{...headers,'cache-control':'no-store'}})
     }
   }

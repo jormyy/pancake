@@ -55,6 +55,11 @@ export function BackButton({ onClick, label = 'Back', icon = 'arrow-back', ref, 
     )
 }
 
+/** Back hides the title and its meta unless the header shows the title, so a meta needs showTitle. */
+type HeaderTitle =
+    | { showTitle: true; meta?: string; reserveMeta?: boolean }
+    | { showTitle?: boolean; meta?: undefined; reserveMeta?: undefined }
+
 export function PageHeader({
     title,
     meta,
@@ -70,10 +75,8 @@ export function PageHeader({
     divider = true,
     compact = false,
     variant,
-}: {
+}: HeaderTitle & {
     title?: string
-    meta?: string
-    reserveMeta?: boolean
     tabs?: ReactNode
     actions?: ReactNode
     onBack?: () => void
@@ -81,7 +84,6 @@ export function PageHeader({
     backRef?: Ref<HTMLButtonElement>
     backDescribedBy?: string
     titleIsPageHeading?: boolean
-    showTitle?: boolean
     divider?: boolean
     compact?: boolean
     variant?: 'compact' | 'standard'

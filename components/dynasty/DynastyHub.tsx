@@ -24,7 +24,6 @@ import { useFocusAsyncData } from '@/hooks/use-focus-async-data'
 import { getDynastyNews, getMyDynastyNews, getMyDynastyNewsPlayerIds, type DynastyNewsItem, type DynastyRankPlayer } from '@/lib/dynasty'
 import { formatAvgPoints, playerHeadshotUrl } from '@/lib/format'
 import { getEligiblePositions } from '@/lib/players'
-import { API_URL } from '@/lib/shared/api'
 import { getLeagueMembers } from '@/lib/league'
 import { colors, controlSize, layout } from '@/constants/tokens'
 import { ScrollArea } from '@/components/ui/ScrollArea'
@@ -45,14 +44,9 @@ function isPlaceholderHeadshot(uri: string | null): boolean {
     return uri?.endsWith('/0.png') ?? false
 }
 
-function proxiedNbaHeadshotUrl(nbaId: string | null): string | null {
-    if (!nbaId) return null
-    return `${API_URL}/players/headshot/${nbaId}`
-}
-
 function playerAvatarUri(player: DynastyRankPlayer): string | null {
     if (player.headshotUrl && !isPlaceholderHeadshot(player.headshotUrl)) return player.headshotUrl
-    return proxiedNbaHeadshotUrl(player.nbaId) ?? playerHeadshotUrl(player.nbaId) ?? player.headshotUrl
+    return playerHeadshotUrl(player.nbaId) ?? player.headshotUrl
 }
 
 function formatDate(value: string | null, timezone?: string): string {
@@ -128,9 +122,9 @@ export function DynastyHub({ section }: { section: DynastySection }) {
     const { user } = useAuth()
     const { current, currentLeague } = useLeagueContext()
     const [feed, setFeed] = useState<NewsFeed>('news')
-    const { data: decisionMembers, error: membersError } = useFocusAsyncData(
+    const { data: decisionMembers, error: membersError, refreshIfStale: retryMembers } = useFocusAsyncData(
         () => currentLeague ? getLeagueMembers(currentLeague.id) : Promise.resolve([]),
-        [currentLeague?.id],
+        [currentLeague?.id, current?.id, user?.id],
         { staleMs: 5 * 60_000, enabled: section === 'rankings' },
     )
     const rankings = useDynastyRankings({
@@ -154,13 +148,19 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                 return { key: member.id, label: member.id === current?.id ? `${name} (you)` : name }
             }),
     ], [current?.id, decisionMembers])
-    const { data: teamPlayerIds, error: teamError, refresh: refreshTeam } = useFocusAsyncData(
+    const { data: teamPlayerIds, error: teamError, refreshIfStale: retryTeam } = useFocusAsyncData(
         () => team && currentLeague ? getMyDynastyNewsPlayerIds(team.id, currentLeague.id) : Promise.resolve([]),
-        [team?.id, currentLeague?.id, user?.id],
+        [team?.id, currentLeague?.id, current?.id, user?.id],
         { staleMs: 5 * 60_000, enabled: section === 'rankings' && Boolean(team) },
     )
+    const rankingsLoadError = rankings.players.length === 0 ? rankings.error : null
+    const retryRankings = () => {
+        if (rankings.error) void rankings.refresh()
+        void retryMembers()
+        if (team) void retryTeam()
+    }
     // A remembered team is known before its roster is; showing everyone meanwhile would lose the scroll position.
-    const teamLoading = team ? !teamPlayerIds && !teamError : teamId !== ALL_TEAMS && !decisionMembers && !membersError
+    const teamLoading = team ? !teamPlayerIds && !teamError : teamId !== ALL_TEAMS && !decisionMembers
     const shownPlayers = useMemo(() => {
         if (teamLoading) return []
         if (!team) return rankings.players
@@ -191,7 +191,7 @@ export function DynastyHub({ section }: { section: DynastySection }) {
     }, [rankingView, teamId])
     const rankingScroll = useScrollRestoration(JSON.stringify(['rankings', user?.id, current?.id, currentLeague?.id]), rankingListRef)
     const cachedNews = readPersistentCache<DynastyNewsCache>(dynastyNewsCacheKey(user?.id, current?.id, currentLeague?.id)) ?? undefined
-    const { data: newsData, loading: newsLoading, error: newsError, refresh: refreshNews } = useFocusAsyncData(
+    const { data: newsData, loading: newsLoading, error: newsError, refreshIfStale: retryFeed } = useFocusAsyncData(
         async () => {
             const previous = readPersistentCache<DynastyNewsCache>(dynastyNewsCacheKey(user?.id, current?.id, currentLeague?.id))
             const items = feed === 'news'
@@ -207,11 +207,16 @@ export function DynastyHub({ section }: { section: DynastySection }) {
     const news = newsData?.news ?? EMPTY_NEWS
     const myNews = newsData?.myNews ?? EMPTY_NEWS
     const activeNews = feed === 'my-news' ? myNews : news
-    const { data: rosterPlayerIds } = useFocusAsyncData(
+    const { data: rosterPlayerIds, error: rosterError, refreshIfStale: retryRoster } = useFocusAsyncData(
         () => current && currentLeague ? getMyDynastyNewsPlayerIds(current.id, currentLeague.id) : Promise.resolve([]),
         [current?.id, currentLeague?.id, user?.id],
-        { staleMs: 5 * 60_000, enabled: section === 'news' },
+        { staleMs: 5 * 60_000, enabled: section === 'news' && feed === 'news' },
     )
+    const retryNews = () => {
+        void retryFeed()
+        // My players already reads the roster as part of fetching its articles.
+        if (feed === 'news') void retryRoster()
+    }
     const myNewsPlayerIds = useMemo(() => new Set(rosterPlayerIds ?? []), [rosterPlayerIds])
     const activeNewsHydrated = activeNews.length > 0 || (!newsLoading && !newsError && newsFeedReady(newsData, feed))
     const emptyNewsMessage = feed === 'my-news' ? 'No news for your players.' : 'No dynasty news yet.'
@@ -279,15 +284,15 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                                 </div>
                             ) : null}
                         </div>
-                        {team && teamError ? <ErrorBanner message={`Could not load the ${teamName} roster. Tap to retry.`} onRetry={() => void refreshTeam()} /> : null}
-                        {rankings.error && rankings.players.length > 0 ? <ErrorBanner message="Rankings could not refresh. Tap to retry." onRetry={() => void rankings.refresh()} /> : null}
+                        {team && teamError ? <ErrorBanner message={`Could not load the ${teamName} roster. Tap to retry.`} onRetry={retryRankings} /> : null}
+                        {!rankingsLoadError && (rankings.error || membersError) ? <ErrorBanner message="Rankings could not refresh. Tap to retry." onRetry={retryRankings} /> : null}
                         <DeferredContent ready={!rankings.loading || rankings.players.length > 0 || Boolean(rankings.error)}>
-                        {rankings.error && rankings.players.length === 0 ? (
+                        {rankingsLoadError ? (
                             <div className={styles.errorState}>
                                 <MaterialIcons name="error-outline" size={26} color={colors.danger} />
                                 <span className={styles.errorTitle}>Rankings could not load</span>
-                                <span className={styles.errorText}>{rankings.error.message}</span>
-                                <Button title="Retry" icon="refresh" aria-label="Retry rankings" onClick={() => void rankings.refresh()} />
+                                <span className={styles.errorText}>{rankingsLoadError.message}</span>
+                                <Button title="Retry" icon="refresh" aria-label="Retry rankings" onClick={retryRankings} />
                             </div>
                         ) : (
                             <Card padding="none" elevated="none" style={RANKING_CARD}>
@@ -328,8 +333,8 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                                 scrollable
                             />
                         </div>
-                        {newsError ? (
-                            <ErrorBanner message="Failed to load news. Tap to retry." onRetry={() => void refreshNews()} />
+                        {newsError || (feed === 'news' && rosterError) ? (
+                            <ErrorBanner message="Failed to load news. Tap to retry." onRetry={retryNews} />
                         ) : null}
 
                         <DeferredContent ready={activeNewsHydrated}>

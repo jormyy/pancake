@@ -19,13 +19,24 @@ export async function runForecastWork(dependencies: {
     try {await dependencies.fail(claim,message)}
     catch(error) {failures.push(error instanceof Error?error.message:JSON.stringify(error))}
   }
-  for(const claim of await dependencies.claim()) {
+  const claims=await dependencies.claim()
+  const loaded=await Promise.all(claims.map(async claim=>{
+    try {return {claim,input:await dependencies.context(claim.matchup_id),error:null as unknown}}
+    catch(error) {return {claim,input:null as ForecastContext|null,error}}
+  }))
+  for(const {claim,input,error} of loaded) {
+    if(!input) {await failed(claim,error);continue}
     try {
-      const input=await dependencies.context(claim.matchup_id)
       const now=Date.parse(input.observedAt)
-      const next=input.games.map(game=>Date.parse(game.game_time??'')).filter(time=>time>now).sort((a,b)=>a-b)[0]
-      pending.push({...claim,forecast:computeForecast(input),validUntil:new Date(Math.min(now+21600000,next??Infinity)).toISOString()})
-    } catch(error) {await failed(claim,error)}
+      let next=Infinity
+      for(let i=0;i<input.games.length;i++) {
+        const gt=input.games[i].game_time
+        if(!gt)continue
+        const t=Date.parse(gt)
+        if(t>now && t<next)next=t
+      }
+      pending.push({...claim,forecast:computeForecast(input),validUntil:new Date(Math.min(now+21600000,next)).toISOString()})
+    } catch(computeError) {await failed(claim,computeError)}
   }
   const publish=async(items:ForecastWrite[])=>{
     try {

@@ -3,7 +3,7 @@ import { PendingMutationBadge } from '@/components/PendingMutationBadge'
 import { Badge } from '@/components/ui/Badge'
 import { StatCell } from '@/components/ui/StatCell'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
-import { memo } from 'react'
+import { memo, type Ref } from 'react'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { claimProcessWeekdayLabel } from '@/lib/waivers'
 import { PlayerRow, getEligiblePositions } from '@/lib/players'
@@ -11,6 +11,8 @@ import { formatAvgPoints, formatStat } from '@/lib/format'
 import { OwnedEntry } from '@/lib/roster'
 import { colors, componentTokens, spacing, table } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
+import { preparePlayer } from '@/lib/prepare-player'
+import { onPressIntent } from '@/lib/press-intent'
 import styles from './PlayerSearchItem.module.css'
 
 import { PressButton, MotionView } from '@/components/Motion'
@@ -21,6 +23,7 @@ import {
 
 function PlayerSearchItemImpl({
     item,
+    rowRef,
     currentMemberId,
     ownedMap,
     waiverIds,
@@ -28,6 +31,8 @@ function PlayerSearchItemImpl({
     claimPending = false,
     isAdding,
     addDisabled = false,
+    preview = false,
+    checking = false,
     showStats = false,
     statMode = 'season',
     animate = true,
@@ -40,6 +45,7 @@ function PlayerSearchItemImpl({
     onPrepare,
 }: {
     item: PlayerRow
+    rowRef?: Ref<HTMLDivElement>
     currentMemberId: string | undefined
     ownedMap: Map<string, OwnedEntry>
     waiverIds: Set<string>
@@ -47,6 +53,8 @@ function PlayerSearchItemImpl({
     claimPending?: boolean
     isAdding: boolean
     addDisabled?: boolean
+    preview?: boolean
+    checking?: boolean
     showStats?: boolean
     statMode?: 'season' | 'projection' | 'window'
     animate?: boolean
@@ -105,8 +113,10 @@ function PlayerSearchItemImpl({
             <button
                 type="button"
                 className={cx(styles.playerCard, !showStats && styles.playerCardNarrow, denseProjectionRow && styles.playerCardDense)}
+                disabled={preview}
                 onClick={() => onClick(item)}
                 onTouchStart={onPrepare ? () => onPrepare(item) : undefined}
+                {...onPressIntent(() => preparePlayer(item.id))}
                 aria-label={`Open ${item.display_name}`}
             >
                 <PendingMutationBadge rowId={item.id} />
@@ -120,6 +130,7 @@ function PlayerSearchItemImpl({
                         className={styles.actionTarget}
                         onClick={() => onToggleSave(item)}
                         disabled={saveDisabled}
+                        disabledOpacity={checking ? 1 : undefined}
                         aria-label={saved ? `Remove ${item.display_name} from saved list` : `Save ${item.display_name} to saved list`}
                         aria-selected={saved} aria-disabled={saveDisabled}
                     >
@@ -139,6 +150,7 @@ function PlayerSearchItemImpl({
                         className={styles.actionTarget}
                         onClick={() => onAdd(item)}
                         disabled={isAdding || addDisabled}
+                        disabledOpacity={checking ? 1 : undefined}
                         aria-label={`${claimPending ? 'View claim for' : 'Claim'} ${item.display_name}`}
                         {...blockedActionProps(blockedReason, isAdding || addDisabled)}
                     >
@@ -158,7 +170,7 @@ function PlayerSearchItemImpl({
             {content}
         </MotionView>
     ) : (
-        <div className={styles.playerRow}>
+        <div ref={rowRef} className={styles.playerRow}>
             {content}
         </div>
     )

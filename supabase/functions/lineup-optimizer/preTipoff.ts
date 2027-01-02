@@ -7,6 +7,7 @@ import { errorMessage, logInternalError } from '../_shared/responses.ts'
 import { isTransientError, transientRpcError } from '../_shared/transientError.ts'
 import { loadPendingAutoIrMembers, type OptimizerSetting } from './settings.ts'
 import { manageIrForTipoffMemberStrict } from './ir.ts'
+import { createScheduledProjectionLoader } from './projections.ts'
 
 type TipoffMember = OptimizerSetting & { auto_ir?: boolean }
 
@@ -151,6 +152,7 @@ export async function processPreTipoff(body: Record<string, unknown>) {
       }
     }
   }
+  let loadProjections: ReturnType<typeof createScheduledProjectionLoader>
   const applyStarters = async (setting: TipoffMember) => {
     if (setting.auto_ir) await manageIrForTipoffMemberStrict(setting, { tipoffAt, token, scope })
     const { data, error, status } = await supabase.rpc('get_pre_tipoff_lineup_context', {
@@ -161,15 +163,11 @@ export async function processPreTipoff(body: Record<string, unknown>) {
     const context = data as TipoffContext
     if (context.date !== date) throw new Error('Tipoff date changed during optimization')
     const playerIds = tipoffPlayers(context).map(player => player.playerId)
-    const projections = playerIds.length ? await supabase.rpc('get_league_projection_rows', {
-      p_league_id: setting.league_id, p_season_year: context.seasonYear, p_game_date: date,
-      p_view: 'today', p_player_ids: playerIds, p_limit: playerIds.length, p_offset: 0,
-    }).select('player_id,projection_fantasy_points') : { data: [] as Projection[], error: null, status: 200 }
-    if (projections.error) throw transientRpcError(projections.error, projections.status)
+    const projections = playerIds.length ? await loadProjections(setting, context, playerIds) : []
     const { data: changed, error: applyError, status: applyStatus } = await supabase.rpc('apply_pre_tipoff_lineup', {
       p_tipoff_at: tipoffAt, p_token: token, p_league_id: setting.league_id,
       p_league_season_id: setting.league_season_id, p_member_id: setting.member_id,
-      p_assignments: tipoffAssignments(context, projections.data ?? []), p_scope: scope,
+      p_assignments: tipoffAssignments(context, projections), p_scope: scope,
     })
     if (applyError) throw transientRpcError(applyError, applyStatus)
     if (changed) optimized++
@@ -194,6 +192,7 @@ export async function processPreTipoff(body: Record<string, unknown>) {
         if (settingsResult.error) throw settingsResult.error
         const settings = settingsResult.data ?? []
         if (!settings.length && !autoIr.length) break
+        loadProjections = createScheduledProjectionLoader(supabase, settings)
         await runBounded([
           ...settings.map(setting => () => runMember(setting, () => applyStarters(setting))),
           ...autoIr.map(member => () => runMember(member, () => applyAutoIr(member))),

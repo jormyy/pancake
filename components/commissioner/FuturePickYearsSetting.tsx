@@ -4,15 +4,19 @@ import { Button, ErrorBanner } from '@/components/ui'
 import styles from '@/components/commissioner/settings.module.css'
 import { TextField } from '@/components/ui/TextField'
 import { getLeagueFuturePickYears, updateLeagueConfiguration } from '@/lib/league'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { decide } from '@/lib/decision'
+import { useSending } from '@/hooks/use-sending'
+import { isSending } from '@/lib/sending'
+import { getErrorMessage, SendError } from '@/lib/shared/errors'
 
 function FuturePickYearsEditor({ leagueId, disabled }: { leagueId: string; disabled: boolean }) {
     const [value, setValue] = useState('')
     const [baseline, setBaseline] = useState<number | null>(null)
     const [error, setError] = useState<string | null>(null)
     const [saved, setSaved] = useState(false)
-    const [saving, setSaving] = useState(false)
     const [attempt, setAttempt] = useState(0)
+    const { target: changing, run: send } = useSending(`league:${leagueId}`, (_sent, target) => { if (isSending(target, 'pick-years')) setAttempt(value => value + 1) })
+    const saving = isSending(changing, 'pick-years')
     const active = useRef(true)
     useEffect(() => {
         let current = true
@@ -32,16 +36,17 @@ function FuturePickYearsEditor({ leagueId, disabled }: { leagueId: string; disab
             setError('Future draft years must be a whole number between 1 and 10.')
             return
         }
-        setSaving(true)
-        setError(null)
-        try {
-            await updateLeagueConfiguration(leagueId, { future_pick_years: years }, null)
-            if (active.current) { setBaseline(years); setValue(String(years)); setSaved(true) }
-        } catch (reason) {
-            if (active.current) setError(getErrorMessage(reason) ?? 'Could not save future draft years.')
-        } finally {
-            if (active.current) setSaving(false)
-        }
+        const decision = decide('save future draft years')
+        await send(decision, 'pick-years', async write => {
+            setError(null)
+            try {
+                await write(() => updateLeagueConfiguration(leagueId, { future_pick_years: years }, null))
+                if (active.current) { setBaseline(years); setValue(String(years)); setSaved(true) }
+            } catch (reason) {
+                if (active.current && !(reason instanceof SendError)) setError(getErrorMessage(reason) ?? 'Could not save future draft years.')
+                else decision.fail(reason)
+            }
+        })
     }
 
     return <>

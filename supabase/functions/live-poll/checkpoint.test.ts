@@ -147,8 +147,10 @@ Deno.test('the start phase reserves import time and resumes unfinished receipt o
     start:async(game,signal)=>{
       attempts.at(-1)!.push(game.id)
       await new Promise<void>((_resolve,reject)=>{
-        if(signal.aborted)reject(signal.reason)
-        else signal.addEventListener('abort',()=>reject(signal.reason),{once:true})
+        if(signal.aborted){reject(signal.reason);return}
+        // An open request keeps Deno running; AbortSignal.timeout alone does not, and an early exit skips the tests below.
+        const openRequest=setInterval(()=>{},1000)
+        signal.addEventListener('abort',()=>{clearInterval(openRequest);reject(signal.reason)},{once:true})
       })
     },
     ingest:async(_holder,ids,...args)=>{assert.equal(((args as unknown[])[1] as AbortSignal|undefined)?.aborted,true);if(ids!.has('healthy'))imports++;return {...result(),importedGameIds:[]}},record:async()=>assert.fail()})

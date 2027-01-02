@@ -18,12 +18,15 @@ export const backendUrl = (env, pathname) => {
   return new URL(pathname.replace(/^\/+/, ''), base).toString()
 }
 
+const requestIdFor = (body) => body?.requestId ?? randomUUID()
+
 export const backendJson = async (env, pathname, body = {}) => {
   const response = await fetch(backendUrl(env, pathname), {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       'x-e2e-secret': env.e2eAdminSecret,
+      'x-request-id': requestIdFor(body),
     },
     body: JSON.stringify(body),
   })
@@ -43,13 +46,15 @@ export const backendGetJson = async (env, pathname) => {
 }
 
 export const backendAuthedJson = async (env, pathname, token, body = {}) => {
+  const requestId = requestIdFor(body)
   const response = await fetch(backendUrl(env, pathname), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${token}`,
+      'x-request-id': requestId,
       'content-type': 'application/json',
     },
-    body: JSON.stringify(pathname.startsWith('/trades/') ? { requestId: randomUUID(), ...body } : body),
+    body: JSON.stringify(pathname.startsWith('/trades/') ? { ...body, requestId } : body),
   })
   if (!response.ok) {
     const text = await response.text().catch(() => '')

@@ -29,14 +29,12 @@ export function LeagueMoreCard({ onSelect, activeTab, phone }: {
 }) {
     if (phone) {
         return (
-            <div className={styles.toolBand}>
-                <div className={styles.tools} role="group" aria-label="League tools">
-                    {PHONE_ORDER.map(key => (
-                        <button key={key} id={`league-tool-${key}`} type="button" className={styles.tool} onClick={() => onSelect(key)}>
-                            {TOOLS[key].label}
-                        </button>
-                    ))}
-                </div>
+            <div className={styles.tools} role="group" aria-label="League tools">
+                {PHONE_ORDER.map(key => (
+                    <button key={key} id={`league-tool-${key}`} type="button" className={styles.tool} onClick={() => onSelect(key)}>
+                        <span className={styles.toolLabel}>{TOOLS[key].label}</span>
+                    </button>
+                ))}
             </div>
         )
     }

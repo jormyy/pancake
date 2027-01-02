@@ -1,10 +1,8 @@
+// @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
-
-const { readPreferences } = vi.hoisted(() => ({ readPreferences: vi.fn() }))
-vi.mock('@/lib/supabase', () => ({ supabase: {
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: readPreferences }) }) }),
-} }))
-import { createNotificationPreferenceWriter, eventEnabled, setNotificationCategory, notificationEvents, type NotificationPreferences } from '@/lib/notification-preferences'
+import { configureMutationReplay, pendingMutations, replayMutations } from '@/lib/cache/mutation-queue'
+import { setSessionOwner } from '@/lib/session-cache-registry'
+import { eventEnabled, setNotificationCategory, notificationEvents, updateNotificationPreferences, type NotificationPreferences } from '@/lib/notification-preferences'
 
 const preferences = (tradeEnabled: boolean, waiverEnabled: boolean): NotificationPreferences => ({
     tradeEnabled,
@@ -13,45 +11,38 @@ const preferences = (tradeEnabled: boolean, waiverEnabled: boolean): Notificatio
     activityEnabled: true,
 })
 
-const deferred = () => {
-    let resolve!: () => void
-    let reject!: (error: unknown) => void
-    const promise = new Promise<void>((done, fail) => { resolve = done; reject = fail })
-    return { promise, resolve, reject }
-}
-
 describe('notification preference writer', () => {
-    it('serializes full-snapshot writes so responses cannot reorder', async () => {
-        const first = deferred()
-        const write = vi.fn()
-            .mockReturnValueOnce(first.promise)
-            .mockResolvedValueOnce(undefined)
-        const writer = createNotificationPreferenceWriter(write)
-
-        const firstTask = writer.enqueue(preferences(false, true))
-        const secondTask = writer.enqueue(preferences(false, false))
-        await Promise.resolve()
-        await Promise.resolve()
+    it('serializes a stored v1 full snapshot before a new online patch', async () => {
+        setSessionOwner('manager')
+        const first = Promise.withResolvers<void>()
+        const full = { p_kind: 'notifications', p_settings: { userId: 'manager', ...preferences(false, true) } }
+        const id = crypto.randomUUID()
+        localStorage.setItem('pancake:offline-mutations:v1', JSON.stringify([{
+            id, accountId: 'manager', transport: 'rpc', leagueId: null, rowIds: ['manager'], status: 'pending', error: null,
+            createdAt: Date.now(), path: '/rest/v1/rpc/save_client_settings_atomic', body: JSON.stringify(full),
+        }]))
+        const write = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(undefined)
+        configureMutationReplay(write, 'rpc')
+        const second = updateNotificationPreferences('manager', { categories: { waiver: false } })
         expect(write).toHaveBeenCalledOnce()
-
+        expect(pendingMutations().map(job => job.id)).toEqual([id, expect.any(String)])
         first.resolve()
-        await firstTask
-        await secondTask
-        expect(write.mock.calls.map(([value]) => value)).toEqual([
-            preferences(false, true),
-            preferences(false, false),
+        await second.completion
+        expect(write.mock.calls.map(([job]) => JSON.parse(job.body))).toEqual([
+            full, { p_kind: 'notification_patch', p_settings: { userId: 'manager', categories: { waiver: false } } },
         ])
     })
 
-    it('continues the queue after an earlier write fails', async () => {
-        const write = vi.fn()
-            .mockRejectedValueOnce(new Error('offline'))
-            .mockResolvedValueOnce(undefined)
-        const writer = createNotificationPreferenceWriter(write)
-
-        await expect(writer.enqueue(preferences(false, true))).rejects.toThrow('offline')
-        await expect(writer.enqueue(preferences(false, false))).resolves.toBeUndefined()
-        expect(write).toHaveBeenCalledTimes(2)
+    it('continues after a permanent refusal without carrying the old choice into another tap', async () => {
+        setSessionOwner('manager')
+        const write = vi.fn().mockRejectedValueOnce(Object.assign(new Error('Refused'), { status: 409 })).mockResolvedValue(undefined)
+        configureMutationReplay(write, 'rpc')
+        const first = updateNotificationPreferences('manager', { categories: { trade: true } })
+        const second = updateNotificationPreferences('manager', { categories: { waiver: false } })
+        await expect(first.completion).rejects.toThrow('Refused')
+        await second.completion
+        await replayMutations()
+        expect(write.mock.calls.map(([job]) => JSON.parse(job.body).p_settings.categories)).toEqual([{ trade: true }, { waiver: false }])
     })
 })
 

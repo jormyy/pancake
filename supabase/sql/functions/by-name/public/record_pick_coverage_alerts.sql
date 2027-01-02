@@ -6,7 +6,7 @@ DECLARE line record; recorded integer:=0; due_day date; due_at timestamptz; v_zo
 BEGIN
   -- Never wait behind dispatch holding run rows: a concurrent poll skips and retries on the next minute tick.
   IF NOT pg_try_advisory_xact_lock(hashtextextended('private.record_pick_coverage_alerts',0)) THEN RETURN 0; END IF;
-  FOR line IN SELECT path,revision,generation,alert FROM public.pick_refresh_dashboard() WHERE alert IS NOT NULL LOOP
+  FOR line IN SELECT path,revision,generation,alert FROM public.pick_refresh_dashboard(true) WHERE alert IS NOT NULL LOOP
     IF line.alert IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted') THEN
       -- Durable exhaustion is claimed only while the locked run still holds that exact state; a concurrent
       -- recovery that already cleared it must never be overwritten by this snapshot.
@@ -39,7 +39,7 @@ BEGIN
     WHERE run.alert_state IS NOT NULL
       AND run.alert_state NOT IN ('superseded','trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted')
       AND (run.completed_at IS NOT NULL
-        OR EXISTS(SELECT 1 FROM public.pick_refresh_dashboard() current_line
+        OR EXISTS(SELECT 1 FROM public.pick_refresh_dashboard(true) current_line
           WHERE current_line.path=run.path AND current_line.revision=run.revision
             AND current_line.generation=run.generation AND current_line.alert IS NULL));
   -- Absent daily coverage: no run row exists after the work kind's own scheduled offset in its cadence zone.

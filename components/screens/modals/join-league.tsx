@@ -1,3 +1,5 @@
+import { useScope } from '@/hooks/use-scope'
+import { useSending } from '@/hooks/use-sending'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 
 import { useState } from 'react'
@@ -8,36 +10,46 @@ import { fontWeight, typeScale } from '@/constants/tokens'
 import { Button, Input } from '@/components/ui'
 import { ModalForm, modalFormStyles, useCompactFormLayout } from '@/components/ui/ModalForm'
 import { ModalScreen } from '@/components/ui/ModalScreen'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { isSending } from '@/lib/sending'
+import { getErrorMessage, SendError } from '@/lib/shared/errors'
+import { decide } from '@/lib/decision'
 import { useGoBack } from '@/components/ui/useGoBack'
 
 export default function JoinLeagueScreen() {
     const { user } = useAuth()
+    const visit = useScope(user?.id)
     const { refresh } = useLeagueContext()
     const goBack = useGoBack('/profile')
     const [inviteCode, setInviteCode] = useState('')
     const [teamName, setTeamName] = useState('')
-    const [loading, setLoading] = useState(false)
+    const typed = Boolean(inviteCode || teamName)
+    const { target: joining, run: send } = useSending('league:join', sent => { if (sent && !typed) goBack() })
     const [error, setError] = useState<string | null>(null)
-    useUnsentFormUpdate(Boolean(inviteCode || teamName), 'join league form')
+    useUnsentFormUpdate(typed, 'join league form')
     const isCompactLandscape = useCompactFormLayout()
+
+    // Any code may be typed, and a plus sign would split the name of what is being sent.
+    const joinTarget = encodeURIComponent(inviteCode.trim())
 
     async function handleJoin() {
         if (!inviteCode.trim() || !teamName.trim()) {
             setError('Invite code and team name are required.')
             return
         }
-        setLoading(true)
-        setError(null)
-        try {
-            await joinLeague(inviteCode.trim(), user!.id, teamName.trim())
+        const decision = decide('join the league')
+        await send(decision, joinTarget, async write => {
+            const ticket = visit.latest()
+            setError(null)
+            try {
+                await write(() => joinLeague(inviteCode.trim(), user!.id, teamName.trim()))
+            } catch (e) {
+                if (e instanceof SendError || !ticket.commit(() => setError(getErrorMessage(e) ?? 'Something went wrong.'))) decision.fail(e)
+                return false
+            }
             await refresh()
-            goBack()
-        } catch (e) {
-            setError(getErrorMessage(e) ?? 'Something went wrong.')
-        } finally {
-            setLoading(false)
-        }
+            ticket.commit(goBack)
+            return true
+        })
     }
 
     const codeField = (
@@ -69,7 +81,7 @@ export default function JoinLeagueScreen() {
             <ModalScreen
                 title="Join League"
                 onBack={() => goBack()}
-                actions={<Button title="Join" size="sm" onClick={handleJoin} loading={loading} aria-label="Join league" />}
+                actions={<Button title="Join" size="sm" onClick={handleJoin} loading={isSending(joining, joinTarget)} aria-label="Join league" />}
             >
                 <ModalForm compact={isCompactLandscape} rowFields={[codeField, teamField]} error={error} />
             </ModalScreen>

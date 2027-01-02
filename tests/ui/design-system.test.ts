@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { EXCEPTIONS, composesViolations, designSystemViolations, scanDesignSystem } from '../../scripts/check-design-system.mjs'
+import { checkDesignTree } from '../helpers/design-tree'
+import { composesViolations, scanDesignSystem } from '../../scripts/check-design-system.mjs'
 import React from 'react'
 import { act, render as mount, type RenderResult } from '@testing-library/react'
 import { findByTestId, isOneLine } from '@/tests/helpers/dom-tree'
@@ -67,9 +68,6 @@ it.each([[null, false, '—'], [0, false, '0.0'], [12.6, true, '13']])('formats 
     expect(screen.baseElement.querySelector<HTMLElement>('span')!.textContent).toBe(expected)
 })
 
-it('requires shared design tokens throughout app and feature components', () => {
-    expect(designSystemViolations()).toEqual([])
-})
 it.each([
     'const style = { color: "#ff0000" }',
     'const style = { backgroundColor: "rgba(0,0,0,0.5)" }',
@@ -105,14 +103,12 @@ it('accepts shared tokens, runtime sizes and structural numbers', () => {
 })
 
 it('reports an exception that no longer matches a literal', () => {
-    const exceptions = [...EXCEPTIONS, { file: 'components/Fixture.tsx', property: 'padding', value: '16', reason: 'fixture' }]
-    expect(designSystemViolations(process.cwd(), exceptions).map((item: { value: string }) => item.value)).toEqual(['16 is a stale exception'])
+    const file = 'components/Badge.tsx'
+    const exceptions = [{ file, property: 'fontSize', value: '9', reason: 'Compact eligibility tags' }]
+    expect(checkDesignTree({ [file]: 'const label = { fontSize: 9 }' }, exceptions)).toEqual([])
+    expect(checkDesignTree({ [file]: 'const label = { fontSize: typeScale.micro.fontSize }' }, exceptions))
+        .toMatchObject([{ file, kind: 'exception', value: '9 is a stale exception' }])
 })
-
-
-
-
-
 
 it('rejects a composed CSS Module class that is not defined', () => {
     const modules: Record<string, string> = {

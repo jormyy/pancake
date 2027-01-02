@@ -1,7 +1,7 @@
 import { queuedRpcFetch } from '@/lib/cache/rpc-queue'
 import { createClient, isAuthApiError, isAuthSessionMissingError } from '@supabase/supabase-js'
 import { Database } from '@/types/database'
-import { fenceDataRequests } from '@/lib/session-fetch'
+import { bindAccount, fenceDataRequests } from '@/lib/session-fetch'
 import { authStorageKey, inspectSession, readStoredAuth, type StoredAuthState } from '@/lib/auth-session'
 import { createAuthStorage } from '@/lib/auth-storage'
 import { createAuthInvalidation } from '@/lib/auth-invalidation'
@@ -10,7 +10,9 @@ import { authNavigatorLock, createAuthClientLock } from '@/lib/auth-lock'
 import { createAuthStorageLock } from '@/lib/auth-storage-lock'
 import { createAuthLogoutGuard } from '@/lib/auth-logout-guard'
 import { clearPersistentCaches } from '@/lib/persistent-cache'
-import { createMutationFetch } from '@/lib/api-client'
+import { createMutationFetch, guardedRpcNames, takeRequestId } from '@/lib/api-client'
+import { limitAnswer } from '@/lib/shared/answer'
+import { isRefusal, unanswered } from '@/lib/shared/errors'
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL!
 const supabasePublicKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY!
@@ -54,12 +56,20 @@ const authStorage = createAuthInvalidation(
 )
 const logoutChannel = typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel(`${supabaseAuthStorageKey}-local-logout`) : null
-if (logoutChannel) logoutChannel.onmessage = (event) => {
-    const value = event.data as { id?: unknown; signedOut?: unknown; generation?: unknown }
-    if (typeof value?.id === 'string' && value.signedOut === true && Number.isSafeInteger(value.generation)) {
-        authStorage.receive({ id: value.id, signedOut: true, generation: value.generation as number })
+function receiveRevision(data: unknown) {
+    const value = data as { id?: unknown; signedOut?: unknown; generation?: unknown }
+    if (typeof value?.id === 'string' && value.id.trim() && typeof value.signedOut === 'boolean'
+        && typeof value.generation === 'number' && Number.isSafeInteger(value.generation) && value.generation > 0) {
+        authStorage.receive({ id: value.id, signedOut: value.signedOut, generation: value.generation })
     }
 }
+if (logoutChannel) logoutChannel.onmessage = event => receiveRevision(event.data)
+if (typeof window !== 'undefined') window.addEventListener('storage', event => {
+    if (event.key !== authStorage.revisionKey || !event.newValue) return
+    let marker: unknown
+    try { marker = JSON.parse(event.newValue) } catch { return }
+    receiveRevision(marker)
+})
 
 const writeAuthStorage = createAuthStorageLock(supabaseAuthStorageKey)
 const logoutGuard = createAuthLogoutGuard(authStorage, supabaseAuthStorageKey, resolvedSupabaseUrl, writeAuthStorage)
@@ -92,7 +102,7 @@ export function inspectAuthSession(value: unknown): StoredAuthState {
 export function readStoredAuthState(): StoredAuthState {
     if (typeof window === 'undefined') return { session: null, status: 'missing' }
     const stored = authStorage.read(supabaseAuthStorageKey)
-    return stored.available
+    return stored.available || stored.signedOut
         ? readStoredAuth({ getItem: () => stored.value }, resolvedSupabaseUrl)
         : { session: null, status: 'unavailable' }
 }
@@ -111,9 +121,16 @@ export const supabase = createClient<Database>(
         },
         // PostgREST retries would resend a request the session fence rejected, with the previous user's headers.
         db: { retry: false },
-        global: { fetch: authStorage.fetch(fenceDataRequests(queuedRpcFetch(createMutationFetch((input, init) => fetch(input, init), sessionGeneration), resolvedSupabaseUrl, resolvedSupabasePublicKey))) },
+        global: { fetch: authStorage.fetch(fenceDataRequests(queuedRpcFetch(createMutationFetch(limitAnswer((input, init) => fetch(input, init)), sessionGeneration), resolvedSupabaseUrl, resolvedSupabasePublicKey))) },
     },
 )
+
+const rpc = supabase.rpc
+supabase.rpc = ((...call: Parameters<typeof rpc>) => {
+    const request = bindAccount(rpc.apply(supabase, call))
+    const id = guardedRpcNames.has(call[0]) ? takeRequestId() : undefined
+    return id ? request.setHeader('x-request-id', id) : request
+}) as typeof rpc
 
 type SessionTokens = { access_token: string; refresh_token: string }
 
@@ -131,18 +148,31 @@ export function readStoredSessionTokens(): SessionTokens | null {
     }
 }
 
+/** A client that acts only for the session given to it. The shared one acts for whichever session is saved when it sends. */
+const detachedClient = () => createClient<Database>(resolvedSupabaseUrl, resolvedSupabasePublicKey, {
+    auth: {
+        storageKey: `${supabaseAuthStorageKey}-detached`,
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+    },
+    global: { fetch: limitAnswer((input, init) => fetch(input, init)) },
+})
+
+export async function updateSessionPassword(tokens: SessionTokens, password: string, assertCurrent: () => void): Promise<void> {
+    const detached = detachedClient()
+    const { error: sessionError } = await detached.auth.setSession({ access_token: tokens.access_token, refresh_token: tokens.refresh_token })
+    if (sessionError) throw sessionError
+    assertCurrent()
+    const { error } = await detached.auth.updateUser({ password })
+    if (error) throw isRefusal(error.status ?? 0) ? error : unanswered()
+}
+
 export async function revokeDetachedSession(
     tokens: SessionTokens,
     beforeRevoke: (accessToken: string) => Promise<void>,
 ): Promise<boolean> {
-    const detached = createClient<Database>(resolvedSupabaseUrl, resolvedSupabasePublicKey, {
-        auth: {
-            storageKey: `${supabaseAuthStorageKey}-revoke`,
-            persistSession: false,
-            autoRefreshToken: false,
-            detectSessionInUrl: false,
-        },
-    })
+    const detached = detachedClient()
     const { data, error } = await detached.auth.setSession(tokens)
 
     if (error) {

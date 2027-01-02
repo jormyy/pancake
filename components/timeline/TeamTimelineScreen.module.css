@@ -42,6 +42,19 @@
     color: var(--pancake-danger-dark);
 }
 
+.older {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+}
+
+.olderError {
+    composes: errorText;
+    flex: 1;
+    min-width: 0;
+}
+
 .events {
     composes: view from '../ui/base.module.css';
 }

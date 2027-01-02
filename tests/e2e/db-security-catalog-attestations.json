@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115094000",
+  "candidateVersion": "20270115200000",
   "common": {
     "functions": [
       {
@@ -858,7 +858,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "p_id bigint, p_token uuid, p_error text DEFAULT NULL::text",
-          "bodySha256": "16718257fbf8a7ef954ec8ff795b29447deb226cec8a8a11f31da8d5704d32e6",
+          "bodySha256": "675f87ecffa1792ba20900de02f25cc06eb9bbe3a45e78b75e9858c645a35f48",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -905,6 +905,26 @@
           "securityDefiner": true,
           "identityArguments": "p_roster_player_id uuid, p_expected_league_season_id uuid, p_rookie_draft_id uuid",
           "serviceRoleExecute": true,
+          "authenticatedExecute": true
+        },
+        {
+          "name": "drop_player_atomic",
+          "owner": "postgres",
+          "config": [
+            "search_path=\"\""
+          ],
+          "result": "void",
+          "schema": "public",
+          "strict": false,
+          "language": "plpgsql",
+          "arguments": "p_roster_player_id uuid, p_league_id uuid, p_member_id uuid, p_player_id uuid, p_drop_source text, p_activate_roster_player_id uuid DEFAULT NULL::uuid, p_activate_player_id uuid DEFAULT NULL::uuid, p_activate_source text DEFAULT NULL::text",
+          "bodySha256": "98e02f5f2b81d496036955095759c34ba8b9fdf0592b84328c0df99733d6a46d",
+          "volatility": "v",
+          "anonExecute": false,
+          "publicExecute": false,
+          "securityDefiner": true,
+          "identityArguments": "p_roster_player_id uuid, p_league_id uuid, p_member_id uuid, p_player_id uuid, p_drop_source text, p_activate_roster_player_id uuid, p_activate_player_id uuid, p_activate_source text",
+          "serviceRoleExecute": false,
           "authenticatedExecute": true
         },
         {
@@ -3072,6 +3092,158 @@
     {
       "filename": "20270115094000_forecast_history_retired.sql",
       "sha256": "222e1efd2484014a807fd3027cec01ecbdb13d843893e8d639c72f7f84588031"
+    },
+    {
+      "filename": "20270115100000_trade_settlement_fairness.sql",
+      "sha256": "e5f2c555c513a2457acc1e7052166348ecd5d9612b2ce938ba3da573761ec839"
+    },
+    {
+      "filename": "20270115100100_waiver_batch_preparation.sql",
+      "sha256": "350bcb482e5bdb306c6c9188babf0bbabc54a6126fc73213ffbef805ae7409a3"
+    },
+    {
+      "filename": "20270115100200_playoff_entry.sql",
+      "sha256": "5547a221ad75d6cb53329e18e9a5674ea7908d33685b9e26cf7f60c00f268e4c"
+    },
+    {
+      "filename": "20270115100300_setup_schedule_transitions.sql",
+      "sha256": "4ba1fcfb47b8adf585e2255f07fe35c90c1a055936af1e015ef3239f4a657604"
+    },
+    {
+      "filename": "20270115100400_manual_season_advance.sql",
+      "sha256": "8b4e267cee3971b2b6d16f2be583ce2d90e33c812d112856e437445d5dd700c5"
+    },
+    {
+      "filename": "20270115100500_waiver_bid.sql",
+      "sha256": "4ae90ab53cc046832f3e25dc45fe215199c22ba1c296900c5bd690dd60e5897b"
+    },
+    {
+      "filename": "20270115100600_overnight_forecast_starts.sql",
+      "sha256": "0f963a59d06a8af3b1ccfc840aa2d59b76017fad057f280a1ea7aa807a37432c"
+    },
+    {
+      "filename": "20270115100700_playoff_skipped_weeks.sql",
+      "sha256": "5c37af092645a1e8f2a8b23bd470cb71e10705066c8574b1f04fd663d024b46a"
+    },
+    {
+      "filename": "20270115100800_repair_locked_playoff_starts.sql",
+      "sha256": "f46f3e23786de6e92355504924723352cb82020da8ee470d7f36a8594bcba7dc"
+    },
+    {
+      "filename": "20270115100900_mock_room_delete.sql",
+      "sha256": "233896963671276cf9297340ee1310268948c82cbaa303d6cc8707f1af017b83"
+    },
+    {
+      "filename": "20270115101000_commissioner_calendar_year.sql",
+      "sha256": "4cea4801bde00feb2d3fb36895e2f62f0db5f3a31822fa8860a9cea24d6f1cb3"
+    },
+    {
+      "filename": "20270115101100_setup_playoff_previews.sql",
+      "sha256": "96be79c08d82b0d00c9eb6eb3ed3fae8c216b32aadfa0e57d1289c67f1b12c49"
+    },
+    {
+      "filename": "20270115101300_forecast_locked_starters.sql",
+      "sha256": "aec6dbc7c0f320b757616e27cdcfa6ccce81f7d3e715fef479d0d19efbd7dd2a"
+    },
+    {
+      "filename": "20270115101400_forecast_lineup_pins.sql",
+      "sha256": "0f3f421736de6a52343ce6faba8c86d138658d5512bdaa1a1498a2ed8e951099"
+    },
+    {
+      "filename": "20270115101500_all_regular_weeks_skipped.sql",
+      "sha256": "7a85c3e923dccdc93509ce15ec1118d3d413540607a106a1d16620f62e8875a7"
+    },
+    {
+      "filename": "20270115101600_legacy_setup_previews.sql",
+      "sha256": "2c86d66d5288f6ed794c66383f182548d078a0a22220fe21dbc5fbc955fa894b"
+    },
+    {
+      "filename": "20270115101700_isolate_forecast_availability.sql",
+      "sha256": "df83825e795e46cc0b23f23d69c3d96113fb85dbcfa82c93df0f500d41666d38"
+    },
+    {
+      "filename": "20270115101800_auction_nomination_candidates.sql",
+      "sha256": "0750458cf016fc87f2237e6919d8f2ecc4d07e4ab57470f55eaa92797f3e2988"
+    },
+    {
+      "filename": "20270115101900_notification_preference_patch.sql",
+      "sha256": "7c024594ddebde95174ac86c0ab558caf1742b40402ac1c0008cddc5ef0a8ffd"
+    },
+    {
+      "filename": "20270115102000_profile_names.sql",
+      "sha256": "aed8453b52e93cc5a2239e903baa8e17d9e6a0c0462aacf94a60d008a8147864"
+    },
+    {
+      "filename": "20270115102100_projection_game_dates.sql",
+      "sha256": "1841591f6f5731f382d5cde80855f7a4b301c1ac21e3b58dc30d0aee92101fea"
+    },
+    {
+      "filename": "20270115102200_player_projection_dates.sql",
+      "sha256": "a513ec801ded58a69c467204fc389a75138d126c211ef278080e924322b5f3bc"
+    },
+    {
+      "filename": "20270115102300_trade_acceptance.sql",
+      "sha256": "889526b85ee939cba22be4ee11c9945d3a9347eb9583ff48c09e73486cf7dd8d"
+    },
+    {
+      "filename": "20270115102400_alert_delivery.sql",
+      "sha256": "1b05011c93dd07eb90aacde3fd15de693f0b29b87abd8f90b784e6489b0a5818"
+    },
+    {
+      "filename": "20270115102500_lineup_refills.sql",
+      "sha256": "f14e3445a042fd6ae905e8fad22f869bcbd06c0f9d3e5c083fc87a61bede3e3e"
+    },
+    {
+      "filename": "20270115102600_final_score_precedence.sql",
+      "sha256": "6c8b9f65d4d18b3cdd748a3b10bba86f936ec6e2fc0951586add05e0c4598c81"
+    },
+    {
+      "filename": "20270115102700_public_bracket_weeks.sql",
+      "sha256": "894c198b3bdc4a704d3bf0b77dad92db9336fe231862ab664fa7b683d434383a"
+    },
+    {
+      "filename": "20270115102800_setup_playoff_scoring.sql",
+      "sha256": "ce7f250cd36ef29a320477c24f295fed4a014c54efe79d9e336aa381c4bc3fda"
+    },
+    {
+      "filename": "20270115103100_quick_add_drop.sql",
+      "sha256": "fac1cd697af81b46d54d003de5f3914fe20a8b223dee06283b67b42c977e173a"
+    },
+    {
+      "filename": "20270115103200_live_score_precedence.sql",
+      "sha256": "98bd93b942e36c2542cca47eb309bd75ee6f8fc7ec2d721d01684e0b86f57c35"
+    },
+    {
+      "filename": "20270115103400_private_lineup_pins.sql",
+      "sha256": "75adec6f6862e7359dde004ba387f762147ddea6e854d5dfa7c39d5a68b3b65b"
+    },
+    {
+      "filename": "20270115103500_waiver_ir_placement.sql",
+      "sha256": "c4de79bcfc72a59843be71368b86c560831c9f3ae962e986efc5138a70f0103c"
+    },
+    {
+      "filename": "20270115103600_trade_settlement_isolation.sql",
+      "sha256": "35d4dbd9d2868e9bca6f0bdb093a930088d797eb8ec866068e31d8808e9a8771"
+    },
+    {
+      "filename": "20270115103700_trade_roster_expiry.sql",
+      "sha256": "0f2fbe841276303bff584c36724acd6d27f926b74f930a62b5a71f4344639ae1"
+    },
+    {
+      "filename": "20270115103800_trade_preview_access.sql",
+      "sha256": "70388d3def193a17d4617d7de19225538a4a3a9ecc58814efa1903c41514bb80"
+    },
+    {
+      "filename": "20270115103900_private_trade_holds.sql",
+      "sha256": "6c4fdcd0f516cd4dfb0e513b864d49614d656519fad31e3375c5540a2b174fb0"
+    },
+    {
+      "filename": "20270115104000_retention_growth.sql",
+      "sha256": "ffe9b1bd6dba44362dcc5bf27088f65ac6825e83fb3a9103f8be55e4aecdeec4"
+    },
+    {
+      "filename": "20270115200000_idle_cron_and_query_waste.sql",
+      "sha256": "6b8e20f6ebf0c0f9ca6ddc4462e06adc8735d8708e4112eb0aff30e1d26148b3"
     }
   ],
   "preMigration": {

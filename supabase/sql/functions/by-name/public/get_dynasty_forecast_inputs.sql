@@ -45,7 +45,8 @@ RETURNS TABLE (
   projection_fantasy_points numeric,
   projection_fetched_at timestamptz,
   projection_source text,
-  trade_value numeric
+  trade_value numeric,
+  career_regular_season_games int
 )
 LANGUAGE sql
 STABLE
@@ -83,7 +84,7 @@ candidate_ids AS (
 candidate_players AS MATERIALIZED (
   SELECT player.id, player.display_name, player.first_name, player.last_name,
     player.nba_team, player.position, player.eligible_positions, player.injury_status,
-    player.years_exp, player.headshot_url, player.nba_id, candidate.sort_rank
+    player.years_exp, player.headshot_url, player.nba_id, player.career_regular_season_games, candidate.sort_rank
   FROM candidate_ids AS candidate
   JOIN public.players AS player ON player.id = candidate.player_id
   WHERE COALESCE(trim(p_query), '') = ''
@@ -117,7 +118,8 @@ bounded_players AS (
     five_year.age,
     five_year.source AS ranking_source,
     five_year.fetched_at AS ranking_fetched_at,
-    five_year.trade_value
+    five_year.trade_value,
+    player.career_regular_season_games
   FROM candidate_players AS player
   LEFT JOIN latest_rankings AS five_year
     ON five_year.player_id = player.id AND five_year.source = 'hashtagbasketball.com'
@@ -187,7 +189,8 @@ SELECT
   projection.projection_fantasy_points,
   projection.projection_fetched_at,
   projection.projection_source,
-  player.trade_value
+  player.trade_value,
+  player.career_regular_season_games
 FROM bounded_players AS player
 LEFT JOIN public.mv_player_season_averages AS average
   ON average.player_id = player.id

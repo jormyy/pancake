@@ -9,14 +9,16 @@ import RootLayout, * as RootExports from '@/app/_layout'
 import * as ModalExports from '@/app/(modals)/_layout'
 
 const navigation = vi.hoisted(() => ({
-    ready: false, authenticated: false, replace: vi.fn(), pathname: '/sign-in',
+    ready: false, authenticated: false, navigate: vi.fn(), pathname: '/sign-in',
     mounted: [] as string[],
     mounts: { boot: 0, league: 0, stack: 0 },
 }))
 
 vi.mock('@/components/screens/player/[id]', () => ({ default: () => null }))
-vi.mock('@/lib/navigation', () => ({ usePathname: () => navigation.pathname, useRouter: () => ({ replace: navigation.replace }) }))
 vi.mock('react-router', () => ({
+    useLocation: () => ({ pathname: navigation.pathname }),
+    useNavigationType: () => 'REPLACE',
+    useNavigate: () => navigation.navigate,
     Outlet: () => {
         const [ready, setReady] = React.useState(false)
         navigation.ready = ready
@@ -59,7 +61,7 @@ beforeEach(() => {
     navigation.mounts.boot = 0
     navigation.mounts.league = 0
     navigation.mounts.stack = 0
-    navigation.replace.mockReset().mockImplementation(() => {
+    navigation.navigate.mockReset().mockImplementation(() => {
         if (!navigation.ready) throw new Error('Navigation is not mounted')
     })
 })
@@ -68,7 +70,7 @@ afterEach(async () => { await act(async () => screen?.unmount()); vi.unstubAllGl
 it('waits for the navigator to mount before redirecting a cached session', async () => {
     navigation.authenticated = true
     await act(async () => { screen = renderDetached(React.createElement(RootLayout)) })
-    expect(navigation.replace).toHaveBeenCalledWith('/')
+    expect(navigation.navigate).toHaveBeenCalledWith('/', { replace: true })
 })
 
 it('keeps auth routes inside the stable shell without authenticated runtime providers', async () => {

@@ -49,6 +49,11 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  IF v_draft.status IN ('in_progress', 'paused') THEN
+    RAISE EXCEPTION 'You cannot delete a mock room while the draft is live or paused.'
+      USING ERRCODE = 'PT409';
+  END IF;
+
   DELETE FROM public.drafts WHERE id = p_draft_id;
 END;
 $$;

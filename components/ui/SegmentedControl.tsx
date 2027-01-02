@@ -58,7 +58,7 @@ export function SegmentedControl<T extends string>({
     const pendingFocusValue = useRef<T | null>(null)
     const focusRequestId = useRef(0)
     const cancelFocusRecovery = useRef<(() => void) | null>(null)
-    const { trackRef, fade, onScroll } = useScrollEdges(scrollable)
+    const { trackRef, fade, onScroll: updateEdges } = useScrollEdges(scrollable)
 
     const scheduleSegmentFocus = useCallback((nextValue: T) => {
         const requestId = ++focusRequestId.current
@@ -85,13 +85,15 @@ export function SegmentedControl<T extends string>({
                 : Math.max(0, box.right - left - width + spacing.xl)
             track.scrollLeft = Math.max(0, Math.min(track.scrollWidth - width, track.scrollLeft + overflow))
             positionedWidth = width
+            // ResizeObserver can run a paint later, and restoring the leftmost tabs fires no scroll event.
+            updateEdges()
         }
         position()
         if (typeof ResizeObserver === 'undefined') return
         const observer = new ResizeObserver(position)
         observer.observe(track)
         return () => observer.disconnect()
-    }, [effectiveIdBase, scrollable, trackRef, value])
+    }, [effectiveIdBase, scrollable, trackRef, updateEdges, value])
 
     useEffect(() => {
         if (pendingFocusValue.current !== value) return
@@ -156,7 +158,7 @@ export function SegmentedControl<T extends string>({
                 ref={trackRef}
                 className={styles.scroller}
                 style={fade}
-                onScroll={onScroll}
+                onScroll={updateEdges}
                 role="tablist"
                 aria-label={ariaLabel}
                 aria-orientation="horizontal"

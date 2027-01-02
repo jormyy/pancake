@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     acceptTrade: vi.fn(),
     getTradeRosterPreview: vi.fn(),
     setTradeRosterPlan: vi.fn(),
+    undoTradeAcceptance: vi.fn(),
     confirmAction: vi.fn(),
     rejectTrade: vi.fn(),
     vetoTrade: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('@/lib/trades', () => ({
     acceptTrade: mocks.acceptTrade,
     getTradeRosterPreview: mocks.getTradeRosterPreview,
     setTradeRosterPlan: mocks.setTradeRosterPlan,
+    undoTradeAcceptance: mocks.undoTradeAcceptance,
     rejectTrade: mocks.rejectTrade,
     vetoTrade: mocks.vetoTrade,
     withdrawTrade: mocks.withdrawTrade,
@@ -129,8 +131,11 @@ describe('useTradeActions', () => {
         let renderer!: RenderResult
         await act(async () => { renderer = render(React.createElement(Probe, { enabled: true })) })
         act(() => { latest.reject('pending') })
+        const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
         await act(async () => { renderer.rerender(React.createElement(Probe, { enabled: false })) })
         await act(async () => { await confirm(); await latest.accept(trade('pending')) })
+        expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Could not reject the trade', 'You are offline. Connect and try again.')
+        online.mockRestore()
         expect(mocks.rejectTrade).not.toHaveBeenCalled()
         expect(mocks.acceptTrade).not.toHaveBeenCalled()
         await act(async () => { renderer.rerender(React.createElement(Probe, { enabled: true })) })
@@ -138,7 +143,7 @@ describe('useTradeActions', () => {
         expect(onAction).not.toHaveBeenCalled()
         mocks.confirmAction.mockImplementation((_title, _message, onConfirm) => onConfirm())
         await act(async () => { await latest.accept(trade('pending')) })
-        expect(mocks.acceptTrade).toHaveBeenCalledExactlyOnceWith('pending', 'member-a', { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [] })
+        expect(mocks.acceptTrade).toHaveBeenCalledExactlyOnceWith('pending', 'member-a', 1, { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [] })
         expect(onAction).toHaveBeenCalledTimes(1)
         await act(async () => { renderer.unmount() })
     })
@@ -155,7 +160,7 @@ describe('useTradeActions', () => {
         await act(async () => { renderer = render(React.createElement(Probe)) })
         await act(async () => { await latest.accept(trade('trade-a')) })
 
-        expect(mocks.acceptTrade).toHaveBeenCalledWith('trade-a', 'member-a', { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [] })
+        expect(mocks.acceptTrade).toHaveBeenCalledWith('trade-a', 'member-a', 1, { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [] })
         expect(onAction).toHaveBeenCalledOnce()
         expect(latest.busyTradeId).toBeNull()
         await act(async () => { renderer.unmount() })
@@ -201,7 +206,7 @@ describe('useTradeActions', () => {
         expect(onAction).not.toHaveBeenCalled()
     })
 
-    it('serializes mutations so another trade cannot supersede or re-enable the first', async () => {
+    it('sends an answer to another trade meanwhile, which neither replaces nor frees the first', async () => {
         const first = deferred<void>()
         mocks.acceptTrade.mockReturnValueOnce(first.promise)
         const onAction = vi.fn()
@@ -217,12 +222,36 @@ describe('useTradeActions', () => {
             pending = latest.accept(trade('trade-a'))
             await latest.accept(trade('trade-b'))
         })
-        expect(mocks.acceptTrade).toHaveBeenCalledTimes(1)
+        expect(mocks.acceptTrade.mock.calls.map(([id]) => id)).toEqual(['trade-a', 'trade-b'])
         expect(latest.busyTradeId).toBe('trade-a')
+        await act(async () => { await latest.accept(trade('trade-a')) })
+        expect(mocks.acceptTrade).toHaveBeenCalledTimes(2)
         await act(async () => { first.resolve(); await pending })
-        expect(onAction).toHaveBeenCalledOnce()
+        expect(onAction).toHaveBeenCalledTimes(2)
         expect(latest.busyTradeId).toBeNull()
         await act(async () => { renderer.unmount() })
+    })
+
+    it.each(['accept', 'undoAcceptance'] as const)('sends %s once when the person returns and chooses it again', async action => {
+        const write = action === 'accept' ? mocks.acceptTrade : mocks.undoTradeAcceptance
+        const saved = deferred<void>()
+        write.mockReturnValueOnce(saved.promise)
+        let latest!: ReturnType<typeof useTradeActions>
+        const onEarlierEnd = vi.fn()
+        const Probe = () => { latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction: vi.fn(), onEarlierEnd }); return null }
+        const first = await act(async () => render(React.createElement(Probe)))
+        await act(async () => { void latest[action](trade('trade-a')) })
+        await act(async () => first.unmount())
+        const back = await act(async () => render(React.createElement(Probe)))
+        expect(latest.busyTradeId).toBe('trade-a')
+        await act(async () => { await latest[action](trade('trade-a')) })
+        expect(mocks.confirmAction).toHaveBeenCalledOnce()
+        await act(async () => saved.resolve())
+        expect(write).toHaveBeenCalledOnce()
+        expect(onEarlierEnd).toHaveBeenCalledOnce()
+        expect(latest.busyTradeId).toBeNull()
+        expect(mocks.showAlert).not.toHaveBeenCalled()
+        back.unmount()
     })
 
     it('cancels a terminal confirmation when the active owner changes', async () => {
@@ -309,15 +338,13 @@ it('ignores a saved roster plan after the member changes', async () => {
     await act(async () => { renderer.unmount() })
 })
 
-it.each([
-    ['disabled', 24, true], ['member_vote', 0, true], ['commissioner', 0, true], ['member_vote', 24, false],
-] as const)('confirms acceptance with its assets and execution timing: %s / %s', async (tradeVetoMode, tradeVetoWindowHours, _immediate) => {
+it('confirms acceptance with the routed assets, roster limits and review timing', async () => {
     let confirm!: () => Promise<void>
     mocks.confirmAction.mockImplementation((_title, _message, onConfirm) => { confirm = onConfirm })
     mocks.acceptTrade.mockResolvedValue(undefined)
     let latest!: ReturnType<typeof useTradeActions>
     const onAction = vi.fn()
-    const Probe = () => { latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', tradeVetoMode, tradeVetoWindowHours, onAction }); return null }
+    const Probe = () => { latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction }); return null }
     let renderer!: RenderResult
     await act(async () => { renderer = render(React.createElement(Probe)) })
     const offer = trade('offer')
@@ -334,12 +361,16 @@ it.each([
     expect(message).toContain('You get:')
     expect(message).toContain('A: 0/20 · IR 0/2 · Taxi 0/3')
     await act(async () => { await confirm() })
-    expect(mocks.acceptTrade).toHaveBeenCalledExactlyOnceWith('offer', 'member-a', { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [] })
+    expect(mocks.acceptTrade).toHaveBeenCalledExactlyOnceWith('offer', 'member-a', 1, { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [] })
     expect(onAction).toHaveBeenCalledOnce()
     await act(async () => renderer.unmount())
 })
 
-it.each(['owner', 'offline', 'unmount'])('cancels an open acceptance after %s changes', async change => {
+it.each([
+    ['owner', 'You switched leagues before it was sent.'],
+    ['loading', null],
+    ['unmount', null],
+])('sends an open acceptance or says why not after %s changes', async (change, reason) => {
     let confirm!: () => Promise<void>
     mocks.confirmAction.mockImplementation((_title, _message, onConfirm) => { confirm = onConfirm })
     let latest!: ReturnType<typeof useTradeActions>
@@ -352,10 +383,11 @@ it.each(['owner', 'offline', 'unmount'])('cancels an open acceptance after %s ch
     expect(mocks.acceptTrade).not.toHaveBeenCalled()
     await act(async () => {
         if (change === 'unmount') renderer.unmount()
-        else renderer.rerender(React.createElement(Probe, { member: change === 'owner' ? 'member-b' : 'member-a', enabled: change !== 'offline' }))
+        else renderer.rerender(React.createElement(Probe, { member: change === 'owner' ? 'member-b' : 'member-a', enabled: change !== 'loading' }))
     })
     await act(async () => { await confirm() })
-    expect(mocks.acceptTrade).not.toHaveBeenCalled()
+    expect(mocks.acceptTrade).toHaveBeenCalledTimes(reason ? 0 : 1)
+    expect(mocks.showAlert.mock.calls).toEqual(reason ? [['Could not accept the trade', reason]] : [])
     await act(async () => renderer.unmount())
 })
 
@@ -416,7 +448,7 @@ it('accepts when another participant has an invalid preview but the accepting te
     await act(async () => latest.accept(trade('overflow')))
     expect(mocks.showAlert).not.toHaveBeenCalledWith('Complete the roster plan', expect.anything())
     expect(mocks.confirmAction).toHaveBeenCalled()
-    expect(mocks.acceptTrade).toHaveBeenCalledWith('overflow', 'member-a', plan)
+    expect(mocks.acceptTrade).toHaveBeenCalledWith('overflow', 'member-a', 1, plan)
     await act(async () => screen.unmount())
 })
 
@@ -445,10 +477,12 @@ it('confirms named drops and submits the exact reviewed plan', async () => {
     const Probe = () => { latest = useTradeActions({ memberId: 'member-a', leagueId: 'league-a', onAction: vi.fn() }); return null }
     let screen!: RenderResult
     await act(async () => { screen = render(React.createElement(Probe)) })
-    await act(async () => latest.accept(trade('planned')))
+    const reviewed = { ...trade('planned'), version: 7 }
+    await act(async () => latest.accept(reviewed))
+    reviewed.version = 8
     expect(mocks.confirmAction.mock.calls[0][1]).toContain('Drops: Drop Player')
     expect(mocks.acceptTrade).not.toHaveBeenCalled()
     await act(async () => confirm())
-    expect(mocks.acceptTrade).toHaveBeenCalledWith('planned', 'member-a', plan)
+    expect(mocks.acceptTrade).toHaveBeenCalledWith('planned', 'member-a', 7, plan)
     await act(async () => screen.unmount())
 })

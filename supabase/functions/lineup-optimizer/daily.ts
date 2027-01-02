@@ -6,6 +6,7 @@ import { isTransientError } from '../_shared/transientError.ts'
 import { loadEnabledOptimizerSettings, loadPendingAutoIrMembers } from './settings.ts'
 import { tipoffAssignments, type TipoffContext } from './preTipoff.ts'
 import { manageIrForMember, manageIrForMemberStrict } from './ir.ts'
+import { createScheduledProjectionLoader } from './projections.ts'
 
 export async function processDaily(body: Record<string, unknown>) {
   if (typeof body.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.date)) {
@@ -34,6 +35,7 @@ export async function processDaily(body: Record<string, unknown>) {
     }
   }
   const settings = await loadEnabledOptimizerSettings(supabase, [...new Set((games ?? []).map(game => game.season_year))], date)
+  const loadProjections = createScheduledProjectionLoader(supabase, settings)
   for (const setting of settings) {
     const key = `${setting.league_id}:${setting.league_season_id}:${setting.member_id}`
     const leagueKey = `${setting.league_id}:${setting.league_season_id}`
@@ -53,15 +55,11 @@ export async function processDaily(body: Record<string, unknown>) {
       const context = data as unknown as TipoffContext
       if (context.date !== date) continue
       const playerIds = context.players.filter(player => !player.locked).map(player => player.playerId)
-      const projections = playerIds.length ? await supabase.rpc('get_league_projection_rows', {
-        p_league_id: setting.league_id, p_season_year: context.seasonYear, p_game_date: date,
-        p_view: 'today', p_player_ids: playerIds, p_limit: playerIds.length, p_offset: 0,
-      }).select('player_id,projection_fantasy_points') : { data: [], error: null }
-      if (projections.error) throw projections.error
+      const projections = playerIds.length ? await loadProjections(setting, context, playerIds) : []
       await renewCurrentWorkLease()
       const { data: changed, error: applyError } = await supabase.rpc('apply_daily_lineup', {
         p_game_date: date, p_league_id: setting.league_id, p_league_season_id: setting.league_season_id,
-        p_member_id: setting.member_id, p_assignments: tipoffAssignments(context, projections.data ?? []),
+        p_member_id: setting.member_id, p_assignments: tipoffAssignments(context, projections),
       })
       if (applyError) throw applyError
       if (changed) result.optimized++

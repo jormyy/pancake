@@ -29,7 +29,7 @@ BEGIN
         WHEN p.position IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(p.position) END,
       'nbaTeam', p.nba_team, 'yearsExp', p.years_exp, 'careerGames', p.career_regular_season_games,
       'lineupPin', (SELECT pin FROM public.lineup_player_pins WHERE league_id = p_league_id
-        AND league_season_id = (context->>'seasonId')::uuid AND member_id = target
+        AND league_season_id = (context->>'seasonId')::uuid AND member_id = target AND target = p_member_id
         AND player_id = p.id AND game_date = selected),
       'injuryStatus', p.injury_status, 'nbaId', p.nba_id, 'espnId', p.espn_id) AS data
     FROM needed_players np

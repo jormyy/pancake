@@ -15,7 +15,8 @@ export function getInitials(name: string | null | undefined): string {
 }
 
 export function playerHeadshotUrl(nbaId: string | null | undefined): string | null {
-    if (!nbaId) return null
+    if (!nbaId || !/^\d{3,10}$/.test(nbaId)) return null
+    // The NBA's own server refuses some browsers and keeps a photo for only 12 hours.
     return `${API_URL}/players/headshot/${nbaId}`
 }
 

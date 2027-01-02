@@ -18,6 +18,7 @@ if (window.isSecureContext) {
     var manualReload = false;
     var recoveryCompatible = false;
     var noticeTimer = null;
+    var noticeObserver = null;
     var registration = null;
     var observation = 0;
     var lastCheck = 0;
@@ -40,7 +41,7 @@ if (window.isSecureContext) {
       var notice = document.getElementById('pancake-update-notice') || document.createElement('div');
       notice.id = 'pancake-update-notice';
       notice.setAttribute('role', 'status');
-      notice.style.cssText = 'position:fixed;bottom:calc(var(--pancake-mobile-bottom-nav-height, 64px) + ${spacing.xl}px);left:${spacing.xl}px;right:${spacing.xl}px;max-width:440px;margin:${spacing.none}px auto;z-index:10000;box-sizing:border-box;display:flex;align-items:center;gap:${spacing.md}px;padding:${spacing.lg}px;border-radius:${radii.xl}px;border:${borderWidth.thin}px solid ${colors.borderLight};border-left:${borderWidth.accent}px solid ${colors.accent};background:${colors.bgCard};color:${colors.textPrimary};box-shadow:${shadows.lg};font-family:${cssFont(fontFamily.control)};font-size:${typeScale.row.fontSize}px;line-height:${typeScale.row.lineHeight}px';
+      notice.style.cssText = 'position:fixed;bottom:calc(var(--pancake-mobile-bottom-nav-height, 64px) + var(--pancake-league-notice-height, 0px) + ${spacing.xl}px);left:${spacing.xl}px;right:${spacing.xl}px;max-width:440px;margin:${spacing.none}px auto;z-index:10000;box-sizing:border-box;display:flex;align-items:center;gap:${spacing.md}px;padding:${spacing.lg}px;border-radius:${radii.xl}px;border:${borderWidth.thin}px solid ${colors.borderLight};border-left:${borderWidth.accent}px solid ${colors.accent};background:${colors.bgCard};color:${colors.textPrimary};box-shadow:${shadows.lg};font-family:${cssFont(fontFamily.control)};font-size:${typeScale.row.fontSize}px;line-height:${typeScale.row.lineHeight}px';
       notice.textContent = held() ? 'An update is ready. Finish your current work, then reload.' :
         navigator.onLine === false ? 'Reconnect to update this screen.' :
         retry ? 'Update could not finish. Reload to retry.' : assetMissed ? 'Updating…' : 'An update is ready. Reload to continue.';
@@ -52,6 +53,13 @@ if (window.isSecureContext) {
       button.addEventListener('click', function () { reloadScreen(); });
       notice.appendChild(button);
       document.body.appendChild(notice);
+      if (!noticeObserver && typeof ResizeObserver !== 'undefined') {
+        noticeObserver = new ResizeObserver(function () {
+          // Keep the last visible height while a dialog hides the notice, or the draft scrolls back.
+          if (notice.offsetHeight) document.documentElement.style.setProperty('--pancake-update-height', notice.offsetHeight + 'px');
+        });
+        noticeObserver.observe(notice);
+      }
     };
     var tryReload = function (manual) {
       if (!pendingVersion || reloaded) return;
@@ -214,6 +222,8 @@ const POINTER_FOCUS_SCRIPT = `
 })();
 `
 const FOCUS_CSS = 'input:focus,textarea:focus{outline:none;}html[data-pointer] :focus{outline:none;}'
+// Leave the worker's update hold intact, but never cover a modal action or its warning.
+const UPDATE_NOTICE_CSS = 'body:has([aria-modal="true"]) #pancake-update-notice{display:none!important}'
 const SHELL_GEOMETRY_CSS = `.pbs-side .pbs-league{height:68px;flex-shrink:0}.pbs-side .pbs-league-name{font-family:${fontFamily.displayMedium};line-height:${typeScale.body.lineHeight}px}.pbs-side .pbs-league-meta{line-height:${typeScale.small.lineHeight}px}.pbs-brand-title{font-family:${fontFamily.display}}`
 const SCROLL_VIEW_RESET_CSS = '#root,body,html{height:100%}body{overflow:hidden}#root{display:flex}'
 // The page reset the app's layout is drawn against.
@@ -267,6 +277,7 @@ export function Document({ pathname, assets }: { pathname: string; assets: Docum
                 <style dangerouslySetInnerHTML={{ __html: SHELL_GEOMETRY_CSS }} />
                 <style dangerouslySetInnerHTML={{ __html: AUTH_SCAFFOLD_CSS }} />
                 <style dangerouslySetInnerHTML={{ __html: FOCUS_CSS }} />
+                <style dangerouslySetInnerHTML={{ __html: UPDATE_NOTICE_CSS }} />
                 <script dangerouslySetInnerHTML={{ __html: POINTER_FOCUS_SCRIPT }} />
                 <link rel="icon" href="/favicon.ico" />
                 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />

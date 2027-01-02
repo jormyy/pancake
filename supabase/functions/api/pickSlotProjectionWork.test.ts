@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { buildSlotSnapshot } from '../_shared/pickSlotProjectionWork.ts'
+import { slotScratchBytes } from '../_shared/projectedSlots.ts'
 
 // A real league's get_pick_slot_inputs reading with ids replaced; tests/pick-slot-projection-work.test.ts owns its mapping.
 const source = JSON.parse(Deno.readTextFileSync(new URL('../../../tests/fixtures/pick-slot-input.json', import.meta.url)))
@@ -54,6 +56,18 @@ const request = (body: Record<string, unknown>, authorized = true) => new Reques
   body: JSON.stringify(body),
 })
 
+Deno.test('pick odds keep earned points on opening day even without a projected final', () => {
+  const matchup = { ...source.matchups[0], weekStart: '2026-12-14', homePoints: 200, awayPoints: 10, homeFinal: null, awayFinal: null }
+  const scores = (today: string) => {
+    const snapshot = buildSlotSnapshot({ ...source, today, matchups: [matchup], games: [] })
+    const points = snapshot.weeks[0].scored
+    return [matchup.home, matchup.away].map(id => points?.[source.teams.findIndex((team: { id: string }) => team.id === id)])
+  }
+  assert.deepEqual(scores('2026-12-14'), [200, 10])
+  assert.deepEqual(scores('2026-12-15'), [200, 10])
+  assert.deepEqual(scores('2026-12-13'), [0, 0])
+})
+
 Deno.test('pick slot route rejects public requests before reading league data', async () => {
   assert.equal((await handleApiRoute(request({ leagueId: league }, false))).status, 401)
   assert.deepEqual(calls, [])
@@ -82,6 +96,7 @@ Deno.test('a league item publishes changed pick slots and matching prices togeth
   const prices = saved.save_pick_slot_refresh.p_price_rows.filter(row => row.priced)
   assert.equal(prices.length, 2)
   assert.ok(prices.every(row => row.details?.model === 'slot-sim-v1' && row.slotProjectedAt === source.readAt))
+  assert.equal(slotScratchBytes(), 0, 'the shared api isolate keeps no simulation buffers after the batch')
 })
 
 Deno.test('a league item stops instead of claiming success after lease loss', async () => {

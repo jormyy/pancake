@@ -1,4 +1,4 @@
-import { calculateFantasyPoints, fetchAllPages, gamePhase, snakeToStatLine, roundFantasyPoints, type ScoringSettings } from '@pancake/core'
+import { calculateFantasyPoints, fetchAllPages, gamePhase, recentlyTipped, snakeToStatLine, roundFantasyPoints, type ScoringSettings } from '@pancake/core'
 import { supabase } from '@/lib/supabase'
 import type { Database } from '@/types/database'
 import { TRANSACTION_LABELS } from '@/lib/shared/transaction-labels'
@@ -286,6 +286,8 @@ export async function getPlayerTransactionHistory(
         .eq('player_id', playerId)
         .eq('league_id', leagueId)
         .order('occurred_at', { ascending: false })
+        // view_player breaks ties this way for the first page. Any other order repeats one row and skips another.
+        .order('id', { ascending: false })
         .range(offset, offset + limit - 1)
 
     if (error) throw error
@@ -318,7 +320,6 @@ export function applyVisiblePlayerTotals(player: PlayerRow, row: VisiblePlayerTo
     const totalFP = scoring ? roundFantasyPoints(calculateFantasyPoints(snakeToStatLine({ ...line, double_double: false, triple_double: false }), scoring)
         + value('double_double') * (scoring.double_double ?? 0) + value('triple_double') * (scoring.triple_double ?? 0)) : null
     const phase = gamePhase({ status: row.game_status })
-    const tipoff = row.started_at ?? row.game_time
     return {
         ...player,
         games_played: games,
@@ -326,7 +327,7 @@ export function applyVisiblePlayerTotals(player: PlayerRow, row: VisiblePlayerTo
         avg_points: average('points'), avg_rebounds: average('rebounds'), avg_assists: average('assists'),
         avg_steals: average('steals'), avg_blocks: average('blocks'), avg_turnovers: average('turnovers'),
         avg_three_pointers_made: average('three_pointers_made'), avg_minutes_played: average('minutes_played'),
-        playing_now: phase === 'live' || (phase === 'upcoming' && tipoff != null && Date.parse(tipoff) <= now),
+        playing_now: phase === 'live' || (phase === 'upcoming' && recentlyTipped(row.started_at ?? row.game_time, now)),
     }
 }
 
@@ -376,13 +377,13 @@ export async function getPlayerSeasonLines(playerId: string, seasonYear: number)
 export async function getPlayerRowMetadata(playerIds: string[]) {
     const ids = [...new Set(playerIds)]
     const metadata = new Map<string, { nba_team: string | null; injury_status: string | null; years_exp: number | null; career_regular_season_games: number | null }>()
-    for (let offset = 0; offset < ids.length; offset += 100) {
+    await Promise.all(Array.from({ length: Math.ceil(ids.length / 100) }, async (_, page) => {
         const { data, error } = await supabase.from('players')
             .select('id, nba_team, injury_status, years_exp, career_regular_season_games')
-            .in('id', ids.slice(offset, offset + 100))
+            .in('id', ids.slice(page * 100, (page + 1) * 100))
         if (error) throw error
         for (const player of data ?? []) metadata.set(player.id, player)
-    }
+    }))
     return metadata
 }
 
@@ -528,40 +529,17 @@ export async function getPlayerCompareStarts(leagueId: string, playerId: string)
 export async function getPlayerCompareCoverage(seasonYears: number[]): Promise<SeasonCoverage[]> {
     const years = [...new Set(seasonYears)]
     if (years.length === 0) return []
-    const columns = ['season_year', 'game_date', 'status'].join(', ')
-    const rows = await fetchAllPages<{
-        season_year: number
-        game_date: string
-        status: string
-    }>((from, to) =>
-        supabase
-            .from('nba_games')
-            .select(columns)
-            .like('nba_game_id', '002%')
-            .in('season_year', years)
-            .order('season_year', { ascending: true })
-            .order('game_date', { ascending: true })
-            .order('id', { ascending: true })
-            .range(from, to)
-            .returns<{ season_year: number; game_date: string; status: string }[]>(),
-    )
-    const grouped = new Map<number, { recorded: string[]; scheduled: number }>()
-    for (const year of years) grouped.set(year, { recorded: [], scheduled: 0 })
-    for (const row of rows) {
-        const bucket = grouped.get(row.season_year)
-        if (!bucket) continue
-        bucket.scheduled += 1
-        if (row.status === 'Final') bucket.recorded.push(row.game_date)
-    }
+    const { data, error } = await supabase.rpc('get_player_compare_coverage', { p_season_years: years })
+    if (error) throw error
+    const rows = new Map((data ?? []).map(row => [row.season_year, row]))
     return years.map((year) => {
-        const bucket = grouped.get(year)!
-        const recorded = bucket.recorded.sort()
+        const row = rows.get(year)
         return {
             seasonYear: year,
-            firstRecorded: recorded[0] ?? null,
-            lastRecorded: recorded.at(-1) ?? null,
-            recordedGames: recorded.length,
-            scheduledGames: bucket.scheduled,
+            firstRecorded: row?.first_recorded ?? null,
+            lastRecorded: row?.last_recorded ?? null,
+            recordedGames: row?.recorded_games ?? 0,
+            scheduledGames: row?.scheduled_games ?? 0,
         }
     })
 }

@@ -96,7 +96,7 @@ const WORKER_STATE = `(async () => {
   });
 })()`
 
-const cacheCheck = (release) => `(async () => {
+export const cacheCheck = (release) => `(async () => {
   const expected = ${JSON.stringify(release.bootHashes)};
   const keys = await caches.keys();
   const problems = [];

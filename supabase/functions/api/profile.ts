@@ -173,9 +173,13 @@ async function handleWebPushRoute(req: Request, path: string): Promise<Response 
   }
   if (path === '/profile/web-push/test') {
     const userId = await requireUser(req)
+    const body = await readJsonObject(req)
+    if (!body.endpoint) throw new ValidationError('Update Pancake to test notifications on this device.')
+    const target = { endpoint: webPushEndpoint(body), ...webPushSubscriptionKeys(body) }
     if (!webPushVapidKeys()) throw new ServiceUnavailableError('Web push is not configured.')
     const summary = await webPushFanout([{
       userId,
+      target,
       title: 'Pancake',
       body: 'Notifications are working on this device. 🥞',
       category: 'activity',

@@ -88,7 +88,7 @@ export function buildSlotSnapshot(input: PickSlotInput): SlotProjectionSnapshot 
       weeks.set(matchup.week, week)
     }
     week.pairs.push(a, b)
-    if (week.firstDay < 0) {
+    if (week.firstDay <= 0) {
       week.scored![a] = Number(matchup.homePoints)
       week.scored![b] = Number(matchup.awayPoints)
     }

@@ -98,9 +98,17 @@ base_players AS (
   ) p
 ),
 regular_games AS MATERIALIZED (
-  SELECT id, game_date, home_team, away_team, game_time, status, started_at
+  SELECT id, game_date, week_number, home_team, away_team, game_time, status, started_at
   FROM public.nba_games
   WHERE season_year = p_season_year AND public.is_regular_season_game_id(nba_game_id)
+    -- Mirror private.lineup_game_available: authenticated invokers cannot execute it.
+    AND status IN ('Scheduled', 'InProgress', 'Final')
+    AND COALESCE(game_status_text, '') !~* 'postpon|cancel|suspend|(^|[^a-z])ppd([^a-z]|$)'
+),
+live_teams AS (
+  SELECT DISTINCT unnest(ARRAY[g.home_team, g.away_team]) AS nba_team, g.game_date
+  FROM args JOIN regular_games g ON g.game_date = args.game_date
+  WHERE args.view_name = 'today' AND g.status = 'InProgress'
 ),
 upcoming_games AS MATERIALIZED (
   SELECT ng.id, ng.game_date, ng.home_team, ng.away_team, ng.game_time
@@ -124,6 +132,7 @@ team_next_games AS MATERIALIZED (
 next_games AS (
   SELECT
     bp.id AS player_id,
+    live.game_date AS live_date,
     g.game_date AS next_game_date,
     CASE
       WHEN g.home_team = bp.nba_team THEN 'vs ' || COALESCE(g.away_team, '?')
@@ -133,6 +142,7 @@ next_games AS (
     g.game_time AS next_game_time
   FROM base_players bp
   LEFT JOIN team_next_games g ON g.nba_team = bp.nba_team
+  LEFT JOIN live_teams live ON live.nba_team = bp.nba_team
 ),
 week_game_counts AS (
   SELECT
@@ -140,10 +150,8 @@ week_game_counts AS (
     COUNT(ng.id)::int AS scheduled_games
   FROM base_players bp
   JOIN week_ctx wc ON true
-  JOIN public.nba_games ng
-    ON ng.season_year = p_season_year
-   AND ng.week_number = wc.week_number
-   AND public.is_regular_season_game_id(ng.nba_game_id)
+  JOIN regular_games ng
+    ON ng.week_number = wc.week_number
    AND bp.nba_team IS NOT NULL
    AND (ng.home_team = bp.nba_team OR ng.away_team = bp.nba_team)
   GROUP BY bp.id
@@ -561,7 +569,7 @@ sleeper_games AS (
       SELECT game_date,home_team AS team,away_team AS opponent FROM regular_games
       UNION ALL SELECT game_date,away_team,home_team FROM regular_games
     ) g WHERE g.game_date=r.game_date AND g.team=r.team AND g.opponent=r.opponent)
-    AND (args.view_name = 'today' AND r.game_date = COALESCE(ng.next_game_date,args.game_date)
+    AND (args.view_name = 'today' AND r.game_date = COALESCE(ng.live_date,ng.next_game_date,args.game_date)
       OR args.view_name <> 'today' AND r.week_number = wc.week_number)
 ),
 sleeper_totals AS (

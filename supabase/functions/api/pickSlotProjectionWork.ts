@@ -2,6 +2,7 @@ import { supabase } from '../_shared/supabase.ts'
 import { requireInternalFunctionAuth } from '../_shared/auth.ts'
 import { recordSyncRun, runEdgeInvocation } from '../_shared/syncRuns.ts'
 import { refreshPickWorkUnit } from '../_shared/pickPredictionWork.ts'
+import { releaseSlotScratch } from '../_shared/projectedSlots.ts'
 import { runBoundedPickBatch, startPickWorker, type PickWorkerRuntime, type PickWorkUnit } from '../_shared/pickWorkBatch.ts'
 
 type Result = { data: unknown; error: unknown }
@@ -36,6 +37,7 @@ export async function handlePickSlotProjectionWork(request: Request, runtime?: P
       const unit: PickWorkUnit = { id, kind: 'pick-slot-projections', league_id: leagueId, payload: body }
       const totals = await runBoundedPickBatch(rpc, id, unit,
         (current, budget) => refreshPickWorkUnit(rpc, current, null, budget), workerStart.runtime, workerStart.startedAt, workerStart.cpu)
+        .finally(releaseSlotScratch)
       return { result: { projected: totals.projected, valued: totals.priced, updated: totals.updated,
         processed: totals.processed, continued: totals.continued, unsupported: totals.unsupported, stale: totals.stale },
         rowsAffected: totals.updated }

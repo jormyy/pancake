@@ -1,10 +1,11 @@
 .slotTag {
     composes: view from '../ui/base.module.css';
-    width: var(--pancake-touch);
+    width: var(--pancake-matchup-row-compact-slot-width);
+    margin-inline: var(--pancake-space-sm);
     min-height: var(--pancake-layout-roster-tag-height);
     align-items: center;
     justify-content: center;
-    border-radius: var(--pancake-radius-xs);
+    border-radius: var(--pancake-radius-sm);
 }
 
 .slotTagText {
@@ -131,9 +132,31 @@
     margin-left: calc(var(--pancake-player-row-standard-avatar-size) + var(--pancake-player-row-standard-gap));
 }
 
-.claimDropLink:active { opacity: var(--pancake-pressed-opacity); }
+.resultRow { container-type: inline-size; }
+.resultRow .claimTop { flex-wrap: wrap; }
 
-/* Nested in the Drop line, so it inherits the line's font. */
+/* The shared name and team lines normally truncate; a result has room to grow vertically. */
+.resultRow .claimTop span { white-space: normal; overflow-wrap: anywhere; }
+
+/* A lock normally borrows space from adjacent controls with negative margins. */
+.resultRow .claimTop > button { min-width: var(--pancake-touch); margin: 0; }
+
+.resultDropLink {
+    composes: button from '../ui/base.module.css';
+    min-height: var(--pancake-touch);
+    max-width: 39%;
+    justify-content: center;
+    gap: var(--pancake-space-xxs);
+}
+
+.resultDropLink > span { text-align: end; }
+
+@container (width < 16rem) {
+    .resultDropLink { flex-basis: 100%; max-width: 100%; }
+}
+
+.claimDropLink:active, .resultDropLink:active { opacity: var(--pancake-pressed-opacity); }
+
 .claimDropName { color: var(--pancake-primary-dark); font-weight: var(--pancake-weight-semibold); text-decoration: underline; }
 
 .claimEditRow { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-sm); }

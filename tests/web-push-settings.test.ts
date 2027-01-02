@@ -46,7 +46,7 @@ beforeEach(() => {
 })
 
 describe('web notification controls retain their initiating owner', () => {
-    it.each(['enable', 'disable', 'test'] as const)('ignores a late %s error after an account switch', async action => {
+    it.each(['enable', 'disable', 'test'] as const)('keeps a late %s error from the next account', async action => {
         const pending = deferred<never>()
         const operation = action === 'enable' ? enableWebPush : action === 'disable' ? disableWebPush : sendTestWebPush
         vi.mocked(operation).mockReturnValue(pending.promise)
@@ -54,18 +54,18 @@ describe('web notification controls retain their initiating owner', () => {
         await act(async () => { view.press(action === 'enable' ? 'Turn on' : action === 'disable' ? 'Turn off' : 'Test') })
         setSessionOwner('owner-b')
         await act(async () => { pending.reject(new Error('Invalid or expired token')) })
-        expect(showAlert).not.toHaveBeenCalled()
+        expect(vi.mocked(showAlert).mock.calls).toEqual(action === 'test' ? [] : [['Check your last change', 'Your account changed before we could confirm it.']])
         await act(async () => { view.renderer.unmount() })
     })
 
-    it('ignores a late enable error after leaving the screen', async () => {
+    it('says a late enable failed after leaving the screen', async () => {
         const pending = deferred<never>()
         vi.mocked(enableWebPush).mockReturnValue(pending.promise)
         const view = await mount('off')
         await act(async () => { view.press('Turn on') })
         await act(async () => { view.renderer.unmount() })
         await act(async () => { pending.reject(new Error('Late request failed')) })
-        expect(showAlert).not.toHaveBeenCalled()
+        expect(showAlert).toHaveBeenCalledExactlyOnceWith('Could not turn on notifications', 'Late request failed')
     })
 
     it('does not publish an old enable success to the next account', async () => {
@@ -79,6 +79,24 @@ describe('web notification controls retain their initiating owner', () => {
         await act(async () => { view.renderer.unmount() })
     })
 
+    it('suggests retrying a failed device test without claiming registration loss', async () => {
+        const view = await mount('on')
+        try {
+            vi.mocked(sendTestWebPush).mockResolvedValueOnce({ sent: 0, failed: 1, pruned: 0 })
+            await act(async () => { view.press('Test') })
+            expect(showAlert).toHaveBeenCalledExactlyOnceWith('No notification sent', expect.stringMatching(/try again/i))
+            expect(getWebPushStatus).toHaveBeenCalledTimes(2)
+            expect(shown(view.renderer)).toContain('Push notifications are on.')
+            vi.mocked(sendTestWebPush).mockResolvedValueOnce({ sent: 0, failed: 0, pruned: 1 })
+            vi.mocked(getWebPushStatus).mockResolvedValueOnce('off')
+            await act(async () => { view.press('Test') })
+            expect(showAlert).toHaveBeenLastCalledWith('No notification sent', expect.stringMatching(/not registered/i))
+            expect(shown(view.renderer)).toContain('Turn on')
+        } finally {
+            await act(async () => { view.renderer.unmount() })
+        }
+    })
+
     it('does not show the old test recovery message or start another read for the next account', async () => {
         const pending = deferred<{ sent: number; pruned: number; failed: number }>()
         vi.mocked(sendTestWebPush).mockReturnValue(pending.promise)
@@ -89,6 +107,37 @@ describe('web notification controls retain their initiating owner', () => {
         expect(showAlert).not.toHaveBeenCalled()
         expect(getWebPushStatus).toHaveBeenCalledTimes(1)
         await act(async () => { view.renderer.unmount() })
+    })
+
+    it.each(['hidden', 'visible'])('can test and turn off when opt-in finishes while %s after backgrounding', async phase => {
+        const pending = deferred<'on'>()
+        vi.mocked(enableWebPush).mockReturnValueOnce(pending.promise)
+        vi.mocked(sendTestWebPush).mockResolvedValueOnce({ sent: 1, failed: 0, pruned: 0 })
+        vi.mocked(disableWebPush).mockResolvedValueOnce(undefined)
+        const page = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+        vi.stubGlobal('document', page)
+        const visibility = async (state: string) => {
+            page.visibilityState = state
+            await act(async () => { page.dispatchEvent(new Event('visibilitychange')) })
+        }
+        const view = await mount('off')
+        try {
+            await act(async () => { view.press('Turn on') })
+            await visibility('hidden')
+            if (phase === 'visible') await visibility('visible')
+            vi.mocked(getWebPushStatus).mockResolvedValue('on')
+            await act(async () => { pending.resolve('on') })
+            if (phase === 'hidden') await visibility('visible')
+            expect(view.onStatusChange).toHaveBeenLastCalledWith('on')
+            await act(async () => { view.press('Test') })
+            await act(async () => { view.press('Turn off') })
+            expect(sendTestWebPush).toHaveBeenCalledOnce()
+            expect(disableWebPush).toHaveBeenCalledOnce()
+            expect(view.onStatusChange).toHaveBeenLastCalledWith('off')
+        } finally {
+            await act(async () => { view.renderer.unmount() })
+            vi.unstubAllGlobals()
+        }
     })
 
     it('ignores a status read that finishes after the device is turned off', async () => {

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from '@/lib/navigation'
+import { preloadDeferredScreenForPathname } from '@/lib/deferred-screens'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
-import { acquireJoinableDraft, type Draft } from '@/lib/draft'
+import type { Draft } from '@/lib/draft'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useStartsOverOnReturn } from '@/contexts/kept-tab'
 import { showAlert } from '@/lib/alert'
@@ -21,7 +22,7 @@ export function useDraftRoomLauncher(
     options: { notifyOnError?: boolean; renderAuctionInline?: boolean; scopeKey?: string; accountId?: string | null } = {},
 ) {
     const router = useRouter()
-    const { current } = useLeagueContext()
+    const { current, membershipValidated } = useLeagueContext()
     const memberId = options.scopeKey ?? (current?.leagues.id === leagueId ? current?.id : undefined)
     const accountId = options.accountId === undefined ? sessionOwner() : options.accountId
     const cacheKey = accountId && leagueId && memberId ? `pancake:draft-launcher:v1:${JSON.stringify([accountId, leagueId, memberId])}` : null
@@ -44,6 +45,15 @@ export function useDraftRoomLauncher(
     })
 
     useStartsOverOnReturn(Boolean(request?.loading))
+
+    // The live banner knows the league phase, not the room type. Warm code only; the tap still checks the draft.
+    const live = membershipValidated && current?.leagues.status === 'drafting'
+        && current.leagues.id === leagueId && current.id === memberId && accountId === sessionOwner()
+    useEffect(() => {
+        if (!live || !canRead()) return
+        void preloadDeferredScreenForPathname('/draft-room')
+        void preloadDeferredScreenForPathname('/rookie-draft-room')
+    }, [live, canRead, epoch])
 
     useEffect(() => () => { generationRef.current += 1 }, [])
     useEffect(() => () => {
@@ -89,9 +99,22 @@ export function useDraftRoomLauncher(
             isCurrent(readEpoch) && activeResourceKeyRef.current === capturedKey
             && generationRef.current === generation
         )
-        const read = acquireJoinableDraft(leagueId, { memberId, includeCompletedRookie: true, canRead: ownsRequest })
+        let released = false
+        let innerRelease: (() => void) | null = null
+        const release = () => {
+            released = true
+            innerRelease?.()
+            innerRelease = null
+        }
         const promise = (async (): Promise<LaunchResult> => {
             try {
+                const { acquireJoinableDraft } = await import('@/lib/draft')
+                if (released || !ownsRequest()) {
+                    if (!released && activeResourceKeyRef.current === capturedKey && generationRef.current === generation) pendingRef.current = { key: capturedKey, fallbackOnMissing }
+                    return 'stale'
+                }
+                const read = acquireJoinableDraft(leagueId, { memberId, includeCompletedRookie: true, canRead: ownsRequest })
+                innerRelease = read.release
                 const draft = await read.promise
                 if (!ownsRequest()) {
                     if (activeResourceKeyRef.current === capturedKey && generationRef.current === generation) pendingRef.current = { key: capturedKey, fallbackOnMissing }
@@ -118,7 +141,7 @@ export function useDraftRoomLauncher(
                 if (options.notifyOnError) showAlert('Could not open draft room', message)
                 return 'error'
             } finally {
-                read.release()
+                release()
                 if (ownsRequest()) {
                     setRequest((current) => current?.key === capturedKey
                         ? { ...current, loading: false }
@@ -127,7 +150,7 @@ export function useDraftRoomLauncher(
                 if (inFlightRef.current?.key === capturedKey && inFlightRef.current.epoch === readEpoch) inFlightRef.current = null
             }
         })()
-        inFlightRef.current = { key: capturedKey, epoch: readEpoch, promise, release: read.release }
+        inFlightRef.current = { key: capturedKey, epoch: readEpoch, promise, release }
         return promise
     }, [leagueId, memberId, resourceKey, options.renderAuctionInline, options.notifyOnError, router, canRead, capture, isCurrent, cacheKey])
 

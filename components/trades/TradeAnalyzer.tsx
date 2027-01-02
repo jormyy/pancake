@@ -2,7 +2,7 @@ import { TRADE_FORMULA_VERSION } from '@pancake/core'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
 import { DeferredContent } from '@/components/ui/DeferredContent'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { DynastyTradeAnalysis } from '@pancake/core'
 import { TradeAnalysisSummary } from '@/components/trades/TradeAnalysisSummary'
 import { TradeValueCard } from '@/components/trades/TradeValueCard'
@@ -23,6 +23,7 @@ import {
     dynastyScoringSignature,
     type DynastyAnalyzerCacheScope,
 } from '@/lib/dynasty-decisions'
+import { sessionGeneration } from '@/lib/session-cache-registry'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import type { Trade } from '@/lib/trades'
 import type { TradeComposerMember } from '@/lib/trade-ui-model'
@@ -153,7 +154,16 @@ export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade })
         writePersistentCache(latestScopeKey, liveCacheScope)
     }, [analysis, latestScopeKey, leagueId, liveCacheScope, myMemberId, participantName, snapshotKey, loading, error])
 
-    const shownAnalysis = analysis ?? (!networkAvailable ? cachedSnapshot?.analysis ?? null : null)
+    // Only the displayed result may bridge a recheck. A persisted snapshot is for offline use, not a live quote.
+    const valuation = JSON.stringify([sessionGeneration(), user?.id, leagueId, myMemberId, prefillTrade.id, prefillTrade.version,
+        routeSignature, dynastyScoringSignature(currentLeague?.scoring_settings), teamCount, faabBudget])
+    const last = useRef<{ valuation: string; analysis: DynastyTradeAnalysis; calculatedAt: string | null } | null>(null)
+    const previous = loading && !error && networkAvailable && last.current?.valuation === valuation ? last.current : null
+    useLayoutEffect(() => {
+        if (analysis) last.current = { valuation, analysis, calculatedAt }
+        else if (!previous) last.current = null
+    }, [analysis, calculatedAt, previous, valuation])
+    const shownAnalysis = analysis ?? previous?.analysis ?? (!networkAvailable ? cachedSnapshot?.analysis ?? null : null)
     const offlineWithoutValue = !online && !shownAnalysis
     const analysisParticipantName = useCallback((memberId: string) => {
         const liveName = participantName(memberId)
@@ -174,7 +184,7 @@ export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade })
             <ScrollView contentContainerStyle={contentStyle}>
                 <div className={styles.actions}>
                     <span className={styles.caption}>
-                        {online ? analysis && 'Valued with current inputs'
+                        {previous ? 'Updating values…' : online ? analysis && 'Valued with current inputs'
                             : offlineWithoutValue ? 'No matching saved value.' : 'Offline. Showing the last saved value.'}
                     </span>
                     <button
@@ -192,18 +202,19 @@ export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade })
                         <span role="alert" className={styles.errorText}>{failure} Tap to retry.</span>
                     </button>
                 ) : null}
-                <TradeValueCard
+                {failure && !shownAnalysis ? null : <><TradeValueCard
                     analysis={shownAnalysis}
                     offline={offlineWithoutValue}
-                    loading={loading}
+                    loading={loading && !previous}
+                    updating={Boolean(previous)}
                     empty={false}
                     myMemberId={myMemberId}
                     participantIds={composer.participantIds}
                     participantName={analysisParticipantName}
                 />
                 <TradeAnalysisSummary players={Object.values(composer.participantRosters).flat()} analysis={shownAnalysis}
-                    calculatedAt={calculatedAt ?? undefined} participantName={analysisParticipantName}
-                    loading={loading} cached={!analysis && Boolean(shownAnalysis)} inset={false} />
+                    calculatedAt={calculatedAt ?? previous?.calculatedAt ?? undefined} participantName={analysisParticipantName}
+                    loading={loading && !previous} updating={Boolean(previous)} cached={!analysis && !previous && Boolean(shownAnalysis)} inset={false} /></>}
             </ScrollView>
         </DeferredContent>
     )

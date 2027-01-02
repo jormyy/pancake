@@ -32,7 +32,7 @@ export function byteSizes(bytes) {
 export function documentAssets(html) {
   const $ = load(html)
   const urls = new Set()
-  $('script[src],link[rel="stylesheet"],link[rel="preload"],img[src]').each((_, element) => {
+  $('script[src],link[rel~="stylesheet" i],link[rel~="preload" i],link[rel~="modulepreload" i],img[src]').each((_, element) => {
     const url = $(element).attr('src') ?? $(element).attr('href')
     if (url?.startsWith('/') && !url.startsWith('//')) urls.add(url.split('?')[0])
   })

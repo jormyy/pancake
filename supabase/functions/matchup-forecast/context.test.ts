@@ -85,6 +85,41 @@ Deno.test('forecast workers prepare all dates in one call with the batched backe
   } finally { globalThis.fetch = nativeFetch }
 })
 
+Deno.test('ten matchups loading a week of dates together keep to four database calls at a time', async () => {
+  const nativeFetch = globalThis.fetch
+  const week = Array.from({ length: 7 }, (_, day) => `2026-11-0${day + 1}`)
+  let calls = 0, open = 0, most = 0
+  globalThis.fetch = async (input, init) => {
+    const name = new URL(input instanceof Request ? input.url : input).pathname.split('/').at(-1)!
+    const args = JSON.parse(String((init as { body?: unknown } | undefined)?.body)) as RpcCall['args']
+    calls++
+    most = Math.max(most, ++open)
+    await new Promise(resolve => setTimeout(resolve, 2))
+    open--
+    return Response.json(name === 'prepare_matchup_forecast_inputs' ? args.p_game_date ? [] : week : packed())
+  }
+  try {
+    await Promise.all(Array.from({ length: 10 }, (_, index) => loadForecastContext(`matchup-${index}`)))
+    deepStrictEqual({ calls, most }, { calls: 90, most: 4 })
+  } finally { globalThis.fetch = nativeFetch }
+})
+
+Deno.test('a forecast waits again when another matchup is saving the same players', async () => {
+  const nativeFetch = globalThis.fetch
+  const answers: string[] = []
+  globalThis.fetch = input => {
+    const name = new URL(input instanceof Request ? input.url : input).pathname.split('/').at(-1)!
+    const busy = !answers.length
+    answers.push(busy ? 'busy' : name)
+    if (busy) return Promise.resolve(Response.json({ code: '55P03', message: 'canceling statement due to lock timeout' }, { status: 500 }))
+    return Promise.resolve(Response.json(name === 'prepare_matchup_forecast_inputs' ? [] : packed()))
+  }
+  try {
+    equal((await loadForecastContext('matchup')).matchupId, 'matchup')
+    deepStrictEqual(answers, ['busy', 'prepare_matchup_forecast_inputs', 'get_compact_matchup_forecast_context'])
+  } finally { globalThis.fetch = nativeFetch }
+})
+
 Deno.test('forecast workers rebuild inputs after a source change and stop after three conflicts', async () => {
   const nativeFetch = globalThis.fetch
   let prepares = 0

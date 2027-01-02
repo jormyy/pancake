@@ -1,4 +1,6 @@
 import { useEffect, useState, type ComponentType, type ReactElement } from 'react'
+import { Button } from '@/components/ui/Button'
+import { controlSize } from '@/constants/tokens'
 import styles from './deferred-screen.module.css'
 
 type ScreenModule<P extends object> = { default: ComponentType<P> }
@@ -7,7 +9,9 @@ export type DeferredScreenComponent<P extends object> = ((props: P) => ReactElem
     preload: () => Promise<ComponentType<P>>
 }
 
-export function createDeferredScreen<P extends object>(load: () => Promise<ScreenModule<P>>): DeferredScreenComponent<P> {
+export function createDeferredScreen<P extends object>(
+    load: () => Promise<ScreenModule<P>>,
+): DeferredScreenComponent<P> {
     let loaded: ComponentType<P> | null = null
     let pending: Promise<ComponentType<P>> | null = null
 
@@ -15,11 +19,11 @@ export function createDeferredScreen<P extends object>(load: () => Promise<Scree
         if (loaded) return Promise.resolve(loaded)
         if (!pending) {
             pending = load()
-                .then(module => {
+                .then((module) => {
                     loaded = module.default
                     return module.default
                 })
-                .catch(error => {
+                .catch((error) => {
                     pending = null
                     throw error
                 })
@@ -42,7 +46,7 @@ export function createDeferredScreen<P extends object>(load: () => Promise<Scree
             let active = true
             setFailed(false)
             preload()
-                .then(component => {
+                .then((component) => {
                     if (active) setComponent(() => component)
                 })
                 .catch(() => {
@@ -54,14 +58,21 @@ export function createDeferredScreen<P extends object>(load: () => Promise<Scree
         }, [attempt])
 
         if (Component) return <Component {...props} />
-        if (failed) return (
-            <div className={styles.container}>
-                <span role="alert" className={styles.message}>This screen could not load.</span>
-                <button type="button" className={styles.retryButton} onClick={() => setAttempt(value => value + 1)}>
-                    <span className={styles.retry}>Retry</span>
-                </button>
-            </div>
-        )
+        if (failed)
+            return (
+                <div className={styles.container}>
+                    <span role="alert" className={styles.message}>
+                        This screen could not load.
+                    </span>
+                    <Button
+                        title="Retry"
+                        size="sm"
+                        variant="outline"
+                        style={{ minWidth: controlSize.minTouch }}
+                        onClick={() => setAttempt((value) => value + 1)}
+                    />
+                </div>
+            )
         return null
     }
 

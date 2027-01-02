@@ -129,7 +129,7 @@ describe('league refresh contract', () => {
 })
 
 
-it('recovers empty memberships on reconnect and clears an authoritative revocation', async () => {
+it('recovers unavailable memberships on reconnect and clears an authoritative revocation', async () => {
     vi.useFakeTimers()
     const rows = [{ id: 'member', leagues: { id: 'league', roster_size: 20, ir_slots: 2, taxi_slots: 0 } }]
     mocks.userId = 'user'
@@ -143,7 +143,7 @@ it('recovers empty memberships on reconnect and clears an authoritative revocati
     try {
         await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         expect(latest.memberships).toEqual([])
-        expect(latest.membershipStatus).toBe('loading')
+        expect(latest.membershipStatus).toBe('unavailable')
         expect(mocks.fetchUserLeagues).not.toHaveBeenCalled()
         mocks.online = true
         await act(async () => { renderer.rerender(React.createElement(Probe)) })

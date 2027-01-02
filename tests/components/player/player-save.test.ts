@@ -23,7 +23,7 @@ vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' }, loading: false }) }))
 vi.mock('@/hooks/use-player-screen-data', () => ({ usePlayerScreenData: () => state.data }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => state.online }))
-vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ adding: null, addBlockedReason: null, handleAdd: vi.fn(), handleClaim: vi.fn(), dropPickerPlayer: null, irModal: null, irMoveCandidates: [] }) }))
+vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ isAdding: () => false, addBlockedReason: null, handleAdd: vi.fn(), handleClaim: vi.fn(), dropPickerPlayer: null, irModal: null, irMoveCandidates: [] }) }))
 vi.mock('@/lib/roster-add-flow', () => ({ loadPickupState: state.roster }))
 vi.mock('@/lib/roster', () => ({ dropPlayer: vi.fn() }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))
@@ -61,7 +61,7 @@ beforeEach(() => {
     }
     state.roster.mockResolvedValue({ status: { status: 'free_agent' }, transactionState: memberTransactionState(), claimPending: false })
     writeSavedPlayersCache('user', 'league', 'member', [])
-    savedApi.fetchSavedPlayerIds.mockResolvedValue([])
+    savedApi.fetchSavedPlayerIds.mockReset().mockResolvedValue([])
     savedApi.setPlayerSaved.mockImplementation(async (_leagueId, _playerId, saved) => saved)
 })
 
@@ -105,4 +105,42 @@ it('keeps the player unsaved and shows the error when saving fails', async () =>
     expect(a11yState(save)).toEqual({ selected: false })
     expect((save as HTMLButtonElement).disabled).toBe(false)
     expect(screen!.baseElement.querySelector('[role="alert"]')!.textContent).toBe('Network failed')
+})
+
+it('waits for a verified bookmark and offers a retry after a cold membership error', async () => {
+    const read = Promise.withResolvers<string[]>()
+    savedApi.fetchSavedPlayerIds.mockReturnValueOnce(read.promise).mockResolvedValueOnce(['player'])
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    expect(screen!.queryByLabelText('Save Player A to saved list')).toBeNull()
+    // The place is held before the bookmark is ready, so the row's actions do not move under a press.
+    expect(screen!.queryByTestId('player-bookmark-space')).not.toBeNull()
+    await act(async () => read.reject(new Error('Membership unavailable')))
+    const save = findByLabel(screen!.baseElement, 'Save Player A to saved list') as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    expect(screen!.queryByTestId('player-bookmark-space')).toBeNull()
+    await act(async () => { await press(findByLabel(screen!.baseElement, 'Retry saved players')) })
+    expect(findByLabel(screen!.baseElement, 'Remove Player A from saved list')).toBe(save)
+    expect(save.disabled).toBe(false)
+    expect(savedApi.setPlayerSaved).not.toHaveBeenCalled()
+})
+
+it('never enables bookmarking a player from an unverified profile placeholder', async () => {
+    const profile = state.data
+    state.data = { ...profile, loading: true, player: null }
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    expect(screen!.baseElement.querySelector('[aria-label$="saved list"]')).toBeNull()
+    expect(savedApi.setPlayerSaved).not.toHaveBeenCalled()
+
+    const write = Promise.withResolvers<boolean>()
+    savedApi.setPlayerSaved.mockReturnValueOnce(write.promise)
+    state.data = profile
+    await act(async () => screen!.rerender(React.createElement(PlayerDetailScreen)))
+    const save = findByLabel(screen!.baseElement, 'Save Player A to saved list') as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    await act(async () => { save.click(); save.click() })
+    expect(savedApi.setPlayerSaved).toHaveBeenCalledExactlyOnceWith('league', 'player', true)
+    expect(a11yState(save)).toEqual({ selected: false, disabled: true })
+    await act(async () => write.resolve(true))
+    expect(findByLabel(screen!.baseElement, 'Remove Player A from saved list')).toBe(save)
+    expect(a11yState(save)).toEqual({ selected: true })
 })

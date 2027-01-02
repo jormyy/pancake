@@ -41,8 +41,12 @@ beforeEach(() => {
         const args = typeof init?.body === 'string' ? JSON.parse(init.body) as { p_league_id?: string | null; p_member_id?: string | null; p_params?: Record<string, unknown> } : {}
         const screens: Record<string, string> = { view_trade_block: 'trade-block', view_trade_details: 'trade-details', view_trade_analysis: 'trade-analysis', view_league_schedule: 'league-schedule', view_draft_rooms: 'draft-rooms', view_draft_room: 'draft-room', view_claim_editor: 'claim-editor' }
         const rpc = url.pathname.split('/').at(-1)!
+        const asOf = boundary.server?.version ?? boundary.version
         const view = await boundary.read({ screen: screens[rpc] ?? rpc.replace(/^view_/, ''), leagueId: args.p_league_id ?? null, memberId: args.p_member_id ?? null, params: args.p_params ?? {} })
-        return new Response(JSON.stringify(view), { status: 200 })
+        // view_home stamps its context with the league version it read.
+        const context = rpc === 'view_home' ? (view as { context?: { version?: string } } | null)?.context : undefined
+        const stamped = context && BigInt(context.version ?? '0') < BigInt(asOf) ? { ...view as object, context: { ...context, version: asOf } } : view
+        return new Response(JSON.stringify(stamped), { status: 200 })
     }))
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })

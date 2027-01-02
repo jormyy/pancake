@@ -20,9 +20,35 @@
     z-index: 0;
 }
 
+/* Extend the scroll range, not the layout: a centered form or saved row must not move when the notice appears. */
+.noticeScroll {
+    --notice-retained: 0px;
+    overflow-y: auto;
+}
+
+body:has(> [id="pancake-update-notice"]) {
+    --notice-stack: calc(var(--pancake-update-height, 0px) + var(--pancake-league-notice-height, 0px));
+}
+
+.noticeScroll:not([aria-modal="true"] *) {
+    /* With neither notice measured, the entire clearance (including the tab bar) falls back to zero. */
+    --notice-live: calc(var(--notice-stack, var(--pancake-league-notice-height)) + var(--pancake-space-xl) + var(--pancake-space-md) + var(--notice-bottom, var(--pancake-mobile-bottom-nav-height, var(--pancake-layout-shell-bottom-bar-height))));
+    --notice-end: max(var(--notice-live, 0px), var(--notice-retained));
+    scroll-padding-bottom: var(--notice-end);
+
+    &::after {
+        content: '';
+        display: block;
+        flex: none;
+        height: var(--notice-end);
+        margin-bottom: calc(-1 * var(--notice-end));
+        pointer-events: none;
+    }
+}
+
 :where(.text) {
     display: inline;
-    color: black;
+    color: var(--pancake-text-primary);
     position: relative;
     box-sizing: border-box;
     flex-shrink: 0;

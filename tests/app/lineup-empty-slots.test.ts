@@ -3,17 +3,19 @@ import React from 'react'
 import { act, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '@/tests/helpers/detached-render'
 import { elements, a11yState, findAllByLabel, findByLabel, press, textHosts } from '@/tests/helpers/dom-tree'
+import type { sendNow } from '@/tests/helpers/sending'
 import { findAllMocks, findMock, type MockElement } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setTeamInView } from '@/lib/decision'
 import { setLeagueChangesConnected } from '@/lib/league-changes'
 import LineupScreen, { LineupEditor } from '@/components/screens/modals/lineup'
 import type { LineupPlayer } from '@/lib/lineup'
 import type { AssetLock } from '@/lib/locked-assets'
 
 const mocks = vi.hoisted(() => ({
-    context: { current: { id: 'member-a' }, currentLeague: { id: 'league-a' } as { id: string; roster_size?: number; ir_slots?: number; taxi_slots?: number }, online: true, membershipValidated: false, membershipError: null as Error | null, refresh: vi.fn() },
+    context: { current: { id: 'member-a' }, currentLeague: { id: 'league-a' } as { id: string; timezone?: string; roster_size?: number; ir_slots?: number; taxi_slots?: number }, online: true, membershipValidated: false, membershipError: null as Error | null, refresh: vi.fn() },
     lineup: { starters: [] as { slotType: string; player: LineupPlayer | null }[], bench: [] as LineupPlayer[], benchSlots: 3 },
-    setPin: vi.fn(), optimizeDate: vi.fn(), readNotices: vi.fn(), snapshot: false,
+    setPin: vi.fn(), optimizeDate: vi.fn(), readNotices: vi.fn(), snapshot: false, today: '2026-10-11',
     readView: vi.fn(), hidden: false, dirty: false, listeners: new Map<() => void, string>(),
     rosterView: null as { lockedAssets: AssetLock[] } | null,
     freshness: 'fresh', games: [] as { home_team: string; away_team: string; status: string }[], startedTeams: new Set<string>(),
@@ -28,6 +30,7 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }
 vi.mock('@/hooks/use-lineup-actions', () => ({ useLineupActions: () => ({
     selected: mocks.selection, setSelected: mocks.setSelected, saving: false, autoSetModalVisible: true,
     setAutoSetModalVisible: vi.fn(), handleTap: mocks.handleTap, handleAutoSet: vi.fn(),
+    sendSlots: (_decision: unknown, _target: string, send: (write: typeof sendNow) => Promise<unknown>) => send(act => act() as never),
 }) }))
 vi.mock('@/lib/cache/screen-cache', () => ({
     cachedScreenView: (scope: { screen: string }) => mocks.rosterView && scope.screen === 'roster'
@@ -36,7 +39,7 @@ vi.mock('@/lib/cache/screen-cache', () => ({
     readScreenView: async (scope: { leagueId: string; params: { date: string } }) => {
         const lineup = await mocks.readView(scope)
         mocks.dirty = false
-        return { context: { seasonId: `season-${scope.leagueId}`, weekNumber: 1, seasonYear: 2027, today: '2026-10-11' },
+        return { context: { seasonId: `season-${scope.leagueId}`, weekNumber: 1, seasonYear: 2027, today: mocks.today },
             date: scope.params.date, weekDays: [{ date: '2026-10-11', playingTeams: [] }, { date: '2026-10-12', playingTeams: [] }],
             ir: [], taxi: [], ...lineup, optimizer: { enabled: mocks.enabled }, games: mocks.games, startedTeams: [...mocks.startedTeams], teamMatchups: mocks.teamMatchups[scope.params.date] ?? {},
         }
@@ -83,6 +86,7 @@ beforeEach(() => {
     vi.stubGlobal('document', page)
     mocks.snapshot = false; mocks.setPin.mockReset().mockResolvedValue({}); mocks.optimizeDate.mockReset().mockResolvedValue(undefined)
     mocks.readNotices.mockReset().mockResolvedValue({ enabled: true, notices: [] })
+    mocks.today = '2026-10-11'
     mocks.teamMatchups = {}
     mocks.freshness = 'fresh'; mocks.games = []; mocks.startedTeams = new Set()
     mocks.hidden = false; mocks.dirty = false; mocks.listeners.clear()
@@ -247,6 +251,19 @@ it('shows the optimistic pin, then rolls it back and reports a failed pin save',
     expect(mocks.optimizeDate).not.toHaveBeenCalled()
 })
 
+it('says a pin was saved when the league changes before the lineup follows it', async () => {
+    mocks.lineup.bench = [pinPlayer('Player', 'bench')]
+    await mount()
+    const save = Promise.withResolvers<void>()
+    mocks.setPin.mockReturnValueOnce(save.promise)
+    setTeamInView('member-a')
+    await tapPin('Pin Player to start')
+    setTeamInView('member-b')
+    await act(async () => save.resolve())
+    expect(mocks.optimizeDate).not.toHaveBeenCalled()
+    expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Setting saved', 'Player’s setting is saved, but your lineup did not update. Open your lineup to check it.')
+})
+
 it('suppresses dirty refetches between the pin and optimization then reconciles once', async () => {
     mocks.lineup.bench = [pinPlayer('Player', 'bench')]
     await mount()
@@ -309,17 +326,24 @@ it.each(['date', 'owner'] as const)('does not reload an old pin date after the %
     const reads = mocks.readView.mock.calls.length
     await act(async () => failOptimize(new Error('Optimization failed')))
     expect(mocks.readView).toHaveBeenCalledTimes(reads)
-    if (change === 'owner') expect(mocks.showAlert).not.toHaveBeenCalled()
+    if (change === 'owner') expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.stringContaining('your lineup did not update'))
     else expect(findMock(screen.baseElement, 'DaySelector').props.selectedDate).toBe('2026-10-12')
 })
 
-it('clears a pin through Auto and ignores an already selected segment', async () => {
+it.each([
+    ['America/Los_Angeles', '2026-10-11'], ['Asia/Tokyo', '2026-10-12'],
+])('reads and optimizes the league day in %s when clearing a pin through Auto', async (timezone, day) => {
+    vi.setSystemTime(new Date('2026-10-12T04:21:00Z'))
+    mocks.context.currentLeague.timezone = timezone
+    mocks.today = day
     mocks.lineup.bench = [pinPlayer('Player', 'bench')]
     await mount()
+    expect(mocks.readView).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ date: day }) }))
     await tapPin('Pin Player to bench')
     expect(mocks.setPin).not.toHaveBeenCalled()
     await tapPin('Set Player to Auto')
-    expect(mocks.setPin).toHaveBeenCalledWith('league-a', 'Player', '2026-10-11', null)
+    expect(mocks.setPin).toHaveBeenCalledWith('league-a', 'Player', day, null)
+    expect(mocks.optimizeDate).toHaveBeenCalledExactlyOnceWith('member-a', 'league-a', 'season-league-a', day)
 })
 
 it('shows Pinned, no slot only on an unlocked Start-pinned bench player', async () => {
@@ -391,6 +415,7 @@ it.each(['trade', 'claim'] as const)('allows starter and bench placement with a 
         const row = findByLabel(screen.baseElement, label)
         expect((row as HTMLButtonElement).disabled).toBe(false)
         expect(a11yState(row).disabled).toBe(false)
+        expect(row.querySelector('button')).toBeNull()
         await act(async () => await press(row))
         expect(mocks.handleTap).toHaveBeenLastCalledWith(selection)
         mocks.selection = selection

@@ -30,6 +30,13 @@ it('loads the official league setting and saves a commissioner change', async ()
     expect(button().props.disabled).toBe(true)
 })
 
+it('saves once after a double tap', async () => {
+    await render()
+    await act(async () => fireEvent.change(input(), { target: { value: '10' } }))
+    await act(async () => { const { onClick } = button().props; void onClick(); void onClick() })
+    expect(state.update).toHaveBeenCalledOnce()
+})
+
 it.each(['0', '11', '1.5', ''])('rejects invalid future years: %s', async value => {
     await render()
     await act(async () => fireEvent.change(input(), { target: { value: value } }))

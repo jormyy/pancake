@@ -42,7 +42,7 @@ export type TradeCardActions = {
     onRosterPlan?: (plan: TradeRosterPlan) => void
     onTaxiDestination?: (playerId: string, value: boolean) => void
     onReject: () => void
-    onVeto: () => void
+    onVeto: () => void | ((reviewed: Trade) => void)
     onWithdraw: () => void
     onUndoAcceptance?: () => void
 }
@@ -91,7 +91,7 @@ export function tradeCardModel({ trade, myMemberId, tab, holdReady = false, trad
             ? `${participants.filter((participant) => participant.acceptedAt != null).length}/${participants.length} teams accepted`
             : null,
         trade.version > 1 ? `Version ${trade.version}` : null,
-        alreadyVetoed ? 'Your veto is recorded' : null,
+        alreadyVetoed ? 'Your vote is recorded' : null,
     ].filter((part): part is string => part != null)
     return {
         opponentName,
@@ -107,6 +107,7 @@ export function tradeCardModel({ trade, myMemberId, tab, holdReady = false, trad
         canReject,
         canEdit,
         canVeto,
+        vetoLabel: isCommissioner ? 'Veto now' : 'Vote to veto',
         isProposer,
     }
 }
@@ -260,11 +261,12 @@ export function TradeActionButtons({
         })
     }
     if (model.canVeto) {
+        const parties = Object.values(tradePickContext(trade, '').memberNames)
         buttons.push({
             key: 'veto',
-            label: 'Veto',
-            a11y: `Veto trade between ${trade.proposerTeamName} and ${trade.recipientTeamName}`,
-            onClick: actions.onVeto,
+            label: model.vetoLabel,
+            a11y: `${model.vetoLabel}: trade between ${new Intl.ListFormat('en').format(parties)}`,
+            onClick: () => actions.onVeto()?.(trade),
         })
     }
     if (buttons.length === 0) return null
@@ -330,7 +332,7 @@ export function TradeCard({
     embedded?: boolean
     onAccept: () => void
     onReject: () => void
-    onVeto: () => void
+    onVeto: TradeCardActions['onVeto']
     onWithdraw: () => void
     onUndoAcceptance?: () => void
 
@@ -347,7 +349,7 @@ export function TradeCard({
     const summary = (
         <>
             {model.meta.length > 0 ? <span className={cx(styles.meta, tab !== 'offers' && styles.twoLines)}>{model.meta.join(' · ')}</span> : null}
-            {reviewMode === 'propose' ? <TradeRouteOverview trade={trade} myMemberId={myMemberId} /> : (
+            {reviewMode === 'propose' || (model.canVeto && trade.isMultiTeam && trade.participants.length > 0) ? <TradeRouteOverview trade={trade} myMemberId={myMemberId} /> : (
                 <div className={cx(styles.sides, tab === 'history' && styles.sidesStacked)}>
                     <AssetList onOpen={onOpen} items={model.receives} label={model.receiveLabel} pickContext={pickContext} stacked={tab === 'history'} showContext={tab !== 'history' && !brief && !trade.isMultiTeam} />
                     <AssetList onOpen={onOpen} items={model.gives} label={model.giveLabel} pickContext={pickContext} stacked={tab === 'history'} showContext={tab !== 'history' && !brief && !trade.isMultiTeam} />

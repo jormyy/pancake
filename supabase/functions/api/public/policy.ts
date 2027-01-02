@@ -85,7 +85,7 @@ export function modelObservation(resource: Resource, rows: Record<string, unknow
     .filter(row => Object.entries(spec.filters).every(([key, fields]) => {
       if (params[key] === undefined || !fields.length) return true
       if (key === 'query') return fields.some(field => String(row[field] ?? '').toLowerCase().includes(String(params[key]).toLowerCase()))
-      if (key === 'week') return Number(params[key]) >= Number(row[fields[0]]) && Number(params[key]) <= Number(row[fields[1]])
+      if (key === 'week') return Number(params[key]) >= Number(row[fields[0]]) && Number(params[key]) <= Number(row[fields[1]] ?? row[fields[0]])
       return fields.some(field => Array.isArray(row[field]) ? row[field].includes(params[key]) : String(row[field]) === String(params[key]))
     }))
   const key = String(params.sort ?? spec.order[0])

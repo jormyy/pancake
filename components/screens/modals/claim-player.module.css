@@ -143,6 +143,20 @@
     background-color: var(--pancake-bg-screen);
 }
 
+.undone { composes: footer; z-index: 2; border-top-color: var(--pancake-warning-border); background-color: var(--pancake-warning-light); }
+
+.undoneBody {
+    composes: view from '../../ui/base.module.css';
+    width: 100%;
+    max-width: var(--pancake-layout-form-max-width);
+    align-self: center;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+}
+
+.undoneText { composes: body from '../../ui/text.module.css'; flex: 1; min-width: 0; color: var(--pancake-warning-dark); }
+
 .footerBidControl {
     composes: view from '../../ui/base.module.css';
     width: 100%;

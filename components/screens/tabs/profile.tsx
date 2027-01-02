@@ -4,8 +4,8 @@ import { useRouter } from '@/lib/navigation'
 import { pickImage } from '@/lib/pick-image'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useAuth } from '@/hooks/use-auth'
-import { updateProfile, uploadAvatar, signOut } from '@/lib/auth'
-import { updateTeamName } from '@/lib/league'
+import { saveProfileNames, uploadAvatar, signOut } from '@/lib/auth'
+import { useSending } from '@/hooks/use-sending'
 import { useProfileResource } from '@/hooks/use-profile-resource'
 import { useLeagueContext } from '@/contexts/league-context'
 import { colors, controlSize, layout } from '@/constants/tokens'
@@ -16,8 +16,9 @@ import styles from './profile.module.css'
 import { Avatar } from '@/components/Avatar'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup'
 import { Button, ErrorBanner, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
-import { showAlert, showSuccess, confirmAction } from '@/lib/alert'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { showAlert, confirmAction } from '@/lib/alert'
+import { decide } from '@/lib/decision'
+import { hasBlockingMutations, isSendingMutation } from '@/lib/cache/mutation-queue'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { useGoBack } from '@/components/ui/useGoBack'
 import { DEFAULT_THEME, readThemePreference, setThemePreference, type ThemePreference } from '@/lib/theme-preference'
@@ -43,9 +44,6 @@ export default function ProfileScreen() {
     const [teamDraft, setTeamDraft] = useState<{ owner: string | null; value: string }>({ owner: null, value: '' })
     const teamName = teamDraft.owner === teamOwner ? teamDraft.value : current?.team_name ?? ''
     const setTeamName = (value: string) => setTeamDraft({ owner: teamOwner, value })
-    const [savingOwners, setSavingOwners] = useState<Set<string>>(() => new Set())
-    const submittingOwnersRef = useRef(new Set<string>())
-    const saving = savingOwners.has(user?.id ?? '')
     const [avatarOwners, setAvatarOwners] = useState<Set<string>>(() => new Set())
     const pickingAvatarOwnersRef = useRef(new Set<string>())
     const avatarUploading = avatarOwners.has(user?.id ?? '')
@@ -61,6 +59,7 @@ export default function ProfileScreen() {
     }, [preferenceUserId])
     const { profile, profileLoaded, profileError, retryProfile, setProfile } =
         useProfileResource(preferenceUserId)
+    const { target: saving, run: send } = useSending(user ? `account:names:${user.id}` : null, () => Promise.allSettled([retryProfile(), refresh()]))
     useUnsentFormUpdate(editing && (displayName !== (profile?.display_name ?? '') || teamName !== (current?.team_name ?? '')), 'profile form')
     useEffect(() => {
         setEditing(false)
@@ -76,7 +75,7 @@ export default function ProfileScreen() {
     }, [current?.team_name, teamOwner])
 
     async function handleSave() {
-        if (!user || submittingOwnersRef.current.has(user.id)) return
+        if (!user) return
         const ownerId = user.id
         const trimmedDisplay = displayName.trim()
         const trimmedTeam = teamName.trim()
@@ -84,47 +83,28 @@ export default function ProfileScreen() {
             showAlert('Invalid', 'Display name cannot be empty.')
             return
         }
-        const previousProfile = profile
-        const previousDisplayName = displayName
-        const previousTeamName = teamName
-        const teamChanged = Boolean(current && trimmedTeam && trimmedTeam !== current.team_name)
-        submittingOwnersRef.current.add(ownerId)
-        setSavingOwners((current) => new Set(current).add(ownerId))
-        setProfile((prev) => prev ? { ...prev, display_name: trimmedDisplay } : prev)
-        setEditing(false)
-        try {
-            const saves: (() => Promise<void>)[] = [
-                () => updateProfile(user.id, { display_name: trimmedDisplay }),
-            ]
-            if (teamChanged && current) {
-                saves.push(() => updateTeamName(current.id, trimmedTeam))
-            }
-            const results = await Promise.allSettled(saves.map((save) => save()))
-            if (activeUserIdRef.current !== ownerId) return
-            const failure = results.find((result) => result.status === 'rejected')
-            if (failure) {
-                setProfile((prev) => prev
-                    ? { ...prev, display_name: previousProfile?.display_name ?? prev.display_name }
-                    : previousProfile)
-                setDisplayName(previousDisplayName)
-                setTeamName(previousTeamName)
-                await Promise.allSettled([retryProfile(), refresh()])
-                throw (failure as PromiseRejectedResult).reason
-            }
-            if (teamChanged) {
-                refresh()
-            }
-            showSuccess('Saved', 'Your profile has been updated.')
-        } catch (e) {
-            if (activeUserIdRef.current === ownerId) showAlert('Error', getErrorMessage(e))
-        } finally {
-            submittingOwnersRef.current.delete(ownerId)
-            setSavingOwners((current) => {
-                const next = new Set(current)
-                next.delete(ownerId)
-                return next
-            })
+        if (current && !trimmedTeam) {
+            showAlert('Invalid', 'Team name cannot be empty.')
+            return
         }
+        const team = current && trimmedTeam !== current.team_name ? { memberId: current.id, name: trimmedTeam } : undefined
+        const decision = decide('save your profile')
+        const session = sessionGeneration()
+        await send(decision, 'names', async write => {
+            try {
+                await write(() => saveProfileNames(ownerId, trimmedDisplay, team))
+                // Closing the form first would show the old team name beside the confirmation.
+                if (team && session === sessionGeneration()) await refresh()
+            } catch (e) {
+                // A lost response can hide a stored name, so read both again. The form keeps what was typed.
+                if (activeUserIdRef.current === ownerId) await Promise.allSettled([retryProfile(), refresh()])
+                decision.fail(e, activeUserIdRef.current === ownerId && 'Not saved')
+                return
+            }
+            if (activeUserIdRef.current === ownerId) setEditing(false)
+            decision.done('Saved', 'Your profile has been updated.')
+            return true
+        })
     }
 
     function handleCancel() {
@@ -136,17 +116,20 @@ export default function ProfileScreen() {
     async function handlePickAvatar() {
         if (!user || activeUserIdRef.current !== user.id || pickingAvatarOwnersRef.current.has(user.id)) return
         const ownerId = user.id
+        const decision = decide('change your photo')
         pickingAvatarOwnersRef.current.add(ownerId)
         setAvatarOwners((current) => new Set(current).add(ownerId))
+        let image: Awaited<ReturnType<typeof pickImage>> = null
         try {
-            const image = await pickImage()
-            if (!image || activeUserIdRef.current !== ownerId) return
+            image = await pickImage()
+            if (!image || !decision.stands()) return
             const url = await uploadAvatar(ownerId, image)
             if (activeUserIdRef.current !== ownerId) return
             setProfile((prev) => prev ? { ...prev, avatar_url: url } : prev)
         } catch (e) {
-            if (activeUserIdRef.current === ownerId) showAlert('Error', getErrorMessage(e))
+            decision.fail(e, activeUserIdRef.current === ownerId)
         } finally {
+            if (image) URL.revokeObjectURL(image.uri)
             pickingAvatarOwnersRef.current.delete(ownerId)
             setAvatarOwners((current) => {
                 const next = new Set(current)
@@ -164,12 +147,17 @@ export default function ProfileScreen() {
     function handleSignOut() {
         const ownerId = user?.id
         const generation = sessionGeneration()
-        const stillCurrent = () => ownerId && activeUserIdRef.current === ownerId
+        const stillCurrent = () => ownerId && (!activeUserIdRef.current || activeUserIdRef.current === ownerId)
             && sessionOwner() === ownerId && sessionGeneration() === generation
-        confirmAction('Sign out', 'Are you sure you want to sign out?', async () => {
+
+        async function finishSignOut(discardConfirmed = false) {
             if (!stillCurrent()) return
             try {
-                const result = await signOut()
+                const result = await signOut({ discardConfirmed })
+                if (result.needsDiscardConfirmation) {
+                    if (stillCurrent()) confirmDiscard()
+                    return
+                }
                 if (!result.serverSignOutConfirmed && sessionOwner() === null && sessionGeneration() === generation + 1) {
                     showAlert('Signed out on this device', 'Server sign-out could not be confirmed. Other sessions may still be signed in.')
                 }
@@ -178,7 +166,28 @@ export default function ProfileScreen() {
                 console.error(e)
                 showAlert('Error', 'Sign out failed. Please try again.')
             }
-        }, 'Sign out')
+        }
+
+        function confirmDiscard() {
+            confirmAction(
+                'Sign out',
+                `Signing out will discard your unsent actions.${isSendingMutation(ownerId) ? ' One is being sent now and may still go through.' : ''}`,
+                () => finishSignOut(true),
+                'Sign out',
+            )
+        }
+
+        if (ownerId && hasBlockingMutations(ownerId)) return confirmDiscard()
+        confirmAction(
+            'Sign out',
+            'Are you sure you want to sign out?',
+            () => {
+                if (!stillCurrent()) return
+                // A second tab's write can precede its storage event in this tab.
+                return hasBlockingMutations(ownerId) ? confirmDiscard() : finishSignOut()
+            },
+            'Sign out',
+        )
     }
 
     const showTeamSection = Boolean(current) || leagueLoading
@@ -196,11 +205,11 @@ export default function ProfileScreen() {
                 onBack={goBack}
                 actions={editing ? (
                     <>
-                        <Button title="Cancel" variant="ghost" size="sm" onClick={handleCancel} />
-                        <Button title="Save" size="sm" onClick={handleSave} loading={saving} />
+                        <Button title="Cancel" variant="ghost" size="sm" disabled={saving !== null} onClick={handleCancel} />
+                        <Button title="Save" size="sm" onClick={handleSave} loading={saving !== null} />
                     </>
                 ) : (
-                    <Button title="Edit" variant="outline" size="sm" icon="edit" disabled={!profileLoaded || !user || saving} onClick={() => {
+                    <Button title="Edit" variant="outline" size="sm" icon="edit" disabled={!profileLoaded || !user || saving !== null} onClick={() => {
                         setDisplayName(profile?.display_name ?? '')
                         setTeamName(current?.team_name ?? '')
                         setEditing(true)
@@ -252,6 +261,7 @@ export default function ProfileScreen() {
                                 <TextField
                                     className={styles.input}
                                     value={displayName}
+                                    readOnly={saving !== null}
                                     onChange={setDisplayName}
                                     aria-label="Display name"
                                 />
@@ -272,6 +282,7 @@ export default function ProfileScreen() {
                                     className={styles.input}
                                     value={teamName}
                                     maxLength={40}
+                                    readOnly={saving !== null}
                                     onChange={setTeamName}
                                     onSubmit={handleSave}
                                     placeholder="Your team name"

@@ -8,13 +8,13 @@ import { TradeDetailsPanel } from '@/components/trades/TradeDetailsPanel'
 import { trade, rosterPlayer } from './helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), roster: vi.fn(), accept: vi.fn(), save: vi.fn(), withdraw: vi.fn(), confirm: vi.fn() }))
+const mocks = vi.hoisted(() => ({ read: vi.fn(), roster: vi.fn(), accept: vi.fn(), save: vi.fn(), withdraw: vi.fn(), confirm: vi.fn(), success: vi.fn(), alert: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button'), ErrorBanner: mockHost('ErrorBanner'), PageHeader: ({ title, actions }: { title: string; actions: React.ReactNode }) => React.createElement('div', null, title, actions) }) })
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.roster }))
 vi.mock('@/lib/trade-legality', () => ({ previewTradeLegality: mocks.read }))
 vi.mock('@/lib/trades', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/trades')>(), acceptTrade: mocks.accept, setTradeRosterPlan: mocks.save, withdrawTrade: mocks.withdraw }))
-vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirm }))
+vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirm, showSuccess: mocks.success, showAlert: mocks.alert }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league', status: 'active', roster_size: 20, ir_slots: 2, taxi_slots: 3 } }) }))
 vi.mock('@/components/trades/SavedTradeEstimate', () => ({ SavedTradeEstimate: () => null }))
 
@@ -34,7 +34,8 @@ it.each(['member-a', 'member-b'])('allows only the proposer to cancel during rev
         expect((buttons[0] as HTMLButtonElement).disabled).toBe(false)
         await act(async () => await press(buttons[0]))
         expect(mocks.withdraw).toHaveBeenCalledWith(offer.id, memberId)
-        expect(view.baseElement.textContent).toContain('Trade cancelled. Saved roster choices did not run.')
+        expect(mocks.success).toHaveBeenCalledExactlyOnceWith('Trade cancelled', 'Saved roster choices did not run.')
+        expect(buttonsNamed(view.baseElement, 'Cancel trade')).toHaveLength(0)
     }
     await act(async () => view.unmount())
 })
@@ -64,7 +65,7 @@ it('opens a roster preview and saves the repaired plan with acceptance', async (
     mocks.read.mockResolvedValue([preview])
     mocks.accept.mockResolvedValue(undefined)
     const onRosterPlan = vi.fn()
-    const offer = trade({ status: 'pending', completedAt: null })
+    const offer = trade({ status: 'pending', completedAt: null, version: 4 })
     let view!: RenderResult
     await act(async () => { view = render(React.createElement(TradeDetailsPanel, {
         context: { trade: offer, myMemberId: 'member-b', tab: 'offers' },
@@ -86,7 +87,7 @@ it('opens a roster preview and saves the repaired plan with acceptance', async (
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
     expect((confirm() as HTMLButtonElement).disabled).toBe(false)
     await act(async () => await press(confirm()))
-    expect(mocks.accept).toHaveBeenCalledWith(offer.id, 'member-b', {
+    expect(mocks.accept).toHaveBeenCalledWith(offer.id, 'member-b', offer.version, {
         taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: ['player-a'], rosterMoves: [],
     })
     expect(view.baseElement.textContent).toContain('Waiting for review and execution.')
@@ -95,7 +96,7 @@ it('opens a roster preview and saves the repaired plan with acceptance', async (
 
 it.each(['card', 'details'])('opens valid acceptance from %s and saves an optional incoming IR move', async entry => {
     const { TradeOfferRow } = await import('@/components/trades/TradeListRow')
-    const offer = trade({ status: 'pending', completedAt: null, routedItems: [{
+    const offer = trade({ status: 'pending', completedAt: null, version: 6, routedItems: [{
         kind: 'player', playerId: 'incoming-ir', playerName: 'Kentavious Caldwell-Pope', nbaTeam: 'MEM', position: 'SG',
         injuryStatus: 'Out', fromMemberId: 'member-a', toMemberId: 'member-b',
     }] })
@@ -123,7 +124,7 @@ it.each(['card', 'details'])('opens valid acceptance from %s and saves an option
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
     expect((accept() as HTMLButtonElement).disabled).toBe(false)
     await act(async () => await press(accept()))
-    expect(mocks.accept).toHaveBeenCalledWith(offer.id, 'member-b', {
+    expect(mocks.accept).toHaveBeenCalledWith(offer.id, 'member-b', offer.version, {
         taxiPlayerIds: [], irPlayerIds: ['incoming-ir'], dropPlayerIds: [], rosterMoves: [],
     })
     await act(async () => view.unmount())
@@ -179,20 +180,22 @@ it.each(['row', 'details', 'fix'])('blocks the final %s write when the open revi
     } finally { view.unmount(); vi.useRealTimers() }
 })
 
-it('rechecks an already open cancellation before writing from saved Offers', async () => {
-    mocks.withdraw.mockClear()
+it.each(['another action starts', 'the trade changes'])('sends an open cancellation from saved Offers or says why not after %s', async change => {
+    mocks.withdraw.mockClear(); mocks.alert.mockClear()
     let confirm!: () => Promise<void>
     mocks.confirm.mockImplementation((_title, _message, callback) => { confirm = callback })
     const offer = trade({ status: 'accepted', vetoWindowExpiresAt: new Date(Date.now() + 3600000).toISOString() })
-    const screen = (acting: boolean) => React.createElement(TradeDetailsPanel, {
-        context: { trade: offer, myMemberId: 'member-a', tab: 'offers' }, onAnalyze: vi.fn(),
+    const screen = (acting: boolean, version = offer.version) => React.createElement(TradeDetailsPanel, {
+        context: { trade: { ...offer, version }, myMemberId: 'member-a', tab: 'offers' }, onAnalyze: vi.fn(),
         actions: { acting, onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(), onWithdraw: vi.fn() },
     })
     const view = render(screen(false))
     try {
         await act(async () => await press(buttonsNamed(view.baseElement, 'Cancel trade')[0]))
-        view.rerender(screen(true))
+        const changed = change === 'the trade changes'
+        view.rerender(screen(!changed, offer.version + Number(changed)))
         await act(async () => { await confirm() })
-        expect(mocks.withdraw).not.toHaveBeenCalled()
+        expect(mocks.withdraw).toHaveBeenCalledTimes(changed ? 0 : 1)
+        expect(mocks.alert.mock.calls).toEqual(changed ? [['Trade not cancelled', expect.any(String)]] : [])
     } finally { view.unmount() }
 })

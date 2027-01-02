@@ -184,7 +184,41 @@ BEGIN
   PERFORM extensions.dblink_disconnect('drop'),extensions.dblink_disconnect('worker');
 END;
 $$;
+
+-- Finishing a worker's item timed out while a refresh held its league's queue row. A job that runs out of attempts
+-- publishes a league version, which must not wait for that row.
+EXECUTE make_next('separate requests');
+BEGIN;
+SET LOCAL statement_timeout='8s';
+DELETE FROM private.work_items;
+DO $$
+DECLARE f order_fixture; claim jsonb; item bigint; token uuid; prior bigint;
+BEGIN
+  SELECT * INTO f FROM order_fixture WHERE scenario='separate requests';
+  PERFORM pg_temp.connect('refresh');
+  PERFORM extensions.dblink_exec('refresh','SET ROLE service_role; SET statement_timeout=''5s''');
+  claim:=pg_temp.ask('refresh','SELECT public.view_refresh_work()->0')::jsonb;
+  PERFORM pg_temp.check_rules((claim->>'seasonId')::uuid=f.season_id,'the worker reclaims the overtaken refresh');
+  PERFORM extensions.dblink_exec('refresh','BEGIN');
+  PERFORM pg_temp.check_rules(pg_temp.ask('refresh',format('SELECT public.view_refresh_work(%L,NULL,%L)',
+    f.league_id,claim||'{"operation":"complete"}'))='true',
+    'the retry completes and holds the refresh row');
+  SELECT version INTO prior FROM public.league_versions WHERE league_id=f.league_id;
+  item:=private.work_enqueue('player-stats-hints','completion',now(),'{}',f.league_id);
+  UPDATE private.work_items SET attempts=2 WHERE id=item;
+  SELECT lease_token INTO STRICT token FROM private.work_claim(1) WHERE id=item;
+  SET LOCAL lock_timeout='500ms';
+  PERFORM pg_temp.check_rules(private.work_finish(item,token,'failure'),'league work finishes during a refresh');
+  PERFORM pg_temp.check_rules((SELECT status='dead' FROM private.work_items WHERE id=item),'the job has run out of attempts');
+  SET CONSTRAINTS private.league_version_commit IMMEDIATE;
+  PERFORM pg_temp.check_rules((SELECT version=prior+1 FROM public.league_versions WHERE league_id=f.league_id),
+    'completion publishes before the refresh releases its row');
+  PERFORM extensions.dblink_exec('refresh','ROLLBACK');
+  PERFORM extensions.dblink_disconnect('refresh');
+END;
+$$;
 SELECT count(*) AS passed_checks FROM rules_checks;
+ROLLBACK;
 BEGIN;
 DELETE FROM private.league_hint_pending WHERE league_id IN (SELECT league_id FROM order_fixture);
 DELETE FROM private.league_version_pending WHERE league_id IN (SELECT league_id FROM order_fixture);

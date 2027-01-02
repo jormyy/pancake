@@ -1,5 +1,71 @@
-.rows { composes: view from '../ui/base.module.css'; }
+.rows {
+    composes: view from '../ui/base.module.css';
+    container-type: inline-size;
+}
+
+.header {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-section-band-gap);
+    /* Hold the 44px Retry control and bottom border in one band so status and Retry changes never shift rows below. */
+    min-height: calc(var(--pancake-section-band-action-height) + var(--pancake-border-thin));
+    padding: 0 var(--pancake-section-band-padding-horizontal);
+    background-color: var(--pancake-bg-subtle);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-border-light);
+}
+
+.headerCopy {
+    composes: view from '../ui/base.module.css';
+    flex: 1;
+    min-width: 0;
+    gap: var(--pancake-space-xxs);
+}
+
+.heading {
+    composes: sectionLabel from '../ui/text.module.css';
+    composes: oneLine from '../ui/base.module.css';
+}
+
+.status {
+    composes: meta from '../ui/text.module.css';
+    composes: oneLine from '../ui/base.module.css';
+    color: var(--pancake-text-secondary);
+}
+
+.statusInline {
+    composes: status;
+    flex-shrink: 0;
+}
+
 .link { composes: pressable row from '../settings/SettingsGroup.module.css'; }
+.claims { composes: link; }
+.adds { composes: link; }
+.trades { composes: link; }
+
+/* Higher specificity than SettingsGroup.module.css .row regardless of CSS chunk load order. */
+.rows > .claims {
+    /* Reserve room for a next run plus a later-day claim and budget/priority note so rows below stay still while checking. */
+    min-height: calc(var(--pancake-type-row-line) + var(--pancake-space-xxs) + 2 * var(--pancake-type-small-line) + 2 * var(--pancake-space-sm));
+}
+
+@container (max-width: 355px) {
+    .rows > .adds {
+        /* A zero-adds-left reset line wraps to two lines beside the count at 320–375px. */
+        min-height: calc(var(--pancake-type-row-line) + var(--pancake-space-xxs) + 2 * var(--pancake-type-small-line) + 2 * var(--pancake-space-sm));
+    }
+}
+
+@container (max-width: 340px) {
+    .rows > .claims {
+        min-height: calc(2 * var(--pancake-type-row-line) + var(--pancake-space-xxs) + 3 * var(--pancake-type-small-line) + 2 * var(--pancake-space-sm));
+    }
+
+    .rows > .trades {
+        min-height: calc(var(--pancake-type-row-line) + var(--pancake-space-xxs) + 2 * var(--pancake-type-small-line) + 2 * var(--pancake-space-sm));
+    }
+}
+
 .copy { composes: labelBlock from '../settings/SettingsGroup.module.css'; }
 .title { composes: rowTitle from '../ui/text.module.css'; }
 .detail { composes: meta from '../ui/text.module.css'; }
@@ -12,19 +78,29 @@
     max-width: 40%;
 }
 
-.status {
-    composes: meta from '../ui/text.module.css';
-    padding: var(--pancake-space-md) var(--pancake-space-lg);
-    border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
+.rows .countUpdating {
+    color: var(--pancake-text-secondary);
 }
 
 .retry {
     composes: button from '../ui/base.module.css';
     composes: rowTitle from '../ui/text.module.css';
+    flex-shrink: 0;
     min-height: var(--pancake-touch);
+    min-width: var(--pancake-touch);
+    padding: 0 var(--pancake-space-xs);
+    align-items: center;
     justify-content: center;
     text-align: center;
+    font-family: var(--pancake-font-system);
     color: var(--pancake-primary-dark);
+}
+
+.retry:active { opacity: var(--pancake-pressed-opacity); }
+
+.retry:focus-visible {
+    outline: var(--pancake-space-xxs) solid var(--pancake-primary-dark);
+    outline-offset: calc(-1 * var(--pancake-space-xxs));
 }
 
 .rows > * + *::before {

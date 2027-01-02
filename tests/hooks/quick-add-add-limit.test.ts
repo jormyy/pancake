@@ -15,11 +15,12 @@ const mocks = vi.hoisted(() => ({
     loadGate: vi.fn(),
     addOrRequestDrop: vi.fn(),
     dropAndAdd: vi.fn(),
+    getRoster: vi.fn(),
     resolveIR: vi.fn(),
 }))
 
 vi.mock('@/lib/alert', () => ({ showAlert: mocks.alert, showSuccess: mocks.success, confirmAction: mocks.confirm }))
-vi.mock('@/lib/roster', () => ({ dropAndAddFreeAgent: mocks.dropAndAdd }))
+vi.mock('@/lib/roster', () => ({ dropAndAddFreeAgent: mocks.dropAndAdd, getRoster: mocks.getRoster }))
 vi.mock('@/lib/roster-add-flow', () => ({
     addFreeAgentOrRequestDrop: mocks.addOrRequestDrop,
     loadRosterAddGate: mocks.loadGate,
@@ -113,10 +114,11 @@ describe('useQuickAdd weekly add limit', () => {
 
 describe('useQuickAdd IR recovery errors', () => {
     it.each(['activate', 'drop-and-activate'] as const)('shows %s rejection and preserves the pending pickup for retry', async (action) => {
-        const irPlayer = rosterPlayer({ id: 'roster-ir', is_on_ir: true })
+        const irPlayer = rosterPlayer({ id: 'roster-ir', is_on_ir: true, players: { ...ownRosterPlayer.players, id: 'player-ir' } })
         mocks.loadGate.mockResolvedValue({ roster: [irPlayer, ownRosterPlayer], ineligible: [irPlayer] })
         mocks.resolveIR.mockRejectedValueOnce(new RequestError('Roster moves are only allowed during a draft or active/playoff season.', { code: 'P0001' }))
-        const probe = await mount(null)
+        mocks.getRoster.mockResolvedValue([irPlayer, ownRosterPlayer])
+        const probe = await mount(null, { limits: { rosterSize: 1, irSlots: 1, taxiSlots: 0 } })
         await act(async () => { await probe.latest.handleAdd(player) })
         const pending = probe.latest.irModal
         const activate = () => action === 'activate'
@@ -134,6 +136,28 @@ describe('useQuickAdd IR recovery errors', () => {
         expect(mocks.claim).toHaveBeenCalledExactlyOnceWith(player)
         expect(mocks.addOrRequestDrop).not.toHaveBeenCalled()
         expect(probe.onChanged).not.toHaveBeenCalled()
+    })
+
+    it.each(['did', 'did not'] as const)('never reoffers a drop-and-activate whose result is unknown when the roster %s load again', async outcome => {
+        const irPlayer = rosterPlayer({ id: 'roster-ir', is_on_ir: true, players: { ...ownRosterPlayer.players, id: 'player-ir' } })
+        mocks.loadGate.mockResolvedValueOnce({ roster: [irPlayer, ownRosterPlayer], ineligible: [irPlayer] })
+        mocks.resolveIR.mockRejectedValueOnce(new Error('Failed to fetch'))
+        mocks.getRoster.mockResolvedValue([irPlayer, ownRosterPlayer])
+        const probe = await mount(null, { limits: { rosterSize: 1, irSlots: 1, taxiSlots: 0 } })
+        await act(async () => { await probe.latest.handleAdd(player) })
+        if (outcome === 'did') mocks.loadGate.mockResolvedValueOnce({ roster: [rosterPlayer({ id: 'roster-ir' })], ineligible: [] })
+        else mocks.loadGate.mockRejectedValueOnce(new Error('Failed to fetch'))
+        await act(async () => { await probe.latest.handleDropAndIRActivate(ownRosterPlayer, irPlayer) })
+
+        expect(probe.latest.irModal).toBeNull()
+        if (outcome === 'did') {
+            expect(mocks.claim).toHaveBeenCalledExactlyOnceWith(player)
+            expect(mocks.alert).not.toHaveBeenCalled()
+        } else {
+            expect(mocks.claim).not.toHaveBeenCalled()
+            expect(mocks.alert).toHaveBeenCalledExactlyOnceWith('Check your roster', 'Failed to fetch')
+            expect(probe.onChanged).toHaveBeenCalledOnce()
+        }
     })
 })
 

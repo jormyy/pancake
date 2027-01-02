@@ -9,15 +9,16 @@ import { isTradeRosterLegal } from '@/lib/trade-legality-step'
 import { invalidateSeasonCache } from '@/lib/shared/season'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
-import { useLocalSearchParams } from '@/lib/navigation'
+import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 
 import { MAX_TRADE_ITEMS, MAX_TRADE_PARTICIPANTS } from '@pancake/core'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorBanner } from '@/components/ui'
 import { MultiTeamTradeBuilder } from '@/components/trades/MultiTeamTradeBuilder'
 import { TradeAnalysisSummary } from '@/components/trades/TradeAnalysisSummary'
+import { ChangedOffer } from '@/components/trades/ChangedOffer'
 import { TradePartnersCard } from '@/components/trades/TradePartnersCard'
-import { TradeValueCard } from '@/components/trades/TradeValueCard'
+import { ProposalPlan, TradeValueCard } from '@/components/trades/TradeValueCard'
 import { TradeRouteOverview } from '@/components/trades/TradeCard'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import styles from './propose-trade.module.css'
@@ -25,6 +26,8 @@ import { PageHeader, usePageMetrics } from '@/components/ui/Page'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useAuth } from '@/hooks/use-auth'
 import { useScope } from '@/hooks/use-scope'
+import { useSending } from '@/hooks/use-sending'
+import { useSourceOffer } from '@/hooks/use-source-offer'
 import { useTradeWindow } from '@/hooks/use-trade-window'
 import { useMultiTeamTradeComposer } from '@/hooks/use-multi-team-trade-composer'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
@@ -33,8 +36,10 @@ import { BeforeTradePlayer, ReturningPicker, useTradePlayerReturn } from '@/hook
 import { useScrollAnchor } from '@/hooks/use-scroll-anchor'
 import { isMultiTeamTradeSubmittable } from '@/lib/multi-team-trade-state'
 import type { TradeComposerMember } from '@/lib/trade-ui-model'
-import { confirmAction, showAlert, showSuccess } from '@/lib/alert'
-import { getErrorMessage, RequestError } from '@/lib/shared/errors'
+import { confirmAction, showAlert } from '@/lib/alert'
+import { decide, type Decision } from '@/lib/decision'
+import { isSending, type Write } from '@/lib/sending'
+import { getErrorMessage, NotSentError, wasRefused } from '@/lib/shared/errors'
 import { getLeagueMembers } from '@/lib/league'
 import { checkRosterPick } from '@/lib/roster-pick-request'
 import { rosterLimits } from '@/lib/roster-capacity'
@@ -64,7 +69,7 @@ import {
     proposeTrade,
 } from '@/lib/trades'
 import { takeTradeAnalyzerDraft } from '@/lib/trade-analyzer-session'
-import { type TradePicker, clearTradeComposerDraft, readTradeComposerDraft, saveTradeComposerDraft } from '@/lib/trade-composer-draft'
+import { type TradePicker, clearTradeComposerDraft, readTradeComposerDraft, saveTradeComposerDraft, tradeVisitKey } from '@/lib/trade-composer-draft'
 import { useGoBack } from '@/components/ui/useGoBack'
 
 function PageFrame({ children }: { children: ReactNode }) {
@@ -75,6 +80,9 @@ function PageFrame({ children }: { children: ReactNode }) {
 const SCROLL_REGION = { flex: 1, minHeight: 0 }
 // The scroller fills the region from a zero basis.
 const FILL = { flex: 1 }
+
+/** An offer that may have been sent. A later try of it keeps its request id, and brings its own decision and gate. */
+type Attempt = { ownerIdentity: string; intent: string; send: (decision: Decision, write: Write) => Promise<void> }
 
 export default function ProposeTradeScreen() {
     const recoveryReady = useRef(false)
@@ -93,9 +101,11 @@ export default function ProposeTradeScreen() {
         analyzerDraftId?: string
     }>()
     const back = useGoBack('/trades')
-    const { key, search } = useLocation()
-    // Back and reload return to the same history entry. A page opened by its address has the entry key "default", so its search is needed too.
-    const routeVisit = params.rosterVisit ? `roster:${params.rosterVisit}` : key + search
+    const router = useRouter()
+    const location = useLocation()
+    const entry = tradeVisitKey(location)
+    const returning = entry !== location.key
+    const routeVisit = params.rosterVisit ? `roster:${params.rosterVisit}` : entry + location.search
     const [visit] = useState(routeVisit)
     const myMemberId = current?.id ?? ''
     const leagueId = currentLeague?.id ?? ''
@@ -109,11 +119,13 @@ export default function ProposeTradeScreen() {
     const [rosterPlanDraft, setRosterPlan] = useState<TradeRosterPlan>({ taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] })
     const [fullRoster, setFullRoster] = useState<{ owner: string; rows: RosterPlayer[] } | null>(null)
     const [otherPlans, setOtherPlans] = useState<Record<string, TradeRosterPlan>>({})
-    const [{ teams: rosterPreviews, input: previewInput }, setRosterPreviews] = useState<{ teams: TradeRosterPreview[]; input: string }>({ teams: [], input: '' })
+    const [{ teams: checkedTeams, input: previewInput }, setRosterPreviews] = useState<{ teams: TradeRosterPreview[]; input: string }>({ teams: [], input: '' })
     const [legalityAttempt, setLegalityAttempt] = useState(0)
     const [legalityError, setLegalityError] = useState<string | null>(null)
-    const [submitting, setSubmitting] = useState(false)
+    const [sentTarget, setSentTarget] = useState<string | null>(null)
     const [reviewing, setReviewing] = useState(false)
+    const reviewingRef = useRef(reviewing)
+    reviewingRef.current = reviewing
     const [valueDetailsOpen, setValueDetailsOpen] = useState(false)
     const { scrollRef, leadRef, scroller, restore } = useScrollAnchor()
     const ownerIdentity = user?.id && myMemberId && leagueId ? `${user.id}:${leagueId}:${myMemberId}` : null
@@ -138,13 +150,13 @@ export default function ProposeTradeScreen() {
         return () => { disposed = true }
     }, [ownerIdentity, leagueId, online, membersAttempt])
     const formOwnerRef = useRef(ownerIdentity)
-    const writeEpoch = useRef(0)
     const tradePrefillKey = useRef<string | null>(null)
     const activeOwnerRef = useRef(ownerIdentity)
     activeOwnerRef.current = ownerIdentity
     const mountedRef = useRef(false)
     const submissionRef = useRef<{ ownerIdentity: string; token: symbol } | null>(null)
-    const retainedAttemptRef = useRef<{ ownerIdentity: string; intent: string; send: () => Promise<void> } | null>(null)
+    const askingToLeave = useRef(false)
+    const retainedAttemptRef = useRef<Attempt | null>(null)
     const routePrefillKeyRef = useRef<string | null>(null)
     const analyzerDraftKeyRef = useRef<string | null>(null)
     const membersRequestRef = useRef(0)
@@ -155,9 +167,13 @@ export default function ProposeTradeScreen() {
     const [prefillSettledKey, setPrefillSettledKey] = useState<string | null>(null)
     const { mode, editTradeId, counterTradeId, sourceTradeId } = getTradeComposerMode(params)
     const canEditPartners = mode === 'propose'
+    const { closed: sourceClosed, replacedBy, check: checkSource } = useSourceOffer({ tradeId: sourceTradeId, leagueId, owner: ownerIdentity, online })
+    const [refusedRequest, setRefusedRequest] = useState<{ memberId: string; kind: 'player' | 'pick' } | null>(null)
     const faabEnabled = currentLeague?.waiver_mode === 'faab'
+    // The offer being answered names the other teams, so waiting for it reads every team once instead of this one twice.
+    const prefillReady = !sourceTradeId || restoredSeasonRef.current || prefillSettledKey === `${ownerIdentity}:${sourceTradeId}`
     const composer = useMultiTeamTradeComposer({
-        enabled: ready && Boolean(myMemberId && leagueId),
+        enabled: ready && Boolean(myMemberId && leagueId && prefillReady),
         myMemberId,
         leagueId,
         myTeamName: current?.team_name ?? 'Your team',
@@ -197,6 +213,7 @@ export default function ProposeTradeScreen() {
             setExpirationDays('3')
             setRosterPlan({ taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] })
             setSourceMultiTeam(false)
+            setRefusedRequest(null)
             setValueDetailsOpen(false)
             setPicker(undefined)
             pendingTop.current = 0
@@ -206,7 +223,7 @@ export default function ProposeTradeScreen() {
         }
         submissionRef.current = null
         retainedAttemptRef.current = null
-        setSubmitting(false)
+        setSentTarget(null)
         setReviewing(false)
     }, [ownerIdentity])
 
@@ -266,7 +283,7 @@ export default function ProposeTradeScreen() {
     }, [multiTeamMode, myMemberId, selectedRecipientId, setParticipantIds])
 
     useEffect(() => {
-        if (!params.analyzerDraftId || analyzerDraftKeyRef.current === params.analyzerDraftId) return
+        if (returning || !params.analyzerDraftId || analyzerDraftKeyRef.current === params.analyzerDraftId) return
         analyzerDraftKeyRef.current = params.analyzerDraftId
         const draft = takeTradeAnalyzerDraft(params.analyzerDraftId)
         if (!draft || draft.leagueId !== leagueId || draft.actorMemberId !== myMemberId) return
@@ -274,7 +291,7 @@ export default function ProposeTradeScreen() {
             ? draft.participantMemberIds.find((id) => id !== myMemberId) ?? null
             : null)
         prefillFromItems(draft.participantMemberIds, draft.items)
-    }, [leagueId, myMemberId, params.analyzerDraftId, prefillFromItems])
+    }, [leagueId, myMemberId, params.analyzerDraftId, prefillFromItems, returning])
 
     useEffect(() => {
         if (!draftSeasonId) return
@@ -290,6 +307,12 @@ export default function ProposeTradeScreen() {
         if (!ownerIdentity) return
         draftOwnerRef.current = ownerIdentity
         const draft = readTradeComposerDraft(ownerIdentity, visit, mode, sourceTradeId, draftSeasonId)
+        // An interrupted URL can still name an old offer or requested player after the team or season changes.
+        // Only the exact draft may supply terms on this return, never the original entry prefill.
+        if (returning && !draft) {
+            router.replace('/trades')
+            return
+        }
         if (draft) {
             restoredSeasonRef.current = draftSeasonId
             setSourceMultiTeam(draft.multiTeamMode)
@@ -308,7 +331,7 @@ export default function ProposeTradeScreen() {
             routePrefillKeyRef.current = `${draft.selectedRecipientId}:${params.requestPlayerId ?? ''}:${params.requestPickId ?? ''}`
         }
         setDraftReady(true)
-    }, [mode, ownerIdentity, params.requestPickId, params.requestPlayerId, prefillFromItems, sourceTradeId, draftSeasonId, visit, view])
+    }, [mode, ownerIdentity, params.requestPickId, params.requestPlayerId, prefillFromItems, sourceTradeId, draftSeasonId, visit, view, returning, router])
 
     // Opening a player also unmounts this screen, so only a sent or discarded trade drops its draft here.
     const finishedRef = useRef(false)
@@ -316,7 +339,7 @@ export default function ProposeTradeScreen() {
     useEffect(() => () => { if (finishedRef.current) clearTradeComposerDraft(visit) }, [visit])
 
     useEffect(() => {
-        if (!canRead() || tradePrefillKey.current === `${ownerIdentity}:${sourceTradeId}`) return
+        if (returning || !canRead() || tradePrefillKey.current === `${ownerIdentity}:${sourceTradeId}`) return
         const generation = capture()
         if (!sourceTradeId || !myMemberId) return
         const capturedOwner = ownerIdentity
@@ -347,7 +370,7 @@ export default function ProposeTradeScreen() {
         return () => {
             cancelled = true
         }
-    }, [mode, myMemberId, ownerIdentity, ownsOwner, prefillFromTrade, sourceTradeId, canRead, capture, isCurrent, epoch])
+    }, [mode, myMemberId, ownerIdentity, ownsOwner, prefillFromTrade, sourceTradeId, canRead, capture, isCurrent, epoch, returning])
 
     useEffect(() => {
         // Roster requests already have a saved selection. Even an empty or rerouted draft wins over its entry URL.
@@ -357,11 +380,16 @@ export default function ProposeTradeScreen() {
         if (routePrefillKeyRef.current === routeKey) return
         const recipient = participantViews.find((participant) => participant.memberId === selectedRecipientId)
         if (!recipient) return
-        if (params.requestPlayerId && recipient.roster.some((player) => player.players.id === params.requestPlayerId)) {
-            selectParticipantAsset(selectedRecipientId, 'player', params.requestPlayerId)
+        // A listing can outlive what it offers: the league's live draft takes its own picks off the table, and a player can move or be ruled out.
+        if (params.requestPlayerId) {
+            if (recipient.roster.some((player) => player.players.id === params.requestPlayerId)) {
+                selectParticipantAsset(selectedRecipientId, 'player', params.requestPlayerId)
+            } else setRefusedRequest({ memberId: selectedRecipientId, kind: 'player' })
         }
-        if (params.requestPickId && recipient.picks.some((pick) => pick.pickId === params.requestPickId)) {
-            selectParticipantAsset(selectedRecipientId, 'pick', params.requestPickId)
+        if (params.requestPickId) {
+            if (recipient.picks.some((pick) => pick.pickId === params.requestPickId)) {
+                selectParticipantAsset(selectedRecipientId, 'pick', params.requestPickId)
+            } else setRefusedRequest({ memberId: selectedRecipientId, kind: 'pick' })
         }
         routePrefillKeyRef.current = routeKey
     }, [
@@ -422,25 +450,26 @@ export default function ProposeTradeScreen() {
     }, [items, myMemberId, ownPlanRoster, rosterPlanDraft])
     const rosterPlans = useMemo(() => ({ ...otherPlans, [myMemberId]: rosterPlan }), [otherPlans, myMemberId, rosterPlan])
     const legalityInput = JSON.stringify({ leagueId, memberIds: participantIds, items, plans: rosterPlans })
+    const firstCheckAtOnce = useRef(sourceTradeId !== null)
     useEffect(() => {
         let cancelled = false
         if (!leagueId || items.length === 0 || !composer.assetsReady) return
         setRosterPreviews({ teams: [], input: legalityInput })
         const timer = setTimeout(() => {
+            firstCheckAtOnce.current = false
             void previewTradeLegality(JSON.parse(legalityInput)).then(teams => {
                 if (!cancelled) { setRosterPreviews({ teams, input: legalityInput }); setLegalityError(null) }
             }).catch(error => { if (!cancelled) setLegalityError(getErrorMessage(error)) })
-        }, 200)
+        }, firstCheckAtOnce.current ? 0 : 200)
         return () => { cancelled = true; clearTimeout(timer) }
     }, [legalityInput, leagueId, items.length, composer.assetsReady, legalityAttempt])
+    // The first render of edited terms precedes the effect that clears the previous approval.
+    const rosterPreviews = previewInput === legalityInput ? checkedTeams : []
     const ownRosterPreview = rosterPreviews.find(team => team.memberId === myMemberId)
 
-    const leave = () => {
-        if (items.length === 0) finish()
-        else confirmAction('Discard this trade?', 'The players and picks you picked will be cleared.', finish, 'Discard')
-    }
     const tradeAnalysis = useDynastyTradeAnalysis({
         debounceMs: 300,
+        openedWithTerms: sourceTradeId !== null,
         enabled: ready && composer.assetsReady,
         leagueId,
         memberId: myMemberId,
@@ -483,6 +512,13 @@ export default function ProposeTradeScreen() {
     const proposal = { ownerIdentity, visit, seasonId: draftSeasonId, mode, sourceTradeId, multiTeamMode, selectedRecipientId,
         participantIds, items, notes, expirationDays, rosterPlan, rosterPlans: otherPlans }
     const intent = JSON.stringify(proposal)
+    // What a repeat would send twice: the same offer being answered, or a new one with the same terms.
+    const offerTarget = `offer:${mode}:${sourceTradeId ?? encodeURIComponent(JSON.stringify([[...participantIds].sort(), items.map(item => JSON.stringify(item)).sort()]))}`
+    const { target: changing, run: sendTrade } = useSending(myMemberId ? `trades:${myMemberId}` : null, (sent, target) => {
+        if (sent && isSending(target, offerTarget)) finish()
+    })
+    // The form can change while its own offer is being sent, so the target that was sent counts too.
+    const submitting = isSending(changing, offerTarget) || (sentTarget !== null && isSending(changing, sentTarget))
     const retainedAttempt = retainedAttemptRef.current?.ownerIdentity === ownerIdentity &&
         retainedAttemptRef.current.intent === intent ? retainedAttemptRef.current : null
     useEffect(() => {
@@ -497,7 +533,9 @@ export default function ProposeTradeScreen() {
     }, [expiredRequest, visit])
     const [saveFailed, setSaveFailed] = useState(false)
     const [saveAttempt, setSaveAttempt] = useState(0)
-    const draftToKeep = draftReady && draftOwnerRef.current === ownerIdentity && !submitting && !retainedAttempt ? intent : null
+    // A saved draft takes precedence on Back. An unfinished or failed offer read has no terms to restore.
+    const hasSourceTerms = !sourceTradeId || restoredSeasonRef.current || tradePrefillKey.current === `${ownerIdentity}:${sourceTradeId}`
+    const draftToKeep = draftReady && hasSourceTerms && draftOwnerRef.current === ownerIdentity && !submitting && !retainedAttempt ? intent : null
     useEffect(() => {
         recoveryReady.current = false
         if (!draftReady || submitting || missingRequest || !draftSeasonId || seasonError) return
@@ -530,7 +568,7 @@ export default function ProposeTradeScreen() {
         !participantViews.find(team => team.memberId === params.recipientMemberId)?.picks.some(pick => pick.pickId === requestedPick)))
     const checkError = verification === 'failed' ? 'Could not verify the requested pick. Retry before sending.'
         : verification === 'changed' ? 'Your league or season changed. Check again before sending.' : null
-    const canSubmitNew = !tradingClosed && composer.selectedAssetsAvailable && withinItemLimit &&
+    const canSubmitNew = !tradingClosed && !sourceClosed && composer.selectedAssetsAvailable && withinItemLimit &&
         !notesError && !expirationError && (
         multiTeamMode
             ? isMultiTeamTradeSubmittable(participantIds, items)
@@ -542,19 +580,34 @@ export default function ProposeTradeScreen() {
     const sendBlock = !online ? 'offline'
         : retainedAttempt ? undefined
         : tradingClosed || verification === 'closed' ? 'closed'
+        : sourceClosed ? replacedBy ? 'replaced' : 'ended'
         : pickUnavailable || (composer.assetsReady && !composer.selectedAssetsAvailable) ? 'unavailable'
         : undefined
 
-    const handleSubmit = useCallback(async () => {
-        if (!canAct() || !ownerIdentity || !ownsOwner(ownerIdentity) || submissionRef.current || !canSubmit) return
+    const leave = () => {
+        // A trade being sent can no longer be discarded. It goes on, and its result is told on the next screen.
+        if (submitting) { back(); return }
+        if (items.length === 0) { finish(); return }
+        askingToLeave.current = true
+        const ask = (title: string, message: string, confirm: string) =>
+            confirmAction(title, message, finish, confirm, true, () => { askingToLeave.current = false })
+        if (retainedAttempt) ask('Leave this trade?', 'It may already have been sent. Check your offers before you send it again.', 'Leave')
+        else ask('Discard this trade?', 'The players and picks you picked will be cleared.', 'Discard')
+    }
+    const submitOffer = useCallback(async (decision: Decision, write: Write) => {
+        if (!ownerIdentity) return
         const submission = { ownerIdentity, token: Symbol('trade-submission') }
         submissionRef.current = submission
-        setSubmitting(true)
+        const here = () => ownsOwner(ownerIdentity) && submissionRef.current === submission
+        // Only the open review shows why it was not sent.
+        const inReview = () => here() && reviewingRef.current
+        let written = retainedAttemptRef.current !== null
         try {
             const generation = capture()
             const members = await getLeagueMembers(leagueId)
-            if (!isCurrent(generation) || !ownsOwner(ownerIdentity)) return
+            if (!decision.stands()) return
             if (!members.some(member => member.id === myMemberId && member.user_id === user?.id)) {
+                if (!here()) { decision.stop('You no longer belong to this league.'); return }
                 blockActions()
                 setMembersError('You no longer belong to this league.')
                 return
@@ -563,37 +616,46 @@ export default function ProposeTradeScreen() {
                 if (requestScope && requestedPick) {
                     const ticket = pickScope.latest(() => isCurrent(generation))
                     const verified = await checkRosterPick(requestScope, requestedPick, members).catch(() => 'failed' as const)
-                    if (!ticket.live() || !ownsOwner(ownerIdentity)) return
-                    if (verified !== 'available') { ticket.commit(() => setVerification(verified)); return }
+                    if (!decision.stands()) return
+                    if (verified !== 'available') {
+                        if (!ticket.commit(() => setVerification(verified)) || !inReview()) decision.stop('The requested pick could not be confirmed. Check the offer and try again.')
+                        return
+                    }
                 }
                 const teams = await previewTradeLegality(JSON.parse(legalityInput))
-                if (!isCurrent(generation) || !ownsOwner(ownerIdentity)) return
-                setRosterPreviews({ teams, input: legalityInput })
-                if (!isTradeRosterLegal(teams.find(team => team.memberId === myMemberId))) return
+                if (!decision.stands()) return
+                if (here()) setRosterPreviews({ teams, input: legalityInput })
+                if (!isTradeRosterLegal(teams.find(team => team.memberId === myMemberId))) {
+                    if (!inReview()) decision.stop('It would leave your roster over a limit. Check the offer and try again.')
+                    return
+                }
             }
-            if (!isCurrent(generation) || !ownsOwner(ownerIdentity)) return
-            writeEpoch.current = generation
             let attempt = retainedAttemptRef.current
             if (attempt?.ownerIdentity !== ownerIdentity || attempt.intent !== intent) attempt = null
             if (!attempt) {
-                if (closedRef.current) return
+                if (closedRef.current) {
+                    if (!inReview()) decision.stop('Trading is closed in this league.')
+                    return
+                }
                 const requestId = crypto.randomUUID()
                 let seasonId: string | null = null
                 const resolvedSeason = async () => {
                     if (!seasonId) seasonId = await getCurrentSeasonId(leagueId)
                     return seasonId
                 }
-                const guarded = <Args extends unknown[], Result>(write: (...args: Args) => Promise<Result>) => async (...args: Args) => {
-                    if (!isCurrent(writeEpoch.current) || !canAct()) throw new Error('Return to this trade and try again.')
+                // Each try of this offer keeps its request id and sends through its own gate only.
+                const guard = (decision: Decision, write: Write) => <Args extends unknown[], Result>(act: (...args: Args) => Promise<Result>) => (...args: Args) => write(() => {
+                    if (!decision.stands()) throw new NotSentError('Return to this trade and try again.')
                     if (!retainedAttemptRef.current) {
                         if (closedRef.current) throw new Error('Trading is closed in this league.')
                         // Validation and season reads cannot create an offer. Only a write can lose its reply.
                         retainedAttemptRef.current = attempt
+                        written = true
                         clearTradeComposerDraft(visit)
                     }
-                    return write(...args)
-                }
-                let send: () => Promise<void>
+                    return act(...args)
+                }, { requestId })
+                let send: Attempt['send']
                 if (multiTeamMode) {
                     const input = {
                         requestId,
@@ -613,8 +675,11 @@ export default function ProposeTradeScreen() {
                         leagueStatus: currentLeague?.status,
                         tradeDeadline,
                     }
-                    send = () => submitMultiTeamTradeComposer(input,
-                        { getCurrentSeasonId: resolvedSeason, proposeMultiTeamTrade: guarded(proposeMultiTeamTrade), counterMultiTeamTrade: guarded(counterMultiTeamTrade), editMultiTeamTrade: guarded(editMultiTeamTrade) })
+                    send = (...gate) => {
+                        const guarded = guard(...gate)
+                        return submitMultiTeamTradeComposer(input,
+                            { getCurrentSeasonId: resolvedSeason, proposeMultiTeamTrade: guarded(proposeMultiTeamTrade), counterMultiTeamTrade: guarded(counterMultiTeamTrade), editMultiTeamTrade: guarded(editMultiTeamTrade) })
+                    }
                 } else {
                     if (!selectedRecipientId || !twoTeamDraft) return
                     const payload = twoTeamDraft.payload
@@ -629,41 +694,46 @@ export default function ProposeTradeScreen() {
                         payload: { ...payload, estimateId: tradeAnalysis.quote?.id, rosterPlan, rosterPlans, offerPlayerIds: [...payload.offerPlayerIds], requestPlayerIds: [...payload.requestPlayerIds],
                             offerPickIds: [...payload.offerPickIds], requestPickIds: [...payload.requestPickIds] },
                     }
-                    send = () => submitTradeComposer(input,
-                        { getCurrentSeasonId: resolvedSeason, proposeTrade: guarded(proposeTrade), counterTrade: guarded(counterTrade), editTrade: guarded(editTrade) })
+                    send = (...gate) => {
+                        const guarded = guard(...gate)
+                        return submitTradeComposer(input,
+                            { getCurrentSeasonId: resolvedSeason, proposeTrade: guarded(proposeTrade), counterTrade: guarded(counterTrade), editTrade: guarded(editTrade) })
+                    }
                 }
                 attempt = { ownerIdentity, intent, send }
             }
-            await attempt.send()
-            if (!ownsOwner(ownerIdentity) || submissionRef.current !== submission) return
-            retainedAttemptRef.current = null
+            await attempt.send(decision, write)
             const successCopy = tradeComposerSuccessCopy(mode)
-            showSuccess(successCopy.title, successCopy.message)
-            finish()
+            decision.done(successCopy.title, successCopy.message)
+            if (here()) {
+                retainedAttemptRef.current = null
+                finish()
+            }
+            return true
         } catch (error) {
-            if (ownsOwner(ownerIdentity) && submissionRef.current === submission) {
-
-                const rejected = error instanceof RequestError && (error.code === 'P0001' || error.code === 'PT001' || error.code === 'PA010' ||
-                    (error.code === '22023' && error.message !== 'This request key already belongs to different trade terms.'))
+            // A used key means an earlier try was saved.
+            const rejected = wasRefused(error) && getErrorMessage(error) !== 'This request key already belongs to different trade terms.'
+            if (error instanceof NotSentError || !inReview()) {
+                if (written && !rejected) decision.say('Check your offers', 'The trade may already have been sent. Check your offers before you send it again.')
+                else decision.fail(error)
+            }
+            if (here()) {
                 if (rejected) {
                     if (retainedAttemptRef.current) recoveryReady.current = saveTradeComposerDraft(intent)
                     retainedAttemptRef.current = null
                     invalidateSeasonCache(leagueId)
+                    void checkSource()
                 }
-                setLegalityError(getErrorMessage(error) ?? 'Could not propose trade.')
+                if (!(error instanceof NotSentError)) setLegalityError(getErrorMessage(error) ?? 'Could not propose trade.')
             }
         } finally {
-            if (submissionRef.current === submission) {
-                submissionRef.current = null
-                if (ownsOwner(ownerIdentity)) setSubmitting(false)
-            }
+            if (submissionRef.current === submission) submissionRef.current = null
         }
     }, [
-        legalityInput, rosterPlans, capture, isCurrent, canAct, blockActions, user?.id, requestedPick, requestScope, pickScope, visit,
+        legalityInput, rosterPlans, capture, isCurrent, blockActions, user?.id, requestedPick, requestScope, pickScope, visit,
         tradeAnalysis.quote?.id,
         rosterPlan,
         finish,
-        canSubmit,
         counterTradeId,
         currentLeague?.status,
         tradeDeadline,
@@ -680,8 +750,19 @@ export default function ProposeTradeScreen() {
         ownsOwner,
         participantIds,
         selectedRecipientId,
+        checkSource,
         twoTeamDraft,
     ])
+    const handleSubmit = async () => {
+        if (!canAct() || !ownsOwner(ownerIdentity) || askingToLeave.current || !canSubmit) return
+        const decision = decide(mode === 'edit' ? 'save the offer' : mode === 'counter' ? 'send the counteroffer' : 'send the trade')
+        setSentTarget(offerTarget)
+        const waiting = await sendTrade(decision, sourceTradeId ? `${offerTarget}+${sourceTradeId}` : offerTarget, write => submitOffer(decision, write))
+        // The queue sends it now, without this screen.
+        if (!waiting || !submissionRef.current || !ownsOwner(ownerIdentity)) return
+        submissionRef.current = null
+        finish()
+    }
 
     const multiTeamBuilderProps = {
         participants: composer.participantViews,
@@ -728,7 +809,6 @@ export default function ProposeTradeScreen() {
 
     const recipientReady = !selectedRecipientId || participantIds.includes(selectedRecipientId) ||
         (!loading && !members.some(member => member.id === selectedRecipientId))
-    const prefillReady = !sourceTradeId || restoredSeasonRef.current || prefillSettledKey === `${ownerIdentity}:${sourceTradeId}`
     const editorError = membersError ?? (seasonError ? 'Could not verify the current season.' : null)
     const editorReady = Boolean(editorError || missingRequest || (draftReady && !loading && prefillReady && recipientReady &&
         (participantIds.length < 2 || composer.assetsLoaded || composer.rosterError)))
@@ -740,13 +820,14 @@ export default function ProposeTradeScreen() {
         avgMap: composer.avgMap, avgStatsMap: composer.avgStatsMap })
     const incoming = draft.routedItems.filter(item => item.toMemberId === myMemberId)
     const roster = ownPlanRoster.filter(row => !items.some(item => item.kind === 'player' && item.playerId === row.players.id))
-    // A render can precede the effect that clears the last roster check after an edit.
-    const planPreview = online && composer.assetsReady && previewInput === legalityInput ? ownRosterPreview : undefined
     const ownDraft = ownerIdentity && draftOwnerRef.current === ownerIdentity && formOwnerRef.current === ownerIdentity && visit === routeVisit
+    const planPreview = online && composer.assetsReady ? ownRosterPreview : undefined
+    const completion = { roster, incoming, preview: planPreview, plan: ownDraft ? rosterPlan : null,
+        checking: online && composer.assetsReady && !legalityError && !planPreview }
+    const pinPlan = Boolean(completion.plan?.dropPlayerIds.length)
     const valueCard = (details: boolean) => (
         <TradeValueCard
-            proposal={{ roster, incoming, preview: planPreview, plan: ownDraft ? rosterPlan : null,
-                checking: online && composer.assetsReady && !legalityError && !planPreview }}
+            proposal={!details && pinPlan ? { ...completion, plan: null } : completion}
             analysis={valueAnalysis}
             offline={!online}
             loading={tradeAnalysis.loading && !valueUpdating}
@@ -767,11 +848,12 @@ export default function ProposeTradeScreen() {
             <BeforeTradePlayer.Provider value={() => remember({ review: reviewTop.current, details: valueDetailsOpen })}>
             <TradeLegalityScreen scrollPosition={reviewReady ? reviewTop : undefined} trade={draft} memberId={myMemberId} teams={rosterPreviews}
                 loading={!sendBlock && (!canSubmit || rosterPreviews.length === 0)} sendBlock={sendBlock}
-                saving={submitting} error={checkError ?? composer.rosterError ?? legalityError}
-                onRetry={checkError ? () => setCheckAttempt(n => n + 1) : composer.rosterError ? composer.retry : () => setLegalityAttempt(value => value + 1)}
+                saving={submitting} error={membersError ?? checkError ?? composer.rosterError ?? legalityError}
+                onRetry={membersError ? () => setMembersAttempt(value => value + 1) : checkError ? () => setCheckAttempt(n => n + 1) : composer.rosterError ? composer.retry : () => { setLegalityError(null); setLegalityAttempt(value => value + 1) }}
                 onClose={() => { setReviewing(false); if (pickUnavailable) composer.retry() }} onSubmit={handleSubmit} mode="propose" retrying={Boolean(retainedAttempt)}
                 value={valueCard(false)}
-                editor={{ incoming, roster, value: rosterPlan, onChange: setRosterPlan, avgMap: composer.avgMap, avgStatsMap: composer.avgStatsMap,
+                pinnedPlan={pinPlan && <ProposalPlan proposal={completion} myMemberId={myMemberId} pinned />}
+                editor={{ incoming, roster, value: rosterPlan, onChange: next => { setLegalityError(null); setRosterPlan(next) }, avgMap: composer.avgMap, avgStatsMap: composer.avgStatsMap,
                     unavailableMoves: ownRosterPreview?.unavailableMoves, unavailableDestinations: ownRosterPreview?.unavailableDestinations,
                     allowIR: limits ? limits.irSlots > 0 : false, allowTaxi: limits ? limits.taxiSlots > 0 : false }} />
             </BeforeTradePlayer.Provider>
@@ -786,11 +868,12 @@ export default function ProposeTradeScreen() {
                 onBack={leave}
                 backLabel="Cancel trade proposal"
                 actions={(
-                    <HeaderAction title="Review" disabled={!canSubmit} onClick={() => {
+                    <HeaderAction title={submitting ? 'Sending…' : 'Review'} disabled={!canSubmit} onClick={() => {
                         reviewTop.current = 0
                         setPicker(undefined)
                         setVerification('checking')
                         setReviewing(true)
+                        void checkSource()
                     }}
                         aria-label="Review trade proposal" targetId="trade-submit" />
                 )}
@@ -801,13 +884,32 @@ export default function ProposeTradeScreen() {
                 // Picker state belongs to this trip, not to the submission identity or every scroll event.
                 if (draftToKeep && draftSeasonId && !missingRequest && sheet?.picker) recoveryReady.current = saveTradeComposerDraft(JSON.stringify({ ...proposal, picker: sheet.picker }))
             }}>
-            <ScrollArea key="editor" ref={scrollRef} style={FILL} contentClassName={styles.scrollContent} contentStyle={{ paddingInline: padX }}>
+            {/* The editor scrolls to hold its controls still when something is added above them, which would carry these out of sight. */}
+            <div className={styles.notices} style={{ paddingInline: padX }}>
+                {tradingClosed ? (
+                    <div className={styles.lockBanner}>
+                        <span className={styles.lockBannerText}>Trades are locked only from the trade deadline until the champion is finalized.</span>
+                    </div>
+                ) : null}
+                {saveFailed ? <ErrorBanner message="Could not save your changes. Retry before leaving this trade." onRetry={() => setSaveAttempt(n => n + 1)} /> : null}
+                {pickUnavailable && requestScope ? <div className={styles.lockBanner} role="alert">
+                    <span className={styles.lockBannerText}>Pick unavailable from {composer.participantName(requestScope.owner)}. Remove it to continue.</span>
+                </div> : null}
+                {refusedRequest && refusedRequest.memberId === selectedRecipientId && !items.some(item => item.fromMemberId === selectedRecipientId) ? (
+                    <div className={styles.lockBanner} role="alert">
+                        <span className={styles.lockBannerText}>That {refusedRequest.kind} isn’t available from {composer.participantName(selectedRecipientId)}.</span>
+                    </div>
+                ) : null}
+                {replacedBy && !submitting && !retainedAttempt ? (
+                    <ChangedOffer onReopen={() => router.push(`/trades?tab=offers&tradeId=${replacedBy}`)} />
+                ) : sourceClosed && !submitting && !retainedAttempt ? (
+                    <div className={styles.lockBanner} role="alert">
+                        <span className={styles.lockBannerText}>This offer is no longer open.</span>
+                    </div>
+                ) : null}
+            </div>
+            <ScrollArea key="editor" ref={scrollRef} style={FILL} contentClassName={styles.scrollContent} contentStyle={{ paddingInline: padX }} data-testid="trade-editor">
                 <div ref={leadRef} className={styles.lead}>
-                    {tradingClosed ? (
-                        <div className={styles.lockBanner}>
-                            <span className={styles.lockBannerText}>Trades are locked only from the trade deadline until the champion is finalized.</span>
-                        </div>
-                    ) : null}
                     {itemLimitMessage ? (
                         <div className={styles.lockBanner} role="alert" aria-live="polite" data-testid="trade-item-limit">
                             <span className={styles.lockBannerText}>{itemLimitMessage}</span>
@@ -818,10 +920,6 @@ export default function ProposeTradeScreen() {
                             <span className={styles.lockBannerText}>{participantLimitMessage}</span>
                         </div>
                     ) : null}
-                    {saveFailed ? <ErrorBanner message="Could not save your changes. Retry before leaving this trade." onRetry={() => setSaveAttempt(n => n + 1)} /> : null}
-                    {pickUnavailable && requestScope ? <div className={styles.lockBanner} role="alert">
-                        <span className={styles.lockBannerText}>Pick unavailable from {composer.participantName(requestScope.owner)}. Remove it to continue.</span>
-                    </div> : null}
                     {missingRequest ? <span className={styles.emptyText} role="alert">This request is no longer saved. Return to the roster and request the pick again.</span>
                     : editorError ? (
                         <>

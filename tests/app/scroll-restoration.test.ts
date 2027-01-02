@@ -11,7 +11,7 @@ let handlers: ReturnType<typeof useScrollRestoration>
 let screen: RenderResult | undefined
 function List({ scope, flash = false }: { scope: string; flash?: boolean }) {
     const ref = useRef(flash ? { scrollToOffset: state.scrollToOffset } : { scrollTo: state.scrollTo })
-    handlers = useScrollRestoration(scope, ref)
+    handlers = useScrollRestoration(scope, ref, scope === 'search')
     return null
 }
 const scroll = (offset: number) => handlers.onScroll({ offset })
@@ -79,4 +79,48 @@ it('isolates dates, filters, teams and signed-in accounts', async () => {
     layout()
     handlers.onContentResize(1000)
     expect(state.scrollTo).not.toHaveBeenCalled()
+})
+
+it('restores the closest reachable player offset until layout catches up or the user scrolls away', async () => {
+    await render('search', true)
+    scroll(1200)
+    await act(async () => screen?.unmount())
+    screen = undefined
+    await render('search', true)
+    layout()
+    handlers.onContentResize(1450)
+    expect(state.scrollToOffset).toHaveBeenLastCalledWith({ offset: 1050, animated: false })
+    scroll(1050)
+    handlers.onContentResize(1650)
+    expect(state.scrollToOffset).toHaveBeenLastCalledWith({ offset: 1200, animated: false })
+    await act(async () => screen?.unmount())
+    screen = undefined
+    await render('search', true)
+    layout()
+    handlers.onContentResize(1500)
+    scroll(1100)
+    scroll(750)
+    handlers.onContentResize(1700)
+    expect(state.scrollToOffset).toHaveBeenLastCalledWith({ offset: 1100, animated: false })
+})
+
+it('restores a deep player return before the first resize and retires only used trailing space, not an elastic bounce', async () => {
+    await render('search', true)
+    const metrics = { viewportHeight: 560, contentHeight: 2674, trailingSpace: 122 }
+    handlers.onScroll({ ...metrics, offset: 2100 })
+    handlers.onScroll({ ...metrics, offset: 2150 })
+    handlers.onScroll({ ...metrics, offset: -12 })
+    await act(async () => screen?.unmount())
+    screen = undefined
+    await render('search', true)
+    expect(state.scrollToOffset).toHaveBeenCalledWith({ offset: 2100, animated: false })
+    expect(handlers.restoredSpace).toBe(108)
+    handlers.onViewportResize(560)
+    handlers.onContentResize(2660)
+    await act(async () => handlers.onScroll({ offset: 2012, viewportHeight: 560, contentHeight: 2660 }))
+    expect(handlers.restoredSpace).toBe(20)
+    await act(async () => handlers.onScroll({ offset: 1980, viewportHeight: 560, contentHeight: 2572 }))
+    expect(handlers.restoredSpace).toBe(0)
+    await render('roster')
+    expect(handlers.restoredSpace).toBe(0)
 })

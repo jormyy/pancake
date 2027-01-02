@@ -9,6 +9,11 @@ import { currentSeasonYear } from '@/lib/shared/season'
 export function playerPayload(playerId = 'player', count = 1, points = 22) {
     return { context: { version: '1' }, player: { id: playerId, display_name: playerId, nba_team: 'LAL' }, availableSeasons: [currentSeasonYear(), currentSeasonYear() - 1], averages: null, avgFantasyPoints: null, lines: Array.from({ length: count }, (_, index) => seasonLine({ id: `stat-${index}`, points, nba_games: { ...seasonLine().nba_games, id: `game-${index}` } })), nextProjection: { player_id: playerId, projection_fantasy_points: points }, transactions: [], scoringSettings: { points: 1 } }
 }
+/** What the server sends for one section. The game log is a section of its own and never comes with the overview. */
+export function playerReply(section: unknown, view = playerPayload()) {
+    const { lines, ...overview } = view
+    return section === 'games' ? { context: view.context, lines } : overview
+}
 export function playerHarness() {
     let latest!: ReturnType<typeof usePlayerScreenData>, screen: RenderResult | undefined
     const frames: ReturnType<typeof usePlayerScreenData>[] = []

@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { navigation } from './helpers/native-component-mocks'
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, fireEvent, render, type RenderResult } from '@testing-library/react'
 import { findAllByTestId, findAllByLabel, findByLabel, press } from '@/tests/helpers/dom-tree'
 import { afterEach, expect, it, vi } from 'vitest'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
 import { type WaiverClaim } from '@/lib/waivers'
+import { isPwaUpdateHeld } from '@/lib/pwa-update-guard'
 import { tradePlayerDetailRoute } from '@/components/player/navigation'
 import { instancesOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/ui/TextField', async importOriginal => {
@@ -13,7 +14,9 @@ vi.mock('@/components/ui/TextField', async importOriginal => {
     const { spyComponent } = await import('@/tests/helpers/component-spy')
     return { ...original, TextField: spyComponent('TextField', original.TextField) }
 })
-vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
+vi.mock('@/contexts/league-context', () => ({
+    useLeagueContext: () => ({ current: { id: 'member' }, currentLeague: { timezone: 'America/Los_Angeles' } }),
+}))
 
 const claim: WaiverClaim = {
     id: 'claim', playerId: 'player', playerName: 'Player A', playerNbaId: null,
@@ -53,7 +56,6 @@ it('keeps exact unfinished bid text after failure and releases a successful unch
     vi.stubGlobal('window', new EventTarget())
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-08T12:00:00Z'))
-    const { isPwaUpdateHeld } = await import('@/lib/pwa-update-guard')
     const onEditBid = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(true)
     try {
         await act(async () => { renderer = render(React.createElement(RosterClaimItem, { claim, cancellingId: null, waiverMode: 'faab', onCancel: vi.fn(), onReorder: vi.fn(), onEditBid })) })
@@ -71,6 +73,21 @@ it('keeps exact unfinished bid text after failure and releases a successful unch
         renderer = undefined
         vi.unstubAllGlobals()
     }
+})
+
+it('does not carry a bid to a replacement claim with the same saved amount', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-10-08T12:00:00Z'))
+    const row = (id: string) => React.createElement(RosterClaimItem, {
+        claim: { ...claim, id }, cancellingId: null, waiverMode: 'faab',
+        onCancel: vi.fn(), onReorder: vi.fn(), onEditBid: vi.fn(),
+    })
+    renderer = render(row('first'))
+    fireEvent.change(renderer.getByLabelText('Bid for Player A'), { target: { value: '27' } })
+    expect(isPwaUpdateHeld()).toBe(true)
+    renderer.rerender(row('second'))
+    expect(renderer.getByLabelText('Bid for Player A')).toHaveProperty('value', '10')
+    expect(isPwaUpdateHeld()).toBe(false)
 })
 
 it('opens the history for a finished claim', async () => {

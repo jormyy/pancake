@@ -86,10 +86,11 @@ export async function auditWebPlayerActions({ check, env, season, target, page, 
       await checkPage(31)
       return [15, 30, 31]
     }
-    await wait(async () => await rows() === 5)
+    const preview = target.mobile ? 10 : 12
+    await wait(async () => await rows() === preview)
     assert.equal(await end.count(), 0)
     await exerciseSection('Game log', () => checkPage(15))
-    await wait(async () => await rows() === 5)
+    await wait(async () => await rows() === preview)
     await press(button('Show all games'))
     const gamePages = await loadSeason()
     const before = await readSeason(year)
@@ -122,7 +123,7 @@ export async function auditWebPlayerActions({ check, env, season, target, page, 
     })
     assert.equal(await transactions.count(), 0)
     await inspect()
-    return { leagueId: fixture.league.id, gamePages: [5, ...gamePages], transactionPages: [20, 40, 41], exhausted: true, selects,
+    return { leagueId: fixture.league.id, gamePages: [preview, ...gamePages], transactionPages: [20, 40, 41], exhausted: true, selects,
       seasonChanges: [year - 1, year], returnPages, sections, before, previous, returnedRows: after.text }
   })
   if (!target.mobile) await check('player-stat-columns', async () => {

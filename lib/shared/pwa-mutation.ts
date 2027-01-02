@@ -1,6 +1,6 @@
 import { queueMutation, type MutationInput } from '@/lib/cache/mutation-queue'
 import { holdPwaUpdate } from '@/lib/pwa-update-guard'
-import { requestId } from '@/lib/api-client'
+import { requestId, withRequestId } from '@/lib/api-client'
 import { isOnline, onLifecycle } from '@/lib/lifecycle'
 
 export type PwaMutationOptions = { requestId?: string; waitForOnline?: boolean; signal?: AbortSignal; queued?: MutationInput }
@@ -19,6 +19,7 @@ const rpcHoldReasons: Readonly<Record<string, readonly string[]>> = {
     commissioner_adjust_faab_balance_atomic: ['adjustFaabBalance'],
     commissioner_override_weekly_add_count_atomic: ['overrideWeeklyAddCount'],
     save_client_settings_atomic: ['updateTeamName', 'setLineupOptimizerEnabled', 'updateNotificationPreferences', 'notification preferences'],
+    save_profile_names_atomic: ['saveProfileNames'],
     notif_publish_announcement_atomic: ['league announcement'],
 }
 
@@ -71,7 +72,7 @@ export async function withPwaMutation<T>(reason: string, write: (requestId: stri
         }
         if (options.waitForOnline && typeof navigator !== 'undefined' && navigator.onLine === false) await waitForOnline(options.signal)
         options.signal?.throwIfAborted()
-        return await write(id)
+        return await withRequestId(id, () => write(id))
     } finally {
         entry.release()
     }

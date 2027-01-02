@@ -3,6 +3,7 @@ const path = require('node:path')
 const { defineConfig } = require('eslint/config')
 const expoConfig = require('eslint-config-expo/flat')
 const noSourceTextTests = require('./eslint/rules/no-source-text-tests')
+const mockTargets = require('./eslint/rules/mock-targets')
 const scopedResource = require('./eslint/rules/scoped-resource')
 const lifecycleOwner = require('./eslint/rules/lifecycle-owner')
 const runtimeBoundaries = require('./eslint/rules/runtime-boundaries')
@@ -47,6 +48,7 @@ const pancake = {
                 [selector, node => context.report({ node, message })])),
         }])),
         'no-source-text-tests': noSourceTextTests,
+        'mock-targets': mockTargets,
         'scoped-resource': scopedResource,
         'lifecycle-owner': lifecycleOwner,
         'runtime-boundaries': runtimeBoundaries,
@@ -104,6 +106,11 @@ module.exports = defineConfig([
         ignores: sourceTextContracts,
         plugins: { pancake },
         rules: { 'pancake/no-source-text-tests': 'error' },
+    },
+    {
+        files: ['tests/**/*.test.{ts,tsx}', 'core/tests/**/*.test.ts'],
+        plugins: { pancake },
+        rules: { 'pancake/mock-targets': 'error' },
     },
     {
         files: ['tests/lib/*.test.ts'],

@@ -178,3 +178,17 @@ it('keeps default scoring exact for integer NBA lines',()=>{
         expect(actual).toBe((points*10+rebounds*12+45-20)/10)
     }
 })
+
+it('recomputes when a scoring settings object is mutated, preserves +0, and handles near-half-cent bounds', () => {
+    const mutable: ScoringSettings = { points: 1, turnovers: -1 }
+    expect(calculateFantasyPoints({ ...baseStats, points: 10 }, mutable)).toBe(10)
+    mutable.points = 1.5
+    expect(calculateFantasyPoints({ ...baseStats, points: 10 }, mutable)).toBe(15)
+    expect(Object.is(calculateFantasyPoints(baseStats, { points: -1, turnovers: -1 }), 0)).toBe(true)
+    expect(roundFantasyPoints(1.00499999)).toBe(1)
+    expect(roundFantasyPoints(1.00500001)).toBe(1.01)
+    expect(roundFantasyPoints(-1.00499999)).toBe(-1)
+    expect(roundFantasyPoints(-1.00500001)).toBe(-1.01)
+    expect(roundFantasyPoints(1e12 + 0.005)).toBe(1e12 + 0.01)
+    expect(roundFantasyPoints(8763004445.005)).toBe(8763004445.01)
+})

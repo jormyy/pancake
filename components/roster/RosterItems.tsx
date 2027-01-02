@@ -8,16 +8,18 @@ import { pickLabel, pickSpokenLabel } from '@/lib/picks'
 import { pickSlotText } from '@/components/PickSlotText'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { isTaxiEligible } from '@pancake/core'
+import { useLeagueContext } from '@/contexts/league-context'
 import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { TradePlayerLink, useTradePlayerNavigation } from '@/components/trades/TradePlayerLink'
-import { memo, useContext, useEffect, useState, type ReactNode } from 'react'
+import { memo, useContext, useState, type ReactNode, type Ref } from 'react'
 import { alpha, colors, controlSize, spacing } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import { TextField } from '@/components/ui/TextField'
 import styles from './RosterItems.module.css'
 import { slotColor } from '@/constants/positions'
 import { isIREligible, RosterPlayer } from '@/lib/roster'
+import { isSending } from '@/lib/sending'
 import { getEligiblePositions } from '@/lib/players'
 import { TradePickItem } from '@/lib/trades'
 import { claimResultDateLabel, scheduledClaimLabel, scheduledClaimRunAt, WaiverClaim } from '@/lib/waivers'
@@ -53,7 +55,7 @@ function PlayerStats({ avgFpts, avgMinutes }: { avgFpts?: number; avgMinutes?: n
 
 function RosterPlayerContent({ item, avgFpts, avgMinutes, metadata }: { item: RosterPlayer; avgFpts?: number; avgMinutes?: number | null; metadata?: ReactNode }) {
     const player = item.players
-    return <PlayerRowContent showTags lineupPin={item.lineupPin} locks={readAssetLocks(item)} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={getEligiblePositions(player)}
+    return <PlayerRowContent showTags lineupPin={item.lineupPin} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={getEligiblePositions(player)}
         birthdate={player.birthdate} yearsExp={player.years_exp} careerGames={player.career_regular_season_games}
         injuryStatus={player.injury_status} onTaxi={rosterLocation(item) === 'taxi'} metadata={metadata}
         stats={<PlayerStats avgFpts={avgFpts} avgMinutes={avgMinutes} />} />
@@ -79,12 +81,14 @@ export function RosterPlayerRow({ item, avgFpts, avgMinutes, leading, metadata, 
         {onClick ? <PressButton className={styles.rowMain} onClick={onClick} onLongPress={onLongPress}
             delayLongPress={400} role="button" aria-label={`Open ${player.display_name}`}>{content}</PressButton>
             : <div className={cx(styles.rowMain, stackedActions && styles.fullWidth)}>{content}</div>}
+        <LockedAssetNotice locks={readAssetLocks(item)} />
         {actions}
     </div>
 }
 
 export const RosterClaimItem = memo(function RosterClaimItem({
     claim,
+    bidRef,
     cancellingId,
     waiverMode = 'rolling',
     onCancel,
@@ -94,6 +98,7 @@ export const RosterClaimItem = memo(function RosterClaimItem({
     onTimeline,
 }: {
     claim: WaiverClaim
+    bidRef?: Ref<HTMLInputElement>
     onTimeline?: () => void
     cancellingId: string | null
     waiverMode?: 'rolling' | 'faab'
@@ -107,15 +112,20 @@ export const RosterClaimItem = memo(function RosterClaimItem({
     const taxiEligible = taxiSlots > 0 && isTaxiEligible(claim.playerYearsExp ?? null, claim.playerCareerGames ?? null)
     const isPending = claim.status === 'pending'
     const editable = isPending && scheduledClaimRunAt(claim.processDate, timezone).getTime() > Date.now()
-    const disabled = cancellingId !== null
+    const disabled = isSending(cancellingId, claim.id)
     const usesFaab = waiverMode === 'faab'
     const openPlayer = useTradePlayerNavigation()
     const dropPlayer = claim.dropPlayerId && claim.dropPlayerName ? { playerId: claim.dropPlayerId, name: claim.dropPlayerName, nbaId: claim.dropPlayerNbaId } : null
-    const [bidText, setBidText] = useState(String(claim.bidAmount ?? 0))
-    useUnsentFormUpdate(editable && usesFaab && bidText !== String(claim.bidAmount ?? 0), 'pending claim bid')
-    useEffect(() => {
-        setBidText(String(claim.bidAmount ?? 0))
-    }, [claim.bidAmount])
+    const { current, currentLeague } = useLeagueContext()
+    const savedBid = String(claim.bidAmount ?? 0)
+    const bidKey = editable && usesFaab
+        ? JSON.stringify([currentLeague?.id, current?.id, claim.id, savedBid])
+        : null
+    // Activity reconnects effects on tab return even when the saved bid hasn't changed.
+    const initialBid = { key: bidKey, text: savedBid, dirty: false }
+    const [bid, setBid] = useState(initialBid)
+    if (bid.key !== bidKey) setBid(initialBid)
+    useUnsentFormUpdate(bid.dirty, 'pending claim bid')
     const statusColor =
         claim.status === 'succeeded' ? colors.successDark
         : claim.status === 'pending' ? colors.info
@@ -123,15 +133,21 @@ export const RosterClaimItem = memo(function RosterClaimItem({
     const statusText = claim.status === 'pending'
         ? `Processes ${scheduledClaimLabel(claim.processDate, timezone)}`
         : `${claim.status === 'succeeded' ? 'Succeeded' : claim.status === 'failed_roster' ? 'Failed: roster full' : 'Failed: outbid'} · ${claimResultDateLabel(claim, timezone)}`
+    const dropLink = dropPlayer ? <button type="button" className={isPending ? styles.claimDropLink : styles.resultDropLink}
+        aria-label={`View ${dropPlayer.name} stats`} onClick={() => openPlayer(dropPlayer)}>
+        {isPending ? <span className={styles.metaOneLine}>Drop <span className={styles.claimDropName}>{dropPlayer.name}</span></span> : <>
+            <span className={styles.meta}>Drop</span>
+            <span className={cx(styles.meta, styles.claimDropName)}>{dropPlayer.name}</span>
+        </>}
+    </button> : null
     return (
-
-        <MotionView className={styles.claimRow} preset="rise">
+        <MotionView className={cx(styles.claimRow, !isPending && styles.resultRow)} preset="rise">
             <div className={styles.claimTop}>
                 <PendingMutationBadge rowId={claim.id} />
                 <TradePlayerLink name={claim.playerName} nbaId={claim.playerNbaId} team={claim.playerTeam} positions={claim.playerPosition ? [claim.playerPosition] : []} injuryStatus={claim.playerInjuryStatus}
                     playerId={claim.playerId} yearsExp={claim.playerYearsExp} careerGames={claim.playerCareerGames}
                     stats={<div className={styles.claimStats}>
-                        <span className={styles.metaClamp}>{[
+                        <span className={isPending ? styles.metaClamp : styles.meta}>{[
                             claim.toTaxi ? 'To taxi' : claim.toIr ? 'To IR' : null,
                             usesFaab ? `Bid $${claim.bidAmount}` : null,
                         ].filter(Boolean).join(' · ')}</span>
@@ -150,11 +166,9 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                         <span className={styles.actionButtonText}>Cancel</span>
                     </PressButton>
                 ) : null}
+                {!isPending && dropLink}
             </div>
-            {dropPlayer ? <button type="button" className={styles.claimDropLink} aria-label={`View ${dropPlayer.name} stats`}
-                onClick={() => openPlayer(dropPlayer)}>
-                <span className={styles.metaOneLine}>Drop <span className={styles.claimDropName}>{dropPlayer.name}</span></span>
-            </button> : null}
+            {isPending && dropLink}
             {onTimeline ? <PressButton onClick={onTimeline} role="button" aria-label="What happened?" className={styles.actionButton}>
                 <span className={styles.actionButtonText}>What happened?</span>
             </PressButton> : null}
@@ -166,11 +180,12 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                 <div className={styles.claimEditRow}>
                     {usesFaab ? (
                         <TextField
+                            ref={bidRef}
                             className={styles.claimBidInput}
-                            value={bidText}
+                            value={bid.text}
                             readOnly={disabled}
                             onChange={(value) => {
-                                if (/^\d*$/.test(value)) setBidText(value)
+                                if (/^\d*$/.test(value)) setBid({ ...bid, text: value, dirty: value !== savedBid })
                             }}
                             inputMode="numeric"
                             aria-label={`Bid for ${claim.playerName}`}
@@ -197,11 +212,14 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                     {usesFaab ? (
                         <PressButton
                             className={styles.miniButton}
-                        disabled={disabled}
+                            disabled={disabled}
                             onClick={async () => {
-                                const submitted = bidText
-                                const amount = Math.max(0, parseInt(submitted || '0', 10) || 0)
-                                if (await onEditBid(claim, amount)) setBidText(value => value === submitted ? String(amount) : value)
+                                const amount = Math.max(0, parseInt(bid.text || '0', 10) || 0)
+                                if (await onEditBid(claim, amount)) {
+                                    setBid(latest => latest === bid
+                                        ? { ...bid, text: String(amount), dirty: false }
+                                        : latest)
+                                }
                             }}
                             role="button"
                             aria-label={`Save bid for ${claim.playerName}`}
@@ -260,43 +278,40 @@ export const RosterPickItem = memo(function RosterPickItem({
 export const RosterPlayerItem = memo(function RosterPlayerItem({
     item,
     slotType,
-    togglingId,
-    taxiingId,
-    droppingId,
+    busy,
     avgFpts,
     avgMinutes,
     onClick,
     onLongPress,
     onToggleIR,
     allowIR = true,
+    readOnly = false,
 }: {
     item: RosterPlayer
     slotType: string
-    togglingId: string | null
-    taxiingId: string | null
-    droppingId: string | null
+    busy: boolean
     avgFpts?: number
     avgMinutes?: number | null
     onClick: (item: RosterPlayer) => void
     onLongPress: (item: RosterPlayer) => void
     onToggleIR: (item: RosterPlayer) => void
     allowIR?: boolean
+    readOnly?: boolean
 }) {
     const player = item.players
-    const isBusy = togglingId === item.id || taxiingId === item.id || droppingId === item.id
     const onIr = rosterLocation(item) === 'ir'
 
     const locks = readAssetLocks(item)
     return (
         <div className={styles.wrap}><RosterPlayerRow item={item} avgFpts={avgFpts} avgMinutes={avgMinutes}
-            leading={<><RosterSlotTag slotType={slotType} /><PendingMutationBadge rowId={player.id} /></>}
-            onClick={() => onClick(item)} onLongPress={locks.length ? undefined : () => onLongPress(item)} actions={<>
+            leading={<><RosterSlotTag slotType={slotType} /><PendingMutationBadge rowId={player.id} sending={busy} /></>}
+            onClick={() => onClick(item)} onLongPress={readOnly || busy || locks.length ? undefined : () => onLongPress(item)} actions={<>
             {(onIr || allowIR && isIREligible(player.injury_status)) ? (
                 <div className={styles.rowActions}>
                     <PressButton
                         className={styles.rosterActionTarget}
                         onClick={() => onToggleIR(item)}
-                        disabled={isBusy || locks.length > 0}
+                        disabled={busy || readOnly || locks.length > 0}
                         role="button"
                         aria-label={`${onIr ? 'Activate' : 'Move'} ${player.display_name}${onIr ? '' : ' to IR'}`}
                     >
@@ -324,39 +339,37 @@ export const ReadOnlyRosterPlayerItem = memo(function ReadOnlyRosterPlayerItem({
     onClick: () => void
 }) {
     const player = item.players
-
-    return (
-        <PressButton
-            className={styles.row}
-            onClick={onClick}
-            role="button"
-            aria-label={`Open ${player.display_name}`}
-        >
-            <PendingMutationBadge rowId={player.id} />
-                <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} />
-            <span className={styles.chevron} aria-hidden>›</span>
-        </PressButton>
-    )
+    const locks = readAssetLocks(item)
+    const open = <PressButton className={locks.length ? styles.rowMain : styles.row} onClick={onClick}
+        role="button" aria-label={`Open ${player.display_name}`}>
+        <PendingMutationBadge rowId={player.id} />
+        <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} />
+        <span className={styles.chevron} aria-hidden>›</span>
+    </PressButton>
+    return locks.length ? <div className={styles.row}>{open}<LockedAssetNotice locks={locks} /></div> : open
 })
 
 export const TaxiPlayerItem = memo(function TaxiPlayerItem({
     item,
-    taxiingId,
+    busy,
     avgFpts,
     avgMinutes,
     onClick,
     onToggleTaxi,
+    readOnly = false,
 }: {
     item: RosterPlayer
-    taxiingId: string | null
+    busy: boolean
     avgFpts?: number
     avgMinutes?: number | null
     onClick: (item: RosterPlayer) => void
     onToggleTaxi: (item: RosterPlayer) => void
+    readOnly?: boolean
 }) {
     const player = item.players
 
     const locks = readAssetLocks(item)
+    const disabled = readOnly || busy || locks.length > 0
     return (
         <div className={styles.wrap}><div className={styles.row}>
             <PressButton
@@ -366,17 +379,18 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
                 aria-label={`Open ${player.display_name}`}
             >
                 <RosterSlotTag slotType="TX" />
-                <PendingMutationBadge rowId={player.id} />
+                <PendingMutationBadge rowId={player.id} sending={busy} />
                 <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} />
             </PressButton>
+            <LockedAssetNotice locks={locks} />
 
             <PressButton
                 className={styles.rosterActionTarget}
                 onClick={() => onToggleTaxi(item)}
-                disabled={taxiingId === item.id || locks.length > 0}
+                disabled={disabled}
                 role="button"
                 aria-label={`Activate ${player.display_name}`}
-                aria-disabled={taxiingId === item.id || locks.length > 0}
+                aria-disabled={disabled}
             >
                 <div className={cx(styles.rosterAction, styles.taxiButtonActive)}>
                     <span className={cx(styles.actionButtonText, styles.actionButtonTextActive)}>Activate</span>

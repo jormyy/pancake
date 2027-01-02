@@ -4,6 +4,27 @@ Deno.env.set('SUPABASE_URL', 'http://127.0.0.1:9')
 Deno.env.set('PANCAKE_SUPABASE_SECRET_KEY', 'pending-score-test')
 const { syncScores } = await import('./syncScores.ts')
 
+Deno.test('score planning ignores undrafted first-round previews, including after a new season starts', async () => {
+  const nativeFetch = globalThis.fetch
+  const requests: string[] = []
+  globalThis.fetch = async (input) => {
+    const table = new URL(input instanceof Request ? input.url : input).pathname.split('/').at(-1)!
+    requests.push(table)
+    if (table !== 'league_seasons') return Response.json([])
+    const preview = { league_id: 'league', season_year: 2026, playoff_start_week: 1, playoff_round_weeks: [2],
+      skipped_weeks: [], is_current: true, setup_preview: false, leagues: { status: 'setup', scoring_settings: {} } }
+    return Response.json([
+      { ...preview, id: 'week-one' },
+      { ...preview, id: 'after-breaks', playoff_start_week: 3, skipped_weeks: [1, 2] },
+      { ...preview, id: 'archived', is_current: false, setup_preview: true, leagues: { status: 'active' } },
+    ])
+  }
+  try {
+    await syncScores(undefined, new Date('2026-02-15T18:00:00Z'))
+    assert.deepEqual(requests, ['league_seasons'])
+  } finally { globalThis.fetch = nativeFetch }
+})
+
 for (const pending of [true, false]) {
   Deno.test(`finalization ${pending ? 'skips capture for pending games' : 'captures inputs before reading certified scores'}`, async () => {
     const nativeFetch = globalThis.fetch

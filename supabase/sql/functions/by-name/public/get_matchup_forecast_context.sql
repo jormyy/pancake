@@ -12,8 +12,7 @@ BEGIN
     context:=private.compute_matchup_forecast_context(p_matchup_id);
   END IF;
   SELECT m.league_id,s.season_year,ARRAY(
-    SELECT r.player_id FROM public.roster_players r WHERE r.league_season_id=m.league_season_id
-      AND r.member_id IN(m.home_member_id,m.away_member_id)
+    SELECT player_id FROM private.matchup_forecast_players(p_matchup_id)
   ) INTO selected_league,selected_year,selected_players
   FROM public.matchups m JOIN public.league_seasons s ON s.id=m.league_season_id WHERE m.id=p_matchup_id;
   RETURN context || jsonb_build_object('seasonAverages',COALESCE((

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { loadComparePlayer, type ComparePlayerData } from '@/lib/player-compare'
-import { useScope } from '@/hooks/use-scope'
+import { useSessionGeneration } from '@/hooks/use-session-generation'
+import { useScope, type Scope } from '@/hooks/use-scope'
 
 type ComparePlayerState = {
     data: ComparePlayerData | null
@@ -13,36 +14,31 @@ export function useComparePlayerData(
     playerId: string | null,
     leagueId: string | null,
     enabled: boolean,
+    panelActive = true,
 ): ComparePlayerState {
     const [attempt, setAttempt] = useState(0)
-    const [state, setState] = useState<{ data: ComparePlayerData | null; loading: boolean; error: Error | null }>({
-        data: null,
-        loading: false,
-        error: null,
-    })
-    const scope = useScope(playerId, leagueId, enabled, attempt)
-
+    const generation = useSessionGeneration()
+    const scope = useScope(playerId, leagueId, enabled, attempt, generation)
+    const [result, setResult] = useState<{ scope: Scope; data: ComparePlayerData | null; error: Error | null }>()
+    const requested = useRef<Scope>(undefined)
     useEffect(() => {
-        if (!playerId || !leagueId || !enabled) {
-            setState({ data: null, loading: false, error: null })
-            return
-        }
+        // A hidden panel starts nothing; what it already asked for stays for an instant return.
+        if (!playerId || !leagueId || !enabled || !panelActive || requested.current === scope) return
+        requested.current = scope
         const ticket = scope.latest()
-        setState({ data: null, loading: true, error: null })
         loadComparePlayer(leagueId, playerId)
-            .then((data) => {
-                ticket.commit(() => setState({ data, loading: false, error: null }))
+            .then(data => ticket.commit(() => setResult({ scope, data, error: null })))
+            .catch((cause: unknown) => {
+                const error = cause instanceof Error ? cause : new Error(String(cause))
+                ticket.commit(() => setResult({ scope, data: null, error }))
             })
-            .catch((error: unknown) => {
-                ticket.commit(() => {
-                    setState({
-                        data: null,
-                        loading: false,
-                        error: error instanceof Error ? error : new Error(String(error)),
-                    })
-                })
-            })
-    }, [playerId, leagueId, enabled, scope])
+    }, [playerId, leagueId, enabled, scope, panelActive])
 
-    return { ...state, retry: () => setAttempt((value) => value + 1) }
+    const current = result?.scope === scope ? result : null
+    return {
+        data: current?.data ?? null,
+        error: current?.error ?? null,
+        loading: Boolean(playerId && leagueId && enabled && !current),
+        retry: () => setAttempt(value => value + 1),
+    }
 }

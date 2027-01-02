@@ -7,7 +7,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' SET 
 DECLARE context jsonb; player public.players%ROWTYPE; average jsonb; fantasy numeric; lines jsonb; transactions jsonb; projection jsonb;
   games jsonb; fantasy_map jsonb;
   v_cur_season int; v_today date; v_scoring jsonb; v_uses_fp_unsupported boolean;
-  v_next_date date; v_next_opp text; v_next_time timestamptz; v_run_id uuid; v_wk int; v_base_proj jsonb;
+  v_live_date date; v_next_date date; v_next_opp text; v_next_time timestamptz; v_run_id uuid; v_wk int; v_base_proj jsonb;
 BEGIN
   IF p_params->>'section' IN ('overview', 'games', 'news', 'history') THEN
     DECLARE
@@ -98,11 +98,18 @@ BEGIN
         WHERE ng.season_year = v_cur_season
           AND public.is_regular_season_game_id(ng.nba_game_id)
           AND ng.game_date >= v_today
-          AND ng.status NOT IN ('InProgress', 'Final')
+          AND ng.status = 'Scheduled' AND private.lineup_game_available(ng.status, ng.game_status_text)
           AND (ng.game_time IS NULL OR ng.game_time > now())
           AND (ng.started_at IS NULL OR ng.started_at > now())
           AND player.nba_team IN (ng.home_team, ng.away_team)
         ORDER BY ng.game_date ASC, ng.game_time ASC NULLS LAST, ng.id ASC
+        LIMIT 1;
+        SELECT ng.game_date INTO v_live_date
+        FROM public.nba_games ng
+        WHERE ng.season_year = v_cur_season AND ng.game_date = v_today
+          AND ng.status = 'InProgress' AND private.lineup_game_available(ng.status, ng.game_status_text)
+          AND public.is_regular_season_game_id(ng.nba_game_id)
+          AND player.nba_team IN (ng.home_team, ng.away_team)
         LIMIT 1;
       END IF;
       v_base_proj := jsonb_build_object(
@@ -137,11 +144,12 @@ BEGIN
       FROM public.sleeper_projection_rows r
       WHERE r.season_year = v_cur_season AND r.player_id = player.id
         AND (r.game_date < v_today OR r.team = player.nba_team)
-        AND r.game_date = COALESCE(v_next_date, v_today)
+        AND r.game_date = COALESCE(v_live_date, v_next_date, v_today)
         AND EXISTS (
           SELECT 1 FROM public.nba_games ng
           WHERE ng.season_year = v_cur_season AND public.is_regular_season_game_id(ng.nba_game_id)
             AND ng.game_date = r.game_date
+            AND private.lineup_game_available(ng.status, ng.game_status_text)
             AND ((ng.home_team = r.team AND ng.away_team = r.opponent) OR (ng.away_team = r.team AND ng.home_team = r.opponent))
         )
       HAVING count(*) > 0;
@@ -306,11 +314,18 @@ BEGIN
     WHERE ng.season_year = v_cur_season
       AND public.is_regular_season_game_id(ng.nba_game_id)
       AND ng.game_date >= v_today
-      AND ng.status NOT IN ('InProgress', 'Final')
+      AND ng.status = 'Scheduled' AND private.lineup_game_available(ng.status, ng.game_status_text)
       AND (ng.game_time IS NULL OR ng.game_time > now())
       AND (ng.started_at IS NULL OR ng.started_at > now())
       AND player.nba_team IN (ng.home_team, ng.away_team)
     ORDER BY ng.game_date ASC, ng.game_time ASC NULLS LAST, ng.id ASC
+    LIMIT 1;
+    SELECT ng.game_date INTO v_live_date
+    FROM public.nba_games ng
+    WHERE ng.season_year = v_cur_season AND ng.game_date = v_today
+      AND ng.status = 'InProgress' AND private.lineup_game_available(ng.status, ng.game_status_text)
+      AND public.is_regular_season_game_id(ng.nba_game_id)
+      AND player.nba_team IN (ng.home_team, ng.away_team)
     LIMIT 1;
   END IF;
   v_base_proj := jsonb_build_object(
@@ -345,11 +360,12 @@ BEGIN
   FROM public.sleeper_projection_rows r
   WHERE r.season_year = v_cur_season AND r.player_id = player.id
     AND (r.game_date < v_today OR r.team = player.nba_team)
-    AND r.game_date = COALESCE(v_next_date, v_today)
+    AND r.game_date = COALESCE(v_live_date, v_next_date, v_today)
     AND EXISTS (
       SELECT 1 FROM public.nba_games ng
       WHERE ng.season_year = v_cur_season AND public.is_regular_season_game_id(ng.nba_game_id)
         AND ng.game_date = r.game_date
+        AND private.lineup_game_available(ng.status, ng.game_status_text)
         AND ((ng.home_team = r.team AND ng.away_team = r.opponent) OR (ng.away_team = r.team AND ng.home_team = r.opponent))
     )
   HAVING count(*) > 0;

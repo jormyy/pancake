@@ -4,7 +4,7 @@ import { maskSqlNonCode } from '../scripts/check-db-function-sources.mjs'
 import { PLAYER_REFERENCE_TABLES, deletePlayersWithReferences } from './e2e/harness-cleanup.mjs'
 import { createDisposableLeagueFromSeedUsers, ensureRosterFixture, ensureSyntheticSeasonWeeks } from './e2e/soak-fixtures.mjs'
 import { createFakeUpstreamServer } from './e2e/fake-upstream.mjs'
-import { backendAuthedJson } from './e2e/soak-network.mjs'
+import { backendAuthedJson, backendJson } from './e2e/soak-network.mjs'
 import { assertSeasonResetScenario, assertWeeklyScoringFinalizationScenario } from './e2e/soak-scoring-reset.mjs'
 import { ensureHistoryFixtureForSeason } from './e2e/soak-support.mjs'
 import { completeSoakSeason, prepareSoakSeason, readSoakSeason, rolloverSoakSeason } from './e2e/harness/season-loop.mjs'
@@ -15,20 +15,32 @@ import { createScenarioResourceOwner } from './e2e/scenario-resource-owner.mjs'
 
 afterEach(() => { vi.unstubAllGlobals(); boundaryQueries.read.mockReset() })
 
-describe('trade request identity', () => {
-    it('sends a new request ID for trade actions and keeps caller IDs for retries', async () => {
-        const fetch = vi.fn(async (_url: unknown, _options: { body: string }) => ({ ok: true, json: async () => ({ ok: true }) }))
-        vi.stubGlobal('fetch', fetch)
-        const env = { apiBaseUrl: 'http://fixture.invalid/api' }
-        await backendAuthedJson(env, '/trades/propose', 'fixture-token', { memberId: 'member' })
-        await backendAuthedJson(env, '/trades/propose', 'fixture-token', { memberId: 'member' })
-        const first = JSON.parse(fetch.mock.calls[0][1].body) as { requestId: string }
-        const second = JSON.parse(fetch.mock.calls[1][1].body) as { requestId: string }
-        expect(first.requestId).toMatch(/^[0-9a-f-]{36}$/)
-        expect(second.requestId).not.toBe(first.requestId)
-        await backendAuthedJson(env, '/trades/propose', 'fixture-token', { requestId: first.requestId })
-        expect(JSON.parse(fetch.mock.calls[2][1].body).requestId).toBe(first.requestId)
+it('sends a request ID on every soak API write and keeps the trade ID across a retry', async () => {
+    const requests: Request[] = []
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        requests.push(new Request(url, init))
+        return Response.json({ ok: true })
     })
+    const env = { apiBaseUrl: 'http://fixture.invalid/api', e2eAdminSecret: 'fixture' }
+    await backendJson(env, '/e2e/sync-schedule')
+    await backendJson(env, '/e2e/process-waivers')
+    await backendAuthedJson(env, '/playoffs/generate', 'fixture-token', { leagueId: 'league' })
+    const propose = (requestId?: string) => backendAuthedJson(env, '/trades/propose', 'fixture-token', {
+        memberId: 'member', ...(requestId ? { requestId } : {}),
+    })
+    await propose()
+    await propose()
+    const ids = requests.map(request => request.headers.get('x-request-id') ?? '')
+    for (const [index, id] of ids.entries()) {
+        expect.soft(id, requests[index].url).toMatch(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i)
+    }
+    expect(new Set(ids).size).toBe(5)
+    const first = await requests[3].json()
+    expect(first.requestId).toBe(ids[3])
+    expect((await requests[4].json()).requestId).toBe(ids[4])
+    await propose(first.requestId)
+    expect(requests[5].headers.get('x-request-id')).toBe(first.requestId)
+    expect(await requests[5].json()).toEqual(first)
 })
 
 type FakeRequest = AsyncIterable<Buffer> & { method: string; url: string }

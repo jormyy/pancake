@@ -46,7 +46,6 @@ BEGIN
     LEFT JOIN private.score_week_certificates certificate
       ON certificate.league_season_id = candidate.id AND certificate.week_number = candidate.week_number
     WHERE NOT candidate.is_finalized
-      OR candidate.week_end >= (p_now AT TIME ZONE 'America/New_York')::date - 4
       OR certificate.input_token IS NULL
       OR certificate.input_token IS DISTINCT FROM CASE WHEN season_token.input_token IS NULL
         THEN private.score_input_token(candidate.id, candidate.week_number)

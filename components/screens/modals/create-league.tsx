@@ -1,3 +1,4 @@
+import { useSending } from '@/hooks/use-sending'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 
 import { useEffect, useRef, useState } from 'react'
@@ -8,11 +9,14 @@ import styles from './create-league.module.css'
 import { Button, Input } from '@/components/ui'
 import { ModalForm, modalFormStyles, useCompactFormLayout } from '@/components/ui/ModalForm'
 import { ModalScreen } from '@/components/ui/ModalScreen'
-import { getErrorMessage } from '@/lib/shared/errors'
+import { isSending } from '@/lib/sending'
+import { getErrorMessage, SendError } from '@/lib/shared/errors'
 import { useGoBack } from '@/components/ui/useGoBack'
 import { shareInviteMessage } from '@/lib/invite-share'
 import { clearEditorDraft, readEditorDraft, saveEditorDraft } from '@/lib/editor-draft'
 import { sessionGeneration } from '@/lib/session-cache-registry'
+import { decide } from '@/lib/decision'
+import { createRequestId } from '@/lib/api-client'
 
 const confirmationKind = 'created-league'
 const isInviteCode = (value: unknown): value is string => typeof value === 'string' && value.length > 0
@@ -24,7 +28,11 @@ export default function CreateLeagueScreen() {
     const [leagueName, setLeagueName] = useState('')
     const [teamName, setTeamName] = useState('')
     const [auctionBudget, setAuctionBudget] = useState('200')
-    const [loading, setLoading] = useState(false)
+    const typed = Boolean(leagueName || teamName || auctionBudget !== '200')
+    const { target: creating, run: send } = useSending('league:create', sent => { if (sent && !typed) goBack() })
+    // Any name may be typed, and a plus sign would split the name of what is being sent.
+    const createTarget = encodeURIComponent(leagueName.trim())
+    const loading = isSending(creating, createTarget)
     const [error, setError] = useState<string | null>(null)
     const [confirmation, setConfirmation] = useState<{ owner: string; generation: number; code: string | null; recoverable: boolean } | null>(null)
     const owner = user?.id
@@ -32,7 +40,7 @@ export default function CreateLeagueScreen() {
     const restoredCode = owner ? readEditorDraft(confirmationKind, owner, isInviteCode) : null
     const inviteCode = currentConfirmation?.code ?? restoredCode
     const recoverable = currentConfirmation?.recoverable ?? Boolean(restoredCode)
-    useUnsentFormUpdate(inviteCode ? !recoverable : Boolean(leagueName || teamName || auctionBudget !== '200'), 'create league form')
+    useUnsentFormUpdate(inviteCode ? !recoverable : typed, 'create league form')
     const activeRef = useRef(true)
     useEffect(() => {
         activeRef.current = true
@@ -46,6 +54,8 @@ export default function CreateLeagueScreen() {
         if (owner) clearEditorDraft(confirmationKind, owner)
         goBack()
     }
+    // A league can be there although no answer came back. Asking again with the same id finds it, and never makes a second one.
+    const asked = useRef({ terms: '', requestId: '' })
     const sharingRef = useRef(false)
     const isCompactLandscape = useCompactFormLayout()
 
@@ -56,24 +66,35 @@ export default function CreateLeagueScreen() {
             setError('League name and team name are required.')
             return
         }
-        const budget = parseInt(auctionBudget, 10)
-        if (isNaN(budget) || budget < 100) {
+        const budget = Number(auctionBudget)
+        if (!/^\d+$/.test(auctionBudget.trim()) || !Number.isSafeInteger(budget)) {
+            setError('Enter the auction budget in whole dollars.')
+            return
+        }
+        if (budget < 100) {
             setError('Auction budget must be at least $100.')
             return
         }
-        setLoading(true)
-        setError(null)
-        try {
-            const league = await createLeague(owner, leagueName.trim(), teamName.trim(), budget)
-            if (!activeRef.current || generation !== sessionGeneration()) return
-            const saved = saveEditorDraft(confirmationKind, owner, league.invite_code)
-            setConfirmation({ owner, generation, code: league.invite_code, recoverable: saved })
-            await refresh()
-        } catch (e) {
-            setError(getErrorMessage(e) ?? 'Something went wrong.')
-        } finally {
-            setLoading(false)
-        }
+        const terms = JSON.stringify([owner, leagueName.trim(), teamName.trim(), budget])
+        if (asked.current.terms !== terms) asked.current = { terms, requestId: createRequestId() }
+        const { requestId } = asked.current
+        const decision = decide('create the league')
+        await send(decision, createTarget, async write => {
+            setError(null)
+            try {
+                const league = await write(() => createLeague(owner, leagueName.trim(), teamName.trim(), budget), { requestId })
+                if (generation !== sessionGeneration()) return
+                if (activeRef.current) {
+                    const saved = saveEditorDraft(confirmationKind, owner, league.invite_code)
+                    setConfirmation({ owner, generation, code: league.invite_code, recoverable: saved })
+                }
+                await refresh()
+                return true
+            } catch (e) {
+                if (activeRef.current && !(e instanceof SendError)) setError(getErrorMessage(e) ?? 'Something went wrong.')
+                else decision.fail(e)
+            }
+        })
     }
 
     async function handleShare() {

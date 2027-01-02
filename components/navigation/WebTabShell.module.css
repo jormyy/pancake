@@ -9,6 +9,8 @@
 
 .contentCompact {
     composes: content;
+    /* This column already stops above the mobile navigation. */
+    --notice-bottom: 0px;
     padding-bottom: var(--pancake-mobile-bottom-nav-height, calc(var(--pancake-layout-shell-bottom-bar-height) + env(safe-area-inset-bottom, 0px)));
     padding-top: var(--pancake-mobile-topbar-height, calc(var(--pancake-layout-shell-topbar-height) + env(safe-area-inset-top, 0px)));
 }
@@ -110,6 +112,9 @@
 
 .leagueMenuLayer { composes: view from '../ui/base.module.css'; position: fixed; inset: 0; z-index: 1000; }
 .leagueMenuBackdrop { composes: button from '../ui/base.module.css'; position: absolute; inset: 0; cursor: default; }
+
+/* The switcher has its own backdrop. Keep its choices above Reload instead of extending a short popup. */
+body:has(> [id="pancake-update-notice"]) .leagueMenuLayer { z-index: 10001; }
 
 .leagueMenu {
     composes: view from '../ui/base.module.css';

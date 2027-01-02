@@ -59,6 +59,10 @@ Use a new output directory each time. On failure, stop and inspect the ledger an
 
 ## Release order for this release
 
+For migrations after `20270115094000`, follow [Trade settlement and waiver release](#trade-settlement-and-waiver-release). **The database and `api` must be live before the web merge.** The earlier groups below describe their own releases, not intermediate merges of this frontend.
+
+### Earlier migrations through forecast retirement
+
 The supplied production head is `20261214011300` (`trade_roster_holds`), with 791 migrations.
 This release adds eight migrations, for 799 migrations:
 `20261214011400_league_roster_policies.sql`, `20261214011500_weekly_roster_floor.sql`, `20261214011600_league_auto_ir_schedule.sql`, `20261214011700_enable_official_league_roster_policy.sql`, `20261214011800_tipoff_mode_aware_completion.sql`, `20261214011900_total_add_week.sql`, `20261215080000_immutable_lineup_history.sql`, and `20261215140000_dynasty_rank_owner.sql`.
@@ -130,7 +134,7 @@ Rollback: `DELETE FROM private.retention_rules` for the six relations, and `GRAN
 `20261231220000_view_claims_processed_at.sql` follows them, for 831 migrations. It redefines `public.view_claims` in place with the same signature and adds `processedAt` to each claim; the frontend falls back to the scheduled date until it is applied, so it needs no Edge release.
 `20270101000000_public_read_catch_up.sql` follows it, for 832 migrations. It replaces the read-only `public.public_read_v2` and its `private.public_projection_rows` helper to serve the catch-up public resources, keeps the existing resource shapes, and needs no Edge or frontend release.
 `20270102000000_nightly_roster_order.sql` follows it, for 833 migrations. It replaces `private.roster_status_game_started` in place with the same signature and grants: a player whose game was on last night's Eastern slate now stays locked until midnight Pacific instead of 12 hours after tip-off, and a game still in progress stays locked. Every check that reads it moves with it: IR and taxi moves, the `locked_until_slate_end` field, accepted trades, taxi acquisition, the weekly roster floor, Auto IR, and lineup notifications. Games that tip before 3 PM Eastern stay locked up to 3 hours longer; later games unlock earlier than before. It also adds the service-only `public.get_nightly_auto_ir_members(text)` and changes no data.
-Apply it, then deploy `process-waivers`, then merge the frontend. The new `process-waivers` runs Auto IR for the run's leagues, then due accepted trades, before that run's claims; one deployed before the migration logs the missing function and still processes claims. The frontend's claim screen stops requiring a drop when the active roster is full, so merging it first sends no-drop claims to waiver runs that do not yet clear IR room.
+Apply it, then deploy `process-waivers`, then merge the frontend. The new `process-waivers` runs Auto IR for the run's leagues, then due accepted trades, before that run's claims; the worker from that release logged the missing function and still processed claims. Since [the batch preparation release](#waiver-batch-preparation), a missing function stops the awards instead. The frontend's claim screen stops requiring a drop when the active roster is full, so merging it first sends no-drop claims to waiver runs that do not yet clear IR room.
 `20270103000000_player_search_draft_age.sql` follows it, for 834 migrations. It replaces `public.view_players` and `public.view_player_search` in place with unchanged signatures and grants. It adds no player data or scheduled work. Apply it before merging the frontend; no Edge deploy is needed. Older clients omit the cutoff, and the new client hides Draft Age until `view_players` advertises support.
 The calendar in `view_players` covers the 2003–2026 NBA drafts. Check each new draft's round dates against the published NBA schedule and extend the calendar in a forward migration. A null second night means both rounds took place on the first date. Unknown classes stay out of filtered results.
 `20270104000000_draft_pick_swap_versions.sql` follows it, for 835 migrations. It adds the insert, update and delete league version triggers to `public.draft_pick_swaps`, so a swap change refreshes open screens. It changes no rows or functions, and it needs no Edge or frontend release, so it can apply before or after either.
@@ -225,7 +229,7 @@ Check `tests/db/live-clock-review-corrections.sql`, `tests/db/live-fallback-guar
 
 **Deploy `matchup-forecast` before applying it**, the reverse of the usual order. The new worker accepts input with or without scoring history. The worker before it rejects input without it and saves nothing, so forecasts would stay at their last values until the deploy. No frontend change is needed. The worker alone delivers the new odds; the migration only removes work it no longer uses, so it can wait for a later release.
 
-When it ships in the same release as the eight migrations above, apply it last. Apply the eight from a staged tree that does not hold this file, because `supabase db push` applies every pending migration and would put this one ahead of its worker.
+When it ships in the same release as the eight migrations above, apply it last in that group. Because `supabase db push` applies every pending migration, stage only through `20270115091100` for step 2 and through `20270115094000` for step 5. Keep [the later migrations](#trade-settlement-and-waiver-release) out of both steps.
 
 1. Get approval that names the exact revision, all nine migrations and every Edge deployment below. Complete the preflight of [Offers and rookie preparation](#offers-and-rookie-preparation) and the earlier group against the preceding 855 migrations.
 2. Apply the seven, then `20270115091100`. The dry run must list the eight in order and not `20270115094000`. Require 863 migrations, an empty dry run of the staged tree, and the checks of each group.
@@ -240,6 +244,220 @@ If the eight have already shipped, deploy `matchup-forecast`, verify it and appl
 After the deploy, each matchup takes the new odds at its next calculation, at the latest after midnight Eastern. The release passes once `public.matchup_forecasts` has a row with `calculated_at` after the deploy and `forecast->>'modelVersion' = 'league-spread-v3'`. When this ships together with the group above, that version replaces `season-variance-v2` in its check.
 
 Run `npm run test:db:sweep` and `npm run test:db:matchup-forecast-season-average` on an isolated stack. To roll back, first use a forward migration that restores the table and its `REVOKE ALL` from `20261115000600_precomputed_forecast_inputs.sql`, the index from `20261211000300_forecast_inputs_bound.sql`, the retention row from `20261119001600_complete_public_read_retention.sql`, the five forecast functions from `20261215230000_game_availability_single_rule.sql` and `private.screen_statistics_targets` from `20261201000100_daily_screen_statistics.sql`. Then restore the previous worker.
+
+### Trade settlement and waiver release
+
+**Database → `api` → `process-trades` → `lineup-optimizer` → `sync-players` → web merge and service worker → remaining workers → CLI.** Merging publishes the web app automatically. Never deploy the new `api` before the database: it passes an offer version to both Accept functions. The old `api` cannot handle `POST /waivers/claims/:id/bid`; the new one needs `edit_waiver_bid_atomic` even for queued inline edits from the previous app. Do not defer these migrations to `afterMerge`, deploy Edge first or use the [single-migration runner](#single-migration-after-merge).
+
+1. Wait for required review, passing checks and [isolated release verification](../docs/verification.md#trade-settlement-and-waiver-release) on the exact candidate. Obtain explicit **pre-merge** authorization for every listed migration (including the saved playoff plan repair and the permanent daily deletions in [Retention and growth](#retention-and-growth)), `api`, `process-trades`, `lineup-optimizer` and `sync-players`, and authorization for each remaining deploy. Keep the switch and any rollback clear of waiver runs, score finalization and season transitions. The previous workers can still award before Auto IR or consume an inconsistent final.
+2. Confirm the full **864-migration** prefix through `20270115094000` read-only, including [the worker and natural forecast check](#forecast-scoring-history-retired). If that prerequisite is missing, stop; never push through forecast retirement in this batch. Compare definitions, owners, effective grants and deployed bundles with the expected base. Save the previous definitions, grants, web artifact and each worker's source and settings. Check for [early brackets](#playoff-entry) before proceeding. Confirm the deployed `lineup-optimizer` supports `roster_refill`. Check for [scored setup previews](#undrafted-playoffs-and-live-schedules) that need a separate decision. Run the read-only row count in [Retention and growth](#retention-and-growth) and have the counts agreed; without that, do not start step 3. Drain old refills and any direct runs without `x-pancake-work-key` before migration, along with scoring, schedule publication, waiver awards, trade settlement and season transitions already in flight. Do not overlap those runs with recovery: the migration can schedule an abandoned refill immediately.
+3. With exclusive migration access, repeat preflight and use the [database steps](#how-a-database-release-runs) from the reviewed revision. The dry run must list only the files below in order. Push with `--skip-vault`. Verify the exact ledger delta, **902 migrations** through `20270115200000`, an empty dry run and the reviewed definitions, owners, grants and data below. Stop on drift or partial application; do not merge.
+
+    | Count | Migration                                          |
+    | ----: | -------------------------------------------------- |
+    |   865 | `20270115100000_trade_settlement_fairness.sql`     |
+    |   866 | `20270115100100_waiver_batch_preparation.sql`      |
+    |   867 | `20270115100200_playoff_entry.sql`                 |
+    |   868 | `20270115100300_setup_schedule_transitions.sql`    |
+    |   869 | `20270115100400_manual_season_advance.sql`         |
+    |   870 | `20270115100500_waiver_bid.sql`                    |
+    |   871 | `20270115100600_overnight_forecast_starts.sql`     |
+    |   872 | `20270115100700_playoff_skipped_weeks.sql`         |
+    |   873 | `20270115100800_repair_locked_playoff_starts.sql`  |
+    |   874 | `20270115100900_mock_room_delete.sql`              |
+    |   875 | `20270115101000_commissioner_calendar_year.sql`    |
+    |   876 | `20270115101100_setup_playoff_previews.sql`        |
+    |   877 | `20270115101300_forecast_locked_starters.sql`      |
+    |   878 | `20270115101400_forecast_lineup_pins.sql`          |
+    |   879 | `20270115101500_all_regular_weeks_skipped.sql`     |
+    |   880 | `20270115101600_legacy_setup_previews.sql`         |
+    |   881 | `20270115101700_isolate_forecast_availability.sql` |
+    |   882 | `20270115101800_auction_nomination_candidates.sql` |
+    |   883 | `20270115101900_notification_preference_patch.sql` |
+    |   884 | `20270115102000_profile_names.sql`                 |
+    |   885 | `20270115102100_projection_game_dates.sql`         |
+    |   886 | `20270115102200_player_projection_dates.sql`       |
+    |   887 | `20270115102300_trade_acceptance.sql`              |
+    |   888 | `20270115102400_alert_delivery.sql`                |
+    |   889 | `20270115102500_lineup_refills.sql`                |
+    |   890 | `20270115102600_final_score_precedence.sql`        |
+    |   891 | `20270115102700_public_bracket_weeks.sql`          |
+    |   892 | `20270115102800_setup_playoff_scoring.sql`         |
+    |   893 | `20270115103100_quick_add_drop.sql`                |
+    |   894 | `20270115103200_live_score_precedence.sql`         |
+    |   895 | `20270115103400_private_lineup_pins.sql`           |
+    |   896 | `20270115103500_waiver_ir_placement.sql`           |
+    |   897 | `20270115103600_trade_settlement_isolation.sql`    |
+    |   898 | `20270115103700_trade_roster_expiry.sql`           |
+    |   899 | `20270115103800_trade_preview_access.sql`          |
+    |   900 | `20270115103900_private_trade_holds.sql`           |
+    |   901 | `20270115104000_retention_growth.sql`              |
+    |   902 | `20270115200000_idle_cron_and_query_waste.sql`     |
+
+4. Deploy and verify `api`, `process-trades`, `lineup-optimizer` and `sync-players`, in that order, from that same revision **before merge**. The first two import the changed push delivery code. Verify that `api` includes both the bracket end-week field and the null-end comparison. Test both bid request shapes, delayed trade acceptance after Undo and device targeting in the isolated rehearsal, not by changing a live claim or sending a live alert. Stop if the reviewed code or base changes.
+5. Only after verification and merge approval, merge the frontend and verify the published app, `public/sw.js` and the generated `api/live/[date].js` route. Check the served score and clock against the newest saved reading.
+6. From the matching merged revision, deploy `process-waivers`, then `live-poll`, `sync-stats`, `sync-scores`, `backfill` and `season-boundary`. All five scoring bundles import the final box-score check in `syncStats.ts`. `season-boundary` reaches it through `syncScores.ts` and also contains the playoff guard. Deploy it once. Then deploy `matchup-forecast` for locked ownership and dated lineup pins. No cron change is needed. The Edge deploy plan also lists eight functions to leave as they are: only the tests of `dispatcher` changed, and the shared code in `refresh-views`, `sync-draft-order`, `sync-player-injuries`, `sync-projections`, `sync-schedule`, `sync-sleeper-projections` and `verify` gives the same results as before.
+7. Install the [CLI](../packages/pancake-cli/README.md) from the matching merged checkout, not the npm registry. Keep the options schema and executable together. Older installations can read the new online results but still miss the second week when filtering saved pages.
+
+For **each** Edge function, recheck the deployed version before writing. Stop on an unexpected change. After deployment verify the active version, downloaded source and `verify_jwt = false` against the release. Require no invocation errors in the last 15 minutes of `edge_invocations` before continuing. Observe the next natural runs and `public.work_dashboard()` for retries, stalls and failures. Do not force a live run.
+
+#### Fair trade settlement
+
+`20270115100000_trade_settlement_fairness.sql` follows `20270115094000`, for 865 migrations. Verify that `public.process_due_accepted_trades_atomic(integer)` still has service-only execution and that `private.trade_settlement_retries` exists with no grants to `anon`, `authenticated` or `service_role`.
+
+Both the regular and nightly workers request at most 50 trades **per call**, not per night. A trade that stays accepted takes its next place from its last attempt, behind trades already waiting but ahead of later arrivals. This includes unchanged holds, game locks and retryable failures. The worker still settles the selected batch in deadline, proposal and ID order. The private retry row disappears on queue completion or trade deletion. No existing deadline, plan or roster needs a backfill.
+
+Run `tests/db/trade-settlement-fairness.sql` and `tests/db/trade-settlement-batch.sql` on an isolated migrated database. To roll back, use [the previous settlement function and retry cleanup](rollbacks/20270115100000_trade_settlement_fairness.sql) as a forward migration. It discards only queue positions, not completed transfers or held agreements. The old worker can again stall behind a full batch of holds.
+
+#### Waiver batch preparation
+
+`20270115100100_waiver_batch_preparation.sql` follows `20270115100000`, for 866 migrations. It changes no stored data. Verify service-only execution of `public.process_waiver_batch(date, integer, jsonb, text)` and `public.count_due_waiver_claims(date)` and owner-only execution of `private.due_waiver_claims(date)`.
+
+`process-waivers` needs the new batch RPC. It prepares every due zone, even for a roster-floor or manual drain. The scheduled zone still gets its nightly pass when no claims are due. It pages Auto IR by league and member in groups of 1,000 across all requested zones before giving due trades their turns, then awards claims. A short or empty trade batch can hide locked rows, so the worker checks remaining due IDs, counts explicit deferrals as turns and activates completed trades before retrying.
+
+Five transient Auto IR failures, a lost lease, exhausted trade retries, a missing Auto IR or settlement RPC, or an unexpected Auto IR error leave every claim pending and uncharged. Known Auto IR refusals, such as a started game or a trade hold, still let the run continue. The trade pass starts no further batches after 30 seconds or 100 batches. Persistent contention can delay the global drain.
+
+The queue tries a failed job three times, then does not add it again for that zone and date. Managers cannot edit or cancel those claims in the meantime. Another zone's nightly job settles them. After an outage lasting past the retries, check for claims that are due but still pending. If any remain, restore the prerequisites and get authorization for one manual `process-waivers` drain instead of waiting for the next night. Run `tests/db/waiver-batch-preparation.sql` and the `process-waivers` Edge tests on a disposable stack. Verify that two leagues with the same local midnight in different zones both award the priority-one team in either worker order.
+
+After restoring the previous worker, a forward migration can restore `public.count_due_waiver_claims` from `20261121000001_league_midnight_waivers.sql`, then drop `public.process_waiver_batch` and finally `private.due_waiver_claims`. This does not undo completed awards.
+
+#### Playoff entry
+
+`20270115100200` replaces `public.generate_playoff_bracket_atomic(uuid)` in place. Verify service-only execution. Default two-team leagues play a final across the full window; with three teams the top seed gets a bye. Unless every regular week was skipped, seeding needs regular results. `season-boundary` must not promote an active league just because an early bracket exists.
+
+Before rollout, check current seasons in non-deleted leagues with at least one non-skipped regular week. Flag a non-void playoff matchup if no non-void regular game exists or the bracket was created before the first regular matchup was created. Review each case separately: timestamps alone do not prove an error. Do not reset or reseed existing brackets. The [generator rollback](rollbacks/20270115100200_playoff_entry.sql) preserves existing brackets and results but reopens early seeding and small-league failures.
+
+#### Setup schedules
+
+`20270115100300` adds `public.league_seasons.setup_preview boolean NOT NULL DEFAULT false`. An editable schedule can include a new manager; a locked schedule cannot silently omit one. The existing sweep, invite and real auction paths roll eligible expired setup forward. Archived preview games stay in their original year without creating a rookie class. No backfill is required.
+
+Among API roles, verify `public.join_league_by_invite_code(text, text)` allows `authenticated` and `service_role`, `public.start_auction_draft_atomic(uuid, text, boolean, integer, integer, text)` allows only `service_role`, and the private `roll_setup_league_season`, `roll_setup_league_seasons` and `future_pick_window` allow none. The [setup rollback](rollbacks/20270115100300_setup_schedule_transitions.sql) removes the new helper but keeps the marker and pick-window reader if any previews were archived. In that case reuse the column on reintroduction. Never move games, drafts or picks back.
+
+#### Manual season advance
+
+`20270115100400` replaces `public.advance_season_atomic(uuid)` with unchanged service-only execution. During playoffs a started bracket requires a finalized, non-void final with a winner. Manual advance can still skip the automatic grace period; archived and bracketless recovery remains available. The [advance rollback](rollbacks/20270115100400_manual_season_advance.sql) permits premature rollover again. It does not reverse completed seasons.
+
+#### Pending waiver bids
+
+`20270115100500` adds `public.edit_waiver_bid_atomic(uuid, uuid, uuid, integer, boolean, uuid)`. Verify execution only by `service_role` among API roles. `api` routes `/bid` and the old inline `/edit` shape (null order, drop and amount present, neither destination flag) to this function. It reads the current drop after acquiring the season lock and preserves prior request receipts. Full edits and ordered changes stay on the original editor. Never fall back from `/bid` to a full edit.
+
+Run `tests/db/waiver-bid.sql` on the migrated local stack. Check that a queued bid keeps the full editor’s most recent drop or clear. Restoring the previous API reintroduces stale drops for older clients. Only after restoring it, a forward migration may run `DROP FUNCTION public.edit_waiver_bid_atomic(uuid, uuid, uuid, integer, boolean, uuid);`. Leave claims and receipts intact.
+
+#### Overnight forecasts
+
+`20270115100600` keeps yesterday's still-live, playable regular-season starts in the original current-season matchup after Eastern midnight. Verify owner-only execution of `private.overnight_forecast_starts(uuid)`, service-only public preparation and unchanged signatures and grants on the six replacements. This changes forecasts, not official scores. It neither recreates scoring history nor backfills lost projections.
+
+To recover, in one forward migration restore `public.prepare_matchup_forecast_inputs(uuid, date)` and the private `compute_matchup_forecast_context(uuid)`, `read_matchup_forecast_context(uuid)` and `matchup_forecast_inputs_ready(uuid)` from `20270115094000_forecast_history_retired.sql`. Restore `private.matchup_forecast_input_fingerprint(uuid)` and `private.queue_changed_matchup_forecasts()` from `20270115090200_event_driven_forecasts.sql`. Only then drop `private.overnight_forecast_starts(uuid)`. Leave scores, caches and retired history alone.
+
+#### Saved breaks before playoffs
+
+`20270115100700` replaces `public.prevent_playoff_start_week_change_after_bracket()` in place. Verify its owner and grants are unchanged. The trigger checks the current season under lock and rejects a playoff edit that would put a saved break at or after the proposed start. It does not change existing schedules, breaks or results. The [saved-break rollback](rollbacks/20270115100700_playoff_skipped_weeks.sql) restores the previous trigger, which allows an earlier start to put the final in a skipped week.
+
+#### Locked playoff recovery
+
+`20270115100800` runs **one data repair** on current, nondeleted, locked active or playoff seasons. A round starting on a saved break cannot score. From the first such start, reserve the earliest later, future Eastern calendar windows of the same lengths without breaks. Record those dates in `private.playoff_round_moves` and move only untouched affected games in place. Each reservation stays with its season and is deleted with it. Check both the retention rule and its status row. Verify the same matchup IDs, seeds, regular cutoff, saved breaks, played rounds and results. Schedule must reach the actual or reserved finish without showing eliminated teams another manager’s games. Verify owner-only access to the reservations and `private.playoff_round_start(uuid, integer, integer)`.
+
+A used or ambiguous round, unsafe calendar or exhausted window aborts the repair. Stop for a separate decision rather than dropping a break, erasing a result or forcing a date. The [locked-start rollback](rollbacks/20270115100800_repair_locked_playoff_starts.sql) refuses if any dates were reserved. In that case only a separately reviewed forward migration preserving the reservations may replace the definitions.
+
+#### Mock rooms and season changes
+
+- `20270115100900` refuses deletion of a live or paused mock room after locking it. Check the room, managers, bids and nominations survive a delayed request. The [mock-room rollback](rollbacks/20270115100900_mock_room_delete.sql) removes this server protection; older clients can replay deletes.
+- `20270115101000` checks the submitted calendar year under the league lock, after receipt replay. Previous clients may still omit it. Verify a stale non-replay cannot change the next season. The [calendar rollback](rollbacks/20270115101000_commissioner_calendar_year.sql) removes that guard.
+- `20270115101100` lets an expired, untouched week-one playoff setup roll before an auction, preserving the original snapshot. It does not change existing data on installation. The [setup rollback](rollbacks/20270115101100_setup_playoff_previews.sql) restores the prior refusal, not the previous season.
+
+#### Empty regular seasons
+
+- `20270115101500` aligns `season-boundary` and `public.apply_season_boundary_after_grace` with manual seeding. If every regular week is explicitly skipped, verify one automatic bracket **after** the correction window. An empty or void schedule alone is insufficient. Restore the previous worker before the [automatic seeding rollback](rollbacks/20270115101500_all_regular_weeks_skipped.sql). Existing brackets stay in place.
+- `20270115101600` extends `private.roll_setup_league_season` to an undrafted schedule from before certificates. Require explicit zero totals for finalized games, exactly matching tie standings and no evidence of play or used assets. Incomplete or ambiguous history stays locked. The [legacy preview rollback](rollbacks/20270115101600_legacy_setup_previews.sql) restores the week-one preview logic from `20270115101100`. Neither installation nor rollback rewrites results or creates certificates.
+
+#### Forecast ownership and availability
+
+`20270115101300` adds owner-only `private.matchup_forecast_players(uuid)` and includes departed starters in the forecast inputs for the original lineup. `20270115101400` includes dated pins and queues a fresh calculation on pin changes. Verify `matchup-forecast` credits the original locked start once even after a transfer or drop, retires it at Final and honors the next day’s eligibility. Neither migration changes official scoring. The old worker can decode these inputs but cannot apply both corrections.
+
+`20270115101700` isolates injury notifications from live scoring. Verify a live stat save can commit while the injury write is open and that a pending availability update makes the forecast stale until processed. The [availability rollback](rollbacks/20270115101700_isolate_forecast_availability.sql) must retain pending work. Restore the prior forecast worker before the [pin rollback](rollbacks/20270115101400_forecast_lineup_pins.sql) and [locked-start input rollback](rollbacks/20270115101300_forecast_locked_starters.sql), in that order. Preserve the previous overnight forecast definitions until their own dependencies are removed.
+
+#### Auction nominations
+
+`20270115101800` replaces `public.view_draft_room` in place. Verify both search orders exclude players already rostered in the same league and season **before** limiting a real auction to 20 choices. Membership checks, mock and rookie drafts, grants and response shape are unchanged. The picker also opens on the previous database, but the [auction rollback](rollbacks/20270115101800_auction_nomination_candidates.sql) can again offer players the nomination write refuses.
+
+#### Notification preferences and delivery
+
+`20270115101900` adds `notification_patch` to `public.save_client_settings_atomic`. It merges only the changed switches into the current row, with the same receipt checks and authenticated-only execution among API roles. It does not rewrite existing choices. Install it **before** publishing a client that sends patches. Without it every patch is refused, including opt-outs. A rejected queued change needs another tap. An older app or an unapplied full save it queued offline can still overwrite a more recent opt-out.
+
+Check that a test alert targets only the current subscription. The new `api` refuses untargeted requests from older clients with update guidance. An older API may send a test to more than one browser. Verify normal delivery separately from tests, and confirm an announcement opens the named league’s Activity view after sign-in.
+
+Before the [preference rollback](rollbacks/20270115101900_notification_preference_patch.sql), withdraw the patch-writing app and service worker and **drain all pending patches**. If old windows or offline queues might still send them, retain the compatible function and fix forward. Restoring the old function does not undo saved choices or receipts.
+
+#### Profile and team names
+
+`20270115102000` adds `public.save_profile_names_atomic(text,uuid,text)` for authenticated users. It changes no existing names on installation. A save updates the caller’s display name and, when specified, their own team name in one transaction. It locks the shared league refresh rows in a consistent order and records a single request receipt. Verify the owner, authenticated-only execution among API roles and the reviewed lock order **before publishing the app**. On an older database the client can fall back to two separate saves and store only one name.
+
+For the [profile rollback](rollbacks/20270115102000_profile_names.sql), withdraw the dependent web app and service worker first and wait for outstanding saves. Removing the function does not reverse saved names. If clients still rely on the combined save, retain the function and fix forward.
+
+#### Playable projection dates
+
+`20270115102100` updates `public.get_league_projection_rows` and `private.public_projection_rows`. Count playable game dates, exclude postponed games and keep a live game's own projection even if a later game has a line. `20270115102200` applies the same rules to both `public.view_player` reads. Verify unchanged response keys and grants. Neither migration changes scoring or stored results.
+
+The first migration and its [undo](rollbacks/20270115102100_projection_game_dates.sql) each increment the single `projection` row in `private.forecast_input_revisions`. This makes prepared inputs stale across all leagues, so the next preparation rebuilds them once. Verify the revision advances once per direction. Restore [the player reader](rollbacks/20270115102200_player_projection_dates.sql) before reverting the projection readers.
+
+#### Trade acceptance after Undo
+
+`20270115102300` adds optional `p_expected_version integer` to `public.accept_trade_atomic` and `public.accept_trade_with_plan_atomic`, replacing the shorter signatures. Check service-only execution for both and `public.retract_trade_acceptance_atomic`. Undo increments the offer version under the existing lock. A delayed Accept carrying the old version must return 409 without changing answers or applying a drop. Existing request receipts still replay.
+
+The new app needs the new `api` to pass the version. Older apps and previously queued Accepts can omit it. A delayed unversioned Accept can still complete a trade of three or more teams after Undo, including a planned drop. Updating the app does not rewrite queued requests.
+
+#### Alert delivery, lineup refills, final scores and public brackets
+
+These four migrations retain the ten existing signatures, owners and grants. Verify owner-only execution on the six private functions and service-only execution among API roles on the four public functions.
+
+- `20270115102400` updates `private.dispatch_notification_delivery`, `private.enqueue_trade_status_notification`, `private.notif_is_stale` and `private.notif_waiver_trigger`. Check that the delivery worker wakes for immediate inserts and suppresses terminal offers and obsolete draft turns. Verify review withdrawal and outbid recipients. A stored pending status can lag a deadline; a withdrawal does not recall a prior acceptance alert. A sender crash can still lose or duplicate a delivery.
+- `20270115102500` updates `private.ensure_lineup_refill_queued`, `private.request_lineup_refill`, `public.claim_lineup_refills` and `public.complete_lineup_refill`. Installation also checks for abandoned requests and may create or advance a wakeup. Watch the next natural keyed retry. A stale completion must not remove a newer claim. A caller without a work key can still overwrite a newer lineup.
+- `20270115102600` updates `public.publish_nba_schedule_atomic`. Late schedule data keeps a revisioned final and its status text. Check that a newer score revision can still correct it. This does not repair previously downgraded games. Avoid concurrent season transfers during finalization: the target season can read the old status before waiting on the original game.
+- `20270115102700` updates `public.public_read_v2`. Check each week of a multi-week playoff matchup. A missing end week means just the start week for filtering; preserve the null in the returned data and sort keys.
+
+#### Undrafted playoffs and live schedules
+
+`20270115102800` adds owner-only `private.score_week_is_excluded(uuid, integer)` and replaces `public.update_score_points_atomic`, `public.finalize_score_week_atomic` and `private.roll_setup_league_season` with unchanged signatures and grants. A playoff bracket generated during setup no longer gets scores, a champion or final alerts before anyone drafts. Both score functions refuse those weeks for older workers too, so the database can go first. `live-poll`, `sync-scores` and `season-boundary` also skip them.
+
+An expired setup can now move on when explicit breaks cover every week before the bracket. A false 0–0 final is voided only if the saved record proves that nobody drafted, played or used an asset. The original winner, scores and certificate stay on the voided row, but it leaves History. Installation changes no rows; recovery happens at the next sweep, invite or auction after expiry.
+
+Before rollout, inspect these cases read-only and get a separate decision for each. Zero points alone does not prove an empty season.
+
+- Setup leagues with a scored bracket but no certificate, a changed lineup revision, or unusual seeds, rounds or breaks. These stay locked.
+- Final and champion alerts still queued for a false result. Voiding the game does not withdraw them, so settle them before resuming delivery.
+
+Run `tests/db/setup-schedule-transitions.sql`. Confirm that a real 0–0 final after a draft still has a champion. The [setup scoring rollback](rollbacks/20270115102800_setup_playoff_scoring.sql) restores the three functions, then drops the helper. It does not reopen completed rollovers. Keep scoring paused for exposed setups if both the workers and the database go back.
+
+`20270115103200` updates `public.publish_nba_schedule_atomic` again. A late schedule can no longer turn a game with recorded play back to Scheduled or move its tip. Without this, dropping the starter erased their points for the day. Run `tests/db/final-score-precedence.sql`. Lineups already erased are not restored. The [live schedule rollback](rollbacks/20270115103200_live_score_precedence.sql) returns to the `20270115102600` definition, so apply it before the final score rollback.
+
+#### Quick Add drops, private pins, waiver placement, stuck settlement and trade previews
+
+- `20270115103100` adds an overload of `public.drop_player_atomic` that takes the reason for a Quick Add drop. Only `authenticated` may execute it. It checks under the roster locks that the drop is still needed and changes nothing if it is not. Existing drops keep their old function. Apply it before the web app. When undoing, restore the web app first and keep the overload until older pages no longer call it. Installed apps from before this release can still drop a player that is no longer in the way. Run `tests/db/quick-add-drop.sql`.
+- `20270115103400` replaces `public.view_roster`, `public.view_lineup` and `public.view_home` with unchanged signatures and grants. They return lineup pins only to the manager who set them. A screen saved before the change keeps the old values until it is read again. Run `tests/db/lineup-pin-views.sql`.
+- `20270115103500` replaces `public.process_next_waiver_claim_atomic` with an unchanged signature and grant. A player awarded straight to injured reserve no longer counts as active for maximum points. Drain waiver awards, trade writes and final scoring first. It does not correct past weeks that are already scored. Run `tests/db/straight-to-ir.sql` and `tests/db/inactive-pickups.sql`.
+- `20270115103600` replaces `public.process_due_accepted_trades_atomic` with an unchanged signature and grant. One accepted trade that cannot settle now waits with its reason while other trades settle and waivers run. Faults that are not about one trade still stop the run. Drain `process-trades` and the trade step of `process-waivers` first. Then check that a later run settles the trades behind a waiting one. Run `tests/db/trade-settlement-isolation.sql`.
+
+- `20270115103700` adds the nullable column `private.trade_settlement_retries.roster_held_since` and replaces `public.hold_trade_for_legality_atomic`, `public.set_trade_roster_plan_atomic` and `public.process_due_accepted_trades_atomic` with unchanged signatures and grants. When a trade is past review and a roster still does not qualify, the first run that finds it starts a 48-hour clock. If the roster still does not qualify then, the trade expires, its players, picks and budget are free again, and every team in it is told once. A repaired roster, a game lock or a service fault stops the clock. Trades already waiting get the full 48 hours from the first run after the upgrade. Drain `process-trades` and the trade step of `process-waivers` first. Run `tests/db/trade-roster-expiry.sql`.
+- `20270115103800` replaces `public.preview_trade_legality` with an unchanged signature and grant. Only the teams in a trade can open its roster check by ID until it is accepted, the same rule as `private.can_read_trade`. Before this, anyone in the league who knew the ID could read a pending, refused or countered offer, and an accepted counter names the offer it replaced. Nothing needs draining. Run `tests/db/trade-preview-privacy.sql`.
+- `20270115103900` replaces `private.check_trade_legality` with a version that also takes the viewer and drops the one without it. Verify that only `service_role` may execute the new one. `public.preview_trade_legality` passes the viewer on, with an unchanged signature and grant. A manager who checks a trade still sees every hold of their own team, but of another team only the players reserved by an accepted trade, no longer its pending offers and waiver drops. Every rule still counts those holds. `public.submit_trade_offer_atomic` needs no change. Nothing needs draining. Undo it before `20270115103800`. Run `tests/db/trade-preview-privacy.sql` and `tests/db/trade-structured-legality.sql`.
+
+None of the seven changes a stored row when installed. Their rollbacks are [private trade holds](rollbacks/20270115103900_private_trade_holds.sql), [trade previews](rollbacks/20270115103800_trade_preview_access.sql), [stuck trades](rollbacks/20270115103700_trade_roster_expiry.sql), [settlement](rollbacks/20270115103600_trade_settlement_isolation.sql), [waiver placement](rollbacks/20270115103500_waiver_ir_placement.sql), [pins](rollbacks/20270115103400_private_lineup_pins.sql) and [Quick Add drops](rollbacks/20270115103100_quick_add_drop.sql). Undoing settlement brings back the fault where one broken trade stops every league. To undo the 48-hour rule, drain the same two workers first. The undo puts back the three earlier functions and drops the clock, so a stuck trade waits without an end again; trades already expired stay expired. Installing the rule again gives every trade still waiting a new 48 hours. Completed trades, awards and waiting reasons are kept.
+
+#### Retention migration
+
+- `20270115104000` follows `20270115103900`, for 901 migrations. It permanently deletes expired rows on the next daily pass: agree the counts in [Retention and growth](#retention-and-growth) before applying it. It needs no Edge or frontend release. Undo it before `20270115103900`. The undo stops the five new cleanups but cannot bring back a deleted row.
+
+#### Idle scheduled work and oversized screen reads
+
+- `20270115200000` follows `20270115104000`, for 902 migrations. It stops score syncs for finished weeks whose saved scores match their inputs, queues the setup rollover only while a league is in setup, and limits coverage alerts to unfinished runs. It changes what several screen reads fetch, not what they show, and lists at most the newest 200 completed trades for each season in league history. It adds `public.get_player_compare_coverage`, a `career_regular_season_games` column on `public.get_dynasty_forecast_inputs`, and three helpers for the screen reads. `public.pick_refresh_dashboard` gains `p_open_only`. Apply it before the web app, which needs the new function and column, and deploy `api`, `process-trades`, `lineup-optimizer` and `sync-players` after it. It changes no stored row. Its [rollback](rollbacks/20270115200000_idle_cron_and_query_waste.sql) restores the earlier functions. Undo it first, before `20270115104000`, and only once the earlier web app is back. Run `tests/db/work-queue-weekly-scoring.sql`, `tests/db/work-queue-schedules.sql`, `tests/db/pick-slot-scheduling.sql`, `tests/db/screen-read-shapes.sql`, `tests/db/league-history.sql` and `tests/db/trade-block-averages.sql`.
+
+#### Combined recovery
+
+1. Stop promotion and identify the applied prefix and active versions. Restore the previous frontend and service worker first if published. Restore the previous CLI as one package, never a mix of options and executable.
+2. Drain open windows and queued versioned Accepts, `/bid` requests, inline edits, settings patches and profile saves. The old `api` ignores offer versions and lacks `/bid`. If a newer client or offline queue can still send these requests, keep the compatible API and database functions and fix forward.
+3. Restore only deployed workers, in reverse order: `matchup-forecast`, then the scoring group (`season-boundary`, `backfill`, `sync-scores`, `sync-stats`, `live-poll`), then `process-waivers`, `sync-players`, `lineup-optimizer`, `process-trades` and `api` including its public policy. Verify each restoration. Older workers can accept inconsistent finals again.
+4. Stop new affected jobs and wait for in-flight alert claims and sends, refills, waiver and trade writes, schedule publication and final score writes to finish. A scheduler pause alone does not drain them. Keep delivery tickets, receipts, queued work and results. Keep awards paused if the previous `process-waivers` returns while an Auto IR or settlement function is missing: it can award the lower bid.
+5. Use **new reviewed forward migrations** to recover only applied changes that need reversal. Start with [idle work and screen reads](rollbacks/20270115200000_idle_cron_and_query_waste.sql), [retention and growth](rollbacks/20270115104000_retention_growth.sql), [private trade holds](rollbacks/20270115103900_private_trade_holds.sql), [trade previews](rollbacks/20270115103800_trade_preview_access.sql), [stuck trades](rollbacks/20270115103700_trade_roster_expiry.sql), [settlement](rollbacks/20270115103600_trade_settlement_isolation.sql), [waiver placement](rollbacks/20270115103500_waiver_ir_placement.sql), [private pins](rollbacks/20270115103400_private_lineup_pins.sql), [live schedules](rollbacks/20270115103200_live_score_precedence.sql), [Quick Add drops](rollbacks/20270115103100_quick_add_drop.sql), [setup scoring](rollbacks/20270115102800_setup_playoff_scoring.sql), [public brackets](rollbacks/20270115102700_public_bracket_weeks.sql), [final scores](rollbacks/20270115102600_final_score_precedence.sql), [lineup refills](rollbacks/20270115102500_lineup_refills.sql), [alerts](rollbacks/20270115102400_alert_delivery.sql), [trade acceptance](rollbacks/20270115102300_trade_acceptance.sql), [player dates](rollbacks/20270115102200_player_projection_dates.sql) and [projection dates](rollbacks/20270115102100_projection_game_dates.sql), in that order. Continue from `20270115102000` through `20270115100000` in reverse order as permitted above. Do not undo reserved playoff moves, completed trades or awards. Keep the bid function while its API is active and recover waiver preparation before trade settlement. Preserve later independent changes. Verify the new ledger, definitions, grants and retained data after each step. Never delete ledger entries.
 
 ### Earlier league roster policy release
 
@@ -613,3 +831,41 @@ It touches no function, needs no Edge or frontend release, and can apply in any 
 Production already has this view and catch-up: they were applied on 2026-11-23 to fill week 6's forecasts, without recording the migration. The view is `CREATE OR REPLACE` and the catch-up only moves requests that are still parked, so applying the migration again in the release is safe.
 Run `npm run test:db:matchup-forecast-week-start` and `npm run test:db:matchup-forecast-budget` on a private stack.
 Rollback: apply `supabase/rollbacks/20261215160000_forecast_new_week_immediately.sql`.
+
+## Retention and growth
+
+`20270115104000_retention_growth.sql` needs no Edge or frontend release. Installing it deletes nothing; the daily retention pass then **permanently deletes** rows, in batches, and the rollback cannot restore them. Agree the deletions before applying it.
+
+| Table | Deleted |
+| --- | --- |
+| `public.matchup_forecasts` | forecasts of finished or voided matchups whose last week ended more than 7 days ago, including every one saved as valid for 100 years |
+| `private.live_feed_audit` | rows written more than 30 days ago, 5000 per pass |
+| `public.player_projections` | weeks that ended before the previous Pacific scoring week, 5000 per pass |
+| `private.forecast_projection_inputs` | game dates more than 7 days old, 5000 per pass |
+| `private.forecast_season_points` | non-current league seasons, and seasons whose last week ended more than 30 days ago, 5000 per pass |
+| `public.dynasty_news` | articles published more than 90 days ago, except the newest 200, 5000 per pass |
+| `public.edge_invocations` | expired monthly partitions; each function's newest success and failure move to the default partition |
+
+Routine `work.succeeded` jobs are no longer written to `public.league_events`; rows already there keep their two-year life. A pass cut at two seconds queues one follow-up ten minutes later. Projection cleanup deletes publish no league version or reload hint.
+
+Count the first deletions, read-only, before applying:
+
+```sql
+WITH d AS (SELECT (now() AT TIME ZONE 'America/New_York')::date AS et,
+  date_trunc('week',timezone('America/Los_Angeles',now()))::date AS week)
+SELECT 'matchup_forecasts' AS relation,count(*) AS rows FROM public.matchup_forecasts f JOIN public.matchups m ON m.id=f.matchup_id
+  JOIN public.league_seasons s ON s.id=m.league_season_id
+  JOIN public.season_weeks w ON w.season_year=s.season_year AND w.week_number=COALESCE(m.end_week_number,m.week_number), d
+  WHERE (m.is_voided OR w.week_end<d.et-7) AND (m.is_finalized OR f.valid_until<now()-interval '7 days')
+UNION ALL SELECT 'live_feed_audit',count(*) FROM private.live_feed_audit WHERE written_at<now()-interval '30 days'
+UNION ALL SELECT 'player_projections',count(*) FROM public.player_projections p
+  JOIN public.season_weeks w ON w.season_year=p.season_year AND w.week_number=p.week_number, d WHERE w.week_end<d.week-7
+UNION ALL SELECT 'forecast_projection_inputs',count(*) FROM private.forecast_projection_inputs, d WHERE game_date<d.et-7
+UNION ALL SELECT 'forecast_season_points',count(*) FROM private.forecast_season_points p, d
+  WHERE NOT EXISTS(SELECT 1 FROM public.league_seasons s WHERE s.league_id=p.league_id AND s.season_year=p.season_year AND s.is_current)
+    OR NOT EXISTS(SELECT 1 FROM public.season_weeks w WHERE w.season_year=p.season_year AND w.week_end>=d.et-30)
+UNION ALL SELECT 'dynasty_news',count(*) FROM public.dynasty_news WHERE published_at<now()-interval '90 days'
+  AND id NOT IN (SELECT id FROM public.dynasty_news ORDER BY published_at DESC,id DESC LIMIT 200);
+```
+
+Run `tests/db/retention-growth.sql`, `tests/db/retention-timeout.sql`, `tests/db/retention-daily.sql` and `tests/db/work-queue-lifecycle.sql` on an isolated stack. The [rollback](rollbacks/20270115104000_retention_growth.sql) restores the earlier functions and stops the five new cleanups.

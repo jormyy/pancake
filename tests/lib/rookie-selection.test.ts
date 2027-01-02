@@ -17,7 +17,7 @@ it('does not resend a rookie selection after a lost reply and preserves the conf
     setSessionOwner('suns')
     const send = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Connection lost'))
     vi.stubGlobal('fetch', send)
-    await expect(makeRookieSelection('rookies', choice)).rejects.toThrow('Connection lost')
+    await expect(makeRookieSelection('rookies', choice)).rejects.toMatchObject({ code: 'unanswered' })
     expect(send).toHaveBeenCalledOnce()
     const [, request] = send.mock.calls[0]
     expect(new Headers(request?.headers).get('x-request-id')).toBe(choice.requestId)

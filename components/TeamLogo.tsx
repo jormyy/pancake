@@ -35,14 +35,22 @@ type TeamLogoProps = {
     size: number
     /** The fallback abbreviation's text class. */
     textClassName?: string
-    fallback?: boolean
+    fallback?: boolean | 'space'
     fallbackRef?: Ref<HTMLSpanElement>
 }
 
 export const TeamLogo = memo(function TeamLogo({ team, size, textClassName, fallback = true, fallbackRef }: TeamLogoProps) {
     const uri = teamLogoUrl(team)
-    const [failed, setFailed] = useState(false)
-    const handleError = useCallback(() => setFailed(true), [])
-    if (!uri || failed) return fallback ? <span ref={fallbackRef} className={cx(styles.fallback, textClassName)}>{team}</span> : null
-    return <img src={uri} alt={team} className={styles.logo} style={logoStyle(size)} draggable={false} data-testid="team-logo" onError={handleError} />
+    const [status, setStatus] = useState<'pending' | 'loaded' | 'failed'>('pending')
+    const handleError = useCallback(() => setStatus('failed'), [])
+    if (fallback === 'space') {
+        if (!uri) return null
+        if (status === 'failed') return <span aria-hidden className={styles.logo} style={logoStyle(size)} />
+    } else if (!uri || status === 'failed') {
+        return fallback ? <span ref={fallbackRef} className={cx(styles.fallback, textClassName)}>{team}</span> : null
+    }
+    // An unreachable image can paint its broken icon before the error event removes it.
+    const pending = fallback === 'space' && status === 'pending'
+    return <img src={uri} alt={team} className={styles.logo} style={pending ? { ...logoStyle(size), visibility: 'hidden' } : logoStyle(size)}
+        draggable={false} data-testid="team-logo" onError={handleError} onLoad={pending ? () => setStatus('loaded') : undefined} />
 })

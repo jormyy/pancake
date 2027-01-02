@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, render, renderHook, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMockRoomsController } from '@/hooks/use-mock-rooms-controller'
+import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'
+import { showAlert } from '@/lib/alert'
 import type { MockDraftRoom } from '@/lib/mockDraftRooms'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
@@ -29,14 +31,73 @@ const deferred = <Value,>() => {
 }
 
 const room = { id: 'room-a', draftType: 'auction' } as MockDraftRoom
+const started = { id: room.id, status: 'in_progress' }
 
 beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
+    clearSessionCaches()
 })
 
 describe('mock room action ownership', () => {
+    it('rejects a start that settles after an account switch before the next render', async () => {
+        setSessionOwner('first')
+        const start = deferred<{ id: string; status: string }>()
+        mocks.startMockDraftRoom.mockReturnValueOnce(start.promise)
+        const openDraftRoom = vi.fn()
+        const hook = renderHook(() => useMockRoomsController({
+            leagueId: 'league-a', memberId: 'member-a', refreshRooms: vi.fn(), openDraftRoom,
+        }))
+        try {
+            await act(async () => {
+                const pending = hook.result.current.handleStartMockRoom(room)
+                setSessionOwner('second')
+                start.resolve({ id: room.id, status: 'in_progress' })
+                await pending
+            })
+            expect(mocks.startMockDraftRoom).toHaveBeenCalledOnce()
+            expect(openDraftRoom).not.toHaveBeenCalled()
+        } finally {
+            hook.unmount()
+            setSessionOwner(null)
+        }
+    })
+
+    it('reports a missing draft without exposing a JavaScript error', async () => {
+        mocks.startMockDraftRoom.mockResolvedValueOnce(undefined)
+        const openDraftRoom = vi.fn()
+        const hook = renderHook(() => useMockRoomsController({
+            leagueId: 'league-a', memberId: 'member-a', refreshRooms: vi.fn(), openDraftRoom,
+        }))
+        try {
+            await act(async () => hook.result.current.handleStartMockRoom(room))
+            expect(openDraftRoom).not.toHaveBeenCalled()
+            expect(showAlert).toHaveBeenCalledWith('Could not start room')
+        } finally { hook.unmount() }
+    })
+
+    it('allows a retry only until a matching live start is confirmed', async () => {
+        mocks.startMockDraftRoom.mockResolvedValueOnce({ ...started, status: 'pending' })
+            .mockResolvedValueOnce(started)
+        const openDraftRoom = vi.fn()
+        const hook = renderHook(() => useMockRoomsController({
+            leagueId: 'league-a', memberId: 'member-a', refreshRooms: vi.fn(), openDraftRoom,
+        }))
+        try {
+            const start = hook.result.current.handleStartMockRoom
+            await act(async () => start(room))
+            expect(openDraftRoom).not.toHaveBeenCalled()
+            await act(async () => start(room))
+            await act(async () => start(room))
+            expect(mocks.startMockDraftRoom).toHaveBeenCalledTimes(2)
+            expect(openDraftRoom).toHaveBeenCalledOnce()
+        } finally {
+            hook.unmount()
+            clearSessionCaches()
+        }
+    })
+
     it('does not navigate a replacement owner after an old start settles', async () => {
-        const start = deferred<{ id: string }>()
+        const start = deferred<typeof started>()
         mocks.startMockDraftRoom.mockReturnValue(start.promise)
         const openA = vi.fn()
         const openB = vi.fn()
@@ -55,16 +116,16 @@ describe('mock room action ownership', () => {
         let pending!: Promise<void>
         await act(async () => { pending = latest.handleStartMockRoom(room); await Promise.resolve() })
         await act(async () => { renderer.rerender(React.createElement(Probe, { owner: 'b' })) })
-        await act(async () => { start.resolve({ id: 'draft-a' }); await pending })
+        await act(async () => { start.resolve(started); await pending })
 
         expect(openA).not.toHaveBeenCalled()
         expect(openB).not.toHaveBeenCalled()
-        expect(latest.roomActionLoading).toBe(false)
+        expect(latest.sendingRooms).toBeNull()
         await act(async () => { renderer.unmount() })
     })
 
     it('does not navigate after an in-flight start outlives the controller', async () => {
-        const start = deferred<{ id: string }>()
+        const start = deferred<typeof started>()
         mocks.startMockDraftRoom.mockReturnValue(start.promise)
         const openDraftRoom = vi.fn()
         let latest!: ReturnType<typeof useMockRoomsController>
@@ -82,7 +143,7 @@ describe('mock room action ownership', () => {
         let pending!: Promise<void>
         await act(async () => { pending = latest.handleStartMockRoom(room); await Promise.resolve() })
         await act(async () => { renderer.unmount() })
-        await act(async () => { start.resolve({ id: 'draft-a' }); await pending })
+        await act(async () => { start.resolve(started); await pending })
 
         expect(openDraftRoom).not.toHaveBeenCalled()
     })

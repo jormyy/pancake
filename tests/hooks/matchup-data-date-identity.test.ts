@@ -109,8 +109,14 @@ it('does not label an old held week as today after midnight', async () => {
     expect(h.latest.selectedDate).toBe('2026-10-28')
     expect(h.latest.myLineup?.bench[0].playerId).toBe('2026-10-28')
 })
-it('keeps refresh authority stable for equal identity objects', async () => {
-    await h.render(); const refresh = h.latest.refresh; await h.render()
+it('keeps one Home read without refreshing memberships again for equal identity objects', async () => {
+    const retry = vi.fn(async () => {})
+    await h.render({ retry })
+    const refresh = h.latest.refresh
+    await h.render({ retry })
+    expect(h.latest.matchup?.id).toBe('matchup')
+    expect(boundary.read).toHaveBeenCalledOnce()
+    expect(retry).not.toHaveBeenCalled()
     expect(h.latest.refresh).toBe(refresh)
     expect(todayET()).toBe('2026-10-27')
 })

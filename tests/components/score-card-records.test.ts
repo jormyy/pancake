@@ -3,13 +3,24 @@ import React from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { ScoreCard } from '@/components/ScoreCard'
+import { colors } from '@/constants/tokens'
 import type { Matchup } from '@/lib/scoring'
 import { labelOf, press, pressables, testIdOf, textHosts } from '@/tests/helpers/dom-tree'
 
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
-vi.mock('@/components/ui/Badge', () => ({ Badge: 'Badge' }))
+
+const matchup = { myTeamName: 'Mine', opponentTeamName: 'Other', myWins: 0, myLosses: 0, opponentWins: 1, opponentLosses: 2, myPoints: 123, opponentPoints: 117, weekNumber: 2 } as Matchup
+
+it('shows a neutral tie without highlighting either final score as the winner', () => {
+    const final = { ...matchup, opponentPoints: matchup.myPoints, isFinalized: true, iWon: null }
+    const card = render(React.createElement(ScoreCard, { matchup: final }))
+    try {
+        expect(card.getByText('Tie').style.color).toBe(colors.textMuted)
+        expect(card.getAllByText('123').map(score => score.classList.contains('scoreWin'))).toEqual([false, false])
+    } finally { card.unmount() }
+})
+
 it('keeps each team record beside its name and score', async () => {
-    const matchup = { myTeamName: 'Mine', opponentTeamName: 'Other', myWins: 0, myLosses: 0, opponentWins: 1, opponentLosses: 2, myPoints: 123, opponentPoints: 117, weekNumber: 2 } as Matchup
     let screen!: RenderResult
     await act(async () => { screen = render(React.createElement(ScoreCard, { matchup, compact: true })) })
     const text = textHosts(screen.baseElement).map(node => node.textContent).flat().join(' ')

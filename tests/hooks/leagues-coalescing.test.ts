@@ -239,6 +239,16 @@ it('defers hidden updates and merges online, focus and visible catch-up signals'
     expect(resumeLatencyMs).toBeLessThanOrEqual(300)
 })
 
+it('watches only the league on screen and rereads when it changes', async () => {
+    await mount()
+    const watched = () => membershipSubscription().watches.map(watch => watch.filter)
+    expect(watched()).toEqual(['user_id=eq.a', 'id=eq.league-a-2', 'league_id=eq.league-a-2'])
+    await act(async () => { latest.setCurrent(latest.memberships[0]!) })
+    await advance(500)
+    expect(watched()).toEqual(['user_id=eq.a', 'id=eq.league-a-1', 'league_id=eq.league-a-1'])
+    expect(boundary.fetch).toHaveBeenCalledOnce()
+})
+
 it('reuses identical rows, then applies a role change, removal and confirmed empty result', async () => {
     await mount()
     const original = latest.memberships

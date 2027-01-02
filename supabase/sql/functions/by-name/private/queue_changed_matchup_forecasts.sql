@@ -32,6 +32,13 @@ BEGIN
     affected:=jsonb_build_array(
       CASE WHEN OLD.enabled THEN jsonb_build_object('season_id',OLD.league_season_id,'member_id',OLD.member_id) END,
       CASE WHEN NEW.enabled THEN jsonb_build_object('season_id',NEW.league_season_id,'member_id',NEW.member_id) END);
+  ELSIF TG_TABLE_NAME='lineup_player_pins' THEN
+    -- Saving a pin need not change a slot. Fence prior claims before the optimizer runs.
+    IF GREATEST(OLD.game_date,NEW.game_date)<today OR (TG_OP='UPDATE' AND OLD IS NOT DISTINCT FROM NEW) THEN RETURN NEW; END IF;
+    target_league:=CASE WHEN TG_OP='DELETE' THEN OLD.league_id WHEN TG_OP='INSERT' OR OLD.league_id=NEW.league_id THEN NEW.league_id END;
+    affected:=jsonb_build_array(
+      CASE WHEN OLD.game_date>=today THEN jsonb_build_object('season_id',OLD.league_season_id,'member_id',OLD.member_id,'date',OLD.game_date) END,
+      CASE WHEN NEW.game_date>=today THEN jsonb_build_object('season_id',NEW.league_season_id,'member_id',NEW.member_id,'date',NEW.game_date) END);
   ELSIF TG_TABLE_NAME='lineup_slot_templates' THEN
     target_league:=CASE WHEN TG_OP='DELETE' THEN OLD.league_id ELSE NEW.league_id END;
   ELSIF TG_TABLE_NAME='players' THEN
@@ -49,8 +56,10 @@ BEGIN
     RETURN NEW;
   END IF;
 
+  -- Even a no-op ON CONFLICT update locks the row. A player update must not hold the
+  -- request live scoring writes, and either transaction can still roll back independently.
   INSERT INTO private.forecast_refresh_requests AS request(scope,league_id,matchup_id,available_at)
-  SELECT 'matchup:'||m.id,m.league_id,m.id,now()
+  SELECT CASE WHEN target_player IS NULL THEN 'matchup:' ELSE 'availability:' END||m.id,m.league_id,m.id,now()
   FROM public.matchups m JOIN public.league_seasons s ON s.id=m.league_season_id AND s.is_current
   JOIN public.leagues l ON l.id=m.league_id AND l.deleted_at IS NULL
   JOIN public.season_weeks w ON w.season_year=s.season_year AND w.week_number=m.week_number
@@ -62,7 +71,8 @@ BEGIN
       AND r.league_season_id=s.id AND r.member_id IN(m.home_member_id,m.away_member_id)))
     AND (affected IS NULL OR EXISTS(SELECT 1 FROM jsonb_array_elements(affected) hint
       WHERE hint->>'season_id'=s.id::text AND hint->>'member_id' IN(m.home_member_id::text,m.away_member_id::text)
-        AND (hint->>'date' IS NULL OR (hint->>'date')::date BETWEEN GREATEST(w.week_start,today) AND e.week_end)))
+        -- A correction may remove the last live start; check the date even if none remain.
+        AND (hint->>'date' IS NULL OR (hint->>'date')::date BETWEEN GREATEST(w.week_start,today-1) AND e.week_end)))
   ORDER BY m.id
   ON CONFLICT(scope) DO UPDATE SET revision=request.revision+1,available_at=now()
     WHERE request.available_at>now();

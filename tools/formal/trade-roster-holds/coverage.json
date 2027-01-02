@@ -57,12 +57,13 @@
     "supabase/sql/functions/by-name/private/trade_hold_conflict.sql",
     "supabase/sql/functions/by-name/private/pending_trades_withdrawn_by.sql",
     "supabase/sql/functions/by-name/private/validate_trade_rosters.sql",
-    "supabase/sql/functions/by-name/public/edit_waiver_claim_atomic.sql"
+    "supabase/sql/functions/by-name/public/edit_waiver_claim_atomic.sql",
+    "supabase/sql/functions/by-name/public/edit_waiver_bid_atomic.sql"
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20270115094000_forecast_history_retired.sql",
-    "sha256": "86cb8424c1120ecb553c2d53504a6278537a31ecff5d6c8d03a2dfcfb3ebf4a8"
+    "through": "20270115200000_idle_cron_and_query_waste.sql",
+    "sha256": "1a02317d3ff61c016c85138a9d11b5843ad1f03042e854c2cdf4644656ab7099"
   },
-  "filesSha256": "df027881cfea300a63ef1354916132588ebfb9bf107336bc9945cead8837d805"
+  "filesSha256": "36b6de0d45a755c7fcf4c302258877baced4c55c994e6ff98f8a05382e443510"
 }

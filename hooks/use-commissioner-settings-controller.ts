@@ -1,4 +1,4 @@
-import type { CommissionerAction } from '@/lib/commissioner-settings-policy'
+import type { CommissionerAction, CommissionerActionId } from '@/lib/commissioner-settings-policy'
 import { useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
 import { tradeVetoDescription } from '@/lib/commissioner-settings-policy'
@@ -6,6 +6,8 @@ import { useCommissionerAdminActions } from '@/hooks/use-commissioner-admin-acti
 import { useCommissionerOverrides } from '@/hooks/use-commissioner-overrides'
 import { useCommissionerSettingsResource } from '@/hooks/use-commissioner-settings-resource'
 import { useAuth } from '@/hooks/use-auth'
+
+const ASKS_FIRST: ReadonlySet<CommissionerActionId> = new Set(['reset-schedule', 'advance-season', 'delete-league'])
 
 export function useCommissionerSettingsController() {
     const { currentLeague: league, isCommissioner, refresh } = useLeagueContext()
@@ -22,11 +24,13 @@ export function useCommissionerSettingsController() {
         refresh,
         onSaved: finishSettings,
     })
-    const overrides = useCommissionerOverrides(user?.id ?? null, league?.id, settings.members)
+    const overrides = useCommissionerOverrides(user?.id ?? null, league?.id, settings.members, settings.revalidateAuthority)
     const admin = useCommissionerAdminActions({
         ownerId: settings.authorityReady ? user?.id ?? null : null,
         league,
         refresh,
+        authorize: settings.revalidateAuthority,
+        onSeasonAdvanced: settings.reloadSeason,
         scheduleStart: settings.playoffCalendar?.ranges?.find(week => !settings.playoffCalendar?.skippedWeeks?.includes(week.week_number))?.week_start,
         onDeleted: () => {
             if (canGoBack()) back()
@@ -34,17 +38,16 @@ export function useCommissionerSettingsController() {
         },
     })
 
-    const authorize = (action: () => void | Promise<unknown>) => async () => {
-        if (await settings.revalidateAuthority()) await action()
+    // A direct save is confirmed by its press, and checks this as it is sent. The others ask first, and leaving before the question ends them.
+    const authorize = (ask: () => void | Promise<unknown>) => async () => {
+        if (await settings.revalidateAuthority()) await ask()
     }
-    const guardAction = (action: CommissionerAction): CommissionerAction => ({ ...action, onClick: authorize(action.onClick) })
+    const guardAction = (action: CommissionerAction): CommissionerAction => ASKS_FIRST.has(action.id) ? { ...action, onClick: authorize(action.onClick) } : action
 
     return {
         ...settings,
         ...overrides,
         ...admin,
-        handleFaabOverride: authorize(overrides.handleFaabOverride),
-        handleAddCountOverride: authorize(overrides.handleAddCountOverride),
         handleDeleteLeague: authorize(admin.handleDeleteLeague),
         lifecycle: { ...admin.lifecycle, actions: admin.lifecycle.actions.map(guardAction) },
         lowerPriorityActions: admin.lowerPriorityActions.map(guardAction),

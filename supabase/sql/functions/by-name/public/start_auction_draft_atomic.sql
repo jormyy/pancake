@@ -20,6 +20,9 @@ DECLARE
   v_season league_seasons%ROWTYPE;
   v_draft drafts%ROWTYPE;
   v_member_count int;
+  v_scheduled_members int;
+  v_scheduled_weeks int;
+  v_target_year int;
   v_budget int;
   v_is_mock boolean := COALESCE(p_is_mock, false);
 BEGIN
@@ -53,6 +56,11 @@ BEGIN
       USING ERRCODE = 'P0001';
   END IF;
 
+  IF NOT v_is_mock THEN
+    v_target_year := private.setup_season_year_et();
+    PERFORM private.roll_setup_league_season(p_league_id, v_target_year);
+  END IF;
+
   SELECT * INTO v_season
     FROM league_seasons
    WHERE league_id = p_league_id
@@ -60,6 +68,10 @@ BEGIN
    FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'No active season for this league';
+  END IF;
+
+  IF NOT v_is_mock AND v_season.season_year < v_target_year THEN
+    RAISE EXCEPTION 'This season has ended. Check the league’s results before starting a new season.';
   END IF;
 
   IF NOT v_is_mock AND EXISTS (
@@ -83,6 +95,22 @@ BEGIN
 
   IF NOT v_is_mock THEN
     PERFORM private.league_playoff_round_plan(v_league.id, v_member_count);
+
+    -- A join may have committed before the invite guard was installed.
+    -- A one-week odd league legitimately has one team on a bye.
+    SELECT count(DISTINCT m.week_number), count(DISTINCT team.id)
+      INTO v_scheduled_weeks, v_scheduled_members
+      FROM matchups m CROSS JOIN LATERAL (VALUES (m.home_member_id), (m.away_member_id)) team(id)
+     WHERE m.league_season_id = v_season.id AND m.matchup_type = 'regular_season' AND NOT m.is_voided;
+    IF v_scheduled_weeks > 0 AND v_scheduled_members < v_member_count
+       AND NOT (v_scheduled_weeks = 1 AND v_member_count % 2 = 1 AND v_scheduled_members = v_member_count - 1) THEN
+      BEGIN
+        PERFORM private.assert_schedule_not_started(v_season.id);
+      EXCEPTION WHEN SQLSTATE 'P0001' THEN
+        RAISE EXCEPTION 'A team is missing from the locked schedule. Start the auction next season.';
+      END;
+      PERFORM public.replace_regular_season_matchups_atomic(p_league_id, v_season.id, true);
+    END IF;
   END IF;
 
   INSERT INTO drafts (

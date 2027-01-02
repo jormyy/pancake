@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { keepNewestGames, type LiveSnapshot } from '@pancake/core'
+import { liveScoreView } from '../lib/live-score-view'
 import { createLiveHandler } from '../server/live/handler'
 
 const now = Date.parse('2026-10-31T23:00:05Z')
@@ -53,6 +55,49 @@ async function sourceSelection(source: typeof event, nbaTime = now, nbaBox = box
   return {response,body:await response.json(),calls}
 }
 
+function unsyncedFinal(route: 'source' | 'deployed') {
+  const final = { ...box, gameStatus: 3, period: 4, gameClock: '', gameStatusText: 'Final',
+    homeTeam: { ...box.homeTeam, score: 30, statistics: { points: 30 }, players: [
+      { ...box.homeTeam.players[0], statistics: { ...stats, points: 22 } },
+      { ...box.homeTeam.players[0], personId: 12, statistics: { ...stats, points: 8 } },
+    ] } }
+  const sibling = liveBox('0022600002', 'LAL', 'GSW')
+  let clock = now
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    if (url.hostname === 'site.api.espn.com') return Response.json({ events: [] })
+    const meta = { time: new Date(clock).toISOString() }
+    if (url.pathname.includes('scoreboard')) return Response.json({ meta, scoreboard: { games: [boardRow(final), boardRow(sibling)] } })
+    return Response.json({ meta, game: url.pathname.endsWith(`boxscore_${final.gameId}.json`) ? final : sibling })
+  })
+  const handler = createLiveHandler({ now: () => clock })
+  // Vercel runs the tracked bundle, not the source handler exercised by local development.
+  if (route === 'deployed') vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now)
+  const deployed = route === 'deployed' ? bundledLiveHandler() : null
+  const saved = {
+    selectedDate: date, liveStats: {}, matchup: { id: 'm', myMemberId: 'a', opponentMemberId: 'b' },
+    todaysGames: [{ id: 'g', nba_game_id: final.gameId, game_date: date, home_team: 'BOS', away_team: 'NYK', status: 'InProgress' }],
+    liveBasis: [{ id: 'm', homeMemberId: 'a', awayMemberId: 'b', homePoints: 0, awayPoints: 0, finalized: false,
+      players: [{ playerId: 'one', memberId: 'a', team: 'BOS', nbaId: '10', gameId: final.gameId, savedAt: 0, savedPoints: 0, starter: true }] }],
+  } as unknown as Parameters<typeof liveScoreView>[0]
+  let poll: LiveSnapshot | null = null
+  async function read(elapsed: number) {
+    clock = now + elapsed
+    let snapshot: LiveSnapshot
+    if (deployed) {
+      vi.setSystemTime(clock)
+      snapshot = await readBundled(deployed)
+    } else {
+      const response = await handler(new Request(`http://local/api/live/${date}`))
+      expect(response.status).toBe(200)
+      snapshot = await response.json()
+    }
+    poll = keepNewestGames(poll, snapshot)
+    return { snapshot, view: liveScoreView(saved, poll, { points: 1 }, clock) }
+  }
+  return { final, read }
+}
+
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
 type BundledHandler = (request: { url?: string; method?: string }, response: {
@@ -75,6 +120,15 @@ async function readBundled(handler: BundledHandler) {
   if (response.statusCode !== 200) throw new Error(`Bundled live route returned ${response.statusCode}`)
   return JSON.parse(body)
 }
+
+it('answers a repeat read of the same snapshot with 304 and no body', async () => {
+  const handler = createLiveHandler({ now: () => now, disabled: () => true })
+  const url = `http://local/api/live/${date}`
+  const first = await handler(new Request(url))
+  const again = await handler(new Request(url, { headers: { 'if-none-match': first.headers.get('etag')! } }))
+  expect(again.status).toBe(304)
+  expect(await again.text()).toBe('')
+})
 
 function halftimeRefreshFeed(clock: { value: number }, halftimeClock: string) {
   const halftime = liveBox('0022600201','BOS','NYK',{period:2,clock:halftimeClock,statusText:'Halftime'})
@@ -297,6 +351,31 @@ describe('public live route', () => {
     const result = await sourceSelection(structuredClone(event),now-600000,final)
     expect(result.body.games[0]).toMatchObject({source:'nba',status:'Final'})
     expect(result.calls.some(path=>path.endsWith('/summary'))).toBe(false)
+  })
+
+  it.each(['source', 'deployed'] as const)('%s withholds a public final when player and board totals agree but team statistics disagree', async route => {
+    const { final, read } = unsyncedFinal(route)
+    final.homeTeam.score = 28
+    final.homeTeam.players[0].statistics.points = 20
+    const rejected = await read(0)
+    expect.soft(rejected.snapshot.unavailable).toEqual([final.gameId])
+    expect.soft(rejected.view.todaysGames[0].status).toBe('InProgress')
+    expect.soft(rejected.view).toMatchObject({ delayed: true, matchup: { myPoints: 0 } })
+    final.homeTeam.statistics.points = 28
+    const recovered = await read(21000)
+    expect(recovered.view.todaysGames[0].status).toBe('Final')
+    expect(recovered.view).toMatchObject({ delayed: false, matchup: { myPoints: 20 } })
+  })
+
+  it.each(['source', 'deployed'] as const)('%s rechecks an unsynced final for scorer corrections with unchanged team totals', async route => {
+    const { final, read } = unsyncedFinal(route)
+    const first = await read(0)
+    expect(first.view).toMatchObject({ delayed: false, matchup: { myPoints: 22 } })
+    final.homeTeam.players[0].statistics.points = 20
+    final.homeTeam.players[1].statistics.points = 10
+    const corrected = await read(11 * 60000)
+    expect(corrected.view).toMatchObject({ delayed: false, matchup: { myPoints: 20 }, liveStats: { one: { points: 20 } } })
+    expect(corrected.view.todaysGames[0]).toMatchObject({ status: 'Final', home_score: 30 })
   })
 
   it('shares a live game within the 20s refresh window, revalidates on the next origin tick, and reuses completion-pending for five minutes', async () => {
@@ -885,12 +964,39 @@ it('retains the last valid in-progress ESPN snapshot for one game during a trans
   expect(secondBody.unavailable).toBeUndefined()
   expect(secondBody.games.find((g:{id:string})=>g.id==='espn:4002').home.score).toBe(8)
 
-  clock+=125000
+  const saved = {
+    selectedDate: date, liveStats: {}, matchup: { id: 'm', myMemberId: 'a', opponentMemberId: 'b' },
+    todaysGames: [
+      { id: 'ok', nba_game_id: '0021', game_date: date, home_team: 'BOS', away_team: 'NYK', status: 'InProgress' },
+      { id: 'missing', nba_game_id: '0022', game_date: date, home_team: 'LAL', away_team: 'GSW', status: 'InProgress' },
+    ],
+    liveBasis: [{ id: 'm', homeMemberId: 'a', awayMemberId: 'b', homePoints: 0, awayPoints: 0, finalized: false,
+      players: [
+        { playerId: 'one', memberId: 'a', team: 'BOS', espnId: '20', gameId: '0021', savedAt: 0, savedPoints: 0, starter: true },
+        { playerId: 'two', memberId: 'a', team: 'LAL', espnId: '40', gameId: '0022', savedAt: 0, savedPoints: 0, starter: true },
+      ] }],
+  } as unknown as Parameters<typeof liveScoreView>[0]
+  clock += 80000
+  const cached: LiveSnapshot = await (await handler(new Request(`http://local/api/live/${date}`))).json()
+  const poll = keepNewestGames(keepNewestGames(firstBody, secondBody), cached)
+  const held = liveScoreView(saved, poll, { points: 1 }, clock)
+  expect(held.matchup?.myPoints).toBe(13)
+  expect(held.verifiedClocks.has('missing')).toBe(true)
+
+  clock += 40000
   const expiredRes=await handler(new Request(`http://local/api/live/${date}`))
   expect(expiredRes.status).toBe(200)
   const expiredBody=await expiredRes.json()
   expect(expiredBody.games).toHaveLength(1)
   expect(expiredBody.unavailable).toEqual(['espn:4002'])
+  const merged = keepNewestGames(poll, expiredBody)
+  const view = liveScoreView(saved, merged, { points: 1 }, clock)
+  expect.soft(merged?.games.find(game => game.id === 'espn:4002')?.observedAt).toBe(now)
+  expect.soft([...view.verifiedClocks]).toEqual(['ok'])
+  expect.soft(view.matchup?.myPoints).toBe(5)
+  expect(view.liveStats.two).toBeUndefined()
+  expect(view.liveStats.one.points).toBe(5)
+  expect(view.delayed).toBe(true)
 })
 
 it('stops re-fetching settled completion-pending ESPN summaries after 30 minutes of unchanged scoreboard state until NBA recovers',async()=>{

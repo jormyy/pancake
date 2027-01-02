@@ -13,6 +13,12 @@ BEGIN
   END IF;
   IF p_trade_id IS NOT NULL THEN
     SELECT * INTO STRICT v_trade FROM trades WHERE id=p_trade_id AND league_id=p_league_id;
+    -- The same rule as private.can_read_trade, for a caller without auth.uid().
+    IF v_trade.status NOT IN ('accepted','completed') AND NOT EXISTS(
+      SELECT 1 FROM trade_participants party JOIN league_members member ON member.id=party.member_id
+      WHERE party.trade_id=p_trade_id AND member.user_id=p_user_id) THEN
+      RAISE EXCEPTION 'You cannot view this trade roster plan.' USING ERRCODE='42501';
+    END IF;
     v_season:=v_trade.league_season_id;
     SELECT array_agg(member_id ORDER BY sort_order,member_id),jsonb_object_agg(member_id::text,jsonb_build_object('dropPlayerIds',drop_player_ids,'rosterMoves',roster_moves,'irPlayerIds',(SELECT COALESCE(jsonb_agg(player_id),'[]') FROM trade_items WHERE trade_id=p_trade_id AND to_member_id=member_id AND to_ir),'taxiPlayerIds',(SELECT COALESCE(jsonb_agg(player_id),'[]') FROM trade_items WHERE trade_id=p_trade_id AND to_member_id=member_id AND to_taxi)))
       INTO v_members,v_plans FROM trade_participants WHERE trade_id=p_trade_id;
@@ -38,6 +44,6 @@ BEGIN
     SELECT COALESCE(jsonb_agg(CASE WHEN value->>'toMemberId'=v_override.key THEN value||jsonb_build_object('toIR',false,'toTaxi',false) ELSE value END),'[]')
       INTO v_items FROM jsonb_array_elements(v_items);
   END LOOP;
-  RETURN private.check_trade_legality(p_league_id,v_season,v_members,v_items,v_plans,p_trade_id);
+  RETURN private.check_trade_legality(p_league_id,v_season,v_members,v_items,v_plans,p_trade_id,p_user_id);
 END;
 $$;

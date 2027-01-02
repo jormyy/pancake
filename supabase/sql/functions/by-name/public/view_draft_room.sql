@@ -135,12 +135,18 @@ BEGIN
     SELECT array_agg(p.id ORDER BY p.last_name, p.display_name, p.id) INTO picked_ids
       FROM (SELECT p2.id, p2.last_name, p2.display_name
         FROM public.players p2 WHERE NOT EXISTS (SELECT 1 FROM public.nominations WHERE draft_id = draft.id AND player_id = p2.id)
+          AND NOT EXISTS (SELECT 1 FROM public.roster_players roster
+            WHERE draft.draft_type = 'auction' AND NOT draft.is_mock AND roster.league_id = draft.league_id
+              AND roster.league_season_id = draft.league_season_id AND roster.player_id = p2.id)
           AND (COALESCE(p_params->>'query', '') = '' OR p2.display_name ILIKE '%' || (p_params->>'query') || '%')
         ORDER BY p2.last_name, p2.display_name, p2.id LIMIT 20) p;
   ELSE
     SELECT array_agg(p.id ORDER BY p.dynasty_rank NULLS LAST, p.last_name, p.display_name, p.id) INTO picked_ids
       FROM (SELECT p2.id, p2.dynasty_rank, p2.last_name, p2.display_name
         FROM public.players p2 WHERE NOT EXISTS (SELECT 1 FROM public.nominations WHERE draft_id = draft.id AND player_id = p2.id)
+          AND NOT EXISTS (SELECT 1 FROM public.roster_players roster
+            WHERE draft.draft_type = 'auction' AND NOT draft.is_mock AND roster.league_id = draft.league_id
+              AND roster.league_season_id = draft.league_season_id AND roster.player_id = p2.id)
           AND (COALESCE(p_params->>'query', '') = '' OR p2.display_name ILIKE '%' || (p_params->>'query') || '%')
         ORDER BY p2.dynasty_rank NULLS LAST, p2.last_name, p2.display_name, p2.id LIMIT 20) p;
   END IF;

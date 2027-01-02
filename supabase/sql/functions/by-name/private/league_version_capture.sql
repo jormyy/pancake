@@ -9,6 +9,8 @@ DECLARE changed_sql text; leagues_sql text; affected record;
   ignored text[] := ARRAY['updated_at','set_at'];
   home_changes jsonb; home_changed boolean; forecast_ids jsonb;
 BEGIN
+  IF TG_OP='DELETE' AND TG_TABLE_NAME IN ('player_projections','projection_sync_runs','fantasypros_projection_rows','sleeper_projection_rows')
+    AND current_setting('pancake.projection_cleanup',true)='on' THEN RETURN NULL; END IF;
   IF TG_TABLE_NAME IN ('standings_current','matchup_totals','player_season_averages','trade_value_cache') THEN
     ignored := ignored||ARRAY['version','refreshed_at'];
   END IF;

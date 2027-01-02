@@ -30,6 +30,8 @@ CREATE TEMP TABLE hashtag_trade_before AS SELECT * FROM public.dynasty_rankings 
 CREATE TEMP TABLE hashtag_picks_before AS TABLE public.dynasty_pick_values;
 DELETE FROM private.work_items WHERE kind='sync-rankings';
 DELETE FROM private.work_kinds WHERE kind='sync-rankings';
+-- The replayed migrations predate the career games column and cannot replace the newer return type.
+DROP FUNCTION public.get_dynasty_forecast_inputs(uuid,uuid,integer,uuid[],text,integer,integer);
 \ir ../../supabase/migrations/20261129000100_restore_hashtag_rankings.sql
 \ir ../../supabase/migrations/20261130000100_player_page_speed.sql
 \ir ../../supabase/migrations/20270115000000_restrict_trade_value_review_auth.sql

@@ -38,7 +38,8 @@ BEGIN
     END LOOP;
     v_slots:=v_next;
   END LOOP;
-  v_start:=v_season.playoff_start_week+COALESCE((SELECT sum(length) FROM unnest(v_season.playoff_round_weeks[1:p_round-1]) length),0);
+  v_start:=private.playoff_round_start(p_season_id,p_round,v_season.playoff_start_week+
+    COALESCE((SELECT sum(length) FROM unnest(v_season.playoff_round_weeks[1:p_round-1]) length),0)::int);
   v_end:=v_start+v_season.playoff_round_weeks[p_round]-1;
   PERFORM private.assert_playoff_window(v_season.season_year,v_start,v_season.playoff_round_weeks[p_round:cardinality(v_season.playoff_round_weeks)]);
   v_type:=CASE cardinality(v_season.playoff_round_weeks)-p_round WHEN 0 THEN 'playoff_final'::matchup_type

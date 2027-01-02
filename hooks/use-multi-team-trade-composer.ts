@@ -59,7 +59,7 @@ export function useMultiTeamTradeComposer({
     // A failed slot refresh records the pick revision it read, so its error holds until a later read of the picks succeeds.
     const [rosterError, setRosterError] = useState<{ message: string; pickRevision?: number } | null>(null)
     const [loadedParticipantKey, setLoadedParticipantKey] = useState('')
-    const [statsParticipantKey, setStatsParticipantKey] = useState('')
+    const [averagedMembers, setAveragedMembers] = useState<Record<string, true>>({})
     const [retryToken, setRetryToken] = useState(0)
     const rosterLoadSeqRef = useRef(0)
     const statsLoadSeqRef = useRef(0)
@@ -107,7 +107,7 @@ export function useMultiTeamTradeComposer({
         setAvgStatsMap(EMPTY_STATS_MAP)
         setRosterError(null)
         setLoadedParticipantKey('')
-        setStatsParticipantKey('')
+        setAveragedMembers({})
         setRosterLoading(false)
     }, [myMemberId])
 
@@ -222,28 +222,50 @@ export function useMultiTeamTradeComposer({
             return
         }
         const slotsOnly = missingParticipantIds.length === 0
+        const statsId = statsLoadSeqRef.current
+        const ownsStats = () => statsLoadSeqRef.current === statsId && isCurrent(generation)
 
         if (!slotsOnly) {
             setRosterLoading(true)
             setRosterError(null)
         }
 
+        async function readRosters() {
+            const rosters = await getRostersForMembers(missingParticipantIds, leagueId)
+            const tradeable = Object.fromEntries(missingParticipantIds.map((memberId) => [
+                memberId,
+                (rosters[memberId] ?? []).filter((player) => isTradeableRosterPlayer(player, allowInactiveTrades)),
+            ]))
+            if (rosterLoadSeqRef.current === requestId) void loadAverages(Object.values(tradeable).flat().map((player) => player.players.id))
+            return withTradeRosterValues(tradeable)
+        }
+
+        // Averages are optional: the teams can be traded before they arrive and when they fail.
+        async function loadAverages(playerIds: string[]) {
+            try {
+                const stats = await getRosterStatsMaps(playerIds, leagueId)
+                if (!ownsStats()) return
+                setAvgMap((current) => new Map([...current, ...stats.avgMap]))
+                setAvgStatsMap((current) => new Map([...current, ...stats.avgStatsMap]))
+            } catch (error) {
+                if (ownsStats()) console.warn('Could not load optional trade player averages.', error)
+            } finally {
+                if (ownsStats()) setAveragedMembers((current) => ({ ...current, ...Object.fromEntries(missingParticipantIds.map((memberId) => [memberId, true as const])) }))
+            }
+        }
+
         async function loadParticipantAssets() {
             try {
                 const [rosters, picks] = await Promise.all([
-                    slotsOnly ? undefined : getRostersForMembers(missingParticipantIds, leagueId).then(withTradeRosterValues),
+                    slotsOnly ? {} : readRosters(),
                     getPicksForMembers(pickOwnerIds, leagueId, { tradeableOnly: true }),
                 ])
                 if (rosterLoadSeqRef.current !== requestId || !isCurrent(generation)) return
 
-                const nextRosters = Object.fromEntries(missingParticipantIds.map((memberId) => [
-                    memberId,
-                    (rosters?.[memberId] ?? []).filter((player) => isTradeableRosterPlayer(player, allowInactiveTrades)),
-                ]))
                 assetsEpoch.current = generation
                 loadedPickRevision.current = pickRevision
                 setParticipantAssets((current) => ({
-                    rosters: { ...current.rosters, ...nextRosters },
+                    rosters: { ...current.rosters, ...rosters },
                     picks: { ...current.picks, ...picks },
                 }))
                 setLoadedParticipantKey(selectedParticipantKey)
@@ -303,42 +325,6 @@ export function useMultiTeamTradeComposer({
         return () => unavailablePickScope.supersede()
     }, [enabled, leagueId, unavailablePickKey, pickRevision, retryToken, canRead, capture, isCurrent, epoch, unavailablePickScope])
 
-    useEffect(() => {
-        const requestId = ++statsLoadSeqRef.current
-        if (!canRead()) return
-        const generation = capture()
-
-        const ownsCompleteSnapshot = assetsEpoch.current === generation && enabled && leagueId && myMemberId &&
-            participantIds[0] === myMemberId && loadedParticipantKey === selectedParticipantKey &&
-            participantIds.every((memberId) => memberId in participantRosters && memberId in participantPicks)
-        if (!ownsCompleteSnapshot) return
-
-        async function loadParticipantStats() {
-            try {
-                const stats = await getRosterStatsMaps(
-                    participantIds.flatMap((memberId) =>
-                        (participantRosters[memberId] ?? []).map((player) => player.players.id)),
-                    leagueId,
-                )
-                if (statsLoadSeqRef.current !== requestId || !isCurrent(generation)) return
-                setAvgMap(stats.avgMap)
-                setAvgStatsMap(stats.avgStatsMap)
-            } catch (error) {
-                if (statsLoadSeqRef.current === requestId && isCurrent(generation)) {
-                    console.warn('Could not load optional trade player averages.', error)
-                }
-            } finally {
-                if (statsLoadSeqRef.current === requestId && isCurrent(generation)) setStatsParticipantKey(selectedParticipantKey)
-            }
-        }
-
-        void loadParticipantStats()
-        return () => {
-            if (statsLoadSeqRef.current === requestId) statsLoadSeqRef.current += 1
-        }
-    }, [enabled, leagueId, loadedParticipantKey, myMemberId, participantIds, participantPicks,
-        participantRosters, selectedParticipantKey, canRead, capture, isCurrent, epoch])
-
     const assetsLoaded = participantIds[0] === myMemberId && loadedParticipantKey === selectedParticipantKey &&
         participantIds.every((memberId) => memberId in participantRosters && memberId in participantPicks)
     const listError = rosterError && (rosterError.pickRevision === undefined || loadedPickRevision.current < rosterError.pickRevision)
@@ -363,7 +349,7 @@ export function useMultiTeamTradeComposer({
         rosterError: assetsError,
         loadedParticipantKey,
         assetsLoaded,
-        displayReady: assetsLoaded && statsParticipantKey === selectedParticipantKey,
+        displayReady: assetsLoaded && participantIds.every((memberId) => memberId in averagedMembers),
         assetsReady,
         selectedAssetsAvailable,
         reset,

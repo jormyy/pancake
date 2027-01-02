@@ -3,16 +3,9 @@ import { useGlobalSearchParams, useRouter, type Href } from '@/lib/navigation'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
 import { onLifecycle, readsAllowed } from '@/lib/lifecycle'
+import { postPushOwner } from '@/lib/web-push-owner'
 
 const NOTIFICATION_CLICK = 'PANCAKE_NOTIFICATION_CLICK'
-
-// The service worker shows a push's details only when it names this account (public/sw.js).
-function postPushOwner(userId: string | null) {
-    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
-    const message = { type: 'PANCAKE_PUSH_OWNER', userId }
-    navigator.serviceWorker.controller?.postMessage(message)
-    void navigator.serviceWorker.ready?.then(registration => registration.active?.postMessage(message)).catch(() => {})
-}
 
 export function useWebPushNotifications() {
     const { user } = useAuth()
@@ -21,12 +14,6 @@ export function useWebPushNotifications() {
     const { league } = useGlobalSearchParams<{ league?: string | string[] }>()
     const leagueParam = Array.isArray(league) ? league[0] : league
     const { memberships, current, setCurrent, membershipValidated } = useLeagueContext()
-
-    useEffect(() => {
-        if (!userId) return
-        postPushOwner(userId)
-        return () => postPushOwner(null)
-    }, [userId])
 
     // A notification link names its league. Switch to it, then drop the param so screens
     // that wait on it (the trades screen) resolve against the right league.
@@ -75,11 +62,22 @@ export function useWebPushNotifications() {
     useEffect(() => {
         if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
         const onMessage = (event: MessageEvent) => {
+            if (event.data?.type === 'PANCAKE_NOTIFICATION_PROBE') {
+                event.source?.postMessage({ type: 'PANCAKE_NOTIFICATION_READY', userId })
+                return
+            }
             if (event.data?.type !== NOTIFICATION_CLICK || typeof event.data.url !== 'string') return
             if (!event.data.url.startsWith('/') || event.data.url.startsWith('//')) return
             router.dismissTo(event.data.url as Href)
         }
         navigator.serviceWorker.addEventListener('message', onMessage)
         return () => navigator.serviceWorker.removeEventListener('message', onMessage)
-    }, [router])
+    }, [router, userId])
+
+    // The worker can deliver a pending tap as soon as it learns the owner.
+    useEffect(() => {
+        if (!userId) return
+        postPushOwner(userId)
+        return () => postPushOwner(null)
+    }, [userId])
 }

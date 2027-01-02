@@ -220,15 +220,15 @@ it.each([false, true])('keeps minutes and game paging with compact=%s', async co
     expect(text()).toContain('0.0')
     expect(text().indexOf('FP')).toBeLessThan(text().indexOf('MIN'))
     expect(text()).toContain('45')
-    expect(text()).toContain('DNP')
+    expect(text().match(/DNP/g)).toHaveLength(1)
     expect(text()).not.toContain('99')
-    const more = pressables(screen.baseElement)[0]
+    const more = findByLabel(screen.baseElement, 'Load more games')
     await act(async () => press(more))
     expect(onLoadMore).toHaveBeenCalledOnce()
     await act(async () => screen.rerender(React.createElement(GameLogTable, {
         games: [game()], fantasyPointsMap: null, hasMore: true, loadingMore: true, onLoadMore,
     })))
-    expect((pressables(screen.baseElement)[0] as HTMLButtonElement).disabled).toBe(true)
+    expect((findByLabel(screen.baseElement, 'Load more games') as HTMLButtonElement).disabled).toBe(true)
 })
 
 it('shows the owning team as the availability for your player', async () => {

@@ -1,6 +1,7 @@
 .content {
     composes: view from './ui/base.module.css';
     flex-direction: row;
+    flex-wrap: wrap;
     justify-content: center;
     padding: var(--pancake-day-selector-standard-padding-vertical) var(--pancake-day-selector-standard-padding-horizontal);
     gap: var(--pancake-day-selector-standard-gap);
@@ -12,21 +13,18 @@
     gap: var(--pancake-day-selector-compact-gap);
 }
 
-/* PressButton keeps its own opacity, so a day without games is drawn by its faint text, as in production. */
 .cell {
     width: var(--pancake-day-selector-target);
+    min-width: var(--pancake-touch);
     min-height: var(--pancake-day-selector-target);
     align-items: center;
     justify-content: center;
-    padding-top: var(--pancake-space-sm);
-    padding-bottom: var(--pancake-space-sm);
-    border-radius: var(--pancake-radius-lg);
+    padding-block: var(--pancake-space-xs);
     gap: var(--pancake-space-xxs);
 }
 
-.cellCompact { flex: 1; min-width: 0; min-height: var(--pancake-touch); padding-top: var(--pancake-space-xxs); padding-bottom: var(--pancake-space-xxs); gap: 0; border-radius: var(--pancake-radius-lg); }
-.cellSelected { background-color: var(--pancake-primary); }
-.cellToday { background-color: var(--pancake-primary-light); }
+.cellCompact { flex: 1; padding-block: 0; gap: 0; }
+.matchup .cell { padding-block: 0; border-radius: var(--pancake-radius-lg); }
 
 .label {
     composes: text from './ui/base.module.css';
@@ -37,8 +35,6 @@
 }
 
 .labelCompact { font-size: var(--pancake-type-micro-size); line-height: var(--pancake-type-micro-line); }
-.labelSelected { color: var(--pancake-text-white); }
-.labelFaint { color: var(--pancake-text-faint); }
 
 .num {
     composes: text from './ui/base.module.css';
@@ -47,11 +43,19 @@
     font-weight: var(--pancake-weight-extrabold);
     color: var(--pancake-text-primary);
     font-variant-numeric: tabular-nums;
+    display: grid;
+    place-items: center;
+    width: var(--pancake-day-selector-matchup-number-size);
+    height: var(--pancake-day-selector-matchup-number-size);
+    border-radius: 50%;
 }
 
 .numCompact { font-size: var(--pancake-type-body-size); line-height: var(--pancake-type-body-line); }
-.numSelected { color: var(--pancake-text-white); }
-.numFaint { color: var(--pancake-text-faint); }
+
+/* Enlarged two-digit dates need a full line box inside the editor's circle. */
+.content:not(.matchup) .num { min-width: 1lh; min-height: 1lh; }
+.quiet { color: var(--pancake-text-muted); font-weight: var(--pancake-weight-medium); }
+.numSelected { background-color: var(--pancake-primary); color: var(--pancake-text-white); }
 
 .dot {
     composes: view from './ui/base.module.css';
@@ -62,16 +66,19 @@
     margin-top: var(--pancake-day-selector-indicator-offset);
 }
 
-.dotSelected { background-color: var(--pancake-tint-selected-indicator-strong); }
-
+/* Center the shorter dash in the same indicator band as the dot. */
 .dash {
     composes: view from './ui/base.module.css';
     width: var(--pancake-space-lg);
     height: var(--pancake-space-xxs);
     border-radius: var(--pancake-day-selector-dash-radius);
-    background-color: var(--pancake-border);
+    background-color: var(--pancake-text-muted);
     margin-top: var(--pancake-space-xxs);
+    margin-bottom: var(--pancake-day-selector-indicator-offset);
 }
 
-.dashSelected { background-color: var(--pancake-tint-selected-indicator-muted); }
 .indicatorSpacer { composes: view from './ui/base.module.css'; height: var(--pancake-day-selector-dot-size); margin-top: var(--pancake-day-selector-indicator-offset); }
+
+@media (max-width: 343px) {
+    .matchup { gap: 0; }
+}

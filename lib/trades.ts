@@ -1,10 +1,9 @@
+import type { Confirmed } from '@/lib/confirmed-action'
 import { draftYearForSeason, lastFutureDraftYear, leagueSeasonYear, storedDraftYear, type DraftYear } from '@/lib/picks'
-import { getTradePlayerValues } from '@/lib/trade-player-values'
 import { readAssetLocks, type AssetLock } from '@/lib/locked-assets'
 import type { Json } from '@/types/database'
 import { supabase } from '@/lib/supabase'
 import { apiPost, apiReadPost } from '@/lib/shared/api'
-import { getRosterStatsMaps } from '@/lib/roster-stats'
 import type { TradeStatus } from '@pancake/core'
 import type { TradeEstimateSummary } from '@/lib/trade-estimates'
 import type { TradeLegalityReason } from '@/lib/trade-legality'
@@ -322,38 +321,36 @@ export async function getPicksForMembers(
     const uniqueMemberIds = [...new Set(memberIds)]
     const picks = Object.fromEntries(uniqueMemberIds.map((memberId) => [memberId, [] as TradePickItem[]]))
     if (uniqueMemberIds.length === 0) return picks
-    const { data: league, error: leagueError } = await supabase.from('leagues')
-        .select('future_pick_years, league_seasons!league_seasons_league_id_fkey!inner(season_year)')
-        .eq('id', leagueId).eq('league_seasons.is_current', true).single()
+    const [{ data: league, error: leagueError }, { data: drafts, error: draftError }, { data, error }] = await Promise.all([
+        supabase.from('leagues')
+            .select('future_pick_years, league_seasons!league_seasons_league_id_fkey!inner(season_year)')
+            .eq('id', leagueId).eq('league_seasons.is_current', true).single(),
+        options.tradeableOnly ? supabase.from('drafts')
+            .select('league_seasons!inner(season_year)')
+            .eq('league_id', leagueId).eq('draft_type', 'snake').eq('is_mock', false)
+            .in('status', ['in_progress', 'paused']) : { data: null, error: null },
+        supabase
+            .from('draft_picks')
+            .select(memberPickColumns)
+            .in('current_owner_id', uniqueMemberIds)
+            .eq('league_id', leagueId)
+            .eq('is_used', false)
+            .order('season_year', { ascending: true })
+            .order('round', { ascending: true }),
+    ])
     if (leagueError) throw leagueError
     const currentSeason = league.league_seasons[0]?.season_year
     if (currentSeason == null) return picks
-    const season = leagueSeasonYear(currentSeason)
-    const { data, error } = await supabase
-        .from('draft_picks')
-        .select(memberPickColumns)
-        .in('current_owner_id', uniqueMemberIds)
-        .eq('league_id', leagueId)
-        .eq('is_used', false)
-        .gte('season_year', draftYearForSeason(season))
-        .lte('season_year', lastFutureDraftYear(season, league.future_pick_years))
-        .order('season_year', { ascending: true })
-        .order('round', { ascending: true })
-
     if (error) throw error
-
+    if (draftError) throw draftError
+    const season = leagueSeasonYear(currentSeason)
+    const firstYear = draftYearForSeason(season)
+    const lastYear = lastFutureDraftYear(season, league.future_pick_years)
     const unavailableDraftYears = new Set<DraftYear>()
-    if (options.tradeableOnly) {
-        const { data: drafts, error: draftError } = await supabase.from('drafts')
-            .select('league_seasons!inner(season_year)')
-            .eq('league_id', leagueId).eq('draft_type', 'snake').eq('is_mock', false)
-            .in('status', ['in_progress', 'paused'])
-        if (draftError) throw draftError
-        for (const draft of drafts ?? []) unavailableDraftYears.add(draftYearForSeason(leagueSeasonYear(draft.league_seasons.season_year)))
-    }
+    for (const draft of drafts ?? []) unavailableDraftYears.add(draftYearForSeason(leagueSeasonYear(draft.league_seasons.season_year)))
     for (const row of (data ?? []) as MemberTradePickQueryRow[]) {
         const pick = memberTradePick(row)
-        if (unavailableDraftYears.has(pick.seasonYear)) continue
+        if (pick.seasonYear < firstYear || pick.seasonYear > lastYear || unavailableDraftYears.has(pick.seasonYear)) continue
         picks[row.current_owner_id]?.push(pick)
     }
     return picks
@@ -495,16 +492,18 @@ export async function setTradeTaxiDestinations(tradeId: string, memberId: string
 export async function acceptTrade(
     tradeId: string,
     memberId: string,
+    version: number,
     rosterPlan?: TradeRosterPlan,
 ): Promise<void> {
-    await apiPost(`/trades/${tradeId}/accept`, { memberId, ...(rosterPlan ? { rosterPlan } : {}) })
+    if (!Number.isInteger(version) || version < 1) throw new Error('Reopen the offer to review the current version.')
+    await apiPost(`/trades/${tradeId}/accept`, { memberId, version, ...(rosterPlan ? { rosterPlan } : {}) })
 }
 
-export async function rejectTrade(tradeId: string, memberId: string): Promise<void> {
+export async function rejectTrade(tradeId: Confirmed<'reject'>, memberId: string): Promise<void> {
     await apiPost(`/trades/${tradeId}/reject`, { memberId })
 }
 
-export async function withdrawTrade(tradeId: string, memberId: string): Promise<void> {
+export async function withdrawTrade(tradeId: Confirmed<'withdraw'>, memberId: string): Promise<void> {
     await apiPost(`/trades/${tradeId}/withdraw`, { memberId })
 }
 
@@ -512,7 +511,7 @@ export async function undoTradeAcceptance(tradeId: string, memberId: string, ver
     await apiPost(`/trades/${tradeId}/retract-acceptance`, { memberId, version })
 }
 
-export async function vetoTrade(tradeId: string, memberId: string): Promise<void> {
+export async function vetoTrade(tradeId: Confirmed<'veto'>, memberId: string): Promise<void> {
     await apiPost(`/trades/${tradeId}/veto`, { memberId })
 }
 
@@ -664,16 +663,12 @@ function mapTradeRow(row: TradeQueryRow, memberId: string): Trade {
         counteredFromTradeId: row.countered_from_trade_id ?? null,
         editedFromTradeId: row.edited_from_trade_id ?? null,
         replacedByTradeId: row.replaced_by_trade_id ?? null,
-        version: row.version ?? 1,
+        version: row.version,
         proposerFaabAmount: row.proposer_faab_amount ?? 0,
         recipientFaabAmount: row.recipient_faab_amount ?? 0,
         myVetoed: (row.trade_vetos ?? []).some((veto: { member_id: string | null }) => veto.member_id === memberId),
         routedItems,
     } satisfies Trade
-}
-
-function playerIdsFromItems(items: TradeItem[]): string[] {
-    return items.flatMap((item) => item.kind === 'player' ? [item.playerId] : [])
 }
 
 function enrichItemsWithStats<Item extends TradeItem>(
@@ -688,29 +683,6 @@ function enrichItemsWithStats<Item extends TradeItem>(
             avgFantasyPoints: avgMap.get(item.playerId) ?? null,
             avgMinutesPlayed: avgStatsMap.get(item.playerId)?.avg_minutes_played ?? null,
         } as Item
-    })
-}
-
-async function enrichTradesWithStats(trades: Trade[], leagueId: string): Promise<Trade[]> {
-    const playerIds = [...new Set(trades.flatMap((trade) => playerIdsFromItems(trade.routedItems)))]
-    if (playerIds.length === 0) return trades
-
-    let avgMap: Map<string, number>
-    let avgStatsMap: Map<string, { avg_minutes_played: number | null }>
-    try {
-        const stats = await getRosterStatsMaps(playerIds, leagueId)
-        avgMap = stats.avgMap
-        avgStatsMap = stats.avgStatsMap
-    } catch (error) {
-        console.warn('Could not load optional trade player averages.', error)
-        return trades
-    }
-    return trades.map((trade) => {
-        const routedItems = enrichItemsWithStats(trade.routedItems, avgMap, avgStatsMap)
-        return {
-            ...trade,
-            routedItems,
-        }
     })
 }
 
@@ -733,12 +705,17 @@ export async function getTradeById(tradeId: string, memberId: string): Promise<T
 
     if (error) throw error
     if (!data) return null
-    const row = data as TradeQueryRow
-    const mapped = mapTradeRow(row, memberId)
-    const values = await getTradePlayerValues(playerIdsFromItems(mapped.routedItems))
-    mapped.routedItems = mapped.routedItems.map(item => item.kind === 'player' ? { ...item, tradeValue: values.get(item.playerId) ?? null } : item)
-    const [trade] = await enrichTradesWithStats([mapped], row.league_id)
-    return trade ?? null
+    return mapTradeRow(data as TradeQueryRow, memberId)
+}
+
+export type OfferState = { status: string; replacedByTradeId: string | null }
+
+/** An offer that no longer exists, or is no longer this member's to read, reads as gone. */
+export async function getOfferState(tradeId: string): Promise<OfferState> {
+    const { data, error } = await supabase.from('trades')
+        .select('status, replaced_by_trade_id').eq('id', tradeId).maybeSingle()
+    if (error) throw error
+    return { status: data?.status ?? 'gone', replacedByTradeId: data?.replaced_by_trade_id ?? null }
 }
 
 export function withTradeBlockStats(

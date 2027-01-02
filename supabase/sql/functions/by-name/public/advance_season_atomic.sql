@@ -41,6 +41,21 @@ BEGIN
     RAISE EXCEPTION 'No active season found for this league';
   END IF;
 
+  -- Manual advance can skip the automatic grace period, but a started bracket
+  -- needs the same winning final as History. Archived and bracketless years
+  -- remain recoverable. Scoring and bracket writers take the locks above first.
+  IF v_league.status = 'playoffs' AND EXISTS (
+    SELECT 1 FROM public.matchups
+     WHERE league_season_id = v_current_season.id AND matchup_type <> 'regular_season'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM public.matchups
+     WHERE league_season_id = v_current_season.id AND matchup_type = 'playoff_final'
+       AND is_finalized AND NOT is_voided AND winner_member_id IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'Finish the playoffs first. The championship needs a winner.'
+      USING ERRCODE = 'P0001';
+  END IF;
+
   v_new_year := private.season_year_after(v_current_season.season_year, now());
 
   UPDATE draft_picks SET is_used=true,used_at=now()

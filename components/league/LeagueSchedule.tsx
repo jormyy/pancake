@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
+import type { StandingsVisit } from '@/hooks/use-standings-visit'
 import { ScreenStatusScrollView } from '@/components/ui/ScreenStatusOverlay'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { Badge } from '@/components/ui/Badge'
@@ -15,8 +16,10 @@ import { formatPoints } from '@/lib/format-points'
 import type { LeagueScheduleRow } from '@/lib/cache/view-types'
 
 const CONTENT = { paddingTop: spacing.md, paddingBottom: spacing.md }
-const CARD = { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden' } as const
-const HEADER = { paddingInline: spacing.lg }
+const CARD = { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden', containerType: 'inline-size' } as const
+const TABLE = { ...CARD, fontSize: 'var(--pancake-type-small-size)' } as const
+const HEADER = { paddingInline: spacing.none }
+const BAND_LABEL = { color: colors.textSecondary }
 
 const OUTCOME: Partial<Record<LeagueScheduleRow['status'], string>> = { win: 'W', loss: 'L', tie: 'T', live: 'Live' }
 const STATUS: Partial<Record<LeagueScheduleRow['status'], string>> = { skipped: 'Skipped', playoffs: 'Playoffs', pending: 'Pending', upcoming: 'Upcoming' }
@@ -27,31 +30,54 @@ function resultLabel(row: LeagueScheduleRow) {
     return OUTCOME[row.status] ? `${OUTCOME[row.status]} ${score}` : STATUS[row.status] ?? 'Upcoming'
 }
 
-export function LeagueSchedule({ rows, onOpenMatchup }: { rows: LeagueScheduleRow[]; onOpenMatchup?: (matchupId: string) => void }) {
+// League keeps the same visit across section changes and matchup Back, but not a fresh entry or another member.
+const positions = new WeakMap<StandingsVisit, { offset: number; focusWeek?: number }>()
+
+export function LeagueSchedule({ rows, onOpenMatchup, visit, offlineNotice }: {
+    rows: LeagueScheduleRow[]
+    onOpenMatchup?: (matchupId: string) => void
+    visit?: StandingsVisit
+    offlineNotice?: string
+}) {
     const { padX } = usePageMetrics()
     const currentRow = useRef<HTMLDivElement>(null)
+    const list = useRef<HTMLDivElement>(null)
     const hasRows = rows.length > 0
-    useEffect(() => {
-        if (hasRows) currentRow.current?.scrollIntoView({ block: 'nearest' })
-    }, [hasRows])
+    const notice = offlineNotice ? <span className={styles.offlineNotice} role="status">{offlineNotice}</span> : undefined
+    useLayoutEffect(() => {
+        if (!hasRows || !list.current) return
+        const position = visit && positions.get(visit)
+        if (!position) {
+            currentRow.current?.scrollIntoView({ block: 'nearest' })
+            return
+        }
+        list.current.scrollTop = position.offset
+        if (position.focusWeek != null) {
+            list.current.querySelector<HTMLButtonElement>(`[data-week="${position.focusWeek}"] button`)?.focus({ preventScroll: true })
+            delete position.focusWeek
+        }
+    }, [hasRows, visit])
     if (!rows.length) {
         return (
             <ScreenStatusScrollView contentContainerStyle={{ ...CONTENT, paddingInline: padX }}>
                 <Card padding="none" elevated="none" style={CARD}>
-                    <SectionBand label="Schedule" />
+                    <SectionBand label="Schedule" detail={notice} />
                     <EmptyState message="No schedule yet." description="Your matchups appear when the season schedule is ready." fullScreen={false} />
                 </Card>
             </ScreenStatusScrollView>
         )
     }
     return (
-        <ScreenStatusScrollView contentContainerStyle={{ ...CONTENT, paddingInline: padX }}>
-            <Card padding="none" elevated="none" style={CARD}>
-            <SectionBand label="Schedule" />
+        <ScreenStatusScrollView ref={list} contentContainerStyle={{ ...CONTENT, paddingInline: padX }}
+            onScroll={({ offset }) => { if (visit && offset >= 0) positions.set(visit, { offset }) }}>
+            <Card padding="none" elevated="none" style={TABLE}>
+            <SectionBand label="Schedule" labelStyle={BAND_LABEL} detail={notice} />
             <ListHeader style={HEADER}>
-                <span className={styles.weekHeader}>Week</span>
-                <span className={styles.opponentHeader}>Opponent</span>
-                <span className={styles.resultHeader}>Result</span>
+                <div className={styles.columns}>
+                    <span className={styles.heading}>Week</span>
+                    <span className={styles.heading}>Opponent</span>
+                    <span className={cx(styles.heading, styles.resultHeader)}>Result</span>
+                </div>
             </ListHeader>
             <div className={styles.list} role="list" aria-label="Your season schedule">
                 {rows.map(row => {
@@ -73,9 +99,14 @@ export function LeagueSchedule({ rows, onOpenMatchup }: { rows: LeagueScheduleRo
                         ) : <span className={styles.status}>{result}</span>}
                     </>
                     return (
-                        <div key={row.weekNumber} ref={row.isCurrent ? currentRow : undefined} role="listitem" aria-label={label}
+                        <div key={row.weekNumber} data-week={row.weekNumber} ref={row.isCurrent ? currentRow : undefined} role="listitem" aria-label={label}
                             className={cx(styles.row, row.isCurrent && tableStyles.rowMe)}>
-                            {row.matchupId && onOpenMatchup ? <PressButton aria-label={`Open ${label}`} className={styles.action} onClick={() => onOpenMatchup(row.matchupId!)}>{content}</PressButton> : content}
+                            {row.matchupId && onOpenMatchup ? (
+                                <PressButton aria-label={`Open ${label}`} className={styles.columns} onClick={event => {
+                                    if (visit && list.current) positions.set(visit, { offset: list.current.scrollTop, focusWeek: event.detail === 0 ? row.weekNumber : undefined })
+                                    onOpenMatchup(row.matchupId!)
+                                }}>{content}</PressButton>
+                            ) : <div className={styles.columns}>{content}</div>}
                         </div>
                     )
                 })}
