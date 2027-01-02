@@ -4439,6 +4439,13 @@
       "statementCount": 8,
       "statementsSha256": "dd681669725d40d669bd485f8247fa124f8b765a76f5eee0171dd9689e110c28",
       "sha256": "0f2fbe841276303bff584c36724acd6d27f926b74f930a62b5a71f4344639ae1"
+    },
+    {
+      "name": "trade_preview_access",
+      "version": "20270115103800",
+      "statementCount": 5,
+      "statementsSha256": "dbbb5eb68e1f2fb6df7d331a7a9773896198eb906b34c57fa9f3d52d5bb50f8d",
+      "sha256": "70388d3def193a17d4617d7de19225538a4a3a9ecc58814efa1903c41514bb80"
     }
   ]
 }

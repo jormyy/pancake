@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115103700",
+  "candidateVersion": "20270115103800",
   "common": {
     "functions": [
       {
@@ -3228,6 +3228,10 @@
     {
       "filename": "20270115103700_trade_roster_expiry.sql",
       "sha256": "0f2fbe841276303bff584c36724acd6d27f926b74f930a62b5a71f4344639ae1"
+    },
+    {
+      "filename": "20270115103800_trade_preview_access.sql",
+      "sha256": "70388d3def193a17d4617d7de19225538a4a3a9ecc58814efa1903c41514bb80"
     }
   ],
   "preMigration": {
