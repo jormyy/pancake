@@ -185,8 +185,8 @@ BEGIN
 END;
 $$;
 
--- Finishing a worker's item timed out while a refresh held its league's queue row. Finishing publishes a league version,
--- which must not wait for that row.
+-- Finishing a worker's item timed out while a refresh held its league's queue row. A job that runs out of attempts
+-- publishes a league version, which must not wait for that row.
 EXECUTE make_next('separate requests');
 BEGIN;
 SET LOCAL statement_timeout='8s';
@@ -205,9 +205,11 @@ BEGIN
     'the retry completes and holds the refresh row');
   SELECT version INTO prior FROM public.league_versions WHERE league_id=f.league_id;
   item:=private.work_enqueue('player-stats-hints','completion',now(),'{}',f.league_id);
+  UPDATE private.work_items SET attempts=2 WHERE id=item;
   SELECT lease_token INTO STRICT token FROM private.work_claim(1) WHERE id=item;
   SET LOCAL lock_timeout='500ms';
-  PERFORM pg_temp.check_rules(private.work_finish(item,token),'league work finishes during a refresh');
+  PERFORM pg_temp.check_rules(private.work_finish(item,token,'failure'),'league work finishes during a refresh');
+  PERFORM pg_temp.check_rules((SELECT status='dead' FROM private.work_items WHERE id=item),'the job has run out of attempts');
   SET CONSTRAINTS private.league_version_commit IMMEDIATE;
   PERFORM pg_temp.check_rules((SELECT version=prior+1 FROM public.league_versions WHERE league_id=f.league_id),
     'completion publishes before the refresh releases its row');

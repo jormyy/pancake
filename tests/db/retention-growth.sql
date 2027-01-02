@@ -3,6 +3,7 @@ BEGIN;
 \ir rules-support.sql
 DELETE FROM private.retention_status;
 DELETE FROM private.work_items;
+DELETE FROM public.dynasty_news;
 
 CREATE TEMP TABLE growth(league_id uuid,season_id uuid,member_ids uuid[],player uuid,game uuid,
   old_match uuid,recent_match uuid,live_match uuid);
