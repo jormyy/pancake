@@ -73,7 +73,8 @@ BEGIN
     PERFORM pg_temp.check_rules(expected::text=actual::text,'batch cards match quoted, pending, completed, missing and repeated cards for manager '||member);
     PERFORM pg_temp.check_rules(actual->3='null'::jsonb AND actual->5='null'::jsonb,'foreign and missing trades remain invisible for manager '||member);
     IF member=3 THEN
-      PERFORM pg_temp.check_rules(actual->0='null'::jsonb AND actual->2='null'::jsonb,'nonparticipants cannot read pending or completed cards');
+      PERFORM pg_temp.check_rules(actual->0='null'::jsonb,'nonparticipants cannot read pending cards');
+      PERFORM pg_temp.check_rules(actual->2->>'status'='completed','nonparticipants read completed cards, as league history shows them');
       PERFORM pg_temp.check_rules(actual->1->'estimate'->>'quoteId'=f.quote_id::text,'accepted observers can read the linked quote');
     END IF;
   END LOOP;
