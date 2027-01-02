@@ -5,8 +5,8 @@ BEGIN;
 SET LOCAL session_replication_role = replica;
 CREATE TEMP TABLE shape_fixture AS SELECT * FROM pg_temp.rules_fixture(2, 9410);
 INSERT INTO public.players(id, first_name, last_name) VALUES('00000000-0000-4000-9410-000000000001', 'Claimed', 'Player');
-INSERT INTO public.waiver_claims(league_id, league_season_id, member_id, add_player_id, status, claim_order)
-SELECT league_id, season_id, member_ids[2], '00000000-0000-4000-9410-000000000001', 'pending', 1 FROM shape_fixture;
+INSERT INTO public.waiver_claims(league_id, league_season_id, member_id, player_id, status, claim_order, priority_at_submission, process_date)
+SELECT league_id, season_id, member_ids[2], '00000000-0000-4000-9410-000000000001', 'pending', 1, 2, date '9410-01-04' FROM shape_fixture;
 INSERT INTO public.nba_games(id, nba_game_id, season_year, week_number, game_date, home_team, away_team, status)
 SELECT gen_random_uuid(), prefix || '-shape-' || day, 9410, 1, date '9410-01-01' + day, 'BOS', 'MEM', status::public.game_status
 FROM (VALUES ('002', 0, 'Final'), ('002', 2, 'Final'), ('002', 5, 'Scheduled'), ('001', 1, 'Final')) game(prefix, day, status);

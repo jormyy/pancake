@@ -62,8 +62,8 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20270115104000_retention_growth.sql",
-    "sha256": "e20f99512a589580572b61a5110d50a884e2ae8e8949c2c086adfdfdf95511c5"
+    "through": "20270115200000_idle_cron_and_query_waste.sql",
+    "sha256": "0f3b6167fb497dcae97bed2c5a30ecfedb656cd5e1e9f404350aff9ca03310a4"
   },
   "filesSha256": "36b6de0d45a755c7fcf4c302258877baced4c55c994e6ff98f8a05382e443510"
 }
