@@ -103,6 +103,7 @@ VALUES(${quote(matchup)},${quote(league)},${quote(season)},1,${quote(members[0])
 INSERT INTO private.matchup_forecast_queue(matchup_id,revision,dirty,claim_token,claimed_revision,claimed_at)
 VALUES(${quote(matchup)},1,true,${quote(token)},1,now())
 ON CONFLICT(matchup_id) DO UPDATE SET revision=1,dirty=true,claim_token=${quote(token)},claimed_revision=1,claimed_at=now();
+DELETE FROM private.forecast_refresh_requests WHERE scope IN('all','league:'||${quote(league)},'matchup:'||${quote(matchup)},'availability:'||${quote(matchup)});
 UPDATE private.screen_refresh_queue SET dirty=false WHERE league_id=${quote(league)};
 COMMIT;`)
   const screenBefore = await root.query(`SELECT jsonb_build_object('version',version,'dirty',dirty) FROM private.screen_refresh_queue WHERE league_id=${quote(league)}`)
