@@ -320,6 +320,25 @@ BEGIN
 END;
 $$;
 RESET ROLE;
+-- A long-lived league lists only each season's newest trades but still counts them all.
+SET LOCAL session_replication_role = replica;
+INSERT INTO public.trades(id, league_id, league_season_id, proposer_member_id, recipient_member_id, status, accepted_at, completed_at)
+SELECT gen_random_uuid(), f.league_id, f.season_id, f.member_ids[1], f.member_ids[2], 'completed', at, at
+FROM empty_history_fixture f, generate_series(1, 201) n,
+  LATERAL (SELECT timestamptz '9401-01-01 00:00+00' + n * interval '1 minute' AS at) stamp;
+SET LOCAL session_replication_role = origin;
+DO $$
+DECLARE f record; result jsonb;
+BEGIN
+  SELECT * INTO f FROM empty_history_fixture;
+  PERFORM set_config('request.jwt.claim.sub', f.user_ids[1]::text, true);
+  result := public.view_league_history(f.league_id, f.member_ids[1]);
+  PERFORM pg_temp.check_rules(jsonb_array_length(result->'trades') = 200
+    AND (result->'trades'->199->>'completedAt')::timestamptz = timestamptz '9401-01-01 00:02+00',
+    'history lists the newest 200 completed trades of a season');
+  PERFORM pg_temp.check_rules((result->'tradeSeasons'->0->>'count')::int = 201, 'the season count still covers every trade');
+END;
+$$;
 SELECT pg_temp.check_rules(NOT has_function_privilege('anon', 'public.view_league_history(uuid,uuid,jsonb)', 'EXECUTE'), 'anonymous role has no history grant');
 SELECT count(*) AS passed_checks FROM rules_checks;
 ROLLBACK;

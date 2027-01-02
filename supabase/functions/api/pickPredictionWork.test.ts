@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { priceLeaguePicks } from '../_shared/pickPredictionWork.ts'
+import { slotScratchBytes } from '../_shared/projectedSlots.ts'
 
 // A real league's get_pick_slot_inputs reading with ids replaced; tests/pick-slot-projection-work.test.ts owns its mapping.
 const reading = JSON.parse(Deno.readTextFileSync(new URL('../../../tests/fixtures/pick-slot-input.json', import.meta.url)))
@@ -234,6 +235,7 @@ Deno.test('pick refresh route projects missing odds and publishes matching price
     'record_pick_work_outcome'])
   assert.equal(saves[0].p_project, true)
   assert.deepEqual(saves[0].p_price_rows.filter(row => row.priced).map(row => row.slotProjectedAt), [reading.readAt])
+  assert.equal(slotScratchBytes(), 0, 'the shared api isolate keeps no simulation buffers after the batch')
 })
 
 // A traded pick past the league's three draft years, or last season's pick before its standings are final, never gets

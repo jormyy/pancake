@@ -12,6 +12,8 @@ export type WebPushFanoutMessage = {
   body: string
   data?: Record<string, unknown>
   category: WebPushCategory
+  /** This user's subscriptions, when the caller has just read them. */
+  subscriptions?: StoredSubscription[]
 }
 
 type WebPushUserResult = { userId: string } & (
@@ -24,7 +26,7 @@ type WebPushFanoutSummary = { sent: number; pruned: number; failed: number; resu
 export type WebPushFanout = (messages: WebPushFanoutMessage[]) => Promise<WebPushFanoutSummary>
 
 export type WebPushSnapshot = { endpoint: string; user_id: string; updated_at: string }
-type StoredSubscription = WebPushSubscription & WebPushSnapshot
+export type StoredSubscription = WebPushSubscription & WebPushSnapshot
 type LookupError = { message: string }
 
 type WebPushFanoutDependencies = {
@@ -89,10 +91,10 @@ export function createWebPushFanout(dependencies: WebPushFanoutDependencies): We
       return summary
     }
 
-    const userIds = [...new Set(messages.map((message) => message.userId))]
+    const userIds = [...new Set(messages.filter((message) => !message.subscriptions).map((message) => message.userId))]
     let subscriptions: StoredSubscription[]
     try {
-      const lookup = await dependencies.subscriptions(userIds)
+      const lookup = userIds.length ? await dependencies.subscriptions(userIds) : { data: [], error: null }
       if (lookup.error) throw new Error(lookup.error.message)
       subscriptions = lookup.data ?? []
     } catch (error) {
@@ -111,7 +113,7 @@ export function createWebPushFanout(dependencies: WebPushFanoutDependencies): We
 
     const gone = new Map<string, WebPushSnapshot>()
     const attempts = messages.map(() => [] as WebPushResult[])
-    const jobs = messages.flatMap((message, index) => (byUser.get(message.userId) ?? []).map((subscription) => async () => {
+    const jobs = messages.flatMap((message, index) => (message.subscriptions ?? byUser.get(message.userId) ?? []).map((subscription) => async () => {
       const target = message.target
       if (target && (target.endpoint !== subscription.endpoint || target.p256dh !== subscription.p256dh || target.auth !== subscription.auth)) return
       if (gone.has(subscription.endpoint)) {

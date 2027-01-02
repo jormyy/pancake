@@ -34,6 +34,8 @@ BEGIN
       'Current-season fantasy average survives phase ' || phase);
     PERFORM pg_temp.check_rules((asset->>'avgMinutesPlayed')::numeric = 24.7,
       'Current-season minutes survive phase ' || phase);
+    -- Deployed clients recognize the view by its 'block' key; the listings are sent once, in 'items'.
+    PERFORM pg_temp.check_rules(result->'block' = '[]'::jsonb, 'Listings are not sent twice in phase ' || phase);
     PERFORM pg_temp.check_rules(NOT (result->'avgMap' ? player::text),
       'Another team listing stays outside viewer roster phase ' || phase);
     IF phase = 1 THEN

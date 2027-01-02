@@ -12,6 +12,7 @@ Deno.test('lookups made in one turn share a query and keep their own rows', asyn
   assert.deepEqual(queries, [['a', 'b', 'c']])
   assert.deepEqual([first.data, second.data], [[{ id: 'a' }, { id: 'b' }], [{ id: 'b' }, { id: 'c' }]])
 
+  assert.deepEqual(await lookup([]), { data: [], error: null })
   await lookup(['a'])
   assert.deepEqual(queries, [['a', 'b', 'c'], ['a']])
 })

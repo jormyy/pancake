@@ -79,7 +79,7 @@ Deno.test('daily keeps an unrelated league transient failure counted and does no
   try {
     const result = await processDaily({ date: today })
     assert(result.failed === 1, 'An unrelated league transient failure is not counted.')
-    assert(result.errors.length === 1, 'An unrelated league transient failure is not reported.')
+    assert(result.errors.length === 1 && result.errors[0].includes('fetch failed'), `The reported failure is not the projection read: ${result.errors[0]}`)
   } finally { globalThis.fetch = original }
 })
 

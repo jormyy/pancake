@@ -8,6 +8,7 @@ export function coalesceLookup<Row>(
 ): (keys: string[]) => Promise<Result<Row>> {
   let pending: { keys: Set<string>; result: Promise<Result<Row>> } | null = null
   return async (keys) => {
+    if (!keys.length) return { data: [], error: null }
     if (!pending) {
       const batch = new Set<string>()
       pending = { keys: batch, result: new Promise(resolve => setTimeout(resolve, 0)).then(() => {

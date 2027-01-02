@@ -72,10 +72,8 @@ export const notifyMembers = createNotifyMembers({
     return { data: data?.map(row => ({ user_id: row.user_id, ...normalizeNotificationPreferences(row) })) ?? null, error }
   }, row => row.user_id),
   profiles: coalesceLookup((userIds) => supabase.from('profiles').select('id, push_token').in('id', userIds), row => row.id),
-  beginWebDelivery: async (message, userId) => {
-    const subscriptions = await subscriptionsByUser([userId])
-    if (subscriptions.error) throw subscriptions.error
-    if (!subscriptions.data?.length) return 'no_device'
+  webSubscriptions: subscriptionsByUser,
+  beginWebDelivery: async (message) => {
     if (!webPushVapidKeys()) throw new Error('Web push is not configured')
     const { data, error } = await supabase.rpc('notif_begin_web_atomic', {
       p_id: message.delivery!.id, p_claim_token: message.delivery!.claimToken,

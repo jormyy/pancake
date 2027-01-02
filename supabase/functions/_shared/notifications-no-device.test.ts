@@ -43,7 +43,7 @@ Deno.test({ name: 'production notification reservations skip absent devices and 
     for (const name of ['WEB_PUSH_VAPID_PUBLIC_KEY', 'WEB_PUSH_VAPID_PRIVATE_KEY', 'WEB_PUSH_VAPID_SUBJECT']) Deno.env.delete(name)
     assert.deepEqual(await notifyMembers([{ memberId: 'member', title: 'Update', body: 'Update', delivery: { id: 'probe', claimToken: 'claim' } }]),
       [{ memberId: 'member', status: 'failed', retryable: true, error: 'Web push is not configured' }])
-    // 25 reads when every row asked twice on its own; rows delivered side by side now share them.
-    assert.ok(subscriptionReads <= 15, `${subscriptionReads} subscription reads`)
+    // One read for each probe and one for each claimed batch; 25 when every row asked on its own, twice over.
+    assert.equal(subscriptionReads, 7)
   } finally { await backend.shutdown() }
 } })

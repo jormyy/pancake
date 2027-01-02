@@ -178,7 +178,6 @@ for (const code of ['55P03', '40P01', '40001', '57014', 'fetch_timeout', '23514'
     globalThis.fetch = async (input, init) => {
       const req = new Request(input, init)
       const name = new URL(req.url).pathname.split('/').at(-1)
-      if (name === 'roster_players') return Response.json([])
       if (name === 'claim_lineup_tipoff_dispatch') return Response.json(context().date)
       if (name === 'get_pending_tipoff_members') return Response.json(batches++ === 0 ? [{ league_id: 'league', league_season_id: 'season', member_id: 'member' }] : [])
       if (name === 'get_pending_auto_ir_members') return Response.json([])
@@ -532,7 +531,6 @@ Deno.test('a policy league Auto Lineup on member resolves IR before starters', a
   globalThis.fetch = async (input, init) => {
     const req = new Request(input, init)
     const name = new URL(req.url).pathname.split('/').at(-1)
-    if (name === 'roster_players') return Response.json([])
     if (name === 'claim_lineup_tipoff_dispatch') return Response.json(context().date)
     if (name === 'get_pending_tipoff_members') {
       return Response.json(batches++ === 0
@@ -561,7 +559,6 @@ Deno.test('a league without the policy keeps pre-tipoff free of IR calls', async
   globalThis.fetch = async (input, init) => {
     const req = new Request(input, init)
     const name = new URL(req.url).pathname.split('/').at(-1)
-    if (name === 'roster_players') return Response.json([])
     if (name === 'claim_lineup_tipoff_dispatch') return Response.json(context().date)
     if (name === 'get_pending_tipoff_members') {
       return Response.json(batches++ === 0

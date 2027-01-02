@@ -11,12 +11,15 @@ const PAGE_SIZE = 1000
 
 export function createScheduledProjectionLoader(client: SupabaseClient<Database>, settings: OptimizerSetting[]) {
   const rosters = new Map<string, Promise<string[]>>()
-  const snapshots = new Map<string, Promise<Map<string, ProjectionRow>>>()
+  // null marks a player asked for who has no projection, so no later member asks again.
+  const snapshots = new Map<string, Promise<Map<string, ProjectionRow | null>>>()
 
   const loadRoster = async (setting: OptimizerSetting): Promise<string[]> => {
     const ids: string[] = []
     const members = settings.filter(row => row.league_id === setting.league_id
       && row.league_season_id === setting.league_season_id).map(row => row.member_id)
+    // One member's own players are already in hand.
+    if (members.length <= 1) return ids
     for (let memberOffset = 0; memberOffset < members.length; memberOffset += 100) {
       const rows = await fetchAllPages(async (from, to) => {
         const { data, error, status } = await client.from('roster_players').select('player_id')
@@ -46,6 +49,12 @@ export function createScheduledProjectionLoader(client: SupabaseClient<Database>
     return rows
   }
 
+  const addRows = async (into: Map<string, ProjectionRow | null>, setting: OptimizerSetting, context: ProjectionContext, ids: string[]) => {
+    for (const id of ids) if (!into.has(id)) into.set(id, null)
+    for (const row of await loadRows(setting, context, ids)) into.set(row.player_id, row)
+    return into
+  }
+
   return async (setting: OptimizerSetting, context: ProjectionContext, playerIds: string[]): Promise<ProjectionRow[]> => {
     const rosterKey = `${setting.league_id}|${setting.league_season_id}`
     const key = `${rosterKey}|${context.seasonYear}|${context.date}`
@@ -58,14 +67,15 @@ export function createScheduledProjectionLoader(client: SupabaseClient<Database>
           rosters.set(rosterKey, roster)
         }
         const ids = [...new Set([...await roster, ...playerIds])]
-        return new Map((await loadRows(setting, context, ids)).map(row => [row.player_id, row]))
+        return addRows(new Map(), setting, context, ids)
       })().catch(error => { snapshots.delete(key); throw error })
       snapshots.set(key, snapshot)
     }
     const rows = await snapshot
     const missing = playerIds.filter(id => !rows.has(id))
     if (missing.length) {
-      for (const row of await loadRows(setting, context, missing)) rows.set(row.player_id, row)
+      // Marked only once read, so a failed read is asked again.
+      for (const [id, row] of await addRows(new Map(), setting, context, missing)) rows.set(id, row)
     }
     return playerIds.flatMap(id => { const row = rows.get(id); return row ? [row] : [] })
   }

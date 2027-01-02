@@ -1,6 +1,6 @@
 import { notificationEnabled, type NotificationCategory, type NotificationPreferenceRow } from './notificationsPreferences.ts'
 import { runBounded } from './runBounded.ts'
-import type { WebPushFanout, WebPushFanoutMessage } from './webPushDelivery.ts'
+import type { WebPushFanout, StoredSubscription, WebPushFanoutMessage } from './webPushDelivery.ts'
 
 const PUSH_TIMEOUT_MS = 8000
 const EXPO_BATCH_SIZE = 100
@@ -109,6 +109,8 @@ type ExpoNotificationBatchDependencies = {
   send: (url: string, init: RequestInit) => Promise<Response>
   pushUrl: string
   webPush?: WebPushFanout
+  /** Read beside the other lookups, so reservation and send share one answer. */
+  webSubscriptions?: (userIds: string[]) => Promise<{ data: StoredSubscription[] | null; error: { message: string } | null }>
 }
 
 export type NotificationBatchDependencies = ExpoNotificationBatchDependencies
@@ -308,9 +310,10 @@ export function createNotifyMembers(
     if (missingMemberId) throw lookupError('member_lookup', null, missingMemberId)
 
     const userIds = [...new Set(memberIds.map((memberId) => memberById.get(memberId)!.user_id))]
-    const [preferenceLookup, profileLookup] = await Promise.all([
+    const [preferenceLookup, profileLookup, subscriptionLookup] = await Promise.all([
       dependencies.preferences(userIds),
       dependencies.profiles(userIds),
+      dependencies.webPush ? dependencies.webSubscriptions?.(userIds) : undefined,
     ])
     if (preferenceLookup.error) throw batchLookupError('preferences_lookup', preferenceLookup.error, memberIds)
     if (profileLookup.error) throw batchLookupError('profile_lookup', profileLookup.error, memberIds)
@@ -344,9 +347,11 @@ export function createNotifyMembers(
     const webReservations = await Promise.all(webMessages.map(async ({ message, ...webMessage }) => {
       if (!dependencies.webPush) return null
       try {
-        const state = message.delivery && dependencies.beginWebDelivery
-          ? await dependencies.beginWebDelivery(message, webMessage.userId) : 'send'
-        return { message, webMessage, state }
+        if (subscriptionLookup?.error) throw new Error(subscriptionLookup.error.message)
+        const subscriptions = subscriptionLookup?.data?.filter(row => row.user_id === webMessage.userId)
+        const state = !message.delivery || !dependencies.beginWebDelivery ? 'send'
+          : subscriptions?.length === 0 ? 'no_device' : await dependencies.beginWebDelivery(message, webMessage.userId)
+        return { message, webMessage: { ...webMessage, subscriptions }, state }
       } catch (error) {
         console.error('Web notification reservation failed', error)
         const pending = results.find(item => item.memberId === message.memberId && item.status === 'skipped' && item.reason === 'missing_push_token')
