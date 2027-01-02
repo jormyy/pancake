@@ -7,7 +7,6 @@ import {
     revokeDetachedSession, updateSessionPassword,
 } from '@/lib/supabase'
 import type { Profile } from '@/types/database'
-import { completeWebPushLogin, detachWebPushFromAccount, prepareWebPushLogin } from '@/lib/web-push'
 import { waitForAuthInitialization } from '@/lib/auth-lock'
 import { hasBlockingMutations } from '@/lib/cache/mutation-queue'
 import { isRefusal } from '@/lib/shared/errors'
@@ -20,6 +19,7 @@ export async function signUp(
     displayName: string,
 ) {
     return withPwaMutation('signUp', async () => {
+        const { prepareWebPushLogin, completeWebPushLogin } = await import('@/lib/web-push')
         const pushIntent = await prepareWebPushLogin()
         const { data, error } = await supabase.auth.signUp({
             email,
@@ -34,6 +34,7 @@ export async function signUp(
 
 export async function signIn(email: string, password: string) {
     return withPwaMutation('signIn', async () => {
+        const { prepareWebPushLogin, completeWebPushLogin } = await import('@/lib/web-push')
         const pushIntent = await prepareWebPushLogin()
         const { data, error } = await supabase.auth.signInWithPassword({ email, password })
         if (error) throw error
@@ -80,6 +81,7 @@ export async function signOut({ discardConfirmed = false }: { discardConfirmed?:
             if (!owner || pushHandled) return
             pushHandled = true
             try {
+                const { detachWebPushFromAccount } = await import('@/lib/web-push')
                 await detachWebPushFromAccount({ ownerId: owner, accessToken }, cleanupCurrent)
             } catch (error) {
                 console.warn('Web push detach failed.', error)

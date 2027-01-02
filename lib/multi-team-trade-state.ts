@@ -1,9 +1,12 @@
 import type { MultiTeamTradeItemPayload, Trade } from '@/lib/trades'
+import { isMultiTeamTradeItemPayload } from '@/lib/trade-composer-draft'
 import {
     MAX_TRADE_FAAB_AMOUNT,
     MAX_TRADE_ITEMS,
     MAX_TRADE_PARTICIPANTS,
 } from '@pancake/core'
+
+export { isMultiTeamTradeItemPayload }
 
 type AssetDestinations = Record<string, string | null>
 
@@ -314,27 +317,6 @@ export function buildMultiTeamTradeItems(
         }) : []
         return [...players, ...picks, ...faab]
     })
-}
-
-export function isMultiTeamTradeItemPayload(value: unknown): value is MultiTeamTradeItemPayload {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-    const item = value as Record<string, unknown>
-    if (typeof item.fromMemberId !== 'string' || item.fromMemberId.length === 0 ||
-        typeof item.toMemberId !== 'string' || item.toMemberId.length === 0) return false
-    if (item.kind === 'player') {
-        return typeof item.playerId === 'string' && item.playerId.length > 0 &&
-            item.pickId === undefined && item.faabAmount === undefined
-    }
-    if (item.kind === 'pick') {
-        return typeof item.pickId === 'string' && item.pickId.length > 0 &&
-            item.playerId === undefined && item.faabAmount === undefined
-    }
-    if (item.kind === 'faab') {
-        return Number.isInteger(item.faabAmount) && (item.faabAmount as number) > 0 &&
-            (item.faabAmount as number) <= MAX_TRADE_FAAB_AMOUNT &&
-            item.playerId === undefined && item.pickId === undefined
-    }
-    return false
 }
 
 export function isMultiTeamTradeSubmittable(

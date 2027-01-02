@@ -1,8 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.currentSeasonYear = currentSeasonYear;
-const zonedFormatters = new Map();
+let zonedFormatters = null;
 function zonedParts(date, timeZone) {
+    zonedFormatters ??= new Map();
     let formatter = zonedFormatters.get(timeZone);
     if (!formatter) {
         formatter = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric' });

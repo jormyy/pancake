@@ -1,6 +1,5 @@
 import { configureMutationReplay, hasBlockingMutations, queueMutation, mutationRowIds } from '@/lib/cache/mutation-queue'
 import { guardedRpcNames, requestId } from '@/lib/api-client'
-import { confirmNotificationPreferences } from '@/lib/notification-preferences'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { refreshScreenVersions } from '@/lib/cache/screen-cache'
 import { isRefusal, RequestError, UNANSWERED } from '@/lib/shared/errors'
@@ -38,8 +37,13 @@ export function queuedRpcFetch(fetcher: typeof fetch, origin: string, publicKey:
             } catch {}
             throw new RequestError(message, { code: isRefusal(response.status, code) ? code : UNANSWERED, status: response.status })
         }
-        if (generation === sessionGeneration() && sessionOwner() === job.accountId) {
-            try { confirmNotificationPreferences(job) }
+        if (generation === sessionGeneration() && sessionOwner() === job.accountId && job.path === '/rest/v1/rpc/save_client_settings_atomic') {
+            try {
+                const { confirmNotificationPreferences } = await import('@/lib/notification-preferences')
+                if (generation === sessionGeneration() && sessionOwner() === job.accountId) {
+                    confirmNotificationPreferences(job)
+                }
+            }
             catch (error) { console.error('Could not refresh notification settings.', error) }
         }
         void refreshScreenVersions(job.leagueId ?? undefined).catch(() => undefined)

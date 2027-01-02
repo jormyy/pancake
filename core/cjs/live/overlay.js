@@ -7,6 +7,7 @@ const codec_1 = require("./codec");
 const phase_1 = require("./phase");
 var codec_2 = require("./codec");
 Object.defineProperty(exports, "liveLineStats", { enumerable: true, get: function () { return codec_2.liveLineStats; } });
+const ZERO_CLOCK_RE = /^PT(?:0+M)?0+(?:\.0+)?S$/;
 function indexPlayers(players) {
     const map = new Map();
     for (let i = 0; i < players.length; i++) {
@@ -26,8 +27,9 @@ function addTeamEntry(map, key, entry) {
 }
 function overlayLiveScores(saved, snapshot, settings, now) {
     const mode = snapshot?.mode ?? 'public';
+    const maxUpdatedAt = now + 5000;
     const usable = snapshot?.version === 1 && Number.isFinite(snapshot.capturedAt)
-        && snapshot.capturedAt <= now + 5000 && now - snapshot.capturedAt <= 120000;
+        && snapshot.capturedAt <= maxUpdatedAt && now - snapshot.capturedAt <= 120000;
     const stats = {};
     const onCourt = new Set();
     const sources = {};
@@ -40,13 +42,26 @@ function overlayLiveScores(saved, snapshot, settings, now) {
     if (usable && mode === 'public' && snapshot) {
         byNbaId = new Map();
         const snapGames = snapshot.games;
+        const snapDate = snapshot.date;
         entries = new Array(snapGames.length);
         for (let i = 0; i < snapGames.length; i++) {
             const game = snapGames[i];
-            if (game.status === 'InProgress')
+            const isInProgress = game.status === 'InProgress';
+            if (isInProgress)
                 hasLiveGame = true;
-            const gameDate = game.gameDate ?? snapshot.date;
-            const entry = { game, gameDate, homePlayers: null, awayPlayers: null, onCourtSet: null };
+            const gameDate = game.gameDate ?? snapDate;
+            const validUpdatedAt = Number.isFinite(game.updatedAt) && game.updatedAt <= maxUpdatedAt;
+            const observedAt = game.observedAt ?? snapshot.capturedAt;
+            const current = observedAt <= maxUpdatedAt && now - observedAt <= 120000;
+            const canBeOnCourt = validUpdatedAt && isInProgress && gameDate === snapDate && current
+                && !game.completionPending && now - game.updatedAt <= 120000 && Boolean(game.onCourt?.length)
+                && (0, phase_1.gameAvailable)({ status: game.status, game_status_text: game.statusText })
+                && !(0, phase_1.isPausedClockStatusText)(game.statusText)
+                && !ZERO_CLOCK_RE.test(game.clock ?? '');
+            const entry = {
+                game, gameDate, validUpdatedAt, current, canBeOnCourt,
+                homePlayers: null, awayPlayers: null, onCourtSet: null,
+            };
             entries[i] = entry;
             if (game.nbaId) {
                 byNbaId.set(game.nbaId, byNbaId.has(game.nbaId) ? null : entry);
@@ -101,20 +116,33 @@ function overlayLiveScores(saved, snapshot, settings, now) {
                         tmp.push(rawPlayers[i]);
                 ordered = tmp;
             }
-            const seen = new Set();
-            const resolved = new Set();
+            // Track unique playerIds with one index map and zero wrapper allocations unless a playerId repeats.
+            const firstSeenIdx = new Map();
+            let seen = null;
+            let resolved = null;
+            let resolvedDates = null;
+            let resolvedGameIds = null;
             const snapDate = snapshot.date;
-            const maxUpdatedAt = now + 5000;
             for (let i = 0; i < ordered.length; i++) {
                 const player = ordered[i];
                 if (player.final)
                     continue;
-                const key = `${player.memberId}\0${player.playerId}\0${player.gameDate ?? ''}\0${player.gameId ?? ''}`;
-                if (seen.has(key)) {
-                    stale = true;
-                    continue;
+                const prevIdx = firstSeenIdx.get(player.playerId);
+                if (prevIdx === undefined) {
+                    firstSeenIdx.set(player.playerId, i);
                 }
-                seen.add(key);
+                else {
+                    const prevSeen = ordered[prevIdx];
+                    if (!seen)
+                        seen = new Set();
+                    seen.add(`${prevSeen.memberId}\0${prevSeen.playerId}\0${prevSeen.gameDate ?? ''}\0${prevSeen.gameId ?? ''}`);
+                    const key = `${player.memberId}\0${player.playerId}\0${player.gameDate ?? ''}\0${player.gameId ?? ''}`;
+                    if (seen.has(key)) {
+                        stale = true;
+                        continue;
+                    }
+                    seen.add(key);
+                }
                 let matched = null;
                 let matchCount = 0;
                 if (player.gameId) {
@@ -159,19 +187,46 @@ function overlayLiveScores(saved, snapshot, settings, now) {
                     stale = true;
                     continue;
                 }
-                const resolvedKey = `${player.memberId}\0${player.playerId}\0${matched.gameDate}\0${game.id}`;
-                if (resolved.has(resolvedKey))
-                    continue;
-                resolved.add(resolvedKey);
+                if (prevIdx === undefined) {
+                    if (resolvedDates) {
+                        resolvedDates[i] = matched.gameDate;
+                        resolvedGameIds[i] = game.id;
+                    }
+                }
+                else {
+                    if (!resolved)
+                        resolved = new Set();
+                    const prevGameId = resolvedGameIds?.[prevIdx];
+                    if (prevGameId !== undefined) {
+                        const prevSeen = ordered[prevIdx];
+                        resolved.add(`${prevSeen.memberId}\0${prevSeen.playerId}\0${resolvedDates[prevIdx]}\0${prevGameId}`);
+                    }
+                    else {
+                        // First occurrence resolved before any duplicate appeared; recover its matched game once.
+                        const prevSeen = ordered[prevIdx];
+                        const prevMatch = prevSeen.gameId ? byNbaId.get(prevSeen.gameId) : ensureByDateTeam()?.get(`${prevSeen.gameDate ?? snapDate}\0${prevSeen.team ?? ''}`)?.[0];
+                        if (prevMatch && (!prevSeen.gameDate || prevSeen.gameDate === prevMatch.gameDate)) {
+                            resolved.add(`${prevSeen.memberId}\0${prevSeen.playerId}\0${prevMatch.gameDate}\0${prevMatch.game.id}`);
+                        }
+                    }
+                    const resolvedKey = `${player.memberId}\0${player.playerId}\0${matched.gameDate}\0${game.id}`;
+                    if (resolved.has(resolvedKey))
+                        continue;
+                    resolved.add(resolvedKey);
+                    if (!resolvedDates) {
+                        resolvedDates = new Array(ordered.length);
+                        resolvedGameIds = new Array(ordered.length);
+                    }
+                    resolvedDates[i] = matched.gameDate;
+                    resolvedGameIds[i] = game.id;
+                }
                 if (game.status === 'Scheduled')
                     continue;
-                if (!Number.isFinite(game.updatedAt) || game.updatedAt > maxUpdatedAt) {
+                if (!matched.validUpdatedAt) {
                     stale = true;
                     continue;
                 }
-                const observedAt = game.observedAt ?? snapshot.capturedAt;
-                const current = observedAt <= maxUpdatedAt && now - observedAt <= 120000;
-                if (!current && game.status === 'InProgress')
+                if (!matched.current && game.status === 'InProgress')
                     delayed = true;
                 const providerId = game.source === 'espn' ? player.espnId : player.nbaId;
                 if (game.updatedAt < player.savedAt && game.status !== 'Final')
@@ -189,11 +244,7 @@ function overlayLiveScores(saved, snapshot, settings, now) {
                         line = matched.awayPlayers.get(providerId) ?? null;
                     }
                 }
-                if (line && !line[14] && matched.gameDate === snapDate && current && game.status === 'InProgress' && !game.completionPending
-                    && now - game.updatedAt <= 120000 && providerId && game.onCourt?.length
-                    && (0, phase_1.gameAvailable)({ status: game.status, game_status_text: game.statusText })
-                    && !(0, phase_1.isPausedClockStatusText)(game.statusText)
-                    && !/^PT(?:0+M)?0+(?:\.0+)?S$/.test(game.clock ?? '')) {
+                if (line && !line[14] && matched.canBeOnCourt && providerId) {
                     if (!matched.onCourtSet)
                         matched.onCourtSet = new Set(game.onCourt);
                     if (matched.onCourtSet.has(providerId))
@@ -201,13 +252,21 @@ function overlayLiveScores(saved, snapshot, settings, now) {
                 }
                 if (game.updatedAt === player.savedAt && game.status !== 'Final')
                     continue;
-                const values = line ? (0, codec_1.liveLineStats)(line) : null;
+                if (!line) {
+                    if (player.starter)
+                        stale = true;
+                    continue;
+                }
+                const sameDay = matched.gameDate === snapDate;
+                if (!sameDay && !player.starter)
+                    continue;
+                const values = (0, codec_1.liveLineStats)(line);
                 if (!values) {
                     if (player.starter)
                         stale = true;
                     continue;
                 }
-                if (matched.gameDate === snapDate) {
+                if (sameDay) {
                     // The weekly total needs a consistent checkpoint, but this player's line stands on its own.
                     stats[player.playerId] = values;
                     sources[player.playerId] = game.source;

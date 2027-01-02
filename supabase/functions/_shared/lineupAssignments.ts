@@ -9,38 +9,54 @@ export type AssignablePlayer = {
     avoidInLineup: boolean
 }
 
-const POS_BIT = new Map<string, number>()
-const SLOT_MASK: Record<string, number> = {}
-for (const [slot, positions] of Object.entries(LINEUP_SLOT_ALLOWED_POSITIONS)) {
-    // G and F need distinct bits: eligibility for a flexible slot does not imply a specific position.
-    for (const position of positions) {
-        if (!POS_BIT.has(position)) POS_BIT.set(position, 1 << POS_BIT.size)
+let posBit: Map<string, number> | null = null
+let slotMaskMap: Record<string, number> | null = null
+
+function ensureSlotTables(): Record<string, number> {
+    if (slotMaskMap) return slotMaskMap
+    const bits = new Map<string, number>()
+    const masks: Record<string, number> = {}
+    for (const [slot, positions] of Object.entries(LINEUP_SLOT_ALLOWED_POSITIONS)) {
+        // G and F need distinct bits: eligibility for a flexible slot does not imply a specific position.
+        let mask = 0
+        for (const position of positions) {
+            let bit = bits.get(position)
+            if (bit === undefined) {
+                bit = 1 << bits.size
+                bits.set(position, bit)
+            }
+            mask |= bit
+        }
+        masks[slot] = mask
     }
-    SLOT_MASK[slot] = positionMask(positions)
+    posBit = bits
+    slotMaskMap = masks
+    return masks
 }
 
 function positionMask(positions: readonly string[]): number {
+    const bits = posBit!
     let mask = 0
-    for (let i = 0; i < positions.length; i++) mask |= POS_BIT.get(positions[i]) ?? 0
+    for (let i = 0; i < positions.length; i++) mask |= bits.get(positions[i]) ?? 0
     return mask
 }
 
 let poolCols = 0
 let poolRows = 0
 let poolAvail = 0
-let rowPotPool = new Float64Array(0)
-let colPotPool = new Float64Array(0)
-let distPool = new Float64Array(0)
-let hasDistPool = new Uint8Array(0)
-let visitedPool = new Uint8Array(0)
-let matchedRowPool = new Int32Array(0)
-let prevColPool = new Int32Array(0)
-let slotMaskPool = new Uint8Array(0)
-let w0Pool = new Float64Array(0)
-let w1Pool = new Float64Array(0)
-let w2Pool = new Float64Array(0)
-let w3Pool = new Float64Array(0)
-let playerMaskPool = new Uint8Array(0)
+let rowPotPool: Float64Array | null = null
+let colPotPool: Float64Array | null = null
+let distPool: Float64Array | null = null
+let hasDistPool: Uint8Array | null = null
+let visitedPool: Uint8Array | null = null
+let matchedRowPool: Int32Array | null = null
+let prevColPool: Int32Array | null = null
+let slotMaskPool: Uint8Array | null = null
+let w0Pool: Float64Array | null = null
+let w1Pool: Float64Array | null = null
+let w2Pool: Float64Array | null = null
+let w3Pool: Float64Array | null = null
+let playerMaskPool: Uint8Array | null = null
 
 function ensurePool(rows: number, cols: number, avail: number) {
     if (rows > poolRows) {
@@ -84,13 +100,14 @@ export function chooseBestAssignments<Player extends AssignablePlayer>(
     const availCount = available.length
     if (availCount === 0) return []
 
+    const slotMaskTable = ensureSlotTables()
     const columnCount = availCount + rowCount
     ensurePool(rowCount, columnCount, availCount)
-    const w0 = w0Pool
-    const w1 = w1Pool
-    const w2 = w2Pool
-    const w3 = w3Pool
-    const playerMasks = playerMaskPool
+    const w0 = w0Pool!
+    const w1 = w1Pool!
+    const w2 = w2Pool!
+    const w3 = w3Pool!
+    const playerMasks = playerMaskPool!
     for (let i = 0; i < availCount; i++) {
         const player = available[i]
         playerMasks[i] = positionMask(player.eligiblePositions)
@@ -110,15 +127,15 @@ export function chooseBestAssignments<Player extends AssignablePlayer>(
         }
     }
 
-    const slotMasks = slotMaskPool
-    for (let r = 0; r < rowCount; r++) slotMasks[r] = SLOT_MASK[slots[r]] ?? 0
-    const rowPot = rowPotPool
-    const colPot = colPotPool
-    const dist = distPool
-    const hasDist = hasDistPool
-    const visited = visitedPool
-    const matchedRow = matchedRowPool
-    const prevCol = prevColPool
+    const slotMasks = slotMaskPool!
+    for (let r = 0; r < rowCount; r++) slotMasks[r] = slotMaskTable[slots[r]] ?? 0
+    const rowPot = rowPotPool!
+    const colPot = colPotPool!
+    const dist = distPool!
+    const hasDist = hasDistPool!
+    const visited = visitedPool!
+    const matchedRow = matchedRowPool!
+    const prevCol = prevColPool!
 
     rowPot.fill(0, 0, (rowCount + 1) * 4)
     colPot.fill(0, 0, (columnCount + 1) * 4)

@@ -1,6 +1,7 @@
-const zonedFormatters = new Map<string, Intl.DateTimeFormat>()
+let zonedFormatters: Map<string, Intl.DateTimeFormat> | null = null
 
 function zonedParts(date: Date, timeZone: string): { year: number; month: number } {
+    zonedFormatters ??= new Map()
     let formatter = zonedFormatters.get(timeZone)
     if (!formatter) {
         formatter = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric' })
